@@ -1,0 +1,393 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nexus.invalid/forge/app-definition/v1.schema.json",
+  "title": "FORGE App-Definition, Format v1",
+  "description": "Normatives Schema der FORGE App-Definition (formatVersion 1). Stufe 1 der Validierung (Struktur). Semantische Prüfungen (Verweise, Eindeutigkeit, Formeltypen) erfolgen zusätzlich im Paket 'definition'. Siehe docs/architecture/04-app-definitionsschema.md. Die $id-Domain .invalid ist ein bewusster Platzhalter.",
+  "type": "object",
+  "required": ["format", "formatVersion", "app", "tables"],
+  "additionalProperties": false,
+  "patternProperties": { "^x-": true },
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "forge.app" },
+    "formatVersion": { "const": 1 },
+    "app": { "$ref": "#/$defs/app" },
+    "tables": { "type": "array", "items": { "$ref": "#/$defs/table" } },
+    "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" }, "default": [] },
+    "views": { "type": "array", "items": { "$ref": "#/$defs/view" }, "default": [] },
+    "forms": { "type": "array", "items": { "$ref": "#/$defs/form" }, "default": [] },
+    "navigation": { "$ref": "#/$defs/navigation" },
+    "dashboards": { "type": "array", "description": "Reserviert für FORGE 0.6.", "items": { "type": "object" } },
+    "automations": { "type": "array", "description": "Reserviert für FORGE 0.8.", "items": { "type": "object" } }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^(wsp|app|tbl|fld|opt|rel|idx|viw|frm|pag|dsh|wdg|aut|sec|rpt|nav)_[0-9a-z]{10,26}$"
+    },
+    "tableId": { "type": "string", "pattern": "^tbl_[0-9a-z]{10,26}$" },
+    "fieldId": { "type": "string", "pattern": "^fld_[0-9a-z]{10,26}$" },
+    "relationId": { "type": "string", "pattern": "^rel_[0-9a-z]{10,26}$" },
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+    "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "isoDateTime": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$" },
+
+    "app": {
+      "type": "object",
+      "required": ["id", "key", "name", "revision"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^app_[0-9a-z]{10,26}$" },
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "$ref": "#/$defs/label" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "icon": { "type": "string", "maxLength": 64 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "minRuntime": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "createdAt": { "$ref": "#/$defs/isoDateTime" },
+        "updatedAt": { "$ref": "#/$defs/isoDateTime" }
+      }
+    },
+
+    "table": {
+      "type": "object",
+      "required": ["id", "key", "name", "primaryFieldId", "fields"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "$ref": "#/$defs/tableId" },
+        "key": { "$ref": "#/$defs/key" },
+        "name": { "$ref": "#/$defs/label" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "primaryFieldId": { "$ref": "#/$defs/fieldId", "description": "Feld, das einen Datensatz in Listen und Verweisen bezeichnet." },
+        "archived": { "type": "boolean", "default": false },
+        "fields": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/field" } },
+        "indexes": { "type": "array", "items": { "$ref": "#/$defs/index" }, "default": [] }
+      }
+    },
+
+    "fieldType": {
+      "enum": [
+        "text", "long_text", "integer", "decimal", "currency", "percent",
+        "date", "time", "datetime", "boolean", "single_select", "multi_select",
+        "email", "phone", "url", "address", "geo", "file", "image",
+        "reference", "formula", "rollup", "autonumber",
+        "created_at", "updated_at"
+      ]
+    },
+
+    "field": {
+      "type": "object",
+      "required": ["id", "key", "label", "type"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "$ref": "#/$defs/fieldId" },
+        "key": { "$ref": "#/$defs/key" },
+        "label": { "$ref": "#/$defs/label" },
+        "type": { "$ref": "#/$defs/fieldType" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "required": { "type": "boolean", "default": false },
+        "unique": { "type": "boolean", "default": false },
+        "default": { "description": "Standardwert in kanonischer Darstellung des Feldtyps (z. B. Cent bei currency, Options-ID bei single_select)." },
+        "validation": { "$ref": "#/$defs/validation" },
+        "options": { "type": "object" },
+        "archived": { "type": "boolean", "default": false },
+        "createdInRevision": { "type": "integer", "minimum": 1 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "decimal" } } },
+          "then": {
+            "required": ["options"],
+            "properties": { "options": { "type": "object", "required": ["scale"], "additionalProperties": false,
+              "properties": { "scale": { "$ref": "#/$defs/scale" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "percent" } } },
+          "then": {
+            "required": ["options"],
+            "properties": { "options": { "type": "object", "required": ["scale"], "additionalProperties": false,
+              "properties": { "scale": { "$ref": "#/$defs/scale" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "currency" } } },
+          "then": {
+            "required": ["options"],
+            "properties": { "options": { "type": "object", "required": ["currency"], "additionalProperties": false,
+              "properties": {
+                "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+                "scale": { "$ref": "#/$defs/scale" }
+              } } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["single_select", "multi_select"] } } },
+          "then": {
+            "required": ["options"],
+            "properties": { "options": { "type": "object", "required": ["choices"], "additionalProperties": false,
+              "properties": { "choices": { "type": "array", "items": { "$ref": "#/$defs/choice" } } } } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "reference" } } },
+          "then": {
+            "required": ["options"],
+            "properties": { "options": { "type": "object", "required": ["relationId"], "additionalProperties": false,
+              "properties": { "relationId": { "$ref": "#/$defs/relationId" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "formula" } } },
+          "then": {
+            "required": ["options"],
+            "properties": { "options": { "type": "object", "required": ["expression", "resultType"], "additionalProperties": false,
+              "properties": {
+                "expression": { "$ref": "#/$defs/formulaExpression" },
+                "resultType": { "enum": ["text", "integer", "decimal", "currency", "percent", "date", "datetime", "boolean"] },
+                "scale": { "$ref": "#/$defs/scale" },
+                "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+              } } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["long_text"] } } },
+          "then": {
+            "properties": { "options": { "type": "object", "additionalProperties": false,
+              "properties": { "format": { "enum": ["plain", "markdown"] } } } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "datetime" } } },
+          "then": {
+            "properties": { "options": { "type": "object", "additionalProperties": false,
+              "properties": { "display": { "enum": ["local", "utc"] } } } }
+          }
+        }
+      ]
+    },
+
+    "scale": { "type": "integer", "minimum": 0, "maximum": 12 },
+
+    "choice": {
+      "type": "object",
+      "required": ["id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^opt_[0-9a-z]{10,26}$" },
+        "label": { "$ref": "#/$defs/label" },
+        "color": { "type": "string", "maxLength": 32 },
+        "archived": { "type": "boolean", "default": false }
+      }
+    },
+
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "minLength": { "type": "integer", "minimum": 0 },
+        "maxLength": { "type": "integer", "minimum": 1 },
+        "pattern": { "type": "string", "maxLength": 500, "description": "ECMAScript-Regex ohne Flags; wird mit Zeitlimit geprüft." },
+        "message": { "type": "string", "maxLength": 500 }
+      }
+    },
+
+    "index": {
+      "type": "object",
+      "required": ["id", "fieldIds"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^idx_[0-9a-z]{10,26}$" },
+        "fieldIds": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/fieldId" } },
+        "unique": { "type": "boolean", "default": false }
+      }
+    },
+
+    "relation": {
+      "type": "object",
+      "required": ["id", "kind", "from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/relationId" },
+        "kind": { "enum": ["many_to_one", "one_to_one", "many_to_many"] },
+        "from": {
+          "type": "object", "required": ["tableId", "fieldId"], "additionalProperties": false,
+          "properties": { "tableId": { "$ref": "#/$defs/tableId" }, "fieldId": { "$ref": "#/$defs/fieldId" } }
+        },
+        "to": {
+          "type": "object", "required": ["tableId"], "additionalProperties": false,
+          "properties": {
+            "appId": { "type": "string", "pattern": "^app_[0-9a-z]{10,26}$", "description": "Nur bei Beziehungen in eine andere App desselben Workspace." },
+            "tableId": { "$ref": "#/$defs/tableId" },
+            "inverseFieldId": { "$ref": "#/$defs/fieldId" }
+          }
+        },
+        "onDelete": { "enum": ["restrict", "set_null", "cascade"], "default": "restrict" }
+      }
+    },
+
+    "filter": {
+      "description": "Filter-AST. Wird für Ansichten, bedingte Sichtbarkeit und Automationsbedingungen verwendet.",
+      "oneOf": [
+        {
+          "type": "object", "required": ["op", "args"], "additionalProperties": false,
+          "properties": { "op": { "enum": ["and", "or"] }, "args": { "type": "array", "items": { "$ref": "#/$defs/filter" } } }
+        },
+        {
+          "type": "object", "required": ["op", "arg"], "additionalProperties": false,
+          "properties": { "op": { "const": "not" }, "arg": { "$ref": "#/$defs/filter" } }
+        },
+        {
+          "type": "object", "required": ["op", "field"], "additionalProperties": false,
+          "properties": {
+            "op": { "enum": ["eq", "neq", "lt", "lte", "gt", "gte", "in", "nin", "contains", "starts_with", "is_empty", "is_not_empty", "has_any", "has_all"] },
+            "field": { "$ref": "#/$defs/fieldId" },
+            "value": {}
+          }
+        }
+      ]
+    },
+
+    "formulaExpression": {
+      "type": "object",
+      "required": ["source", "ast"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "maxLength": 10000 },
+        "ast": { "$ref": "#/$defs/formulaNode" },
+        "languageVersion": { "type": "integer", "minimum": 1, "default": 1 }
+      }
+    },
+
+    "formulaNode": {
+      "oneOf": [
+        { "type": "object", "required": ["lit"], "additionalProperties": false,
+          "properties": { "lit": { "type": ["string", "number", "boolean", "null"] }, "kind": { "enum": ["decimal", "date", "datetime"] } } },
+        { "type": "object", "required": ["field"], "additionalProperties": false,
+          "properties": { "field": { "$ref": "#/$defs/fieldId" }, "via": { "$ref": "#/$defs/relationId" } } },
+        { "type": "object", "required": ["fn", "args"], "additionalProperties": false,
+          "properties": { "fn": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,31}$" }, "args": { "type": "array", "items": { "$ref": "#/$defs/formulaNode" } } } },
+        { "type": "object", "required": ["op", "args"], "additionalProperties": false,
+          "properties": { "op": { "enum": ["+", "-", "*", "/", "&", "=", "<>", "<", "<=", ">", ">=", "neg", "not"] }, "args": { "type": "array", "minItems": 1, "maxItems": 2, "items": { "$ref": "#/$defs/formulaNode" } } } }
+      ]
+    },
+
+    "view": {
+      "type": "object",
+      "required": ["id", "tableId", "name", "type"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^viw_[0-9a-z]{10,26}$" },
+        "tableId": { "$ref": "#/$defs/tableId" },
+        "name": { "$ref": "#/$defs/label" },
+        "type": { "enum": ["table", "list", "gallery", "cards", "kanban", "calendar", "timeline", "gantt", "tree", "map", "graph", "detail", "pivot"] },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": { "^x-": true },
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["fieldId"], "additionalProperties": false,
+                "properties": {
+                  "fieldId": { "$ref": "#/$defs/fieldId" },
+                  "width": { "type": "integer", "minimum": 40, "maximum": 2000 },
+                  "hidden": { "type": "boolean" }
+                }
+              }
+            },
+            "filter": { "$ref": "#/$defs/filter" },
+            "sort": {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["fieldId", "dir"], "additionalProperties": false,
+                "properties": { "fieldId": { "$ref": "#/$defs/fieldId" }, "dir": { "enum": ["asc", "desc"] } }
+              }
+            },
+            "groupBy": { "type": "array", "items": { "$ref": "#/$defs/fieldId" }, "maxItems": 3 },
+            "search": { "type": "boolean", "default": true },
+            "groupFieldId": { "$ref": "#/$defs/fieldId", "description": "Kanban: Spaltenfeld (single_select)." },
+            "dateFieldId": { "$ref": "#/$defs/fieldId", "description": "Kalender/Zeitstrahl: Datumsfeld." },
+            "endDateFieldId": { "$ref": "#/$defs/fieldId" },
+            "imageFieldId": { "$ref": "#/$defs/fieldId" }
+          }
+        }
+      }
+    },
+
+    "form": {
+      "type": "object",
+      "required": ["id", "tableId", "name", "layout"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^frm_[0-9a-z]{10,26}$" },
+        "tableId": { "$ref": "#/$defs/tableId" },
+        "name": { "$ref": "#/$defs/label" },
+        "autoGenerated": { "type": "boolean", "default": false },
+        "layout": {
+          "type": "object", "required": ["sections"], "additionalProperties": false,
+          "properties": {
+            "mode": { "enum": ["sections", "tabs"], "default": "sections" },
+            "sections": {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["id", "items"], "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "pattern": "^sec_[0-9a-z]{10,26}$" },
+                  "title": { "type": "string", "maxLength": 200 },
+                  "columns": { "type": "integer", "minimum": 1, "maximum": 4, "default": 1 },
+                  "visibleIf": { "$ref": "#/$defs/filter" },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object", "required": ["fieldId"], "additionalProperties": false,
+                      "properties": {
+                        "fieldId": { "$ref": "#/$defs/fieldId" },
+                        "span": { "type": "integer", "minimum": 1, "maximum": 4, "default": 1 },
+                        "readOnly": { "type": "boolean" },
+                        "visibleIf": { "$ref": "#/$defs/filter" },
+                        "help": { "type": "string", "maxLength": 1000 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "navigation": {
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["id", "label", "target"], "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^nav_[0-9a-z]{10,26}$" },
+              "label": { "$ref": "#/$defs/label" },
+              "icon": { "type": "string", "maxLength": 64 },
+              "target": {
+                "type": "object", "required": ["type", "id"], "additionalProperties": false,
+                "properties": { "type": { "enum": ["view", "form", "dashboard", "page"] }, "id": { "$ref": "#/$defs/id" } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

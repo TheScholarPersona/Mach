@@ -1,0 +1,14 @@
+# Regeln für die Weiterentwicklung (Menschen und LLMs)
+
+Dieses Repository enthält NEXUS/FORGE. Vor jeder Änderung lesen: [`docs/README.md`](docs/README.md) und [`docs/architecture/00-ueberblick.md`](docs/architecture/00-ueberblick.md).
+
+1. **Architekturentscheidungen nur über ADRs** (`docs/adr/`). Bestehende ADRs nicht umschreiben, sondern ersetzen.
+2. **Aussagen kennzeichnen:** [FEST], [EMPFEHLUNG], [ANNAHME], [OFFEN].
+3. **Kern bleibt frei von UI und Browser-APIs.** UI schreibt kein SQL. SQL entsteht nur in `packages/data-engine`.
+4. **Kein `eval`, `new Function`, `innerHTML` mit Daten.** Keine Zugangsdaten oder API-Schlüssel im Repository.
+5. **IDs sind unveränderlich.** Physische Namen nur aus IDs ableiten, nie aus Labels oder Keys.
+6. **Geld und Dezimalzahlen nie als Gleitkomma speichern.**
+7. **Jede Datenänderung** läuft über einen Command in einer Transaktion und schreibt ins Journal.
+8. **Veröffentlichte Migrationen, Upgrader und Test-Fixtures werden nie geändert oder gelöscht.**
+9. Das JSON-Schema unter `schema/` ist normativ. Widersprüche zur Prosa sind Fehler.
+10. Neue Abhängigkeiten brauchen eine Begründung (Lizenz, Größe, Wartung).

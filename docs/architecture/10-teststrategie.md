@@ -1,0 +1,56 @@
+# 10 – Teststrategie
+
+## 1. Leitlinie
+
+Getestet wird nach **Schaden bei Fehlern**, nicht nach Codezeilen. Höchste Priorität haben alle Pfade, die Daten schreiben, umwandeln, migrieren, exportieren oder wiederherstellen.
+
+| Priorität | Bereich | Ziel |
+|---|---|---|
+| P0 | Migrationsplaner und -ausführung, Feldtyp-Codecs, Backup/Restore, Import/Export, Journal | Abdeckung der Zweige ≥ 95 %, Property-Tests, Fixtures aller Versionen |
+| P1 | Validierung der Definitionen, Query-Compiler, Commands, Formel-Engine | ≥ 90 %, Property-Tests für Parser |
+| P2 | UI-Renderer, Studio-Designer | Komponententests für Logik, E2E für Hauptabläufe |
+| P3 | Optik, Animationen | manuelle Prüfung, visuelle Regressionstests optional |
+
+## 2. Testebenen
+
+| Ebene | Werkzeug | Läuft gegen | Beispiele |
+|---|---|---|---|
+| Unit | Vitest | reine Funktionen | Codecs (`parse`/`toSql`/`fromSql` Rundreise), Upgrader, HLC, ID-Format, Kanonisierung |
+| Property-basiert | `fast-check` | reine Funktionen + SQLite | zufällige Definitionen sind entweder ungültig oder erzeugen ein gültiges Schema; Diff(a,b) angewendet auf a ergibt b; Export → Import ist Identität; Formel `print(parse(s))` ist stabil |
+| Integration | Vitest + **echtes SQLite** (WASM in Node bzw. `better-sqlite3`) | `data-engine`, `app-service` | Migration auf echten Daten, Fremdschlüssel, Unique-Indizes, Transaktions-Rollback bei Fehlern mitten in einer Migration |
+| Kompatibilität | Vitest + Fixtures | `tests/fixtures/` | Datenbanken und Definitionen jeder veröffentlichten Version werden geöffnet, migriert, geprüft |
+| E2E | Playwright (Chromium **und WebKit**) | gebaute PWA | App anlegen → Tabelle → Felder → Datensätze → Export → neuer Workspace → Import → identisch |
+| Persistenz | Playwright + manuelle Geräteprüfung | OPFS | Neuladen, Browser-Neustart, Speicher voll, zwei Tabs |
+| Leistung | Vitest-Bench | `data-engine` | 100 000 Datensätze: Abfrage mit Filter + Sortierung < 100 ms auf MacBook; Scrollen ohne Ruckeln (virtuell) |
+| Sicherheit | Vitest + Lint | Parser, Renderer | bösartige Labels (`"; DROP TABLE`, `<script>`), riesige Eingaben, ReDoS-Muster, CSV-Injection |
+| Barrierefreiheit | `axe-core` in Playwright | Hauptseiten | keine Verstöße der Stufe „serious" |
+
+**Hinweis [ANNAHME]:** Playwright-WebKit entspricht nicht exakt Safari auf iOS. Deshalb gibt es zusätzlich eine **manuelle Geräte-Checkliste** (iPhone, iPad, MacBook) pro Release, siehe §4.
+
+## 3. Unveränderliche Fixtures
+
+`tests/fixtures/` enthält für jede veröffentlichte Version:
+
+- `definitions/vN/*.json` – Definitionen im Format N,
+- `databases/<forgeVersion>/*.sqlite` – Workspaces, erzeugt von genau dieser Version,
+- `backups/<forgeVersion>/*.forgebackup` – Backup-Pakete.
+
+Fixtures werden beim Release erzeugt und danach **nie verändert oder gelöscht**. So wird Rückwärtskompatibilität über Jahre prüfbar.
+
+## 4. Manuelle Geräte-Checkliste (pro Release)
+
+1. Installation als Home-Bildschirm-App auf iPhone und iPad.
+2. Daten anlegen, App schließen, Gerät neu starten, Daten vorhanden.
+3. Flugmodus: App starten, Daten lesen und ändern.
+4. Backup über Teilen-Dialog in die Dateien-App, Restore auf einem anderen Gerät.
+5. Status von `navigator.storage.persist()` und Speicherverbrauch prüfen.
+6. Bedienung mit Tastatur (iPad mit Tastatur, MacBook) und VoiceOver-Stichprobe.
+
+## 5. CI-Pipeline
+
+```
+lint (ESLint, Abhängigkeitsregeln, verbotene APIs) → typecheck → unit + property → integration (SQLite)
+  → kompatibilität (fixtures) → build → e2e (chromium, webkit) → audit (Lizenzen, Schwachstellen, Secrets)
+```
+
+Ein Release wird nur aus einem grünen Lauf gebaut. Builds sind reproduzierbar (gepinnte Toolchain über `packageManager` und `.nvmrc`, Lockfile, keine Netzwerkzugriffe zur Laufzeit).

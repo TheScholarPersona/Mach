@@ -1,0 +1,25 @@
+# Architecture Decision Records
+
+Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternativen und Konsequenzen. ADRs werden **nicht nachträglich umgeschrieben**; eine geänderte Entscheidung erhält ein neues ADR, das alte wird auf `Ersetzt durch ADR-xxxx` gesetzt. Vorlage: [0000-vorlage.md](0000-vorlage.md).
+
+| ADR | Entscheidung | Status | Kategorie | Umkehrkosten |
+|---|---|---|---|---|
+| [0001](0001-metadatengetriebene-architektur.md) | Metadatengetriebene Architektur, kein Code in Definitionen | Akzeptiert | [FEST] | sehr hoch |
+| [0002](0002-modularer-monolith-typescript-monorepo.md) | Modularer Monolith, TypeScript-Monorepo, Ports & Adapters | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0003](0003-hybrides-datenmodell.md) | Hybrides Datenmodell (Metadaten + physische STRICT-Tabellen + lesbare Views) | Akzeptiert (vorläufig) | [EMPFEHLUNG] | hoch |
+| [0004](0004-sqlite-als-primaerer-speicher.md) | SQLite als primärer Speicher ab 0.1, JSON als zweites Format | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0005](0005-eine-datenbank-pro-workspace.md) | Eine Datenbank pro Workspace | Akzeptiert | [EMPFEHLUNG] | mittel–hoch |
+| [0006](0006-stabile-ids.md) | Stabile Zufalls-IDs, UUIDv7, getrennt von Key und Label | Akzeptiert | [EMPFEHLUNG] | sehr hoch |
+| [0007](0007-geld-und-dezimalzahlen.md) | Geld/Dezimal als skalierte Ganzzahlen | Akzeptiert | [EMPFEHLUNG] | sehr hoch |
+| [0008](0008-app-definitionen-als-versioniertes-json.md) | Versioniertes JSON + JSON-Schema, unveränderliche Revisionen | Akzeptiert | [EMPFEHLUNG] | hoch |
+| [0009](0009-schemamigrationen-ueber-migrationsplaner.md) | Schemamigration über Diff → Plan → Bestätigung → Transaktion | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0010](0010-aenderungsjournal-und-sync-vorbereitung.md) | Journal, Tombstones, HLC ab 0.1 | Akzeptiert | [EMPFEHLUNG] | hoch |
+| [0011](0011-sqlite-wasm-und-opfs.md) | Offizielles SQLite-WASM, `opfs-sahpool`, Worker | Vorläufig | [ANNAHME] | gering |
+| [0012](0012-pwa-als-primaere-auslieferung.md) | PWA primär, native Hülle bei Bedarf | Vorläufig | [EMPFEHLUNG] | gering |
+| [0013](0013-synchronisationsstrategie.md) | Sync: zuerst lokal/Datei, Zielbild Op-Log; Technologie offen | Vorgeschlagen | [OFFEN] | mittel |
+| [0014](0014-formel-engine.md) | Eigene Formelsprache, AST mit Feld-IDs, kein eval | Akzeptiert | [EMPFEHLUNG] | hoch |
+| [0015](0015-ui-technologie.md) | React + TS für UI, Kern frameworkfrei | Vorläufig | [EMPFEHLUNG] | mittel |
+| [0016](0016-blob-store.md) | Inhaltsadressierter Blob-Store außerhalb SQLite | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0017](0017-backup-format.md) | Backup-Paket mit SQLite + JSON + Prüfsummen | Akzeptiert | [EMPFEHLUNG] | mittel–hoch |
+| [0018](0018-ki-als-optionaler-adapter.md) | KI nur als austauschbarer Adapter für Entwürfe | Akzeptiert | [FEST]/[EMPFEHLUNG] | gering |
+| [0019](0019-query-ast-statt-sql.md) | Abfragen als JSON-AST, SQL nur in der Data Engine | Akzeptiert | [EMPFEHLUNG] | mittel |
