@@ -60,7 +60,14 @@ AppDefinition
 | `formula` | `expression { source, ast }`, `resultType` |
 | `file`, `image` | `maxFiles?`, `accept?` |
 
-### 3.2 Ausdrücke
+### 3.2 Werte in Definitionen [EMPFEHLUNG, umgesetzt in Phase 1]
+
+| Stelle | Darstellung |
+|---|---|
+| `default`, Filterwerte (`value`) | **kanonische JSON-Form** des Feldtyps (wie im Export): Dezimal, Währung und Prozent als Text mit fester Skala (`"1234.50"`, Prozent als Anteil `"0.1550"`), Auswahl als Options-ID, Mehrfachauswahl als Array von IDs, Datum `JJJJ-MM-TT`, Zeitpunkt UTC ISO 8601 |
+| `validation.min` / `max` | **Anzeigeeinheiten**: Währung in Euro (nicht Cent), Prozent in Prozentpunkten (`max: 100`) |
+
+### 3.3 Ausdrücke
 
 Bedingungen (bedingte Sichtbarkeit, Filter, Automationsbedingungen) verwenden dasselbe **Filter-AST** wie Abfragen (siehe [03](03-datenmodell-und-sqlite.md) §6). Formeln speichern **beides**: den Quelltext für die Anzeige und den AST mit Feld-IDs für die Ausführung. Bei Abweichungen gilt der AST; der Quelltext wird aus dem AST neu erzeugt (siehe [ADR-0014](../adr/0014-formel-engine.md)).
 

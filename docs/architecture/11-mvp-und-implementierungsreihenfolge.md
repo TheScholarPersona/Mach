@@ -61,6 +61,8 @@ S1–S3 und S6 sind **Voraussetzung** für Phase 1. Stand und Testanleitung: [Sp
 
 ### Phase 1 – Fundament
 
+**Stand 2026-11-28: Schritte 1.1–1.4 umgesetzt.** `pnpm run verify` führt die gesamte Prüfkette aus (siehe [10](10-teststrategie.md) §5). Ergebnis: 102 Tests (davon 17 Property-Tests), `forge.html` mit 160 KB, E2E in Chromium grün. Ergänzungen gegenüber dem Plan: Paket `@forge/foundation` (statt IDs/HLC in `ports`), vorkompilierter Schema-Validator ([ADR-0022](../adr/0022-vorkompilierter-schema-validator.md)). Nicht in Phase 1 enthalten und für Phase 2 vorgesehen: Diff und ID-Remapping von Definitionen.
+
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|
 | 1.1 | Monorepo, TypeScript strict, Vite **mit Single-File-Build von Anfang an**, Vitest, Playwright, ESLint mit Abhängigkeitsregeln, CI inkl. Single-File-Prüfung | leeres Paketgerüst baut zu `forge.html` und testet grün |

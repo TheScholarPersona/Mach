@@ -1,0 +1,13 @@
+{
+  "name": "@forge/foundation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Grundbausteine ohne Laufzeitumgebung: Result, IDs, UUIDv7, HLC, kanonisches JSON, Hash, Dezimalzahlen.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0"
+  }
+}

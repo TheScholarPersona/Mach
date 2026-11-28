@@ -50,8 +50,8 @@ Fixtures werden beim Release erzeugt und danach **nie verändert oder gelöscht*
 ## 5. CI-Pipeline
 
 ```
-lint (ESLint, Abhängigkeitsregeln, verbotene APIs) → typecheck → unit + property → integration (SQLite)
-  → kompatibilität (fixtures) → build (forge.html) → single-file-prüfung → e2e (chromium, webkit) → audit (Lizenzen, Schwachstellen, Secrets)
+gen:check (Validator aktuell) → lint (ESLint, Paketgrenzen, verbotene APIs) → typecheck → unit + property → integration (SQLite, ab Phase 2)
+  → kompatibilität (fixtures) → build (forge.html) → single-file-prüfung → e2e (chromium; webkit offen) → audit (Schwachstellen; Lizenzen, Secrets offen)
 ```
 
-Ein Release wird nur aus einem grünen Lauf gebaut. Builds sind reproduzierbar (gepinnte Toolchain über `packageManager` und `.nvmrc`, Lockfile, keine Netzwerkzugriffe zur Laufzeit).
+Lokal: `pnpm run verify`. In GitHub Actions: `.github/workflows/ci.yml`. Ein Release wird nur aus einem grünen Lauf gebaut. Builds sind reproduzierbar (gepinnte Toolchain über `packageManager` und `.nvmrc`, Lockfile, keine Netzwerkzugriffe zur Laufzeit).

@@ -2,15 +2,16 @@
 
 ## 1. Repository-Layout [EMPFEHLUNG]
 
-pnpm-Workspaces, TypeScript `strict`, ES-Module, Vite für die Web-App. Jedes Paket hat eine `index.ts` als einzige öffentliche Schnittstelle; tiefe Importe (`@forge/definition/src/…`) sind per Lint verboten.
+pnpm-Workspaces, TypeScript `strict` (inkl. `noUncheckedIndexedAccess`), ES-Module, Vite für die Web-App. Bibliothekspakete werden **nicht separat gebaut**: `exports` zeigt auf `src/index.ts`, Vite und Vitest übersetzen direkt. Jedes Paket hat eine `index.ts` als einzige öffentliche Schnittstelle; tiefe Importe (`@forge/definition/src/…`) sind per Lint verboten.
 
 ```
 forge/
 ├─ apps/
-│  ├─ forge-web/                 Shell: Routing, Bootstrapping, Worker-Start; Single-File-Build → dist/forge.html (+ optional sw.js)
+│  ├─ forge-web/ (@forge/web)                 Shell: Routing, Bootstrapping, Worker-Start; Single-File-Build → dist/forge.html (+ optional sw.js)
 │  └─ forge-cli/                 (ab 0.2) Node-CLI: validate, export, import, backup verify, integrity
 ├─ packages/
-│  ├─ definition/                Typen, JSON-Schema, Validierung (3 Stufen), Upgrader, Diff, ID-Remapping, Kanonisierung
+│  ├─ foundation/                Result, IDs, UUIDv7, HLC, kanonisches JSON + SHA-256, exakte Dezimalzahlen – keine Abhängigkeiten außer @noble/hashes
+│  ├─ definition/                Typen, JSON-Schema (vorkompilierter Validator, ADR-0022), Validierung (3 Stufen), Upgrader, Diff, ID-Remapping, Kanonisierung
 │  ├─ field-types/               Registry der Feldtypen: Codec (UI ↔ kanonisch ↔ SQL), Validierung, Formatierung, Konvertierungsmatrix
 │  ├─ formula/                   (0.5) Lexer, Pratt-Parser, Typprüfung, Interpreter, Funktionsbibliothek, Abhängigkeitsgraph
 │  ├─ data-engine/               Query-AST → SQL, DDL-Generator, Migrationsplaner und -ausführung, Integritätsprüfung, Journal
@@ -26,6 +27,7 @@ forge/
 │  ├─ studio-ui/                 Designer: Tabellen/Felder, Formulare, Ansichten, Publish-Dialog mit Migrationsplan
 │  ├─ ai-generator/              (1.0) Prompt → Definitionsentwurf über AIPort; nur Entwürfe, nie direkt aktiv
 │  └─ node-red-contrib-forge/    (0.7/0.8) Node-RED-Knoten, nutzt nur die öffentliche Integrations-API (ADR-0020)
+├─ tools/                        Build-Plugin Single-File, Prüfskripte (Paketgrenzen, Single-File)
 ├─ schema/                       normative JSON-Schemas + Beispiele
 ├─ docs/                         Architektur, ADRs, Spikes
 └─ tests/
@@ -36,6 +38,8 @@ forge/
 ## 2. Abhängigkeitsmatrix
 
 Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
+
+`@forge/foundation` darf von allen Paketen importiert werden und importiert selbst kein `@forge`-Paket (in der Tabelle nicht aufgeführt). Die Matrix wird von `tools/check-boundaries.mjs` in CI erzwungen.
 
 | von ↓ / nach → | ports | definition | field-types | formula | data-engine | app-service | vault | rpc | ui-kit | adapter-* |
 |---|---|---|---|---|---|---|---|---|---|---|

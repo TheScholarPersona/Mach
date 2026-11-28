@@ -1,0 +1,57 @@
+// Prüft die Paketgrenzen aus docs/architecture/05-module-und-schnittstellen.md §2:
+// 1) Importe von @forge/* nur gemäß Matrix, 2) jeder @forge-Import ist in package.json deklariert,
+// 3) keine tiefen Importe (@forge/x/src/...), 4) keine relativen Importe über Paketgrenzen.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+
+/** Erlaubte @forge-Abhängigkeiten je Paket. Änderungen hier nur zusammen mit Dokument 05. */
+const ALLOWED = {
+  '@forge/foundation': [],
+  '@forge/ports': ['@forge/foundation'],
+  '@forge/field-types': ['@forge/foundation'],
+  '@forge/definition': ['@forge/foundation', '@forge/field-types'],
+  '@forge/web': ['@forge/foundation', '@forge/field-types', '@forge/definition'],
+};
+
+const root = resolve(new URL('..', import.meta.url).pathname);
+const pkgDirs = ['packages', 'apps'].flatMap((d) => readdirSync(join(root, d)).map((x) => join(root, d, x))).filter((d) => statSync(d).isDirectory());
+const errors = [];
+
+const walk = (dir) =>
+  readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    if (f === 'node_modules' || f === 'dist' || f === 'generated') return [];
+    return statSync(p).isDirectory() ? walk(p) : /\.(ts|tsx|mjs|js)$/.test(f) ? [p] : [];
+  });
+
+for (const dir of pkgDirs) {
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const allowed = ALLOWED[pkg.name];
+  if (!allowed) {
+    errors.push(`${pkg.name}: nicht in der Abhängigkeitsmatrix (tools/check-boundaries.mjs)`);
+    continue;
+  }
+  const declared = new Set(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }));
+  for (const file of walk(dir)) {
+    const src = readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      const spec = m[1];
+      const where = relative(root, file);
+      if (spec.startsWith('@forge/')) {
+        const name = spec.split('/').slice(0, 2).join('/');
+        if (spec !== name) errors.push(`${where}: tiefer Import ${spec} – nur über den Paketeinstieg importieren`);
+        if (!allowed.includes(name) && name !== pkg.name) errors.push(`${where}: ${pkg.name} darf ${name} nicht importieren`);
+        if (!declared.has(name)) errors.push(`${where}: ${name} fehlt in package.json von ${pkg.name}`);
+      } else if (spec.startsWith('.')) {
+        const target = resolve(file, '..', spec);
+        if (!target.startsWith(dir + '/') && !target.startsWith(join(root, 'schema') + '/') && !target.startsWith(join(root, 'tools') + '/')) errors.push(`${where}: relativer Import ${spec} verlässt das Paket`);
+      }
+    }
+  }
+}
+
+if (errors.length) {
+  console.error('Paketgrenzen verletzt:\n- ' + errors.join('\n- '));
+  process.exit(1);
+}
+console.log(`Paketgrenzen eingehalten (${pkgDirs.length} Pakete).`);

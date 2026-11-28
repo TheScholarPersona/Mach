@@ -1,0 +1,78 @@
+/**
+ * Ports (docs/architecture/05-module-und-schnittstellen.md §3). Vorläufige Verträge [EMPFEHLUNG].
+ * Adapter implementieren diese Schnittstellen; der Kern kennt nur sie.
+ */
+import type { Clock, RandomSource } from '@forge/foundation';
+
+export type ClockPort = Clock;
+export type RandomPort = RandomSource;
+
+// ---------- Speicher ----------
+export type SqlValue = string | number | bigint | Uint8Array | null;
+
+export interface SqlTx {
+  run(sql: string, params?: readonly SqlValue[]): Promise<{ changes: number }>;
+  all<R = Record<string, SqlValue>>(sql: string, params?: readonly SqlValue[]): Promise<R[]>;
+}
+
+export interface StorageInfo {
+  engine: string;
+  version: string;
+  vfs?: string;
+  persistent: boolean;
+  sizeBytes: number;
+}
+
+export interface StoragePort {
+  open(opts: { workspaceId: string; create?: boolean }): Promise<void>;
+  close(): Promise<void>;
+  /** Führt fn in genau einer Transaktion aus. Wirft fn, wird zurückgerollt. */
+  transaction<T>(fn: (tx: SqlTx) => Promise<T>, mode?: 'read' | 'write'): Promise<T>;
+  /** Konsistenter Schnappschuss der gesamten Datenbank. */
+  snapshot(): Promise<Uint8Array>;
+  /** Ersetzt die Datenbank. Nur über den Restore-Ablauf aufrufen. */
+  restore(bytes: Uint8Array): Promise<void>;
+  info(): Promise<StorageInfo>;
+}
+
+// ---------- Binärdateien (ab 0.2) ----------
+export interface BlobPort {
+  put(bytes: Uint8Array, mime: string): Promise<{ sha256: string; size: number }>;
+  get(sha256: string): Promise<Uint8Array | null>;
+  has(sha256: string): Promise<boolean>;
+  list(): AsyncIterable<{ sha256: string; size: number }>;
+  delete(sha256: string): Promise<void>;
+}
+
+// ---------- Synchronisation (ab 0.7) ----------
+export interface JournalEntry {
+  seq: number;
+  opId: string;
+  hlc: string;
+  deviceId: string;
+  actor: string;
+  txId: string;
+  kind: string;
+  appId: string | null;
+  tableId: string | null;
+  recordId: string | null;
+  payload: unknown;
+}
+
+export interface SyncStatus {
+  state: 'disabled' | 'idle' | 'syncing' | 'offline' | 'error';
+  lastSyncedHlc: string | null;
+  pending: number;
+  message?: string;
+}
+
+export interface SyncPort {
+  status(): Promise<SyncStatus>;
+  push(ops: readonly JournalEntry[]): Promise<{ acceptedUpTo: string }>;
+  pull(since: string): AsyncIterable<JournalEntry>;
+}
+
+// ---------- KI (ab 1.0, ADR-0018) ----------
+export interface AIPort {
+  generateDefinition(req: { prompt: string; base?: unknown; schema: object }): Promise<{ draft: unknown; notes: string }>;
+}

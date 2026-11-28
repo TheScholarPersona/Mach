@@ -13,3 +13,5 @@ Dieses Repository enthält NEXUS/FORGE. Vor jeder Änderung lesen: [`docs/README
 9. Das JSON-Schema unter `schema/` ist normativ. Widersprüche zur Prosa sind Fehler.
 10. **Der Build erzeugt eine einzelne Datei `forge.html`** ohne externe Ressourcen (ADR-0021). Keine Änderung darf das brechen; CI prüft es.
 11. Neue Abhängigkeiten brauchen eine Begründung (Lizenz, Größe, Wartung).
+12. **Vor jedem Commit `pnpm run verify`** (Validator aktuell, Lint, Paketgrenzen, Typen, Tests, Build, Single-File, E2E). Neue Pakete in `tools/check-boundaries.mjs` und Dokument 05 eintragen.
+13. Schemaänderung (`schema/`) → `pnpm gen` ausführen und den generierten Validator mit committen (ADR-0022).

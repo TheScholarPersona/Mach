@@ -120,8 +120,9 @@ Hier ist Wiederverwendung klar sinnvoll. Kriterien: freie Lizenz (MIT, Apache-2.
 | Bedarf | Kandidat | Status |
 |---|---|---|
 | SQLite im Browser | `@sqlite.org/sqlite-wasm` | [EMPFEHLUNG] |
-| Validierung der Definitionen | JSON Schema 2020-12 + `ajv` | [EMPFEHLUNG] |
-| IDs | eigene, ca. 30 Zeilen (UUIDv7, Präfix-IDs über `crypto.getRandomValues`) | [EMPFEHLUNG] |
+| Validierung der Definitionen | JSON Schema 2020-12 + `ajv`, **vorkompiliert** ([ADR-0022](../adr/0022-vorkompilierter-schema-validator.md)) | umgesetzt |
+| IDs | eigene, ca. 30 Zeilen (UUIDv7, Präfix-IDs über `crypto.getRandomValues`) | umgesetzt |
+| SHA-256 (synchron, Kern) | `@noble/hashes` (MIT, auditiert, keine Abhängigkeiten) | umgesetzt |
 | Tabellen-/Grid-Logik | `@tanstack/table`, `@tanstack/virtual` (headless) | [EMPFEHLUNG] |
 | Drag & Drop | `@dnd-kit` oder `@atlaskit/pragmatic-drag-and-drop` | [OFFEN] bis Form Designer |
 | Diagramme (0.6) | Apache ECharts oder uPlot | [OFFEN] |
