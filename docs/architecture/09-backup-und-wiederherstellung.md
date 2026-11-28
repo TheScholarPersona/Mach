@@ -10,7 +10,7 @@
 
 | Art | Inhalt | Zeitpunkt | Speicherort | Ab |
 |---|---|---|---|---|
-| **Automatischer Snapshot** | SQLite-Schnappschuss | vor jeder Plattform- und Schemamigration, vor jedem Restore, vor Import | lokal (OPFS), die letzten *n* (Standard 10) | 0.1 |
+| **Automatischer Snapshot** | SQLite-Schnappschuss (im Worker mit Fortschrittsanzeige; `VACUUM INTO` dauerte im Spike ~2 s bei 16 MB) | vor jeder Plattform- und Schemamigration, vor jedem Restore, vor Import | lokal (OPFS), die letzten *n* (Standard 10) | 0.1 |
 | **Manuelles Backup-Paket** | vollständiges Paket (siehe §3) | auf Knopfdruck, mit Erinnerung | Download, Teilen-Dialog (iOS), Dateien-App, Cloud-Ordner des Anwenders | 0.1 (unverschlüsselt), 0.2 (verschlüsselt) |
 | **JSON-Export** | Definitionen und Daten als offenes Format | auf Knopfdruck | wie oben | 0.1 |
 | **Server-Backup** | Snapshot + Operationslog | periodisch auf dem Sync-Server | Server, plus extern | 0.7 |

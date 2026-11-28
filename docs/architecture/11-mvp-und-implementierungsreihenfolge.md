@@ -57,7 +57,7 @@ Jeder Schritt endet mit einem lauffähigen, getesteten Zustand. Die Reihenfolge 
 | S4 (vor 0.2) Backup-Verschlüsselung | PBKDF2 vs. Argon2id vs. age im Browser | ADR-0017-Ergänzung |
 | S5 (vor 0.7) Sync | siehe [06](06-persistenz-und-synchronisation.md) §4 | ADR-0013 final |
 
-S1–S3 und S6 sind **Voraussetzung** für Phase 1. S1 und S6 werden sinnvollerweise als **eine** Testseite gebaut, die selbst schon als Einzeldatei entsteht. Sie sind klein (je eine einzelne Testseite) und auf echten Geräten durchzuführen.
+S1–S3 und S6 sind **Voraussetzung** für Phase 1. Stand und Testanleitung: [Spike-Bericht S1·S3·S6](../spikes/S1-S3-S6-sqlite-opfs-singlefile.md). S1 und S6 werden sinnvollerweise als **eine** Testseite gebaut, die selbst schon als Einzeldatei entsteht. Sie sind klein (je eine einzelne Testseite) und auf echten Geräten durchzuführen.
 
 ### Phase 1 – Fundament
 

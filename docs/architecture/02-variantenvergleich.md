@@ -65,9 +65,9 @@ Begründung gegen D und E: D gibt das relationale Modell auf (§1), E widerspric
 | Persistenz | OPFS (`opfs`, `opfs-sahpool`) | OPFS- und IndexedDB-VFS | nur im Speicher; Export als Ganzes |
 | Safari ohne COOP/COEP-Header | `opfs-sahpool`: ja **[ANNAHME]** | ja | ja |
 | Mehrere Tabs | `opfs-sahpool`: nein | je nach VFS | – |
-| Lizenz | Public Domain | MIT | MIT |
+| Lizenz | SQLite: gemeinfrei; npm-Paket: Apache-2.0 (Spike S1, B6) | MIT | MIT |
 
-**Empfehlung: offizielles SQLite-WASM mit `opfs-sahpool` im Dedicated Worker** [ANNAHME bis Spike S1] → [ADR-0011](../adr/0011-sqlite-wasm-und-opfs.md). Fallback: `wa-sqlite` mit IndexedDB-VFS. Da der Zugriff hinter dem `StoragePort` liegt, ist ein Wechsel mit geringem Aufwand möglich.
+**Empfehlung: offizielles SQLite-WASM mit `opfs-sahpool` im Dedicated Worker** [ANNAHME bis Spike S1; in Chromium bestätigt, Apple-Geräte offen – siehe [Spike-Bericht](../spikes/S1-S3-S6-sqlite-opfs-singlefile.md)] → [ADR-0011](../adr/0011-sqlite-wasm-und-opfs.md). Fallback: `wa-sqlite` mit IndexedDB-VFS. Da der Zugriff hinter dem `StoragePort` liegt, ist ein Wechsel mit geringem Aufwand möglich.
 
 ## 5. Auslieferung (Frage 7)
 
