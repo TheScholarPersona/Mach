@@ -9,11 +9,16 @@
     "dev": "vite"
   },
   "dependencies": {
+    "@forge/adapter-sqlite-wasm": "workspace:*",
+    "@forge/data-engine": "workspace:*",
     "@forge/definition": "workspace:*",
     "@forge/field-types": "workspace:*",
-    "@forge/foundation": "workspace:*"
+    "@forge/foundation": "workspace:*",
+    "@forge/ports": "workspace:*",
+    "fflate": "0.8.3"
   },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "vite": "7.3.8",
     "vite-plugin-singlefile": "2.3.4"
   }

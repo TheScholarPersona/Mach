@@ -12,7 +12,8 @@ const ALLOWED = {
   '@forge/definition': ['@forge/foundation', '@forge/field-types'],
   '@forge/adapter-sqlite-wasm': ['@forge/foundation', '@forge/ports'],
   '@forge/data-engine': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition'],
-  '@forge/web': ['@forge/foundation', '@forge/field-types', '@forge/definition'],
+  // Die Hülle setzt alles zusammen (docs/architecture/05 §2: forge-web → alle). Die UI-Dateien selbst schreiben kein SQL.
+  '@forge/web': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/data-engine', '@forge/adapter-sqlite-wasm'],
 };
 
 /** Zusätzlich erlaubt, aber NUR in Testdateien (test/): konkrete Adapter für Integrationstests. */

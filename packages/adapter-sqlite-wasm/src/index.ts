@@ -55,7 +55,7 @@ export class SqliteWasmStorage implements StoragePort {
     this.db = this.openDb(this.sqlite3, opts.workspaceId);
     // Nur außerhalb von Transaktionen wirksam – daher beim Öffnen.
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY;');
-    this.vfs = String(this.db.selectValue("SELECT name FROM pragma_database_list WHERE name = 'main'") ?? 'memory');
+    this.vfs = this.persistent ? 'opfs-sahpool' : 'memory';
   }
 
   async close(): Promise<void> {
@@ -141,6 +141,31 @@ export class SqliteWasmStorage implements StoragePort {
 
 function bindable(params?: readonly SqlValue[]): SqlValue[] | undefined {
   return params && params.length ? [...params] : undefined;
+}
+
+export interface OpenedStorage {
+  storage: SqliteWasmStorage;
+  persistent: boolean;
+  /** Grund, falls auf den Arbeitsspeicher ausgewichen werden musste. */
+  fallbackReason?: string;
+}
+
+/**
+ * Browser (nur im Worker): Datenbank dauerhaft im OPFS über das VFS `opfs-sahpool` (ADR-0011, Spike S1).
+ * Ist OPFS nicht verfügbar (z. B. file://), wird auf den Arbeitsspeicher ausgewichen – mit Begründung.
+ */
+export async function openOpfsStorage(workspaceId: string, opts: { wasmBinary?: Uint8Array; poolName?: string } = {}): Promise<OpenedStorage> {
+  const sqlite3 = await loadSqlite(opts.wasmBinary ? { wasmBinary: opts.wasmBinary } : {});
+  try {
+    const pool = await sqlite3.installOpfsSAHPoolVfs({ name: opts.poolName ?? 'forge-sahpool', initialCapacity: 12 });
+    const storage = new SqliteWasmStorage(sqlite3, (_s, id) => new pool.OpfsSAHPoolDb(`/${id}.sqlite3`) as unknown as DB, true);
+    await storage.open({ workspaceId, create: true });
+    return { storage, persistent: true };
+  } catch (e) {
+    const storage = new SqliteWasmStorage(sqlite3);
+    await storage.open({ workspaceId, create: true });
+    return { storage, persistent: false, fallbackReason: String((e as Error)?.message ?? e) };
+  }
 }
 
 /** Bequemer Einstieg für Tests: Speicher-Datenbank, bereits geöffnet. */

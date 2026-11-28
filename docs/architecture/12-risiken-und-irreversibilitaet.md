@@ -59,6 +59,8 @@ Diese Vereinfachungen sind gewollt. Sie werden hier festgehalten, damit sie spä
 | D6 | Formeln werden bei jeder Abfrage berechnet (kein Cache) | 0.5 | bei Leistungsbedarf (Cache-Spalten) |
 | D7 | Mehrwährung nicht unterstützt | 0.1 | bei Bedarf (Zusatzspalte Währung) |
 | D8 | Undo nur innerhalb der Sitzung | 0.1 | 0.4 (persistentes Undo über Journal) |
+| D9 | Vorläufige Anwendungsschicht im Worker von `apps/forge-web` (Pflichtfelder, Regeln, RPC) statt `@forge/app-service` | Vorschau Phase 3 | Schritt 2.6 |
+| D10 | Vorschau ohne Backup/Export: Daten nur im Browserspeicher dieser Adresse | Vorschau Phase 3 | Schritt 3.3 (vor Nutzung mit echten Daten) |
 
 ## 4. Was diese Architektur nicht verhindert
 

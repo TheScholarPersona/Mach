@@ -1,0 +1,252 @@
+/**
+ * Runtime-Oberfläche (Vorschau, Stand Phase 2): Tabellenansicht mit Suche, Sortierung, Papierkorb und
+ * automatisch erzeugtem Formular. Schreibt nie SQL – alles über die ForgeApi (RPC zum Worker).
+ */
+import { fieldType, type CanonicalValue } from '@forge/field-types';
+import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';
+import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
+import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
+import { button, el, toast } from './dom.ts';
+import { LOCALE, createEditor, isEditable, specOf, type Editor } from './editors.ts';
+
+interface State {
+  appId: string;
+  def: AppDefinition;
+  tableId: string;
+  search: string;
+  sort: { fieldId: string; dir: 'asc' | 'desc' } | null;
+  scope: 'alive' | 'trash';
+  records: RecordData[];
+  total: number;
+}
+
+const PAGE = 500;
+
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, diagnostics: HTMLElement): Promise<void> {
+  const def = await api.getDefinition(appId);
+  const firstTable = def.tables.find((t) => !t.archived)!;
+  const state: State = { appId, def, tableId: firstTable.id, search: '', sort: null, scope: 'alive', records: [], total: 0 };
+
+  const header = el('header', 'topbar');
+  const title = el('div', 'title');
+  title.append(el('span', 'brand', 'FORGE'), el('span', 'app-name', def.app.name));
+  const status = el('span', `status ${info.persistent ? 'ok' : 'warn'}`, info.persistent ? 'Dauerhaft gespeichert' : 'Nur Arbeitsspeicher');
+  status.title = info.persistent ? 'Daten liegen im Browserspeicher (OPFS) dieser Adresse.' : `Keine dauerhafte Speicherung: ${info.fallbackReason ?? 'unbekannt'}`;
+  header.append(title, status);
+
+  const tabs = el('nav', 'tabs');
+  tabs.setAttribute('aria-label', 'Tabellen');
+  const toolbar = el('div', 'toolbar');
+  const search = el('input', 'search');
+  search.type = 'search';
+  search.placeholder = 'Suchen …';
+  search.setAttribute('aria-label', 'Suchen');
+  const count = el('span', 'count');
+  const trashBtn = button('Papierkorb', 'ghost', async () => {
+    state.scope = state.scope === 'alive' ? 'trash' : 'alive';
+    trashBtn.classList.toggle('active', state.scope === 'trash');
+    trashBtn.setAttribute('aria-pressed', String(state.scope === 'trash'));
+    await refresh();
+  });
+  trashBtn.setAttribute('aria-pressed', 'false');
+  const newBtn = button('+ Neu', 'primary', () => openForm(null));
+  toolbar.append(search, count, trashBtn, newBtn);
+
+  const listWrap = el('div', 'list-wrap');
+  const dialog = el('dialog', 'sheet');
+  root.replaceChildren(header, tabs, toolbar, listWrap, dialog, diagnostics);
+
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.search = search.value;
+      void refresh();
+    }, 150);
+  });
+
+  const table = (): TableDef => def.tables.find((t) => t.id === state.tableId)!;
+
+  function columns(t: TableDef): FieldDef[] {
+    const view = def.views?.find((v) => v.tableId === t.id && v.type === 'table');
+    const byId = new Map(t.fields.map((f) => [f.id, f] as const));
+    const fromView = view?.config?.columns?.filter((c) => !c.hidden).map((c) => byId.get(c.fieldId)).filter((f): f is FieldDef => !!f) ?? [];
+    const base = fromView.length ? fromView : t.fields.filter(isEditable).slice(0, 6);
+    return base.filter((f) => fieldType(f.type).supported && !f.archived);
+  }
+
+  function renderTabs(): void {
+    tabs.replaceChildren(
+      ...def.tables
+        .filter((t) => !t.archived)
+        .map((t) => {
+          const b = button(t.name, `tab${t.id === state.tableId ? ' active' : ''}`, async () => {
+            state.tableId = t.id;
+            state.sort = null;
+            state.scope = 'alive';
+            trashBtn.classList.remove('active');
+            renderTabs();
+            await refresh();
+          });
+          b.setAttribute('aria-current', String(t.id === state.tableId));
+          return b;
+        }),
+    );
+  }
+
+  async function refresh(): Promise<void> {
+    const spec: QuerySpec = {
+      tableId: state.tableId,
+      scope: state.scope,
+      limit: PAGE,
+      ...(state.search ? { search: state.search } : {}),
+      orderBy: state.sort ? [state.sort] : [{ fieldId: table().primaryFieldId, dir: 'asc' }],
+    };
+    const res = await api.query(state.appId, spec);
+    state.records = res.records;
+    state.total = res.total;
+    renderList();
+  }
+
+  function renderList(): void {
+    const t = table();
+    const cols = columns(t);
+    count.textContent = `${state.total} ${state.scope === 'trash' ? 'im Papierkorb' : 'Einträge'}${state.total > PAGE ? ` (erste ${PAGE})` : ''}`;
+    newBtn.disabled = state.scope === 'trash';
+    if (!state.records.length) {
+      const empty = el('div', 'empty');
+      empty.append(el('p', undefined, state.scope === 'trash' ? 'Der Papierkorb ist leer.' : state.search ? 'Keine Treffer.' : `Noch keine ${t.name}.`));
+      if (state.scope === 'alive' && !state.search) empty.append(button(`Ersten Eintrag anlegen`, 'primary', () => openForm(null)));
+      listWrap.replaceChildren(empty);
+      return;
+    }
+    const tbl = el('table', 'grid');
+    const thead = el('thead');
+    const hr = el('tr');
+    for (const f of cols) {
+      const th = el('th');
+      const sorted = state.sort?.fieldId === f.id ? state.sort.dir : null;
+      th.setAttribute('aria-sort', sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none');
+      const b = button(`${f.label}${sorted === 'asc' ? ' ▲' : sorted === 'desc' ? ' ▼' : ''}`, 'th-btn', async () => {
+        state.sort = !sorted ? { fieldId: f.id, dir: 'asc' } : sorted === 'asc' ? { fieldId: f.id, dir: 'desc' } : null;
+        await refresh();
+      });
+      if (['integer', 'decimal', 'currency', 'percent'].includes(f.type)) th.classList.add('num');
+      th.append(b);
+      hr.append(th);
+    }
+    if (state.scope === 'trash') hr.append(el('th'));
+    thead.append(hr);
+    const tbody = el('tbody');
+    for (const r of state.records) {
+      const tr = el('tr');
+      tr.tabIndex = 0;
+      for (const f of cols) {
+        const v = r.values[f.id] ?? null;
+        const td = el('td', undefined, fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        if (['integer', 'decimal', 'currency', 'percent'].includes(f.type)) td.classList.add('num');
+        if (f.type === 'boolean') td.textContent = v === null ? '' : v ? '✓' : '—';
+        tr.append(td);
+      }
+      if (state.scope === 'trash') {
+        const td = el('td', 'actions');
+        td.append(
+          button('Wiederherstellen', 'ghost small', async () => {
+            const res = await api.restore(state.appId, state.tableId, r.id);
+            toast(res.ok ? 'Wiederhergestellt' : res.error.message, res.ok ? 'ok' : 'bad');
+            await refresh();
+          }),
+        );
+        tr.append(td);
+      } else {
+        const open = () => openForm(r);
+        tr.addEventListener('click', open);
+        tr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            open();
+          }
+        });
+      }
+      tbody.append(tr);
+    }
+    tbl.append(thead, tbody);
+    listWrap.replaceChildren(tbl);
+  }
+
+  function formFields(t: TableDef): FieldDef[] {
+    const form = def.forms?.find((f) => f.tableId === t.id);
+    const byId = new Map(t.fields.map((f) => [f.id, f] as const));
+    const ordered = form ? form.layout.sections.flatMap((s) => s.items.map((i) => byId.get(i.fieldId))).filter((f): f is FieldDef => !!f) : [];
+    const rest = t.fields.filter((f) => !ordered.includes(f));
+    return [...ordered, ...rest].filter(isEditable);
+  }
+
+  function openForm(record: RecordData | null): void {
+    const t = table();
+    const editors = new Map<string, Editor>();
+    const form = el('form', 'form');
+    form.noValidate = true;
+    const h = el("h2", undefined, `${t.name} · ${record ? "Eintrag bearbeiten" : "Neuer Eintrag"}`);
+    const grid = el('div', 'form-grid');
+    for (const f of formFields(t)) {
+      const ed = createEditor(f, record ? (record.values[f.id] ?? null) : null);
+      editors.set(f.id, ed);
+      grid.append(ed.root);
+    }
+    const meta = el('p', 'meta');
+    if (record) meta.textContent = `Angelegt ${new Date(record.createdAt).toLocaleString(LOCALE)} · geändert ${new Date(record.updatedAt).toLocaleString(LOCALE)} · Version ${record.version}`;
+    const formError = el('div', 'form-error');
+    formError.setAttribute('role', 'alert');
+    const actions = el('div', 'form-actions');
+    const save = el('button', 'primary', 'Speichern');
+    save.type = 'submit';
+    const cancel = button('Abbrechen', 'ghost', () => dialog.close());
+    if (record) {
+      actions.append(
+        button('In den Papierkorb', 'danger', async () => {
+          const res = await api.remove(state.appId, state.tableId, record.id);
+          if (!res.ok) return void (formError.textContent = res.error.message);
+          dialog.close();
+          toast('In den Papierkorb verschoben');
+          await refresh();
+        }),
+      );
+    }
+    actions.append(el('span', 'spacer'), cancel, save);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      formError.textContent = '';
+      const values: Record<string, CanonicalValue | null> = {};
+      let bad = false;
+      for (const [id, ed] of editors) {
+        const r = ed.read();
+        ed.setError(r.ok ? null : r.error.message);
+        if (!r.ok) bad = true;
+        else if (!record || r.value !== null || record.values[id] !== null) values[id] = r.value;
+      }
+      if (bad) return void (formError.textContent = 'Bitte markierte Felder prüfen.');
+      save.disabled = true;
+      const res = record ? await api.update(state.appId, state.tableId, record.id, values as FieldValues, record.version) : await api.create(state.appId, state.tableId, values as FieldValues);
+      save.disabled = false;
+      if (!res.ok) {
+        for (const i of res.fieldIssues ?? []) editors.get(i.fieldId)?.setError(i.message);
+        const fid = (res.error.details as { fieldId?: string } | undefined)?.fieldId;
+        if (fid) editors.get(fid)?.setError(res.error.message);
+        formError.textContent = res.error.code === 'record.version_conflict' ? 'Der Eintrag wurde inzwischen geändert. Bitte schließen und neu öffnen.' : res.error.message;
+        return;
+      }
+      dialog.close();
+      toast(record ? 'Gespeichert' : 'Angelegt');
+      await refresh();
+    });
+    form.append(h, grid, meta, formError, actions);
+    dialog.replaceChildren(form);
+    dialog.showModal();
+    (grid.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
+  }
+
+  renderTabs();
+  await refresh();
+}

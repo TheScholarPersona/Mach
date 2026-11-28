@@ -1,133 +1,131 @@
 /**
- * FORGE-Hülle, Stand Phase 1 (Fundament): lädt die Beispieldefinition und prüft den Kern im Browser,
- * unter derselben strikten CSP wie das spätere Produkt. Rendert ausschließlich über textContent.
+ * FORGE-Hülle (Vorschau): eine HTML-Datei mit SQLite-WASM (OPFS) im Worker, Data Engine und Runtime-Oberfläche.
+ * Beim ersten Start wird die Beispiel-App „Fahrzeugverwaltung“ installiert.
  */
 import './style.css';
-import { HybridLogicalClock, UuidV7Generator, compareHlc, formatDecimal, isUuidV7, newId, parseDecimal, isId } from '@forge/foundation';
-import { fieldType, type FieldSpec } from '@forge/field-types';
-import { loadDefinition, validateDefinition, type AppDefinition } from '@forge/definition';
+import { wasmGzBase64 } from 'virtual:forge-sqlite-wasm';
 import exampleDefinition from '../../../schema/examples/fahrzeugverwaltung.forge.json';
+import { connect } from './rpc.ts';
+import { runSelfTest, type Check } from './selftest.ts';
+import { startApp } from './ui/app.ts';
+import { button, el, toast } from './ui/dom.ts';
+import ForgeWorker from './worker/forge.worker.ts?worker&inline';
+import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
-type Status = 'ok' | 'bad' | 'warn';
-interface Check {
-  name: string;
-  status: Status;
-  detail: string;
+const root = document.getElementById('app')!;
+const checks: Check[] = runSelfTest();
+const g = globalThis as unknown as { __forgeSelfTest: Check[]; __forgeInfo?: InitInfo };
+g.__forgeSelfTest = checks;
+
+function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
+function message(title: string, text: string, kind: 'warn' | 'bad' = 'warn'): HTMLElement {
+  const s = el('section', `notice ${kind}`);
+  s.append(el('h2', undefined, title), el('p', undefined, text));
+  return s;
 }
 
-function run(name: string, fn: () => [Status, string]): Check {
-  try {
-    const [status, detail] = fn();
-    return { name, status, detail };
-  } catch (e) {
-    return { name, status: 'bad', detail: String((e as Error)?.message ?? e) };
-  }
+/** Beispieldaten für die Fahrzeugverwaltung (nur auf Wunsch). */
+async function insertSamples(api: ForgeApi, appId: string): Promise<number> {
+  const V = 'tbl_8k2m4q7x1p';
+  const H = 'tbl_1z3x5c7v9b';
+  const rows: [string, Record<string, unknown>][] = [
+    [V, { fld_9b1n3m5k7j: 'M-AB 1234', fld_3n9v0r2k1a: 'Volkswagen', fld_6h8j0k2l4z: 'Golf', fld_7p1x5m8q2c: 2_499_900n, fld_1w3e5r7t9y: '2021-04-15', fld_0q4w6e8r1t: 48_200, fld_5t7y9u1i3o: 'opt_benzin0001', fld_8u0i2o4p6a: true }],
+    [V, { fld_9b1n3m5k7j: 'M-EL 42E', fld_3n9v0r2k1a: 'Tesla', fld_6h8j0k2l4z: 'Model 3', fld_7p1x5m8q2c: 4_190_000n, fld_1w3e5r7t9y: '2023-09-01', fld_0q4w6e8r1t: 21_050, fld_5t7y9u1i3o: 'opt_elektro001', fld_8u0i2o4p6a: true }],
+    [V, { fld_9b1n3m5k7j: 'FS-XY 77', fld_3n9v0r2k1a: 'BMW', fld_6h8j0k2l4z: '320d Touring', fld_7p1x5m8q2c: 3_150_050n, fld_1w3e5r7t9y: '2018-02-20', fld_0q4w6e8r1t: 163_400, fld_5t7y9u1i3o: 'opt_diesel0001', fld_8u0i2o4p6a: false }],
+    [H, { fld_7c9v1b3n5m: 'Erika Mustermann', fld_0x2c4v6b8n: 'erika@example.org', fld_3v5b7n9m1q: '+49891234567' }],
+  ];
+  let n = 0;
+  for (const [t, v] of rows) if ((await api.create(appId, t, v as never)).ok) n++;
+  return n;
 }
 
-const loaded = loadDefinition(exampleDefinition);
-const checks: Check[] = [
-  run('Beispieldefinition laden und validieren', () => {
-    const errors = loaded.issues.filter((i) => i.severity === 'error');
-    const warnings = loaded.issues.length - errors.length;
-    return loaded.valid ? ['ok', `gültig, ${warnings} Hinweis(e), Hash ${loaded.hash!.slice(0, 12)}…`] : ['bad', errors.map((e) => `${e.path}: ${e.message}`).join('; ')];
-  }),
-  run('Strukturprüfung ohne eval (vorkompilierter Validator)', () => {
-    const broken = { ...structuredClone(exampleDefinition), app: { ...exampleDefinition.app, id: 'kaputt' } };
-    const r = validateDefinition(broken);
-    return !r.valid && r.issues.some((i) => i.code === 'schema.pattern') ? ['ok', 'Fehler korrekt erkannt'] : ['bad', 'Fehler nicht erkannt'];
-  }),
-  run('Exakte Dezimalrechnung (0,1 + 0,2)', () => {
-    const a = parseDecimal('0.1', 2);
-    const b = parseDecimal('0.2', 2);
-    const sum = a.ok && b.ok ? formatDecimal(a.value + b.value, 2) : '?';
-    return sum === '0.30' ? ['ok', '0,30'] : ['bad', sum];
-  }),
-  run('IDs und UUIDv7', () => {
-    const id = newId('fld');
-    const g = new UuidV7Generator();
-    const u1 = g.next();
-    const u2 = g.next();
-    return isId(id, 'fld') && isUuidV7(u1) && u2 > u1 ? ['ok', `${id} · ${u1}`] : ['bad', 'ungültig'];
-  }),
-  run('Hybride logische Uhr', () => {
-    const hlc = new HybridLogicalClock(newId('dev'));
-    const a = hlc.now();
-    const b = hlc.now();
-    return compareHlc(a, b) < 0 ? ['ok', b] : ['bad', `${a} ≥ ${b}`];
-  }),
-  run('Lokalisierte Ein- und Ausgabe', () => {
-    const spec: FieldSpec = { type: 'currency', options: { currency: 'EUR', scale: 2 } };
-    const v = fieldType('currency').parse('1.234,56 €', spec, { locale: 'de-DE' });
-    const out = v.ok && v.value !== null ? fieldType('currency').format(v.value, spec, { locale: 'de-DE' }) : '?';
-    return out === '1.234,56\u00a0€' ? ['ok', out] : ['bad', out];
-  }),
-  run('Strikte CSP aktiv', () =>
-    document.querySelector('meta[http-equiv="Content-Security-Policy"]') ? ['ok', 'Content-Security-Policy gesetzt'] : ['warn', 'keine CSP (Entwicklungsmodus)'],
-  ),
-];
-
-function renderChecks(): HTMLElement {
-  const s = el('section');
-  s.append(el('h2', undefined, 'Selbsttest des Kerns'));
-  const t = el('table');
-  for (const c of checks) {
+function diagnostics(api: ForgeApi | null, info: InitInfo | null, appId: string | null, onChange: () => Promise<void>): HTMLElement {
+  const d = el('details', 'diagnostics');
+  d.append(el('summary', undefined, `Diagnose · FORGE ${__FORGE_VERSION__}`));
+  const t = el('table', 'kv');
+  const row = (k: string, v: string, status?: Check['status']) => {
     const tr = el('tr');
-    const td1 = el('td', undefined, c.name);
-    const td2 = el('td');
-    td2.append(el('span', `badge ${c.status}`, c.status === 'ok' ? '✓' : c.status === 'bad' ? '✗' : '!'), document.createTextNode(c.detail));
-    tr.append(td1, td2);
+    const td = el('td');
+    if (status) td.append(el('span', `badge ${status}`, status === 'ok' ? '✓' : status === 'bad' ? '✗' : '!'));
+    td.append(document.createTextNode(v));
+    tr.append(el('td', undefined, k), td);
     t.append(tr);
+  };
+  for (const c of checks) row(c.name, c.detail, c.status);
+  if (info) {
+    row('SQLite', info.sqliteVersion, 'ok');
+    row('Speicher', info.persistent ? 'OPFS (opfs-sahpool), dauerhaft' : `Arbeitsspeicher – ${info.fallbackReason ?? ''}`, info.persistent ? 'ok' : 'warn');
+    row('Adresse der Daten', location.origin);
+    row('Workspace · Gerät', `${info.workspaceId} · ${info.deviceId}`);
   }
-  s.append(t);
-  return s;
+  const persistRow = el('div', 'diag-actions');
+  if (api && appId) {
+    persistRow.append(
+      button('Speicher dauerhaft anfordern', 'ghost', async () => {
+        const ok = await navigator.storage?.persist?.();
+        toast(ok ? 'Dauerhafter Speicher gewährt' : 'Nicht gewährt (Safari gewährt das meist nur für Home-Bildschirm-Apps)', ok ? 'ok' : 'bad');
+      }),
+      button('Beispieldaten einfügen', 'ghost', async () => {
+        const n = await insertSamples(api, appId);
+        toast(n ? `${n} Beispieleinträge angelegt` : 'Beispieldaten sind bereits vorhanden', n ? 'ok' : 'bad');
+        await onChange();
+      }),
+      button('Speicherbelegung', 'ghost', async () => {
+        const s = await api.storageInfo();
+        toast(`${(s.sizeBytes / 1024).toFixed(0)} KB, ${s.journalEntries} Journal-Einträge`);
+      }),
+    );
+  }
+  d.append(t, persistRow);
+  return d;
 }
 
-function renderDefinition(def: AppDefinition): HTMLElement {
-  const s = el('section');
-  s.append(el('h2', undefined, `App: ${def.app.name}`), el('p', 'muted', `Revision ${def.app.revision} · ${def.tables.length} Tabellen · ${def.views?.length ?? 0} Ansichten · ${def.forms?.length ?? 0} Formulare`));
-  for (const t of def.tables) {
-    s.append(el('h3', undefined, t.name));
-    const wrap = el('div', 'table-wrap');
-    const table = el('table');
-    const head = el('tr');
-    for (const h of ['Feld', 'Typ', 'Eigenschaften']) head.append(el('th', undefined, h));
-    table.append(head);
-    for (const f of t.fields) {
-      const tr = el('tr');
-      const type = el('td');
-      type.append(el('code', undefined, f.type));
-      if (!fieldType(f.type).supported) type.append(document.createTextNode(' '), el('span', 'pill', 'ab später'));
-      const props = el('td');
-      const flags = [f.id === t.primaryFieldId && 'Primärfeld', f.required && 'Pflicht', f.unique && 'eindeutig', f.default !== undefined && `Standard: ${JSON.stringify(f.default)}`];
-      for (const p of flags) if (p) props.append(el('span', 'pill', p));
-      tr.append(el('td', undefined, f.label), type, props);
-      table.append(tr);
+async function boot(): Promise<void> {
+  const worker = new ForgeWorker({ name: 'forge-db' });
+  const api = connect(worker);
+  const info = await api.init(b64ToBytes(wasmGzBase64));
+  g.__forgeInfo = info;
+  let apps = await api.listApps();
+  if (!apps.length) {
+    const r = await api.installApp(exampleDefinition);
+    if (!r.ok) throw new Error(r.error.message);
+    apps = await api.listApps();
+  }
+  const appId = apps[0]!.id;
+  const restart = async () => {
+    await startApp(root, api, appId, info, diagnostics(api, info, appId, restart));
+  };
+  await restart();
+  if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Diagnose', 'bad');
+}
+
+async function main(): Promise<void> {
+  root.replaceChildren(el('p', 'loading', 'FORGE wird gestartet …'));
+  const run = async () => {
+    try {
+      await boot();
+    } catch (e) {
+      root.replaceChildren(message('Start fehlgeschlagen', String((e as Error)?.message ?? e), 'bad'), diagnostics(null, null, null, async () => {}));
     }
-    wrap.append(table);
-    s.append(wrap);
-  }
-  const notes = loaded.issues.filter((i) => i.severity === 'warning');
-  if (notes.length) {
-    s.append(el('h3', undefined, 'Hinweise der Validierung'));
-    const ul = el('ul');
-    for (const n of notes) ul.append(el('li', 'muted', `${n.message} (${n.path})`));
-    s.append(ul);
-  }
-  return s;
+    document.body.dataset.ready = 'true';
+  };
+  // Nur ein Tab darf die Datenbank öffnen (opfs-sahpool, Spike S3).
+  if (!('locks' in navigator)) return run();
+  await navigator.locks.request('forge-db', { ifAvailable: true }, async (lock) => {
+    if (!lock) {
+      root.replaceChildren(message('FORGE ist bereits geöffnet', 'FORGE läuft schon in einem anderen Tab oder Fenster dieser Adresse. Bitte dort weiterarbeiten oder den anderen Tab schließen und diese Seite neu laden.'));
+      document.body.dataset.ready = 'true';
+      return;
+    }
+    await run();
+    await new Promise<never>(() => {}); // Sperre halten, solange der Tab offen ist
+  });
 }
 
-const app = document.getElementById('app')!;
-const header = el('header');
-header.append(el('h1', undefined, 'FORGE'), el('span', 'muted', `${__FORGE_VERSION__} · Phase 1: Fundament`));
-app.append(header, renderChecks());
-if (loaded.definition) app.append(renderDefinition(loaded.definition));
-
-(globalThis as unknown as { __forgeSelfTest: Check[] }).__forgeSelfTest = checks;
-document.body.dataset.ready = 'true';
+void main();
