@@ -5,13 +5,16 @@
  */
 import { gunzipSync } from 'fflate';
 import { forgeError, unwrap } from '@forge/foundation';
-import { openOpfsStorage } from '@forge/adapter-sqlite-wasm';
+import { SqliteWasmStorage, loadSqlite, openOpfsStorage } from '@forge/adapter-sqlite-wasm';
+import { createBackup, toCsv, verifyBackup } from '@forge/vault';
 import {
   createApp,
   createRecord,
   deleteRecord,
   getRecord,
+  getWorkspaceSettings,
   inWriteTransaction,
+  updateWorkspaceSettings,
   loadActiveApp,
   openWorkspace,
   requireTable,
@@ -23,10 +26,14 @@ import {
   type TableModel,
   type Workspace,
 } from '@forge/data-engine';
+import type { StoragePort } from '@forge/ports';
 import type { FieldIssue, ForgeApi, InitInfo, RpcRequest, RpcResponse, WriteResult } from './protocol.ts';
 
 const ACTOR = 'user:local';
 let ws: Workspace | null = null;
+let storage: StoragePort | null = null;
+const verified = new Map<string, Uint8Array>();
+const MIME_BACKUP = 'application/zip';
 let info: InitInfo | null = null;
 const models = new Map<string, AppModel>();
 
@@ -86,6 +93,7 @@ const api: ForgeApi = {
     if (info) return info;
     const wasm = await gunzip(wasmGz);
     const opened = await openOpfsStorage('forge-workspace', { wasmBinary: wasm });
+    storage = opened.storage;
     ws = unwrap(await openWorkspace(opened.storage));
     const si = await opened.storage.info();
     info = {
@@ -147,6 +155,49 @@ const api: ForgeApi = {
     const [j] = await w.storage.transaction((tx) => tx.all<{ n: number }>('SELECT count(*) AS n FROM _forge_journal'), 'read');
     return { sizeBytes: si.sizeBytes, persistent: si.persistent, vfs: si.vfs, journalEntries: Number(j?.n ?? 0) };
   },
+  async settings() {
+    const s = await getWorkspaceSettings(requireWs());
+    return { lastBackupAt: typeof s.lastBackupAt === 'string' ? s.lastBackupAt : null };
+  },
+  async createBackup() {
+    const w = requireWs();
+    const b = await createBackup(w, { forgeVersion: __FORGE_VERSION__ });
+    await updateWorkspaceSettings(w, { lastBackupAt: b.manifest.createdAt });
+    return { bytes: b.bytes, fileName: b.fileName, mime: MIME_BACKUP };
+  },
+  async verifyBackup(bytes) {
+    const report = await verifyBackup(bytes, {
+      openTempStorage: async () => {
+        const temp = new SqliteWasmStorage(await loadSqlite());
+        await temp.open({ workspaceId: 'verify' });
+        return temp;
+      },
+    });
+    const { sqlite, ...rest } = report;
+    if (!report.ok || !sqlite) return { token: null, report: rest };
+    const token = requireWs().uuid.next();
+    verified.clear();
+    verified.set(token, sqlite);
+    return { token, report: rest };
+  },
+  async restoreBackup(token) {
+    const sqlite = verified.get(token);
+    if (!sqlite || !storage) throw new Error('Backup wurde nicht geprüft oder ist abgelaufen');
+    const w = requireWs();
+    const pre = await createBackup(w, { forgeVersion: __FORGE_VERSION__ });
+    await storage.restore(sqlite);
+    verified.clear();
+    models.clear();
+    ws = unwrap(await openWorkspace(storage, { keepDeviceId: w.deviceId }));
+    info = { ...info!, workspaceId: ws.id, deviceId: ws.deviceId };
+    return { preRestore: { bytes: pre.bytes, fileName: pre.fileName.replace('.forgebackup', '-vor-wiederherstellung.forgebackup'), mime: MIME_BACKUP }, info };
+  },
+  async exportCsv(appId, tableId) {
+    const tm = requireTable(await model(appId), tableId);
+    const { records } = await requireWs().storage.transaction((tx) => runQuery(tx, tm, { tableId, limit: 10_000, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] }), 'read');
+    const text = toCsv(tm, records, { locale: 'de-DE' });
+    return { bytes: new TextEncoder().encode(text), fileName: `${tm.table.key}-${new Date().toISOString().slice(0, 10)}.csv`, mime: 'text/csv' };
+  },
 };
 
 self.onmessage = async (ev: MessageEvent<RpcRequest>) => {
@@ -158,5 +209,8 @@ self.onmessage = async (ev: MessageEvent<RpcRequest>) => {
   } catch (e) {
     res = { id, ok: false, error: String((e as Error)?.message ?? e) };
   }
-  (self as unknown as DedicatedWorkerGlobalScope).postMessage(res);
+  const v = res.ok ? res.value : null;
+  const bytes = v && typeof v === 'object' ? [(v as { bytes?: unknown }).bytes, (v as { preRestore?: { bytes?: unknown } }).preRestore?.bytes] : [];
+  const transfer = bytes.filter((b): b is Uint8Array => b instanceof Uint8Array).map((b) => b.buffer as ArrayBuffer);
+  (self as unknown as DedicatedWorkerGlobalScope).postMessage(res, transfer);
 };

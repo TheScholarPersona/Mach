@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "FORGE-Hülle für den Browser. Build-Ergebnis: dist/forge.html (eine Datei, ADR-0021).",
+  "description": "FORGE-H\u00fclle f\u00fcr den Browser. Build-Ergebnis: dist/forge.html (eine Datei, ADR-0021).",
   "scripts": {
     "build": "vite build",
     "dev": "vite"
@@ -15,7 +15,8 @@
     "@forge/field-types": "workspace:*",
     "@forge/foundation": "workspace:*",
     "@forge/ports": "workspace:*",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "@forge/vault": "workspace:*"
   },
   "devDependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",

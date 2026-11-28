@@ -33,3 +33,18 @@ describe('Workspace und Plattformschema', () => {
     expect(!r.ok && r.error.code).toBe('platform.too_new');
   });
 });
+
+describe('Geräteidentität nach Wiederherstellung', () => {
+  it('behält die eigene Geräte-ID, das Gerät aus dem Backup wird fremd', async () => {
+    const a = unwrap(await openWorkspace(await createMemoryStorage()));
+    const backupOfA = await a.storage.snapshot();
+    const storageB = await createMemoryStorage();
+    const b = unwrap(await openWorkspace(storageB));
+    await storageB.restore(backupOfA);
+    const after = unwrap(await openWorkspace(storageB, { keepDeviceId: b.deviceId }));
+    expect(after.deviceId).toBe(b.deviceId);
+    expect(after.id).toBe(a.id); // Workspace stammt aus dem Backup
+    const devices = await storageB.transaction((tx) => tx.all<{ id: string; is_local: number }>('SELECT id, is_local FROM _forge_device ORDER BY is_local'), 'read');
+    expect(devices).toEqual([{ id: a.deviceId, is_local: 0 }, { id: b.deviceId, is_local: 1 }]);
+  });
+});

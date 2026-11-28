@@ -9,6 +9,7 @@ import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
 import { button, el, toast } from './ui/dom.ts';
+import { deliver, pickFile } from './ui/files.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
@@ -86,20 +87,92 @@ function diagnostics(api: ForgeApi | null, info: InitInfo | null, appId: string 
   return d;
 }
 
+const DAY = 24 * 60 * 60 * 1000;
+const BACKUP_WARN_DAYS = 7;
+
+function backupAge(lastBackupAt: string | null): { text: string; warn: boolean } {
+  if (!lastBackupAt) return { text: 'Noch kein Backup', warn: true };
+  const days = Math.floor((Date.now() - Date.parse(lastBackupAt)) / DAY);
+  const text = days <= 0 ? 'Backup: heute' : days === 1 ? 'Backup: gestern' : `Backup: vor ${days} Tagen`;
+  return { text, warn: days >= BACKUP_WARN_DAYS };
+}
+
+/** Bestätigungsdialog mit Zusammenfassung des geprüften Backups. */
+function confirmRestore(report: Awaited<ReturnType<ForgeApi['verifyBackup']>>['report']): Promise<boolean> {
+  return new Promise((resolve) => {
+    const d = el('dialog', 'sheet');
+    const box = el('div', 'form');
+    box.append(el('h2', undefined, 'Backup wiederherstellen?'));
+    const s = report.summary!;
+    box.append(el('p', undefined, `Backup „${s.workspaceName}“ vom ${new Date(s.createdAt).toLocaleString('de-DE')} – geprüft, Prüfsummen und Datenbank in Ordnung.`));
+    const ul = el('ul');
+    for (const a of s.apps) for (const t of a.tables) ul.append(el('li', undefined, `${a.name} · ${t.name}: ${t.records} Einträge`));
+    box.append(ul);
+    for (const w of report.warnings) box.append(el('p', 'meta', `Hinweis: ${w}`));
+    box.append(el('p', 'notice-text', 'Der aktuelle Stand wird dabei ERSETZT. Vorher wird er automatisch als Backup-Datei gesichert.'));
+    const actions = el('div', 'form-actions');
+    const close = (v: boolean) => {
+      d.close();
+      d.remove();
+      resolve(v);
+    };
+    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(false)), button('Wiederherstellen', 'danger solid', () => close(true)));
+    box.append(actions);
+    d.append(box);
+    d.addEventListener('cancel', () => close(false));
+    document.body.append(d);
+    d.showModal();
+  });
+}
+
+function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitInfo) => Promise<void>, onBackup: () => Promise<void>): HTMLElement {
+  const s = el('section', 'data-panel');
+  s.append(el('h2', undefined, 'Daten & Sicherung'));
+  const age = backupAge(last);
+  s.append(el('p', age.warn ? 'warn-text' : 'muted', last ? `Letztes Backup: ${new Date(last).toLocaleString('de-DE')}` : 'Es wurde noch kein Backup erstellt. Bitte regelmäßig sichern – die Daten liegen nur in diesem Browser.'));
+  const actions = el('div', 'diag-actions');
+  actions.append(
+    button('Backup erstellen', 'primary', async () => {
+      const f = await api.createBackup();
+      const r = await deliver(f);
+      toast(r === 'cancelled' ? 'Backup erstellt, aber nicht gespeichert' : `Backup gesichert: ${f.fileName}`, r === 'cancelled' ? 'bad' : 'ok');
+      await onBackup();
+    }),
+    button('Backup wiederherstellen …', 'ghost', async () => {
+      const file = await pickFile('.forgebackup,.zip,application/zip');
+      if (!file) return;
+      const { token, report } = await api.verifyBackup(new Uint8Array(await file.arrayBuffer()));
+      if (!token) return toast(`Backup abgelehnt: ${report.errors[0] ?? 'unbekannter Fehler'}`, 'bad');
+      if (!(await confirmRestore(report))) return;
+      const res = await api.restoreBackup(token);
+      await deliver(res.preRestore);
+      toast('Backup wiederhergestellt; bisheriger Stand wurde gesichert');
+      await onRestored(res.info);
+    }),
+  );
+  s.append(actions);
+  return s;
+}
+
 async function boot(): Promise<void> {
   const worker = new ForgeWorker({ name: 'forge-db' });
   const api = connect(worker);
   const info = await api.init(b64ToBytes(wasmGzBase64));
   g.__forgeInfo = info;
-  let apps = await api.listApps();
-  if (!apps.length) {
+  if (!(await api.listApps()).length) {
     const r = await api.installApp(exampleDefinition);
     if (!r.ok) throw new Error(r.error.message);
-    apps = await api.listApps();
   }
-  const appId = apps[0]!.id;
+  let current = info;
   const restart = async () => {
-    await startApp(root, api, appId, info, diagnostics(api, info, appId, restart));
+    const list = await api.listApps();
+    if (!list.length) throw new Error('Keine App im Workspace');
+    const appId = list[0]!.id;
+    const { lastBackupAt } = await api.settings();
+    const age = backupAge(lastBackupAt);
+    const pill = el('span', `status ${age.warn ? 'warn' : 'ok'}`, age.text);
+    pill.dataset.role = 'backup-status';
+    await startApp(root, api, appId, current, [dataPanel(api, lastBackupAt, async (i) => ((current = i), restart()), restart), diagnostics(api, current, appId, restart)], [pill]);
   };
   await restart();
   if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Diagnose', 'bad');

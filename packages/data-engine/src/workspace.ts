@@ -34,6 +34,11 @@ export interface OpenWorkspaceOptions {
   deviceName?: string;
   clock?: Clock;
   random?: RandomSource;
+  /**
+   * Geräte-ID, die dieses Gerät behalten soll (nach dem Wiederherstellen eines Backups von einem anderen Gerät).
+   * Verhindert, dass zwei Geräte dieselbe Identität tragen (wichtig für die spätere Synchronisation, ADR-0013).
+   */
+  keepDeviceId?: string;
 }
 
 export async function openWorkspace(storage: StoragePort, opts: OpenWorkspaceOptions = {}): Promise<Result<Workspace>> {
@@ -48,6 +53,10 @@ export async function openWorkspace(storage: StoragePort, opts: OpenWorkspaceOpt
     if (!ws) {
       ws = { id: newId('wsp', random), name: opts.name ?? 'Mein Workspace' };
       await tx.run('INSERT INTO _forge_workspace (id, name, created_at) VALUES (?, ?, ?)', [ws.id, ws.name, nowIso()]);
+    }
+    if (opts.keepDeviceId) {
+      await tx.run('UPDATE _forge_device SET is_local = 0 WHERE id <> ?', [opts.keepDeviceId]);
+      await tx.run('INSERT INTO _forge_device (id, name, created_at, is_local) VALUES (?, ?, ?, 1) ON CONFLICT(id) DO UPDATE SET is_local = 1', [opts.keepDeviceId, opts.deviceName ?? 'Dieses Gerät', nowIso()]);
     }
     let [device] = await tx.all<{ id: string }>('SELECT id FROM _forge_device WHERE is_local = 1 LIMIT 1');
     if (!device) {

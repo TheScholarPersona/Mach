@@ -60,3 +60,49 @@ describe('SqliteWasmStorage', () => {
     expect(fk[0]!.foreign_keys).toBe(1);
   });
 });
+
+describe('Wiederherstellen mit Dateiersatz (wie OPFS)', () => {
+  it('ersetzt die Datei über das Backend statt per deserialize und bleibt beschreibbar', async () => {
+    const { SqliteWasmStorage, loadSqlite } = await import('../src/index.ts');
+    const sqlite3 = await loadSqlite();
+    // Simuliertes dauerhaftes Backend: „Dateien“ als Bytes; open() lädt sie per deserialize in eine frische Verbindung.
+    const files = new Map<string, Uint8Array>();
+    let replaced = 0;
+    const backend = {
+      persistent: true,
+      vfs: 'test-files',
+      open: (s: typeof sqlite3, id: string) => {
+        const db = new s.oo1.DB(':memory:', 'c');
+        const bytes = files.get(id);
+        if (bytes) {
+          const p = s.wasm.allocFromTypedArray(bytes);
+          s.capi.sqlite3_deserialize(db, 'main', p, bytes.byteLength, bytes.byteLength, s.capi.SQLITE_DESERIALIZE_FREEONCLOSE | s.capi.SQLITE_DESERIALIZE_RESIZEABLE);
+        }
+        return db;
+      },
+      replaceFile: async (id: string, bytes: Uint8Array) => {
+        replaced++;
+        files.set(id, bytes);
+      },
+    };
+    const source = await createMemoryStorage();
+    await source.transaction(async (tx) => {
+      await tx.run('CREATE TABLE k (v TEXT) STRICT');
+      await tx.run("INSERT INTO k VALUES ('aus dem Backup')");
+    });
+    const s = new SqliteWasmStorage(sqlite3, backend);
+    await s.open({ workspaceId: 'wsp_x' });
+    await s.restore(await source.snapshot());
+    expect(replaced).toBe(1);
+    await s.transaction((tx) => tx.run("INSERT INTO k VALUES ('danach')"));
+    expect(await s.transaction((tx) => tx.all('SELECT v FROM k ORDER BY rowid'), 'read')).toEqual([{ v: 'aus dem Backup' }, { v: 'danach' }]);
+    expect((await s.info()).persistent).toBe(true);
+  });
+
+  it('lehnt Nicht-SQLite-Dateien ab, ohne die Datenbank anzutasten', async () => {
+    const s = await createMemoryStorage();
+    await s.transaction((tx) => tx.run('CREATE TABLE z (a INTEGER) STRICT'));
+    await expect(s.restore(new TextEncoder().encode('kein sqlite'.repeat(20)))).rejects.toMatchObject({ codeName: 'SQLITE_NOTADB' });
+    expect(await s.transaction((tx) => tx.all("SELECT name FROM sqlite_schema WHERE name = 'z'"), 'read')).toEqual([{ name: 'z' }]);
+  });
+});

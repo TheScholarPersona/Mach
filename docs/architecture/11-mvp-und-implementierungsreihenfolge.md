@@ -85,7 +85,7 @@ S1–S3 und S6 sind **Voraussetzung** für Phase 1. Stand und Testanleitung: [Sp
 
 ### Phase 3 – Browser-Laufzeit
 
-**Stand 2026-11-28: als benutzbare Vorschau vorgezogen** (auf Wunsch des Anwenders, „HTML-Datei erstellen“). `forge.html` (≈ 1,1 MB) enthält SQLite-WASM mit OPFS im Worker, die Data Engine und eine Runtime-Oberfläche (Tabellenansicht, Suche, Sortierung, Papierkorb, automatisches Formular, Pflichtfeld- und Eindeutigkeitsprüfung). Beim ersten Start wird die Beispiel-App „Fahrzeugverwaltung“ installiert. Noch **nicht** enthalten: Studio, Export/Backup (3.3), Service Worker. Die Anwendungslogik im Worker ist vorläufig (Schuld D9) und wird durch `app-service` (2.6) ersetzt. E2E prüft Anlegen, Pflichtfeld, Eindeutigkeit, Neuladen (Persistenz), zweiten Tab und Papierkorb.
+**Stand 2026-11-28: als benutzbare Vorschau vorgezogen** (auf Wunsch des Anwenders, „HTML-Datei erstellen“). `forge.html` (≈ 1,1 MB) enthält SQLite-WASM mit OPFS im Worker, die Data Engine und eine Runtime-Oberfläche (Tabellenansicht, Suche, Sortierung, Papierkorb, automatisches Formular, Pflichtfeld- und Eindeutigkeitsprüfung). Beim ersten Start wird die Beispiel-App „Fahrzeugverwaltung“ installiert. Seit dem Folgeschritt enthalten: **Backup, Prüfung, Wiederherstellung, CSV-Export** (3.3, siehe [09](09-backup-und-wiederherstellung.md) §0). Noch **nicht** enthalten: Studio, Service Worker, Verschlüsselung. Die Anwendungslogik im Worker ist vorläufig (Schuld D9) und wird durch `app-service` (2.6) ersetzt. E2E prüft Anlegen, Pflichtfeld, Eindeutigkeit, Neuladen (Persistenz), zweiten Tab und Papierkorb.
 
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|

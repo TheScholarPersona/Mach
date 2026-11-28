@@ -1,0 +1,22 @@
+{
+  "name": "@forge/vault",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Backup-Paket (forgebackup), Prüfung, Wiederherstellung, offene Exporte (JSON/NDJSON, CSV). Siehe docs/architecture/09.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@forge/data-engine": "workspace:*",
+    "@forge/definition": "workspace:*",
+    "@forge/field-types": "workspace:*",
+    "@forge/foundation": "workspace:*",
+    "@forge/ports": "workspace:*",
+    "@noble/hashes": "2.4.0",
+    "fflate": "0.8.3"
+  },
+  "devDependencies": {
+    "@forge/adapter-sqlite-wasm": "workspace:*"
+  }
+}

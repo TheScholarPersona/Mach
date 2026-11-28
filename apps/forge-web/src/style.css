@@ -150,3 +150,13 @@ fieldset.multi { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wra
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.bad { background: var(--bad); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* Daten & Sicherung */
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.data-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 20px; }
+.data-panel h2 { font-size: 1rem; }
+.muted { color: var(--muted); }
+.warn-text { color: var(--warn); font-weight: 600; }
+.notice-text { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-weight: 600; }
+button.danger.solid { background: var(--bad); color: #fff; border-color: var(--bad); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -52,7 +52,7 @@ Diese Vereinfachungen sind gewollt. Sie werden hier festgehalten, damit sie spä
 | # | Schuld | Eingegangen in | Abbau geplant |
 |---|---|---|---|
 | D1 | Nur ein Tab kann schreiben; weitere Tabs zeigen einen Hinweis | 0.1 | bei Bedarf (BroadcastChannel-Proxy zum Leader) |
-| D2 | Keine Verschlüsselung der Backups | 0.1 | 0.2 |
+| D2 | Keine Verschlüsselung der Backups (Backup-Dateien in iCloud/Dateien liegen im Klartext) | 0.1 | 0.2 (Spike S4) |
 | D3 | Pflichtfelder nur in der Anwendungsschicht geprüft, nicht immer per `NOT NULL` | 0.1 (bewusst, dauerhaft) | – |
 | D4 | Volltextsuche über `LIKE` statt FTS5 | 0.1 | 0.4 (FTS5, falls im WASM-Build enthalten) |
 | D5 | Ein Workspace pro Installation | 0.1 | 0.2 |
@@ -60,7 +60,7 @@ Diese Vereinfachungen sind gewollt. Sie werden hier festgehalten, damit sie spä
 | D7 | Mehrwährung nicht unterstützt | 0.1 | bei Bedarf (Zusatzspalte Währung) |
 | D8 | Undo nur innerhalb der Sitzung | 0.1 | 0.4 (persistentes Undo über Journal) |
 | D9 | Vorläufige Anwendungsschicht im Worker von `apps/forge-web` (Pflichtfelder, Regeln, RPC) statt `@forge/app-service` | Vorschau Phase 3 | Schritt 2.6 |
-| D10 | Vorschau ohne Backup/Export: Daten nur im Browserspeicher dieser Adresse | Vorschau Phase 3 | Schritt 3.3 (vor Nutzung mit echten Daten) |
+| D10 | ~~Vorschau ohne Backup/Export~~ – **abgebaut** (Backup, Prüfung, Wiederherstellung, CSV) | Vorschau Phase 3 | erledigt 2026-11-28 |
 
 ## 4. Was diese Architektur nicht verhindert
 

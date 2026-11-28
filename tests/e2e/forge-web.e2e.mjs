@@ -5,7 +5,9 @@
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const html = readFileSync(new URL('../../apps/forge-web/dist/forge.html', import.meta.url));
 const server = createServer((req, res) => {
@@ -40,7 +42,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, 'text=Noch keine Fahrzeuge.'), `${tag} leere Liste nicht angezeigt`);
 
   // Pflichtfeld-Prüfung
-  await page.click('button:has-text("+ Neu")');
+  await page.click('.toolbar button:has-text("+ Neu")');
   await page.click('dialog button[type="submit"]');
   check(await appears(page, 'dialog .field-error:has-text("Pflichtfeld")'), `${tag} Pflichtfeld-Fehler fehlt`);
 
@@ -56,7 +58,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(row?.includes('Benzin'), `${tag} Auswahl nicht angezeigt: ${row}`);
 
   // Eindeutigkeit
-  await page.click('button:has-text("+ Neu")');
+  await page.click('.toolbar button:has-text("+ Neu")');
   await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'M-AB 1234');
   await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Dublette');
   await page.click('dialog button[type="submit"]');
@@ -80,11 +82,53 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.grid tbody tr');
   await page.click('dialog button:has-text("In den Papierkorb")');
   await page.waitForSelector('text=Noch keine Fahrzeuge.');
-  await page.click('button:has-text("Papierkorb")');
-  await page.click('button:has-text("Wiederherstellen")');
+  await page.click('.toolbar button:has-text("Papierkorb")');
+  await page.click('.grid button:has-text("Wiederherstellen")');
   await page.waitForSelector('text=Der Papierkorb ist leer.');
-  await page.click('button:has-text("Papierkorb")');
+  await page.click('.toolbar button:has-text("Papierkorb")');
   check((await page.textContent('.grid tbody tr'))?.includes('M-AB 1234'), `${tag} Wiederherstellen fehlgeschlagen`);
+
+  // Backup erstellen (Download), Status „Backup: heute“
+  const [backupDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Backup erstellen")')]);
+  check(backupDl.suggestedFilename().endsWith('.forgebackup'), `${tag} Backup-Dateiname: ${backupDl.suggestedFilename()}`);
+  const backupPath = await backupDl.path();
+  check(await appears(page, '[data-role="backup-status"]:has-text("Backup: heute")'), `${tag} Backup-Status nicht aktualisiert`);
+
+  // CSV-Export
+  const [csvDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("CSV")')]);
+  const csv = readFileSync(await csvDl.path(), 'utf8');
+  check(csv.includes('M-AB 1234') && csv.includes('24.999,90'), `${tag} CSV-Inhalt: ${csv.slice(0, 120)}`);
+
+  // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
+  await page.click('.grid tbody tr');
+  await page.click('dialog button:has-text("In den Papierkorb")');
+  await page.waitForSelector('text=Noch keine Fahrzeuge.');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooser.setFiles(backupPath);
+  check(await appears(page, 'dialog:has-text("Backup wiederherstellen?")'), `${tag} Bestätigungsdialog fehlt`);
+  check(await appears(page, 'dialog li:has-text("Fahrzeuge: 1 Einträge")'), `${tag} Zusammenfassung im Dialog falsch`);
+  const [preDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Wiederherstellen")')]);
+  check(preDl.suggestedFilename().includes('vor-wiederherstellung'), `${tag} keine Sicherung vor Wiederherstellung`);
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234")'), `${tag} Datensatz nach Wiederherstellung fehlt`);
+
+  // Nach der Wiederherstellung weiter schreiben und neu laden: muss dauerhaft gespeichert bleiben (OPFS, nicht Arbeitsspeicher)
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'N-AC 1');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Neu');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("N-AC 1")');
+  await page.reload();
+  await page.waitForSelector('body[data-ready="true"]');
+  check(await appears(page, '.grid tbody tr:has-text("N-AC 1")'), `${tag} nach Wiederherstellung angelegter Datensatz nach Neuladen verloren`);
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234")'), `${tag} wiederhergestellter Datensatz nach Neuladen verloren`);
+  check((await page.evaluate(() => globalThis.__forgeInfo))?.persistent === true, `${tag} nach Wiederherstellung nicht mehr dauerhaft`);
+
+  // Ungültige Datei wird abgelehnt
+  const junk = join(mkdtempSync(join(tmpdir(), 'forge-e2e-')), 'kaputt.forgebackup');
+  writeFileSync(junk, 'kein backup');
+  const [chooser2] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooser2.setFiles(junk);
+  check(await appears(page, '.toast:has-text("Backup abgelehnt")'), `${tag} ungültige Datei nicht abgelehnt`);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   check(!overflow, `${tag} horizontales Scrollen bei 390 px`);

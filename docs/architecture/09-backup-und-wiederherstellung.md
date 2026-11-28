@@ -1,5 +1,16 @@
 # 09 – Backup- und Wiederherstellungskonzept
 
+## 0. Umsetzungsstand (2026-11-28)
+
+**Umgesetzt** in `@forge/vault` und in `forge.html` (Bereich „Daten & Sicherung“): Backup-Paket gemäß §3 (unverschlüsselt), Prüfung gemäß §4 Schritte 1–3 inklusive `integrity_check`, `foreign_key_check`, Definitionsprüfung und Abgleich SQLite ↔ JSON je Tabelle, Wiederherstellung mit automatischer Sicherung des bisherigen Stands, CSV-Export, Anzeige „Letztes Backup“ mit Warnung ab 7 Tagen. Auf iPhone/iPad werden Dateien über den Teilen-Dialog übergeben („In Dateien sichern“).
+
+**Erkenntnisse bei der Umsetzung:**
+- `sqlite3_deserialize` macht eine Datenbank zur **reinen Arbeitsspeicher-Datenbank**. Für OPFS wird beim Wiederherstellen deshalb die **Datei ersetzt** (`importDb`) und die Datenbank neu geöffnet. E2E prüft: wiederherstellen → weiter schreiben → neu laden → alles da.
+- Ein Backup trägt die Geräte-ID des Ursprungsgeräts. Beim Wiederherstellen **behält das Gerät seine eigene ID**; das Ursprungsgerät wird als fremd markiert (wichtig für die spätere Synchronisation).
+- JSON-Export und SQLite-Schnappschuss müssen denselben Stand zeigen; ändert sich das Journal dazwischen, wird das Backup neu erstellt.
+
+**Offen:** Verschlüsselung (Spike S4), Wiederherstellung aus dem JSON-Export allein (§4 Schritt 5), „als neuen Workspace öffnen“ (erfordert mehrere Workspaces, D5), monatliche Probe-Wiederherstellung mit Protokoll, `forge-cli backup verify`.
+
 ## 1. Grundsätze
 
 - **[FEST]** Vollständige Datensicherung und Wiederherstellung, unabhängige und überprüfbare Backups, regelmäßige Wiederherstellungstests (Handover §2, §14).

@@ -46,7 +46,7 @@ Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
 | field-types | | | | | | | | | | |
 | formula | | ✓ | ✓ | | | | | | | |
 | data-engine | ✓ | ✓ | ✓ | ✓ | | | | | | |
-| vault | ✓ | ✓ | | | | | | | | |
+| vault | ✓ | ✓ | ✓ | | ✓ (nur Lesefunktionen für Export; SQL bleibt in data-engine) | | | | | |
 | app-service | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | | | |
 | adapter-* | ✓ | | | | ✓ (nur Typen) | | | | | |
 | runtime-ui / studio-ui | | ✓ | ✓ | ✓ (nur Anzeige/Parser) | | | | ✓ | ✓ | |

@@ -5,6 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition } from '@forge/definition';
 import type { FieldValues, QueryResult, QuerySpec, RecordData } from '@forge/data-engine';
+import type { BackupVerification } from '@forge/vault';
 
 export interface InitInfo {
   sqliteVersion: string;
@@ -32,6 +33,19 @@ export interface ForgeApi {
   remove(appId: string, tableId: string, id: string): Promise<WriteResult>;
   restore(appId: string, tableId: string, id: string): Promise<WriteResult>;
   storageInfo(): Promise<{ sizeBytes: number; persistent: boolean; vfs?: string; journalEntries: number }>;
+  settings(): Promise<{ lastBackupAt: string | null }>;
+  createBackup(): Promise<FileOut>;
+  /** Prüft ein Backup; bei Erfolg wird es im Worker vorgehalten und über `token` wiederhergestellt. */
+  verifyBackup(bytes: Uint8Array): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite'> }>;
+  /** Sichert zuerst den aktuellen Stand (Rückgabe) und ersetzt dann den Workspace. */
+  restoreBackup(token: string): Promise<{ preRestore: FileOut; info: InitInfo }>;
+  exportCsv(appId: string, tableId: string): Promise<FileOut>;
+}
+
+export interface FileOut {
+  bytes: Uint8Array;
+  fileName: string;
+  mime: string;
 }
 
 export type RpcRequest = { id: number; method: keyof ForgeApi; args: unknown[] };

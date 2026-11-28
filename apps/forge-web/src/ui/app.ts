@@ -7,6 +7,7 @@ import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
+import { deliver } from './files.ts';
 import { LOCALE, createEditor, isEditable, specOf, type Editor } from './editors.ts';
 
 interface State {
@@ -22,7 +23,7 @@ interface State {
 
 const PAGE = 500;
 
-export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, diagnostics: HTMLElement): Promise<void> {
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = []): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
   const state: State = { appId, def, tableId: firstTable.id, search: '', sort: null, scope: 'alive', records: [], total: 0 };
@@ -32,7 +33,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   title.append(el('span', 'brand', 'FORGE'), el('span', 'app-name', def.app.name));
   const status = el('span', `status ${info.persistent ? 'ok' : 'warn'}`, info.persistent ? 'Dauerhaft gespeichert' : 'Nur Arbeitsspeicher');
   status.title = info.persistent ? 'Daten liegen im Browserspeicher (OPFS) dieser Adresse.' : `Keine dauerhafte Speicherung: ${info.fallbackReason ?? 'unbekannt'}`;
-  header.append(title, status);
+  const pills = el('div', 'pills');
+  pills.append(...headerExtras, status);
+  header.append(title, pills);
 
   const tabs = el('nav', 'tabs');
   tabs.setAttribute('aria-label', 'Tabellen');
@@ -50,11 +53,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   });
   trashBtn.setAttribute('aria-pressed', 'false');
   const newBtn = button('+ Neu', 'primary', () => openForm(null));
-  toolbar.append(search, count, trashBtn, newBtn);
+  const csvBtn = button('CSV', 'ghost', async () => {
+    const r = await deliver(await api.exportCsv(state.appId, state.tableId));
+    if (r !== 'cancelled') toast('CSV exportiert');
+  }, 'Aktuelle Tabelle als CSV exportieren');
+  toolbar.append(search, count, csvBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
-  root.replaceChildren(header, tabs, toolbar, listWrap, dialog, diagnostics);
+  root.replaceChildren(header, tabs, toolbar, listWrap, dialog, ...below);
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   search.addEventListener('input', () => {

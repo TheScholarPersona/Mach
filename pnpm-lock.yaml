@@ -56,6 +56,9 @@ importers:
       '@forge/ports':
         specifier: workspace:*
         version: link:../../packages/ports
+      '@forge/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -131,6 +134,34 @@ importers:
       '@forge/foundation':
         specifier: workspace:*
         version: link:../foundation
+
+  packages/vault:
+    dependencies:
+      '@forge/data-engine':
+        specifier: workspace:*
+        version: link:../data-engine
+      '@forge/definition':
+        specifier: workspace:*
+        version: link:../definition
+      '@forge/field-types':
+        specifier: workspace:*
+        version: link:../field-types
+      '@forge/foundation':
+        specifier: workspace:*
+        version: link:../foundation
+      '@forge/ports':
+        specifier: workspace:*
+        version: link:../ports
+      '@noble/hashes':
+        specifier: 2.4.0
+        version: 2.4.0
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+    devDependencies:
+      '@forge/adapter-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../adapter-sqlite-wasm
 
 packages:
 

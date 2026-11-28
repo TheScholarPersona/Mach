@@ -7,5 +7,8 @@
 - **iPhone/iPad:** Datei auf einen HTTPS-Webspace legen, in Safari öffnen, „Teilen → Zum Home-Bildschirm“.
 - Per Doppelklick (`file://`) läuft FORGE nur im Arbeitsspeicher – Daten gehen beim Schließen verloren.
 
-**Wichtig (Vorschau):** Noch kein Backup/Export. Die Daten liegen nur im Browserspeicher **dieser Adresse**.
-Bitte noch keine unersetzlichen Daten eintragen (Technische Schuld D10, docs/architecture/12).
+**Sicherung:** Unten auf der Seite unter „Daten & Sicherung“ → „Backup erstellen“. Auf iPhone/iPad öffnet sich
+der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten liegen sonst nur im Browserspeicher
+**dieser Adresse**. Backups sind noch **unverschlüsselt** (Verschlüsselung folgt).
+
+**Vorschau-Status:** Datenmodell kann sich bis 0.1 noch ändern; Backups bleiben lesbar (offenes Format: SQLite + JSON).
