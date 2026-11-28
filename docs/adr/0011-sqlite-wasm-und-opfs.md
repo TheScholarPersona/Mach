@@ -7,7 +7,7 @@
 
 ## Entscheidung
 
-- `@sqlite.org/sqlite-wasm`, Version gepinnt, `.wasm` selbst ausgeliefert.
+- `@sqlite.org/sqlite-wasm`, Version gepinnt, `.wasm` in `forge.html` eingebettet ([ADR-0021](0021-single-file-build.md)).
 - VFS `opfs-sahpool` in einem Dedicated Worker (benötigt keine COOP/COEP-Header, Safari-tauglich – zu bestätigen).
 - Ein Leader-Tab pro Workspace (Web Locks); weitere Tabs zunächst nur mit Hinweis.
 - `navigator.storage.persist()` anfordern, Status anzeigen.

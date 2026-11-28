@@ -79,6 +79,8 @@ Begründung gegen D und E: D gibt das relationale Modell auf (§1), E widerspric
 | Systemfunktionen (Dateien, Share, Hintergrund) | o | + | ++ |
 | Ein Codestand | ++ | + | –– |
 
+**Vorgabe [FEST]:** Ausgeliefert wird eine **einzelne HTML-Datei** aus dem Vite-Build, optional mit `sw.js` und Manifest für die Offline-Installation ([ADR-0021](../adr/0021-single-file-build.md)).
+
 **Empfehlung: PWA als primäre Auslieferung**; eine Capacitor-Hülle wird nur gebaut, wenn Spike S2 zeigt, dass die Persistenz auf iOS nicht zuverlässig genug ist, oder wenn Hintergrundausführung nötig wird [EMPFEHLUNG] → [ADR-0012](../adr/0012-pwa-als-primaere-auslieferung.md). Weil der Speicherzugriff hinter dem `StoragePort` liegt, kann die Hülle denselben Kern mit nativem SQLite betreiben.
 
 ## 6. UI-Technologie (Frage 6)

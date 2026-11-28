@@ -23,7 +23,7 @@ Das MVP ist klein genug zum Fertigstellen und testet trotzdem alle **schwer umke
 | Datensätze | anlegen, bearbeiten (Formular und Inline), löschen in Papierkorb, wiederherstellen, endgültig löschen; Undo der letzten Änderungen |
 | Betriebsarten | Umschalter Studio/Runtime; Runtime kann Struktur nicht ändern |
 | Vault | Backup-Paket (unverschlüsselt) erstellen und wiederherstellen; JSON-Export/-Import des gesamten Workspace; CSV-Export einer Ansicht; automatische Snapshots vor Migrationen |
-| Plattform | PWA (installierbar, offline), Hell/Dunkel, Deutsch, responsive (Runtime auf iPhone nutzbar; Studio für Desktop und iPad optimiert) |
+| Plattform | **eine einzelne Datei `forge.html`** aus dem Vite-Build; optional `sw.js` + Manifest für die installierbare Offline-PWA, Hell/Dunkel, Deutsch, responsive (Runtime auf iPhone nutzbar; Studio für Desktop und iPad optimiert) |
 | Technik | Monorepo, SQLite-WASM/OPFS im Worker, Journal + HLC + Tombstones, JSON-Schema v1, CI mit allen Testebenen |
 
 ### 2.2 Ausdrücklich nicht enthalten
@@ -39,7 +39,8 @@ Datenmodell und Definitionsschema sind für diese Funktionen **bereits vorbereit
 3. Typänderung `text → integer` mit 3 nicht konvertierbaren Werten: Vorschau zeigt genau diese 3; nach Bestätigung sind die Originalwerte in der archivierten Spalte erhalten.
 4. Backup auf iPad erstellen, über die Dateien-App auf das MacBook bringen, dort als neuen Workspace wiederherstellen: identische Daten.
 5. iPhone: Daten bleiben nach Neustart und nach 14 Tagen ohne Nutzung der installierten App erhalten (Spike S2).
-6. Alle P0-Tests grün; keine `axe`-Verstöße der Stufe „serious".
+6. `forge.html` ist die einzige Pflichtdatei, ≤ 3 MB, startet ohne Netzwerkanfrage und ist auf dem iPhone in < 2 s bedienbar.
+7. Alle P0-Tests grün; keine `axe`-Verstöße der Stufe „serious".
 
 ## 3. Implementierungsreihenfolge
 
@@ -52,16 +53,17 @@ Jeder Schritt endet mit einem lauffähigen, getesteten Zustand. Die Reihenfolge 
 | **S1** SQLite-WASM + OPFS | Funktioniert `opfs-sahpool` in Safari (macOS, iPadOS, iOS), Chrome, Firefox? Schreibrate, Größe, Verhalten nach Neustart? | `docs/spikes/S1-sqlite-opfs.md`, ADR-0011 bestätigt oder geändert |
 | **S2** iOS-Persistenz | Bleiben Daten in installierter PWA dauerhaft? Wird `persist()` gewährt? Quoten? Export über Teilen-Dialog? | Entscheidung über Notwendigkeit einer nativen Hülle |
 | **S3** Mehrere Tabs | Leader-Wahl per Web Locks, Verhalten des zweiten Tabs | Muster für 0.1 |
+| **S6** Single-File | Startet ein eingebetteter Blob-Worker mit aus Bytes instanziiertem SQLite-WASM und `opfs-sahpool` in Safari (macOS, iPadOS, iOS), Chrome, Firefox? Verhalten unter `https://`, `localhost`, `file://`? Größe und Startzeit? | ADR-0021 bestätigt; Muster für Phase 1.1 |
 | S4 (vor 0.2) Backup-Verschlüsselung | PBKDF2 vs. Argon2id vs. age im Browser | ADR-0017-Ergänzung |
 | S5 (vor 0.7) Sync | siehe [06](06-persistenz-und-synchronisation.md) §4 | ADR-0013 final |
 
-S1–S3 sind **Voraussetzung** für Phase 1. Sie sind klein (je eine einzelne Testseite) und auf echten Geräten durchzuführen.
+S1–S3 und S6 sind **Voraussetzung** für Phase 1. S1 und S6 werden sinnvollerweise als **eine** Testseite gebaut, die selbst schon als Einzeldatei entsteht. Sie sind klein (je eine einzelne Testseite) und auf echten Geräten durchzuführen.
 
 ### Phase 1 – Fundament
 
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|
-| 1.1 | Monorepo, TypeScript strict, Vite, Vitest, Playwright, ESLint mit Abhängigkeitsregeln, CI | leeres Paketgerüst baut und testet grün |
+| 1.1 | Monorepo, TypeScript strict, Vite **mit Single-File-Build von Anfang an**, Vitest, Playwright, ESLint mit Abhängigkeitsregeln, CI inkl. Single-File-Prüfung | leeres Paketgerüst baut zu `forge.html` und testet grün |
 | 1.2 | `ports`, IDs (UUIDv7, Präfix-IDs), HLC, `ClockPort`/`RandomPort` | Unit- und Property-Tests |
 | 1.3 | `definition`: Typen, JSON-Schema v1 (aus `schema/`), Validierung Stufe 1+2, Kanonisierung + Hash | Beispiel validiert; ungültige Varianten werden mit klaren Meldungen abgelehnt |
 | 1.4 | `field-types`: Registry und MVP-Typen inkl. Konvertierungsmatrix | Rundreise-Property-Tests je Typ |
@@ -82,7 +84,7 @@ S1–S3 sind **Voraussetzung** für Phase 1. Sie sind klein (je eine einzelne Te
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|
 | 3.1 | `adapter-sqlite-wasm` im Worker + `rpc` | dieselben Integrationstests laufen im Browser (Playwright) |
-| 3.2 | `forge-web`: PWA-Shell, Service Worker, Manifest, Leader-Tab | offline startbar, installierbar |
+| 3.2 | `forge-web`: Shell, Leader-Tab, eingebetteter Worker und WASM; optionale `sw.js` + Manifest | `forge.html` offline startbar; mit `sw.js` als Home-Bildschirm-App installierbar |
 | 3.3 | `vault`: Snapshot, Backup-Paket, JSON-Export/-Import, CSV-Export, Restore-Ablauf | Rundreise-Tests grün, auch im Browser |
 
 ### Phase 4 – Oberfläche

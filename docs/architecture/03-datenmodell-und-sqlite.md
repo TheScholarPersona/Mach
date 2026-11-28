@@ -199,7 +199,7 @@ Der Query-Compiler in `data-engine` übersetzt das in **parametrisiertes SQL**. 
 
 | Thema | Festlegung | Status |
 |---|---|---|
-| Bibliothek | `@sqlite.org/sqlite-wasm`, Version gepinnt, `.wasm` selbst ausgeliefert (kein CDN) | [EMPFEHLUNG] |
+| Bibliothek | `@sqlite.org/sqlite-wasm`, Version gepinnt, `.wasm` **in `forge.html` eingebettet** und aus Bytes instanziiert (kein CDN, kein Nachladen) | [EMPFEHLUNG], Einbettung [ANNAHME] Spike S6 |
 | VFS | `opfs-sahpool` (benötigt keine COOP/COEP-Header) | [ANNAHME], Spike S1 |
 | Ausführungsort | Dedicated Worker; Zugriff nur über RPC | [EMPFEHLUNG] |
 | Pragmas | `foreign_keys=ON`, `journal_mode` je nach VFS (bei sahpool `DELETE`/`TRUNCATE`; WAL ist in OPFS nicht verfügbar **[ANNAHME]**), `synchronous=FULL` | [EMPFEHLUNG] |

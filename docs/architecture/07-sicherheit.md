@@ -14,7 +14,7 @@
 
 | # | Bedrohung | Gegenmaßnahme | Ab |
 |---|---|---|---|
-| T1 | **Script-Injection über Nutzerdaten** (Feldwerte, Labels, importierte Definitionen) | Kein `innerHTML` mit Daten; Rendering nur über das Framework mit Escaping; Markdown mit eigenem Renderer ohne HTML-Durchreichung; strikte **Content Security Policy** (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`); keine Inline-Skripte; Links nur `http(s)`/`mailto`/`tel` | 0.1 |
+| T1 | **Script-Injection über Nutzerdaten** (Feldwerte, Labels, importierte Definitionen) | Kein `innerHTML` mit Daten; Rendering nur über das Framework mit Escaping; Markdown mit eigenem Renderer ohne HTML-Durchreichung; strikte **Content Security Policy** als `<meta>` in `forge.html` mit beim Build berechneten Hashes der eingebetteten Skripte und Styles (`default-src 'none'; script-src 'sha256-…' 'wasm-unsafe-eval'; worker-src blob:; …`, siehe [ADR-0021](../adr/0021-single-file-build.md)); kein `'unsafe-inline'`, kein `'unsafe-eval'`; Links nur `http(s)`/`mailto`/`tel` | 0.1 |
 | T2 | **Code-Ausführung über Formeln** | Eigener Parser und Interpreter, kein `eval`, kein `new Function`, kein Zugriff auf JS-Objekte; Funktionsliste als Whitelist; Schritt- und Rekursionslimit; reine Funktionen (keine Netzwerk- oder Dateizugriffe) | 0.5 |
 | T3 | **SQL-Injection** | UI und Definitionen enthalten kein SQL; Bezeichner nur aus validierten IDs; alle Werte gebunden; Tests mit bösartigen Labels und Keys | 0.1 |
 | T4 | **Schädliche oder fehlerhafte Definitionen** (Import, Vorlage, KI) | 3-stufige Validierung; Publish nur mit Migrationsplan; destruktive Schritte nur mit Bestätigung; Größenlimits (z. B. ≤ 500 Tabellen, ≤ 500 Felder pro Tabelle, ≤ 5 MB JSON) | 0.1 |
@@ -22,7 +22,7 @@
 | T6 | **CSV-Formel-Injection** beim Export (Excel führt `=…` aus) | Werte, die mit `=`, `+`, `-`, `@`, Tab oder CR beginnen, beim CSV-Export mit `'` maskieren (Option, standardmäßig an) | 0.1 |
 | T7 | **Verlust oder Diebstahl eines Geräts** | Gerätesperre und Verschlüsselung des Betriebssystems vorausgesetzt; optional App-Sperre (Passkey/PIN) ab 0.7; Backups verschlüsselt | 0.2 |
 | T8 | **Kompromittierter Sync-Server** | Server sieht nur verschlüsselte Payloads (E2E, **[OFFEN]**); TLS; Authentifizierung pro Gerät mit widerrufbaren Schlüsseln | 0.7 |
-| T9 | **Lieferkette** (npm-Pakete) | wenige Abhängigkeiten; Lockfile; gepinnte Versionen; `npm audit`/OSV in CI; keine Laufzeit-CDNs; WASM-Dateien mit Prüfsumme im Repo dokumentiert | 0.1 |
+| T9 | **Lieferkette** (npm-Pakete) | wenige Abhängigkeiten; Lockfile; gepinnte Versionen; `npm audit`/OSV in CI; keine Laufzeit-CDNs; WASM-Dateien mit Prüfsumme im Repo dokumentiert; reproduzierbarer Build, Prüfsumme `forge.html.sha256` zu jedem Release | 0.1 |
 | T10 | **Geheimnisse im Code** | keine Zugangsdaten oder API-Schlüssel im Repo **[FEST]**; Secret-Scanning in CI; KI-Schlüssel nur lokal und vom Anwender eingegeben | 0.1 |
 | T11 | **Externe API-Aufrufe aus Automationen** | erlaubte Ziele explizit pro Automation; Bestätigung bei erster Nutzung; Protokoll jedes Aufrufs; Geheimnisse in eigenem, verschlüsseltem Speicher, nie in der Definition | 0.8 |
 | T12 | **Datenabfluss an KI-Anbieter** | KI ist optional; vor dem Senden wird angezeigt, *was* gesendet wird (standardmäßig nur die Definition, keine Fachdaten); lokale Modelle möglich | 1.0 |

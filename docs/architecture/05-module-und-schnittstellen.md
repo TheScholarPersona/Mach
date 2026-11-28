@@ -7,7 +7,7 @@ pnpm-Workspaces, TypeScript `strict`, ES-Module, Vite für die Web-App. Jedes Pa
 ```
 forge/
 ├─ apps/
-│  ├─ forge-web/                 PWA-Shell: Routing, Service Worker, Bootstrapping, Worker-Start
+│  ├─ forge-web/                 Shell: Routing, Bootstrapping, Worker-Start; Single-File-Build → dist/forge.html (+ optional sw.js)
 │  └─ forge-cli/                 (ab 0.2) Node-CLI: validate, export, import, backup verify, integrity
 ├─ packages/
 │  ├─ definition/                Typen, JSON-Schema, Validierung (3 Stufen), Upgrader, Diff, ID-Remapping, Kanonisierung

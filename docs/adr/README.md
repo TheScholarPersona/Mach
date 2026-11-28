@@ -24,3 +24,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0018](0018-ki-als-optionaler-adapter.md) | KI nur als austauschbarer Adapter für Entwürfe | Akzeptiert | [FEST]/[EMPFEHLUNG] | gering |
 | [0019](0019-query-ast-statt-sql.md) | Abfragen als JSON-AST, SQL nur in der Data Engine | Akzeptiert | [EMPFEHLUNG] | mittel |
 | [0020](0020-node-red-integration.md) | Node-RED als externe Integrations-/Hintergrundplattform über öffentliche API | Vorgeschlagen | [FEST]/[EMPFEHLUNG]/[OFFEN] | gering |
+| [0021](0021-single-file-build.md) | Vite-Build erzeugt eine einzelne HTML-Datei `forge.html` | Akzeptiert | [FEST]/[ANNAHME] | gering |

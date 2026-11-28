@@ -19,7 +19,8 @@ Getestet wird nach **Schaden bei Fehlern**, nicht nach Codezeilen. Höchste Prio
 | Property-basiert | `fast-check` | reine Funktionen + SQLite | zufällige Definitionen sind entweder ungültig oder erzeugen ein gültiges Schema; Diff(a,b) angewendet auf a ergibt b; Export → Import ist Identität; Formel `print(parse(s))` ist stabil |
 | Integration | Vitest + **echtes SQLite** (WASM in Node bzw. `better-sqlite3`) | `data-engine`, `app-service` | Migration auf echten Daten, Fremdschlüssel, Unique-Indizes, Transaktions-Rollback bei Fehlern mitten in einer Migration |
 | Kompatibilität | Vitest + Fixtures | `tests/fixtures/` | Datenbanken und Definitionen jeder veröffentlichten Version werden geöffnet, migriert, geprüft |
-| E2E | Playwright (Chromium **und WebKit**) | gebaute PWA | App anlegen → Tabelle → Felder → Datensätze → Export → neuer Workspace → Import → identisch |
+| Single-File | Playwright + Skript | `dist/forge.html` | genau eine Pflichtdatei; Größenbudget; Start mit blockiertem Netzwerk ohne eine einzige Anfrage; bytegleicher Doppel-Build; CSP ohne Verstöße |
+| E2E | Playwright (Chromium **und WebKit**) | gebaute `forge.html` | App anlegen → Tabelle → Felder → Datensätze → Export → neuer Workspace → Import → identisch |
 | Persistenz | Playwright + manuelle Geräteprüfung | OPFS | Neuladen, Browser-Neustart, Speicher voll, zwei Tabs |
 | Leistung | Vitest-Bench | `data-engine` | 100 000 Datensätze: Abfrage mit Filter + Sortierung < 100 ms auf MacBook; Scrollen ohne Ruckeln (virtuell) |
 | Sicherheit | Vitest + Lint | Parser, Renderer | bösartige Labels (`"; DROP TABLE`, `<script>`), riesige Eingaben, ReDoS-Muster, CSV-Injection |
@@ -50,7 +51,7 @@ Fixtures werden beim Release erzeugt und danach **nie verändert oder gelöscht*
 
 ```
 lint (ESLint, Abhängigkeitsregeln, verbotene APIs) → typecheck → unit + property → integration (SQLite)
-  → kompatibilität (fixtures) → build → e2e (chromium, webkit) → audit (Lizenzen, Schwachstellen, Secrets)
+  → kompatibilität (fixtures) → build (forge.html) → single-file-prüfung → e2e (chromium, webkit) → audit (Lizenzen, Schwachstellen, Secrets)
 ```
 
 Ein Release wird nur aus einem grünen Lauf gebaut. Builds sind reproduzierbar (gepinnte Toolchain über `packageManager` und `.nvmrc`, Lockfile, keine Netzwerkzugriffe zur Laufzeit).

@@ -41,6 +41,8 @@ Wahrscheinlichkeit (W) und Auswirkung (A): H hoch, M mittel, N niedrig.
 | R12 | **Unique-Constraints** und Synchronisation widersprechen sich | M | N | Unique nur lokal erzwungen, nach Sync als Warnung | |
 | R13 | **Lizenzänderung** einer Abhängigkeit | N | M | wenige Abhängigkeiten, alle hinter Wrappern; Lizenzprüfung in CI | |
 | R15 | **Node-RED-Flows** schreiben fehlerhaft oder in Schleifen Daten, oder ihre Logik geht verloren, weil sie nicht im FORGE-Backup ist | M | M | nur Commands mit Validierung; `actor`/`origin` gegen Schleifen; Rate-Limit pro Token; `flows.json` in Git; Undo über Journal | ungewöhnlich viele Änderungen durch `integration:*` |
+| R16 | **Einzeldatei** stößt an Grenzen: Blob-Worker/OPFS oder WASM aus Bytes in Safari unzuverlässig, Datei zu groß, Start zu langsam | M | M | Spike S6 vor Phase 1; Größen- und Startzeitbudget in CI; Komprimierung; Fallback `wa-sqlite` | Budget überschritten |
+| R17 | **Daten scheinbar verschwunden**, weil `forge.html` von einer anderen Adresse geöffnet wird (OPFS ist an den Ursprung gebunden) | M | H | Speicherort sichtbar anzeigen; Hinweis bei leerem Workspace; Umzug nur per Backup-Paket ([ADR-0021](../adr/0021-single-file-build.md) §4) | |
 | R14 | **Ein Anwender, kein Review**: Fehler in Architekturentscheidungen fallen spät auf | M | M | ADRs mit Alternativen; Spikes; Abnahmekriterien pro Version | |
 
 ## 3. Bewusst eingegangene technische Schulden

@@ -1,6 +1,6 @@
 # ADR-0012: PWA als primäre Auslieferung
 
-- **Status:** Vorläufig (bis Spike S2)
+- **Status:** Vorläufig (bis Spike S2); Auslieferungsform ergänzt und in Teilen ersetzt durch [ADR-0021](0021-single-file-build.md)
 - **Kategorie:** [EMPFEHLUNG] (PWA: Handover §9)
 - **Datum:** 2026-11-28
 - **Umkehrkosten:** gering

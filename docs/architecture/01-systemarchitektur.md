@@ -13,7 +13,7 @@
 
 ```
   ┌───────────────────────────────────────────────────────────────┐
-  │  apps/forge-web   (PWA-Shell, Routing, Service Worker)         │
+  │  apps/forge-web   (Shell, Routing, Single-File-Build)          │
   ├──────────────────────────────┬────────────────────────────────┤
   │  studio-ui (Designer)        │  runtime-ui (Renderer)         │  UI-Schicht
   ├──────────────────────────────┴────────────────────────────────┤
@@ -65,7 +65,7 @@ flowchart LR
     SQL["SQLite-WASM<br/>VFS opfs-sahpool"]
   end
   OPFS[("OPFS<br/>workspace.sqlite<br/>blobs/…")]
-  SW["Service Worker<br/>(Offline-Cache)"]
+  SW["optional: Service Worker sw.js<br/>(Offline-Cache von forge.html)"]
 
   UI --> SVC
   SVC -- "RPC (postMessage)<br/>Commands / Queries" --> DE
@@ -73,6 +73,7 @@ flowchart LR
   SW -. App-Shell, WASM .-> UI
 ```
 
+- **[FEST]** Die gesamte Anwendung wird als eine Datei `forge.html` ausgeliefert; der Worker wird daraus per Blob-URL gestartet, SQLite-WASM ist eingebettet ([ADR-0021](../adr/0021-single-file-build.md)).
 - **[EMPFEHLUNG]** Die Datenbank läuft vollständig in einem Dedicated Worker. Der Haupt-Thread blockiert nie auf I/O.
 - Die Schnittstelle zwischen Haupt-Thread und Worker ist ein schmales, serialisierbares RPC-Protokoll (Commands, Queries, Events). Dasselbe Protokoll kann später über HTTP/WebSocket zu einem Server oder über eine native Bridge laufen. Dadurch ist Sync-Variante A (zentraler Server) ohne Änderung der UI möglich.
 - **Mehrere Tabs:** `opfs-sahpool` erlaubt nur eine Verbindung gleichzeitig **[ANNAHME]**. Ein Tab wird per Web Locks API zum *Leader*, der den Worker besitzt; andere Tabs verbinden sich über `BroadcastChannel` mit ihm oder zeigen einen Hinweis. Für 0.1 genügt der Hinweis (Spike S3).

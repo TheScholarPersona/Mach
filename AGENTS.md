@@ -11,4 +11,5 @@ Dieses Repository enthält NEXUS/FORGE. Vor jeder Änderung lesen: [`docs/README
 7. **Jede Datenänderung** läuft über einen Command in einer Transaktion und schreibt ins Journal.
 8. **Veröffentlichte Migrationen, Upgrader und Test-Fixtures werden nie geändert oder gelöscht.**
 9. Das JSON-Schema unter `schema/` ist normativ. Widersprüche zur Prosa sind Fehler.
-10. Neue Abhängigkeiten brauchen eine Begründung (Lizenz, Größe, Wartung).
+10. **Der Build erzeugt eine einzelne Datei `forge.html`** ohne externe Ressourcen (ADR-0021). Keine Änderung darf das brechen; CI prüft es.
+11. Neue Abhängigkeiten brauchen eine Begründung (Lizenz, Größe, Wartung).

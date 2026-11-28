@@ -29,6 +29,7 @@ Daraus folgt eine Rangfolge, die bei jedem Zielkonflikt gilt:
 | 7 | Geld und Dezimalzahlen als **skalierte Ganzzahlen**. | [EMPFEHLUNG], schwer umkehrbar | [0007](../adr/0007-geld-und-dezimalzahlen.md) |
 | 8 | **Änderungsjournal, Löschmarkierungen und hybride logische Uhr ab Version 0.1**, auch ohne Synchronisation. | [EMPFEHLUNG], schwer nachrüstbar | [0010](../adr/0010-aenderungsjournal-und-sync-vorbereitung.md) |
 | 9 | Offizielles **SQLite-WASM mit OPFS (`opfs-sahpool`)** in einem Web Worker; Auslieferung als PWA. | [ANNAHME], Spike S1 | [0011](../adr/0011-sqlite-wasm-und-opfs.md), [0012](../adr/0012-pwa-als-primaere-auslieferung.md) |
+| 9a | **Der Vite-Build erzeugt eine einzelne HTML-Datei** `forge.html` (inkl. SQLite-WASM und Worker); `sw.js` und Manifest nur als optionale Begleiter für die Offline-Installation | [FEST], Details [ANNAHME] Spike S6 | [0021](../adr/0021-single-file-build.md) |
 | 10 | Synchronisation zunächst **lokal und dateibasiert**; Zielbild ist ein operationsbasierter Sync hinter einer Schnittstelle. Technologie offen. | [OFFEN] bis 0.7 | [0013](../adr/0013-synchronisationsstrategie.md) |
 
 ## 3. Abweichungen vom Handover
@@ -38,7 +39,6 @@ Die folgenden Punkte weichen bewusst von Formulierungen im Handover ab. Sie müs
 | Thema | Handover | Empfehlung | Begründung |
 |---|---|---|---|
 | SQLite-Zeitpunkt | SQLite erst in 0.2 | **SQLite ab 0.1** | Das Datenmodell ist die am schwersten umkehrbare Entscheidung. Ein MVP auf `localStorage` oder IndexedDB würde eine Wegwerf-Persistenzschicht und eine erzwungene Datenmigration erzeugen. Persistenz-Abstraktion, Backup und Versionierung bleiben in 0.2. |
-| Einzelne HTML-Datei | als PoC akzeptabel | **Vite-Projekt als PWA**; Einzeldatei nur als späteres Exportziel | SQLite-WASM mit OPFS braucht einen Worker und eine `.wasm`-Datei. In einer einzelnen HTML-Datei geht das nur mit Umwegen (Base64, Blob-Worker), die im Produktivbetrieb nichts nützen. |
 | IDs im Beispiel | lesbare IDs (`vehicles`, `manufacturer`) | Zufällige stabile `id` **plus** lesbarer, änderbarer `key` | Lesbare IDs kollidieren, wenn zwei Geräte offline dieselbe Tabelle anlegen, und verleiten zu Umbenennungen. Der `key` bleibt für Formeln, API und Export lesbar. |
 | Beziehungen | ab 0.3 | Datenmodell für Beziehungen **ab 0.1 festgelegt**, UI erst in 0.3 | Das Speicherformat von Referenzen ist schwer umkehrbar. |
 
