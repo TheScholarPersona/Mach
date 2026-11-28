@@ -105,6 +105,7 @@ S1–S3 sind **Voraussetzung** für Phase 1. Sie sind klein (je eine einzelne Te
 | 0.5 | Formeln | unverändert; Formel-AST steht schon im Schema |
 | 0.6 | Dashboards | unverändert |
 | 0.7 | Multi-Device | unverändert; Sync-Technologie nach Spike S5 |
-| 0.8–1.0 | Automation, Export, KI | unverändert |
+| 0.8 | Automation Engine | unverändert; zusätzlich **Node-RED-Anbindung** (Integrations-API, Ereignisstrom, `node-red-contrib-forge`), Voraussetzung ist der Server aus 0.7 ([ADR-0020](../adr/0020-node-red-integration.md)) |
+| 0.9–1.0 | Export, KI | unverändert |
 
 Der **Referenzfall Immobilienverwaltung** (Handover §11) wird ab 0.3 als Abnahmetest jeder Version mitgeführt und mit jeder Version weiter ausgebaut (0.3 Beziehungen, 0.5 Cashflow-Formeln, 0.6 Dashboard).

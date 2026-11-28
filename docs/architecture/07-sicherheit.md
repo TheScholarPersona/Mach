@@ -26,6 +26,7 @@
 | T10 | **Geheimnisse im Code** | keine Zugangsdaten oder API-Schlüssel im Repo **[FEST]**; Secret-Scanning in CI; KI-Schlüssel nur lokal und vom Anwender eingegeben | 0.1 |
 | T11 | **Externe API-Aufrufe aus Automationen** | erlaubte Ziele explizit pro Automation; Bestätigung bei erster Nutzung; Protokoll jedes Aufrufs; Geheimnisse in eigenem, verschlüsseltem Speicher, nie in der Definition | 0.8 |
 | T12 | **Datenabfluss an KI-Anbieter** | KI ist optional; vor dem Senden wird angezeigt, *was* gesendet wird (standardmäßig nur die Definition, keine Fachdaten); lokale Modelle möglich | 1.0 |
+| T14 | **Node-RED als Angriffsfläche** (Editor mit Codeausführung, Zugangsdaten externer Dienste, API-Token mit Schreibrechten) | Node-RED-Editor nie öffentlich erreichbar (nur lokales Netz/VPN), `adminAuth` aktiv, `credentialSecret` gesetzt; FORGE-Token mit minimalen Rechten pro App/Tabelle, widerrufbar, Rate-Limit; alle Schreibzugriffe nur über Commands, im Journal mit `actor = integration:node-red`; kein Dateizugriff auf die Datenbank ([ADR-0020](../adr/0020-node-red-integration.md)) | 0.7/0.8 |
 | T13 | **Fehlerhafte Wiederherstellung überschreibt gute Daten** | Restore immer in neuen Workspace oder nach automatischem Snapshot; Prüfsummen und `integrity_check` vor Umschalten | 0.2 |
 
 ## 3. Verschlüsselung

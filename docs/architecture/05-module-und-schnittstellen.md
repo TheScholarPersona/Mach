@@ -24,7 +24,8 @@ forge/
 │  ├─ ui-kit/                    Design-Tokens, Grundkomponenten, Tastaturbedienung, a11y
 │  ├─ runtime-ui/                Renderer: Formular, Tabellenansicht, Detailansicht, Navigation
 │  ├─ studio-ui/                 Designer: Tabellen/Felder, Formulare, Ansichten, Publish-Dialog mit Migrationsplan
-│  └─ ai-generator/              (1.0) Prompt → Definitionsentwurf über AIPort; nur Entwürfe, nie direkt aktiv
+│  ├─ ai-generator/              (1.0) Prompt → Definitionsentwurf über AIPort; nur Entwürfe, nie direkt aktiv
+│  └─ node-red-contrib-forge/    (0.7/0.8) Node-RED-Knoten, nutzt nur die öffentliche Integrations-API (ADR-0020)
 ├─ schema/                       normative JSON-Schemas + Beispiele
 ├─ docs/                         Architektur, ADRs, Spikes
 └─ tests/
@@ -183,12 +184,29 @@ export interface AIPort {                  // ab 1.0, Anbieter austauschbar
 Events werden **nach dem Commit** veröffentlicht und tragen genug Information für Ansichten, Automationen und Sync. Sie sind die einzige Art, wie Module von Änderungen anderer Module erfahren.
 
 ```ts
-export type DomainEvent =
+interface EventMeta {
+  eventVersion: 1;
+  opId: string;        // Duplikaterkennung bei at-least-once-Zustellung
+  cursor: string;      // Journal-Position, zum Fortsetzen externer Empfänger
+  hlc: string;
+  txId: string;
+  actor: string;       // vom app-service aus der authentifizierten Verbindung gesetzt
+  origin: 'ui' | 'import' | 'automation' | 'integration' | 'sync' | 'migration';
+}
+
+export type DomainEvent = EventMeta & (
   | { type: 'record.created' | 'record.updated' | 'record.deleted' | 'record.restored';
-      appId: AppId; tableId: TableId; recordId: RecordId; changedFields?: FieldId[]; hlc: string; txId: string }
-  | { type: 'definition.published'; appId: AppId; revision: number; hlc: string }
-  | { type: 'workspace.restored'; hlc: string };
+      appId: AppId; tableId: TableId; recordId: RecordId; changedFields?: FieldId[] }
+  | { type: 'definition.published'; appId: AppId; revision: number }
+  | { type: 'workspace.restored' }
+);
 ```
+
+`actor` und `origin` ermöglichen externen Empfängern wie Node-RED, ihre eigenen Änderungen zu erkennen und Schleifen zu vermeiden ([ADR-0020](../adr/0020-node-red-integration.md)).
+
+### 3.6 Externe Integrations-API (ab 0.7)
+
+Auf dem FORGE-Server wird das `rpc`-Protokoll zusätzlich als **öffentliche, versionierte HTTPS/WebSocket-API** angeboten: Commands, Queries, Ereignisstrom mit Cursor. Zugriff nur mit Tokens, die auf Apps/Tabellen und Lesen/Schreiben beschränkt sind. Erster vorgesehener Nutzer ist Node-RED über das Paket `node-red-contrib-forge` ([ADR-0020](../adr/0020-node-red-integration.md)). Es gibt keinen Zugriff auf SQL oder interne Tabellen.
 
 ## 4. Feldtyp-Registry
 

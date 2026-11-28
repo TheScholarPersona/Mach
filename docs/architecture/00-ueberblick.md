@@ -54,6 +54,7 @@ Diese Fragen bleiben **[OFFEN]**, weil eine Entscheidung heute auf zu wenig Wiss
 | 18: Heimserver oder gemieteter Server | vor 0.7 | Betriebsaufwand, Kosten |
 | 15: Umfang des Standalone-Exports | vor 0.9 | Stand der Runtime |
 | KI-Anbieter | vor 1.0 | austauschbar per Adapter, keine Festlegung nötig |
+| Umfang der Node-RED-Integration ([ADR-0020](../adr/0020-node-red-integration.md)) | vor 0.8 | Server aus 0.7, Aufteilung eingebaute Automationen ↔ Node-RED |
 
 ## 5. Architektur in einem Bild
 

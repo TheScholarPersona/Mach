@@ -78,6 +78,7 @@ CREATE TABLE _forge_journal (
   op_id        TEXT NOT NULL UNIQUE,        -- UUIDv7, global eindeutig (Idempotenz)
   hlc          TEXT NOT NULL,               -- hybride logische Uhr, sortierbar
   device_id    TEXT NOT NULL,
+  actor        TEXT NOT NULL,               -- user:local | device:dev_… | integration:node-red | automation:aut_… (ADR-0020)
   tx_id        TEXT NOT NULL,               -- gruppiert Operationen einer Transaktion
   kind         TEXT NOT NULL,               -- record.insert | record.update | record.delete | record.restore | link.add | link.remove | definition.publish | …
   app_id       TEXT,

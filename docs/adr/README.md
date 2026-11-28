@@ -23,3 +23,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0017](0017-backup-format.md) | Backup-Paket mit SQLite + JSON + Prüfsummen | Akzeptiert | [EMPFEHLUNG] | mittel–hoch |
 | [0018](0018-ki-als-optionaler-adapter.md) | KI nur als austauschbarer Adapter für Entwürfe | Akzeptiert | [FEST]/[EMPFEHLUNG] | gering |
 | [0019](0019-query-ast-statt-sql.md) | Abfragen als JSON-AST, SQL nur in der Data Engine | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0020](0020-node-red-integration.md) | Node-RED als externe Integrations-/Hintergrundplattform über öffentliche API | Vorgeschlagen | [FEST]/[EMPFEHLUNG]/[OFFEN] | gering |

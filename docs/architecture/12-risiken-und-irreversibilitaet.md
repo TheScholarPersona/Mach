@@ -40,6 +40,7 @@ Wahrscheinlichkeit (W) und Auswirkung (A): H hoch, M mittel, N niedrig.
 | R11 | **Leistung** großer Tabellen auf dem iPhone | M | M | Paginierung im SQL, virtuelles Scrollen, Indizes; Leistungsbudgets in CI | Benchmarks |
 | R12 | **Unique-Constraints** und Synchronisation widersprechen sich | M | N | Unique nur lokal erzwungen, nach Sync als Warnung | |
 | R13 | **Lizenzänderung** einer Abhängigkeit | N | M | wenige Abhängigkeiten, alle hinter Wrappern; Lizenzprüfung in CI | |
+| R15 | **Node-RED-Flows** schreiben fehlerhaft oder in Schleifen Daten, oder ihre Logik geht verloren, weil sie nicht im FORGE-Backup ist | M | M | nur Commands mit Validierung; `actor`/`origin` gegen Schleifen; Rate-Limit pro Token; `flows.json` in Git; Undo über Journal | ungewöhnlich viele Änderungen durch `integration:*` |
 | R14 | **Ein Anwender, kein Review**: Fehler in Architekturentscheidungen fallen spät auf | M | M | ADRs mit Alternativen; Spikes; Abnahmekriterien pro Version | |
 
 ## 3. Bewusst eingegangene technische Schulden

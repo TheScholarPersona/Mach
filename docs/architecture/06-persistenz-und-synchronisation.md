@@ -58,6 +58,7 @@ sequenceDiagram
 ```
 
 - Der Server ist **dumm**: Er speichert und verteilt Operationen, versteht aber die Fachdaten nicht. Das ermöglicht Ende-zu-Ende-Verschlüsselung (Payload verschlüsselt, nur Metadaten wie HLC und Geräte-ID im Klartext) **[OFFEN]**.
+- Derselbe Server stellt die **Integrations-API** für externe Dienste wie Node-RED bereit ([ADR-0020](../adr/0020-node-red-integration.md)). Dafür braucht er ein lesbares Replikat des Workspace. Das steht im Zielkonflikt mit Ende-zu-Ende-Verschlüsselung und wird bei der Sync-Entscheidung mitentschieden.
 - Jedes Gerät kann den Gesamtzustand aus Snapshot plus Operationen rekonstruieren. Neue Geräte erhalten zuerst ein Backup-Paket, dann die Operationen danach.
 - Der Server kann eine einzige Docker-Anwendung mit eigener SQLite-Datei sein. Er ist auf einem Heimserver, einem gemieteten Kleinstserver oder lokal betreibbar (Frage 18 bleibt **[OFFEN]**).
 
