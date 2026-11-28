@@ -72,9 +72,11 @@ S1–S3 und S6 sind **Voraussetzung** für Phase 1. Stand und Testanleitung: [Sp
 
 ### Phase 2 – Data Engine
 
+**Stand 2026-11-28: Schritte 2.1–2.4 umgesetzt**, 2.5–2.6 offen. Statt `adapter-sqlite-node` läuft dasselbe SQLite-WASM wie im Browser auch in Node (`@forge/adapter-sqlite-wasm`). Der Property-Test aus 2.4 hat einen echten Fehler gefunden (Sortierung nach Einfachauswahl stellte leere Werte bei absteigender Reihenfolge nach vorn) – behoben.
+
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|
-| 2.1 | `adapter-sqlite-node`, Plattformmigration `0001_init.sql` | Tabellen `_forge_*` werden angelegt, `user_version` gesetzt |
+| 2.1 | `adapter-sqlite-wasm` (Node), Plattformmigration 1 (`init`) | Tabellen `_forge_*` werden angelegt, `user_version` gesetzt |
 | 2.2 | DDL-Generator: Definition → `CREATE TABLE`, Indizes, lesbare Views | generierte Schemas für Fixtures stimmen |
 | 2.3 | Commands + Journal + Tombstones in Transaktionen | CRUD-Integrationstests; Rollback-Tests |
 | 2.4 | Query-Compiler (Filter, Sortierung, Suche, Paginierung) | Property-Test: Ergebnis = Referenzimplementierung in JS |

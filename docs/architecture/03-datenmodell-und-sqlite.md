@@ -129,7 +129,8 @@ CREATE INDEX "i_tbl_8k2m4q7x1p__alive" ON "t_tbl_8k2m4q7x1p"(_deleted_at);
 **Regeln [EMPFEHLUNG]:**
 
 - Datensätze werden **nicht physisch gelöscht**, sondern mit `_deleted_at` markiert (Papierkorb). Endgültiges Löschen ist eine eigene, bestätigte Aktion und bleibt als Tombstone-Zeile ohne Fachwerte erhalten, solange Synchronisation das erfordert.
-- Pflichtfelder werden **in der Anwendungsschicht** geprüft. `NOT NULL` wird nur für Felder gesetzt, die seit ihrer Erstellung Pflicht sind. Grund: Ein nachträglich zur Pflicht gemachtes Feld würde sonst eine Tabellen-Neuerstellung erfordern und an Altdaten scheitern. Das Feld `required` steuert Formulare und Commands; Altdaten ohne Wert werden als *Integritätswarnung* gemeldet, nicht verworfen.
+- Pflichtfelder werden **ausschließlich in der Anwendungsschicht** geprüft; Fachspalten erhalten **nie** `NOT NULL` (umgesetzt in Phase 2, vereinfacht gegenüber dem ersten Entwurf). Grund: Jede Änderung von „Pflicht“ würde sonst eine Tabellen-Neuerstellung erfordern und an Altdaten scheitern. Das Feld `required` steuert Formulare und Commands; Altdaten ohne Wert werden als *Integritätswarnung* gemeldet, nicht verworfen.
+- **Endgültiges Löschen** entfernt die Fachwerte aus der Zeile **und aus allen Journal-Einträgen dieses Datensatzes** (Löschpflicht, z. B. Mieterdaten). Die Zeile bleibt als Tombstone für die Synchronisation erhalten und kann nicht wiederhergestellt werden.
 - Eindeutigkeit (`unique`) wird über **partielle Unique-Indizes** auf lebende Datensätze umgesetzt: `CREATE UNIQUE INDEX … WHERE _deleted_at IS NULL`.
 - Fremdschlüssel: `PRAGMA foreign_keys = ON` bei jeder Verbindung. Löschmarkierte Datensätze bleiben referenzierbar; die Integritätsprüfung meldet Verweise auf Datensätze im Papierkorb.
 - **Keine Trigger mit Fachlogik** in SQLite. Logik gehört in den Kern, damit sie testbar und mit anderen Speichern austauschbar bleibt.
@@ -195,6 +196,19 @@ UI und Automationen formulieren Abfragen als **JSON-AST** ([ADR-0019](../adr/001
 
 Der Query-Compiler in `data-engine` übersetzt das in **parametrisiertes SQL**. Bezeichner werden nur aus validierten IDs erzeugt (Muster `^[a-z]{3}_[0-9a-z]{10,26}$`) und zusätzlich in doppelte Anführungszeichen gesetzt. Werte werden immer als Parameter gebunden. So gibt es keinen Weg, eigenes SQL einzuschleusen.
 
+### 6.1 Semantik (normativ, umgesetzt in Phase 2)
+
+Der SQL-Compiler (`@forge/data-engine`) und die TypeScript-Auswertung (`evaluateFilter` in `@forge/definition`, für bedingte Sichtbarkeit und Automationen) verhalten sich **identisch**. Ein Property-Test vergleicht beide mit zufälligen Daten, Filtern und Sortierungen.
+
+| Thema | Regel |
+|---|---|
+| Leere Werte | `eq`, `lt`…`gte`, `in`, `contains`, `starts_with`, `has_any`, `has_all` treffen nie auf leere Werte. **`neq` und `nin` schließen leere Werte ein** („ist nicht Diesel“ trifft auch Fahrzeuge ohne Kraftstoff). |
+| `not` | Negiert genau; jeder Vergleich ist in SQL auf 0/1 abgebildet (`IFNULL`), sodass `NULL` nie durchschlägt. |
+| Textsuche, `contains` | Groß-/Kleinschreibung nur für ASCII ignoriert (SQLite `LIKE`); Umlaute werden unterschieden. Bekannte Einschränkung bis FTS5 (Schuld D4). `%`, `_` und `\` werden als normale Zeichen gesucht. |
+| Textvergleich, Sortierung | nach Unicode-Codepunkten (= SQLite `BINARY`), nicht nach UTF-16 wie JavaScripts `<` |
+| Sortierung | leere Werte **immer zuletzt** (auf- und absteigend); Einfachauswahl nach Reihenfolge der Optionen; bei Gleichstand nach ID |
+| Papierkorb | Standard nur lebende Datensätze; `scope: 'trash'` zeigt den Papierkorb ohne endgültig gelöschte |
+
 ## 7. SQLite-Integrationsstrategie
 
 | Thema | Festlegung | Status |
@@ -206,7 +220,7 @@ Der Query-Compiler in `data-engine` übersetzt das in **parametrisiertes SQL**. 
 | Transaktionen | jeder Command eine Transaktion (`BEGIN IMMEDIATE`); Migrationen eine Transaktion | [EMPFEHLUNG] |
 | Persistenzschutz | `navigator.storage.persist()` beim Start anfordern und Status in den Einstellungen anzeigen | [EMPFEHLUNG] |
 | Integrität | `PRAGMA integrity_check` und `foreign_key_check` beim Backup und auf Anforderung; eigene Prüfung Definition ↔ Schema | [EMPFEHLUNG] |
-| Node.js (Tests, CLI, Server) | dieselbe WASM-Build in Node ohne OPFS **oder** `better-sqlite3`; Tests laufen gegen dieselbe Engine wie der Browser | [EMPFEHLUNG] |
+| Node.js (Tests, CLI, Server) | **dasselbe SQLite-WASM** über `@forge/adapter-sqlite-wasm` (Datenbank im Arbeitsspeicher); Tests laufen exakt gegen die Engine des Browsers. Für Dateien auf einem Server/CLI später `node:sqlite` oder Rohdatei-Export [OFFEN] | umgesetzt (Phase 2) |
 | Native Hülle (später) | Capacitor-SQLite-Plugin oder eigenes Swift-Plugin hinter `StoragePort` | [OFFEN] |
 | Mindestversion | SQLite ≥ 3.45 (STRICT, `DROP COLUMN`, JSON-Funktionen, `VACUUM INTO`) | [EMPFEHLUNG] |
 | Fallback ohne OPFS | `wa-sqlite` + IndexedDB-VFS; letzte Rückfallebene In-Memory mit Warnung und Pflicht-Export | [EMPFEHLUNG] |

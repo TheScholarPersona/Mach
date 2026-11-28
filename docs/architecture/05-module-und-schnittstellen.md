@@ -19,9 +19,8 @@ forge/
 │  ├─ vault/                     Blob-Store-Logik, Backup-Paket, Export/Import (JSON/CSV/Markdown), Prüfsummen
 │  ├─ ports/                     reine Interfaces: StoragePort, BlobPort, SyncPort, ClockPort, RandomPort, AIPort, NotifierPort
 │  ├─ rpc/                       serialisierbares Protokoll Haupt-Thread ↔ Worker (später ↔ Server)
-│  ├─ adapter-sqlite-wasm/       StoragePort + BlobPort für Browser (Worker, OPFS)
-│  ├─ adapter-sqlite-node/       StoragePort für Tests, CLI, späteren Server
-│  ├─ adapter-memory/            StoragePort für schnelle Unit-Tests (nur wo SQL-Treue egal ist)
+│  ├─ adapter-sqlite-wasm/       StoragePort auf SQLite-WASM: Node (Tests, im Speicher) und Browser (Worker, OPFS ab Phase 3)
+│  ├─ (adapter-sqlite-node/)     [OFFEN] nur falls Server/CLI Dateien direkt öffnen müssen (node:sqlite)
 │  ├─ ui-kit/                    Design-Tokens, Grundkomponenten, Tastaturbedienung, a11y
 │  ├─ runtime-ui/                Renderer: Formular, Tabellenansicht, Detailansicht, Navigation
 │  ├─ studio-ui/                 Designer: Tabellen/Felder, Formulare, Ansichten, Publish-Dialog mit Migrationsplan

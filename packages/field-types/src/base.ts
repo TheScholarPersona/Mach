@@ -12,7 +12,25 @@ export const issue = (code: string, message: string): ValueIssue => ({ code: `va
 
 export const isBlank = (v: unknown): boolean => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
 
-export const binaryCompare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/**
+ * Vergleich nach Unicode-Codepunkten. Entspricht exakt der BINARY-Kollation von SQLite (UTF-8-Bytes),
+ * anders als `a < b` in JavaScript (UTF-16-Einheiten; weicht bei Zeichen außerhalb der BMP ab).
+ */
+export function binaryCompare(a: string, b: string): number {
+  if (a === b) return 0;
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a.charCodeAt(i);
+    const y = b.charCodeAt(i);
+    if (x === y) continue;
+    const xs = x >= 0xd800 && x <= 0xdfff;
+    const ys = y >= 0xd800 && y <= 0xdfff;
+    // Surrogate (Zeichen ≥ U+10000) sind in Codepunkt-Reihenfolge größer als jedes BMP-Zeichen.
+    if (xs !== ys) return xs ? 1 : -1;
+    return x < y ? -1 : 1;
+  }
+  return a.length - b.length < 0 ? -1 : a.length === b.length ? 0 : 1;
+}
 
 /** Prüft Länge und Muster eines Textwerts gemäß `validation`. */
 export function textRules(value: string, spec: FieldSpec): ValueIssue[] {

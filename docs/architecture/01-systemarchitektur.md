@@ -28,7 +28,7 @@
   ├───────────────┴───────────────┴───────┬───────┴───────────────┤
   │  ports: StoragePort · BlobPort · SyncPort · ClockPort · AIPort │
   ├────────────────────────────────────────┴──────────────────────┤
-  │  adapter-sqlite-wasm · adapter-memory · (adapter-sqlite-node)  │  Adapter
+  │  adapter-sqlite-wasm (Node + Browser) · (adapter-sqlite-node)  │  Adapter
   └───────────────────────────────────────────────────────────────┘
 ```
 

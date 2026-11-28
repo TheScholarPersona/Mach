@@ -248,3 +248,22 @@ describe('Konvertierung', () => {
     expect(convertValue('2026-11-28T15:00:00.000Z', S.dt, S.date, ctx).kind).toBe('changed');
   });
 });
+
+describe('Textvergleich wie SQLite (UTF-8-Bytes)', () => {
+  it('ordnet Zeichen außerhalb der BMP nach den BMP-Zeichen ein', async () => {
+    const { binaryCompare } = await import('../src/index.ts');
+    expect(binaryCompare('￿', '\u{1F600}')).toBe(-1);
+    expect('￿' < '\u{1F600}').toBe(false); // JavaScript-Vergleich weicht ab
+  });
+  it('Eigenschaft: entspricht dem Vergleich der UTF-8-Bytes', async () => {
+    const { binaryCompare } = await import('../src/index.ts');
+    const enc = new TextEncoder();
+    const bytes = (a: string, b: string) => {
+      const x = enc.encode(a);
+      const y = enc.encode(b);
+      for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
+      return Math.sign(x.length - y.length);
+    };
+    fc.assert(fc.property(fc.string({ unit: 'grapheme' }), fc.string({ unit: 'grapheme' }), (a, b) => binaryCompare(a, b) === bytes(a, b)));
+  });
+});

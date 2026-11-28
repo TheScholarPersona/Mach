@@ -10,7 +10,14 @@ const ALLOWED = {
   '@forge/ports': ['@forge/foundation'],
   '@forge/field-types': ['@forge/foundation'],
   '@forge/definition': ['@forge/foundation', '@forge/field-types'],
+  '@forge/adapter-sqlite-wasm': ['@forge/foundation', '@forge/ports'],
+  '@forge/data-engine': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition'],
   '@forge/web': ['@forge/foundation', '@forge/field-types', '@forge/definition'],
+};
+
+/** Zusätzlich erlaubt, aber NUR in Testdateien (test/): konkrete Adapter für Integrationstests. */
+const TEST_ONLY = {
+  '@forge/data-engine': ['@forge/adapter-sqlite-wasm'],
 };
 
 const root = resolve(new URL('..', import.meta.url).pathname);
@@ -40,7 +47,9 @@ for (const dir of pkgDirs) {
       if (spec.startsWith('@forge/')) {
         const name = spec.split('/').slice(0, 2).join('/');
         if (spec !== name) errors.push(`${where}: tiefer Import ${spec} – nur über den Paketeinstieg importieren`);
-        if (!allowed.includes(name) && name !== pkg.name) errors.push(`${where}: ${pkg.name} darf ${name} nicht importieren`);
+        const isTest = where.includes('/test/');
+        const ok = allowed.includes(name) || name === pkg.name || (isTest && (TEST_ONLY[pkg.name] ?? []).includes(name));
+        if (!ok) errors.push(`${where}: ${pkg.name} darf ${name} nicht importieren${(TEST_ONLY[pkg.name] ?? []).includes(name) ? ' (nur in Tests erlaubt)' : ''}`);
         if (!declared.has(name)) errors.push(`${where}: ${name} fehlt in package.json von ${pkg.name}`);
       } else if (spec.startsWith('.')) {
         const target = resolve(file, '..', spec);

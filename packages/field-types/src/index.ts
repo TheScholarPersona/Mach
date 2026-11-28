@@ -4,3 +4,4 @@ export { CONVERSIONS, conversionClass, convertValue, plainText, type ConversionC
 export { parseNumberText, currencyScale } from './numeric.ts';
 export { parseDateText } from './temporal.ts';
 export { TEXT_HARD_LIMIT, LONG_TEXT_HARD_LIMIT } from './text.ts';
+export { binaryCompare } from './base.ts';

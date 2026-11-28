@@ -10,7 +10,7 @@ Es gibt **drei getrennte Arten von Migration**. Sie dürfen nicht vermischt werd
 
 ## 1. M1 – Plattformmigrationen
 
-- Dateien `packages/data-engine/migrations/0001_init.sql`, `0002_….sql` usw. Einmal veröffentlicht, wird eine Migration **nie geändert**.
+- Liste `PLATFORM_MIGRATIONS` in `packages/data-engine/src/platform/migrations.ts` (SQL als Text in TypeScript, damit es ohne Dateizugriff in die Einzeldatei gebündelt wird). Einmal veröffentlicht, wird eine Migration **nie geändert**.
 - Beim Öffnen: `user_version` lesen; ist sie kleiner als die Version des Codes, werden alle ausstehenden Migrationen **in einer Transaktion** ausgeführt – vorher wird automatisch ein Snapshot angelegt.
 - Ist `user_version` **größer** als die Version des Codes (Datei von neuerer FORGE-Version): nur lesend öffnen, Hinweis anzeigen.
 - Jede Migration hat einen Test, der eine Fixture-Datenbank der Vorversion migriert und das Ergebnis prüft.
