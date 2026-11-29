@@ -13,14 +13,16 @@ const ALLOWED = {
   '@forge/adapter-sqlite-wasm': ['@forge/foundation', '@forge/ports'],
   '@forge/data-engine': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition'],
   '@forge/vault': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/data-engine'],
+  '@forge/app-service': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/data-engine', '@forge/vault'],
   // Die Hülle setzt alles zusammen (docs/architecture/05 §2: forge-web → alle). Die UI-Dateien selbst schreiben kein SQL.
-  '@forge/web': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/data-engine', '@forge/adapter-sqlite-wasm', '@forge/vault'],
+  '@forge/web': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/data-engine', '@forge/adapter-sqlite-wasm', '@forge/vault', '@forge/app-service'],
 };
 
 /** Zusätzlich erlaubt, aber NUR in Testdateien (test/): konkrete Adapter für Integrationstests. */
 const TEST_ONLY = {
   '@forge/data-engine': ['@forge/adapter-sqlite-wasm'],
   '@forge/vault': ['@forge/adapter-sqlite-wasm'],
+  '@forge/app-service': ['@forge/adapter-sqlite-wasm'],
 };
 
 const root = resolve(new URL('..', import.meta.url).pathname);

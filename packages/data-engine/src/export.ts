@@ -2,7 +2,7 @@
  * Lesefunktionen für Backup und Export (@forge/vault). SQL bleibt in der Data Engine (AGENTS.md Regel 3).
  */
 import type { SqlTx, SqlValue } from '@forge/ports';
-import type { TableModel } from './model.ts';
+import type { AppModel, TableModel } from './model.ts';
 import { rowToRecord, selectList, type RecordData } from './records.ts';
 import { q } from './sql.ts';
 import type { Workspace } from './workspace.ts';
@@ -62,4 +62,33 @@ export async function getWorkspaceSettings(ws: Workspace): Promise<Record<string
 /** Einstellungen sind Metadaten des Workspace, keine Fachdaten – daher ohne Journal-Eintrag. */
 export async function updateWorkspaceSettings(ws: Workspace, patch: Record<string, unknown>): Promise<void> {
   await ws.storage.transaction((tx) => tx.run('UPDATE _forge_workspace SET settings = json_patch(settings, ?) WHERE id = ?', [JSON.stringify(patch), ws.id]));
+}
+
+export interface SchemaReport {
+  appId: string;
+  /** Felder der Definition, deren Spalte in SQLite fehlt (schwerer Fehler). */
+  missingColumns: { tableId: string; fieldId: string; label: string }[];
+  /** Pflichtfelder mit leeren Werten in lebenden Datensätzen (Warnung, z. B. nach nachträglicher Pflicht). */
+  requiredEmpty: { tableId: string; fieldId: string; label: string; count: number }[];
+}
+
+/** Abgleich Definition ↔ physisches Schema und Pflichtfelder (docs/architecture/03 §3). */
+export async function schemaReport(tx: SqlTx, model: AppModel): Promise<SchemaReport> {
+  const report: SchemaReport = { appId: model.def.app.id, missingColumns: [], requiredEmpty: [] };
+  for (const tm of model.tables.values()) {
+    const cols = new Set((await tx.all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [tm.sqlName])).map((c) => c.name));
+    for (const m of tm.ordered) {
+      if (m.storage.kind !== 'column') continue;
+      if (!cols.has(m.storage.column)) {
+        report.missingColumns.push({ tableId: tm.table.id, fieldId: m.field.id, label: m.field.label });
+        continue;
+      }
+      if (m.field.required && !m.field.archived) {
+        const [r] = await tx.all<{ n: number }>(`SELECT count(*) AS n FROM ${q(tm.sqlName)} WHERE _deleted_at IS NULL AND ${q(m.storage.column)} IS NULL`);
+        const n = Number(r?.n ?? 0);
+        if (n) report.requiredEmpty.push({ tableId: tm.table.id, fieldId: m.field.id, label: m.field.label, count: n });
+      }
+    }
+  }
+  return report;
 }

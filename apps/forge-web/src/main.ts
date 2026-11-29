@@ -8,7 +8,7 @@ import exampleDefinition from '../../../schema/examples/fahrzeugverwaltung.forge
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
-import { button, el, toast } from './ui/dom.ts';
+import { button, el, newOpId, toast } from './ui/dom.ts';
 import { deliver, pickFile } from './ui/files.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
@@ -42,7 +42,7 @@ async function insertSamples(api: ForgeApi, appId: string): Promise<number> {
     [H, { fld_7c9v1b3n5m: 'Erika Mustermann', fld_0x2c4v6b8n: 'erika@example.org', fld_3v5b7n9m1q: '+49891234567' }],
   ];
   let n = 0;
-  for (const [t, v] of rows) if ((await api.create(appId, t, v as never)).ok) n++;
+  for (const [t, v] of rows) if ((await api.create(appId, t, v as never, newOpId())).ok) n++;
   return n;
 }
 

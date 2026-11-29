@@ -16,7 +16,8 @@
     "@forge/foundation": "workspace:*",
     "@forge/ports": "workspace:*",
     "fflate": "0.8.3",
-    "@forge/vault": "workspace:*"
+    "@forge/vault": "workspace:*",
+    "@forge/app-service": "workspace:*"
   },
   "devDependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",

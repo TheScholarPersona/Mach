@@ -1,0 +1,503 @@
+/**
+ * ForgeService – die Anwendungsschicht (docs/architecture/05 §3.2). Einzige Schnittstelle der UI zum Kern.
+ * - Commands: fachliche Prüfung (Pflicht, Regeln, Standardwerte), Idempotenz über clientOpId, Ereignisse nach Commit.
+ * - Rollen: Strukturänderungen nur für `designer` – im Dienst erzwungen, nicht nur in der UI ausgeblendet.
+ * - Studio: Entwürfe speichern, Plan ansehen, veröffentlichen (über den Migrationsplaner).
+ * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
+ */
+import { err, forgeError, ok, type ForgeError, type Result } from '@forge/foundation';
+import { loadDefinition, validateDefinition, type AppDefinition, type ValidationReport } from '@forge/definition';
+import type { StoragePort } from '@forge/ports';
+import {
+  applyMigration,
+  buildAppModel,
+  createApp,
+  createRecord,
+  deleteDraft,
+  deleteDraftTx,
+  deleteRecord,
+  fail,
+  getRecord,
+  getWorkspaceSettings,
+  inWriteTransaction,
+  integrityCheck,
+  isUndone,
+  journalByClientOpId,
+  journalCount,
+  journalOfTx,
+  listApps,
+  loadActiveApp,
+  loadDraft,
+  openWorkspace,
+  planMigration,
+  purgeRecord,
+  recentTransactions,
+  requireTable,
+  restoreRecord,
+  runQuery,
+  saveDraft,
+  schemaReport,
+  updateRecord,
+  updateWorkspaceSettings,
+  writeJournal,
+  type AppModel,
+  type MigrationPlan,
+  type QueryResult,
+  type QuerySpec,
+  type RecordData,
+  type SchemaReport,
+  type TableModel,
+  type Workspace,
+} from '@forge/data-engine';
+import { createBackup, toCsv, verifyBackup, type BackupVerification, type CreatedBackup } from '@forge/vault';
+import { EventBus, eventsFromJournal } from './events.ts';
+import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
+
+export interface ServiceOptions {
+  forgeVersion: string;
+  /** Leere Datenbank für Backup-Prüfungen (z. B. im Arbeitsspeicher). */
+  openTempStorage: () => Promise<StoragePort>;
+  /** Ablage des Schnappschusses vor Strukturmigrationen. */
+  storeSnapshot?: (bytes: Uint8Array, plan: MigrationPlan) => Promise<string | undefined>;
+}
+
+export interface AppSummary {
+  id: string;
+  key: string;
+  name: string;
+  revision: number;
+  hasDraft: boolean;
+}
+
+export interface IntegrityReport {
+  ok: boolean;
+  sqlite: string[];
+  foreignKeyViolations: number;
+  apps: SchemaReport[];
+}
+
+const denied = (role: Role): ForgeError => forgeError('auth.role', role === 'user' ? 'Im Runtime-Modus sind Strukturänderungen nicht erlaubt' : 'Nicht erlaubt');
+
+export class ForgeService {
+  private readonly models = new Map<string, AppModel>();
+  private readonly bus = new EventBus();
+
+  constructor(
+    private ws: Workspace,
+    private readonly opts: ServiceOptions,
+  ) {}
+
+  get workspace(): Workspace {
+    return this.ws;
+  }
+
+  /** Sicht des Dienstes für eine Verbindung (Rolle, Akteur, Herkunft). */
+  session(session: Session): SessionService {
+    return new SessionService(this, session);
+  }
+
+  subscribe(filter: EventFilter, cb: (e: DomainEvent) => void): () => void {
+    return this.bus.subscribe(filter, cb);
+  }
+
+  // ---------- intern, von SessionService genutzt ----------
+
+  /** @internal */
+  async model(appId: string): Promise<AppModel> {
+    const cached = this.models.get(appId);
+    if (cached) return cached;
+    const m = await loadActiveApp(this.ws, appId);
+    if (!m.ok) throw new Error(m.error.message);
+    this.models.set(appId, m.value);
+    return m.value;
+  }
+
+  /** @internal */
+  invalidate(appId?: string): void {
+    if (appId) this.models.delete(appId);
+    else this.models.clear();
+  }
+
+  /** @internal */
+  async emitTx(txId: string, origin: Session['origin']): Promise<void> {
+    const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), 'read');
+    this.bus.publish(eventsFromJournal(entries, origin));
+  }
+
+  /** @internal */
+  emit(events: DomainEvent[]): void {
+    this.bus.publish(events);
+  }
+
+  /** @internal */
+  get options(): ServiceOptions {
+    return this.opts;
+  }
+
+  /** @internal Ersetzt den Workspace (nach Wiederherstellung). */
+  async reopen(storage: StoragePort): Promise<void> {
+    const reopened = await openWorkspace(storage, { keepDeviceId: this.ws.deviceId });
+    if (!reopened.ok) throw new Error(reopened.error.message);
+    this.ws = reopened.value;
+    this.invalidate();
+  }
+}
+
+export class SessionService {
+  constructor(
+    private readonly svc: ForgeService,
+    readonly session: Session,
+  ) {}
+
+  private get ws(): Workspace {
+    return this.svc.workspace;
+  }
+
+  private requireDesigner(): ForgeError | null {
+    return this.session.role === 'designer' ? null : denied(this.session.role);
+  }
+
+  // ================= Apps und Definitionen =================
+
+  async listApps(): Promise<AppSummary[]> {
+    return (await listApps(this.ws)).map((a) => {
+      const def = JSON.parse(a.definition) as AppDefinition;
+      return { id: a.id, key: a.key, name: def.app.name, revision: a.activeRevision, hasDraft: a.hasDraft };
+    });
+  }
+
+  async getDefinition(appId: string, which: 'active' | 'draft' = 'active'): Promise<AppDefinition> {
+    if (which === 'draft') {
+      const d = await loadDraft(this.ws, appId);
+      if (d) return JSON.parse(d.definition) as AppDefinition;
+    }
+    return (await this.svc.model(appId)).def;
+  }
+
+  async installApp(definition: unknown, source: 'template' | 'import' | 'studio' | 'ai' = 'template'): Promise<Result<string>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const r = await createApp(this.ws, definition, { actor: this.session.actor, source });
+    if (!r.ok) return r;
+    this.svc.invalidate(r.value.model.def.app.id);
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok(r.value.model.def.app.id);
+  }
+
+  // ================= Studio: Entwurf → Plan → Veröffentlichen =================
+
+  /** Speichert einen Entwurf (auch unvollständig) und liefert den Validierungsbericht. Ändert keine Fachdaten. */
+  async saveDraft(appId: string, draft: unknown): Promise<Result<ValidationReport>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    if (typeof draft !== 'object' || draft === null || Array.isArray(draft)) return err(forgeError('draft.not_object', 'Entwurf muss ein JSON-Objekt sein'));
+    const json = JSON.stringify(draft);
+    if (json.length > 5 * 1024 * 1024) return err(forgeError('draft.too_large', 'Entwurf größer als 5 MB'));
+    await saveDraft(this.ws, appId, json, this.session.actor);
+    return ok(validateDefinition(draft));
+  }
+
+  async discardDraft(appId: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    await deleteDraft(this.ws, appId);
+    return ok(true);
+  }
+
+  async planPublish(appId: string): Promise<Result<MigrationPlan>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const d = await loadDraft(this.ws, appId);
+    if (!d) return err(forgeError('draft.none', 'Kein Entwurf vorhanden'));
+    const p = await planMigration(this.ws, appId, d.definition);
+    return p.ok ? ok(p.value.plan) : p;
+  }
+
+  async publish(appId: string, opts: { expectedDefinitionHash: string; confirmedSteps: readonly string[] }): Promise<Result<{ revision: number; migrationId: string }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const d = await loadDraft(this.ws, appId);
+    if (!d) return err(forgeError('draft.none', 'Kein Entwurf vorhanden'));
+    const r = await applyMigration(this.ws, appId, d.definition, {
+      actor: this.session.actor,
+      confirmedSteps: opts.confirmedSteps,
+      expectedDefinitionHash: opts.expectedDefinitionHash,
+      source: 'studio',
+      ...(this.svc.options.storeSnapshot ? { storeSnapshot: this.svc.options.storeSnapshot } : {}),
+      afterApply: (tx) => deleteDraftTx(tx, appId),
+    });
+    if (!r.ok) return r;
+    this.svc.invalidate(appId);
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok({ revision: r.value.model.def.app.revision, migrationId: r.value.migrationId });
+  }
+
+  /** Transaktion des zuletzt geschriebenen Journal-Eintrags (nach Veröffentlichen/Installieren). */
+  private async lastTx(): Promise<string | null> {
+    const recent = await this.ws.storage.transaction((tx) => recentTransactions(tx, 1), 'read');
+    return recent[0]?.txId ?? null;
+  }
+
+  // ================= Runtime: Lesen =================
+
+  async query(appId: string, spec: QuerySpec): Promise<QueryResult> {
+    const tm = requireTable(await this.svc.model(appId), spec.tableId);
+    return this.ws.storage.transaction((tx) => runQuery(tx, tm, spec), 'read');
+  }
+
+  async getRecord(appId: string, tableId: string, recordId: string): Promise<RecordData | null> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => getRecord(tx, tm, recordId), 'read');
+  }
+
+  // ================= Runtime: Schreiben =================
+
+  async execute(cmd: Command): Promise<CommandResult> {
+    if (cmd.clientOpId) {
+      const dup = await this.duplicate(cmd);
+      if (dup) return dup;
+    }
+    let tm: TableModel;
+    try {
+      tm = requireTable(await this.svc.model(cmd.appId), cmd.tableId);
+    } catch (e) {
+      return { ok: false, error: forgeError('command.target', (e as Error).message) };
+    }
+
+    let values: FieldValues | null = null;
+    if (cmd.type === 'record.create') {
+      values = withDefaults(tm, cmd.values);
+      const issues = validateValues(tm, values, 'create');
+      if (issues.length) return invalid(issues);
+    }
+    if (cmd.type === 'record.update') {
+      const issues = validateValues(tm, cmd.patch, 'update');
+      if (issues.length) return invalid(issues);
+    }
+    if (cmd.type === 'record.purge' && cmd.confirm !== 'purge') {
+      return { ok: false, error: forgeError('command.confirm', 'Endgültiges Löschen muss ausdrücklich bestätigt werden') };
+    }
+
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx): Promise<RecordData | null> => {
+        switch (cmd.type) {
+          case 'record.create':
+            return createRecord(tx, ctx, tm, values!);
+          case 'record.update':
+            return updateRecord(tx, ctx, tm, cmd.recordId, cmd.patch, cmd.expectedVersion);
+          case 'record.delete':
+            return deleteRecord(tx, ctx, tm, cmd.recordId);
+          case 'record.restore':
+            return restoreRecord(tx, ctx, tm, cmd.recordId);
+          case 'record.purge':
+            await purgeRecord(tx, ctx, tm, cmd.recordId);
+            return null;
+        }
+      },
+      tm,
+      { txId, ...(cmd.clientOpId ? { clientOpId: cmd.clientOpId } : {}) },
+    );
+    if (!r.ok) {
+      // Wettlauf um denselben clientOpId: der andere Aufruf hat gewonnen → als Duplikat beantworten.
+      if (cmd.clientOpId) {
+        const dup = await this.duplicate(cmd);
+        if (dup) return dup;
+      }
+      const fieldId = (r.error.details as { fieldId?: string } | undefined)?.fieldId;
+      return { ok: false, error: r.error, ...(fieldId ? { fieldIssues: [{ fieldId, code: r.error.code, message: r.error.message }] } : {}) };
+    }
+    await this.svc.emitTx(txId, this.session.origin);
+    return { ok: true, txId, record: r.value, duplicate: false };
+  }
+
+  private async duplicate(cmd: Command): Promise<CommandResult | null> {
+    const prev = await this.ws.storage.transaction((tx) => journalByClientOpId(tx, cmd.clientOpId!), 'read');
+    if (!prev) return null;
+    let record: RecordData | null = null;
+    if (prev.tableId && prev.recordId) {
+      try {
+        record = await this.getRecordAny(cmd.appId, prev.tableId, prev.recordId);
+      } catch {
+        record = null;
+      }
+    }
+    return { ok: true, txId: prev.txId, record, duplicate: true };
+  }
+
+  private async getRecordAny(appId: string, tableId: string, recordId: string): Promise<RecordData | null> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => getRecord(tx, tm, recordId, { includeDeleted: true }), 'read');
+  }
+
+  // ================= Rückgängig =================
+
+  async recentTransactions(limit = 20): Promise<{ txId: string; kinds: string[]; at: string }[]> {
+    return this.ws.storage.transaction((tx) => recentTransactions(tx, limit), 'read');
+  }
+
+  /**
+   * Macht eine Transaktion rückgängig, indem die Umkehrung als NEUE Transaktion geschrieben wird.
+   * Konflikt, wenn ein betroffener Datensatz seitdem erneut geändert wurde (_hlc ≠ HLC des Eintrags).
+   */
+  async undo(txId: string): Promise<Result<{ txId: string }>> {
+    const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), 'read');
+    if (!entries.length) return err(forgeError('undo.not_found', 'Transaktion nicht gefunden'));
+    if (entries.some((e) => e.kind === 'definition.publish')) return err(forgeError('undo.not_supported', 'Strukturänderungen werden über die Wiederherstellung des Schnappschusses zurückgenommen'));
+    if (entries.some((e) => e.kind === 'record.purge' || e.kind === 'tx.undo' || e.payload.purged)) return err(forgeError('undo.not_supported', 'Endgültig gelöschte Daten und Rückgängig-Schritte können nicht rückgängig gemacht werden'));
+
+    const newTx = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        if (await isUndone(tx, txId)) return fail(forgeError('undo.already', 'Wurde bereits rückgängig gemacht'));
+        for (const e of [...entries].reverse()) {
+          const tm = requireTable(await this.svc.model(e.appId!), e.tableId!);
+          const current = await getRecord(tx, tm, e.recordId!, { includeDeleted: true });
+          if (!current || current.hlc !== e.hlc) return fail(forgeError('undo.conflict', 'Der Datensatz wurde seitdem erneut geändert – Rückgängig nicht möglich'));
+          switch (e.kind) {
+            case 'record.insert':
+              await deleteRecord(tx, ctx, tm, current.id);
+              break;
+            case 'record.delete':
+              await restoreRecord(tx, ctx, tm, current.id);
+              break;
+            case 'record.restore':
+              await deleteRecord(tx, ctx, tm, current.id);
+              break;
+            case 'record.update': {
+              const before = (e.payload.before ?? {}) as Record<string, unknown>;
+              const patch: Record<string, unknown> = {};
+              for (const [fieldId, json] of Object.entries(before)) {
+                const m = tm.fields.get(fieldId);
+                if (!m) continue;
+                const v = m.module.fromJson(json, m.spec);
+                if (!v.ok) return fail(forgeError('undo.value', `Alter Wert für „${m.field.label}“ nicht lesbar`));
+                patch[fieldId] = v.value;
+              }
+              await updateRecord(tx, ctx, tm, current.id, patch as FieldValues, current.version);
+              break;
+            }
+          }
+        }
+        await writeJournal(tx, ctx, { kind: 'tx.undo', payload: { undoOf: txId } });
+      },
+      undefined,
+      { txId: newTx },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(newTx, this.session.origin);
+    return ok({ txId: newTx });
+  }
+
+  // ================= Backup, Einstellungen, Integrität =================
+
+  async settings(): Promise<{ lastBackupAt: string | null }> {
+    const s = await getWorkspaceSettings(this.ws);
+    return { lastBackupAt: typeof s.lastBackupAt === 'string' ? s.lastBackupAt : null };
+  }
+
+  async createBackup(): Promise<CreatedBackup> {
+    const b = await createBackup(this.ws, { forgeVersion: this.svc.options.forgeVersion });
+    await updateWorkspaceSettings(this.ws, { lastBackupAt: b.manifest.createdAt });
+    return b;
+  }
+
+  async verifyBackup(bytes: Uint8Array): Promise<BackupVerification> {
+    return verifyBackup(bytes, { openTempStorage: this.svc.options.openTempStorage });
+  }
+
+  /**
+   * Ersetzt den Workspace durch eine GEPRÜFTE SQLite-Datei (aus verifyBackup). Vorher wird der aktuelle Stand
+   * als Backup erzeugt und zurückgegeben. Nur für `designer` (ersetzt alles inkl. Struktur).
+   */
+  async restoreVerified(sqlite: Uint8Array): Promise<Result<{ preRestore: CreatedBackup }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const preRestore = await this.createBackup();
+    await this.ws.storage.restore(sqlite);
+    await this.svc.reopen(this.ws.storage);
+    const hlc = this.ws.hlc.now();
+    this.svc.emit([{ eventVersion: 1, opId: this.ws.uuid.next(), cursor: '', hlc, txId: '', actor: this.session.actor, origin: this.session.origin, type: 'workspace.restored' }]);
+    return ok({ preRestore });
+  }
+
+  async storageInfo(): Promise<{ sizeBytes: number; persistent: boolean; vfs?: string; journalEntries: number }> {
+    const si = await this.ws.storage.info();
+    const n = await this.ws.storage.transaction(journalCount, 'read');
+    return { sizeBytes: si.sizeBytes, persistent: si.persistent, ...(si.vfs ? { vfs: si.vfs } : {}), journalEntries: n };
+  }
+
+  /** CSV der lebenden Datensätze einer Tabelle (Sicherheitskonzept T6). */
+  async exportCsv(appId: string, tableId: string, locale = 'de-DE'): Promise<{ text: string; fileName: string }> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    const { records } = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId, limit: 10_000, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] }), 'read');
+    return { text: toCsv(tm, records, { locale }), fileName: `${tm.table.key}-${this.ws.nowIso().slice(0, 10)}.csv` };
+  }
+
+  async checkIntegrity(): Promise<IntegrityReport> {
+    const apps = await listApps(this.ws);
+    return this.ws.storage.transaction(async (tx) => {
+      const ic = await integrityCheck(tx);
+      const reports: SchemaReport[] = [];
+      for (const a of apps) {
+        const def = loadDefinition(a.definition).definition;
+        if (def) reports.push(await schemaReport(tx, buildAppModel(def)));
+      }
+      const ok = ic.integrity.join() === 'ok' && ic.foreignKeys === 0 && reports.every((r) => !r.missingColumns.length);
+      return { ok, sqlite: ic.integrity, foreignKeyViolations: ic.foreignKeys, apps: reports };
+    }, 'read');
+  }
+}
+
+// ---------- fachliche Prüfung ----------
+
+const invalid = (fieldIssues: FieldIssue[]): CommandResult => ({ ok: false, error: forgeError('record.invalid', 'Bitte Eingaben prüfen'), fieldIssues });
+
+/** Standardwerte der Definition für nicht angegebene Felder neuer Datensätze. */
+export function withDefaults(tm: TableModel, values: FieldValues): FieldValues {
+  const out: Record<string, unknown> = { ...values };
+  for (const m of tm.ordered) {
+    if (!m.writable || m.field.default === undefined || m.field.id in out) continue;
+    const r = m.module.fromJson(m.field.default, m.spec);
+    if (r.ok) out[m.field.id] = r.value;
+  }
+  return out as FieldValues;
+}
+
+/**
+ * Pflicht und Regeln. Neu: alle Pflichtfelder müssen gefüllt sein. Ändern: nur die geänderten Felder werden geprüft –
+ * Altdaten mit leeren Pflichtfeldern (nach nachträglicher Pflicht) blockieren andere Änderungen nicht (docs/architecture/03 §3).
+ */
+export function validateValues(tm: TableModel, values: FieldValues, mode: 'create' | 'update'): FieldIssue[] {
+  const issues: FieldIssue[] = [];
+  for (const [fieldId, v] of Object.entries(values)) {
+    const m = tm.fields.get(fieldId);
+    if (!m) {
+      issues.push({ fieldId, code: 'record.field_unknown', message: 'Unbekanntes Feld' });
+      continue;
+    }
+    if (!m.writable) {
+      issues.push({ fieldId, code: 'record.field_readonly', message: `„${m.field.label}“ ist nicht schreibbar` });
+      continue;
+    }
+    if (v === null) {
+      if (m.field.required) issues.push({ fieldId, code: 'record.required', message: 'Pflichtfeld' });
+      continue;
+    }
+    for (const i of m.module.validate(v, m.spec)) issues.push({ fieldId, code: i.code, message: i.message });
+  }
+  if (mode === 'create') {
+    for (const m of tm.ordered) {
+      if (m.writable && m.field.required && !(m.field.id in values)) issues.push({ fieldId: m.field.id, code: 'record.required', message: 'Pflichtfeld' });
+    }
+  }
+  return issues;
+}
+
+export type { Role };

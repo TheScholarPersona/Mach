@@ -6,8 +6,9 @@ export { createTableStatements, createLinkTableStatements, createViewStatements,
 export { createApp, loadActiveApp, rebuildViews, type PublishedApp, type RevisionSource } from './publish.ts';
 export { createRecord, updateRecord, deleteRecord, restoreRecord, purgeRecord, getRecord, type RecordData, type FieldValues } from './records.ts';
 export { compileQuery, runQuery, MAX_LIMIT, type QuerySpec, type QueryResult, type CompiledQuery } from './query.ts';
-export { writeJournal, type JournalKind, type WriteContext } from './journal.ts';
+export { writeJournal, journalOfTx, journalByClientOpId, isUndone, recentTransactions, journalCount, type JournalKind, type WriteContext, type StoredJournalEntry } from './journal.ts';
 export { inWriteTransaction, ForgeFailure, fail } from './write.ts';
 export { tableName, columnName, linkTableName, viewName, shadowColumnName, q } from './sql.ts';
-export { listRevisions, listRecordsForExport, journalHighWatermark, integrityCheck, getWorkspaceSettings, updateWorkspaceSettings, type StoredRevision } from './export.ts';
+export { listRevisions, listRecordsForExport, journalHighWatermark, integrityCheck, getWorkspaceSettings, updateWorkspaceSettings, schemaReport, type StoredRevision, type SchemaReport } from './export.ts';
 export * from './migration/index.ts';
+export { saveDraft, loadDraft, deleteDraft, deleteDraftTx, listApps } from './drafts.ts';

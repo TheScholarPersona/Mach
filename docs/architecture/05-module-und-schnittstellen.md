@@ -129,6 +129,20 @@ export type Command =
 
 `clientOpId` macht Commands **idempotent**: Wird derselbe Command zweimal geschickt (z. B. nach Verbindungsabbruch), wird er nur einmal ausgeführt. Das ist für die spätere Synchronisation und für den Server-Modus wichtig.
 
+### 3.2a Umsetzung `@forge/app-service` (Stand 2026-11-29)
+
+Abweichend vom Entwurf oben ist der Dienst zweistufig: `new ForgeService(workspace, options)` hält Modelle und Ereignisse; `service.session({ actor, role, origin })` liefert die Sicht **einer Verbindung**. Rolle und Akteur stammen aus der Sitzung, nie aus dem Command (ADR-0020).
+
+| Bereich | Methoden | Regeln |
+|---|---|---|
+| Lesen | `listApps`, `getDefinition(appId, 'active' \| 'draft')`, `query`, `getRecord` | – |
+| Schreiben | `execute(command)` mit `record.create/update/delete/restore/purge` | Pflichtfelder (beim Anlegen alle, beim Ändern nur geänderte), Regeln, Standardwerte; `clientOpId` macht Commands idempotent (auch bei gleichzeitigen Aufrufen); endgültiges Löschen nur mit `confirm: 'purge'` |
+| Rückgängig | `undo(txId)`, `recentTransactions` | Umkehrung als neue Transaktion; Konflikt, wenn der Datensatz seitdem geändert wurde; Strukturänderungen und endgültiges Löschen sind nicht rückgängig zu machen |
+| Studio | `saveDraft`, `discardDraft`, `planPublish`, `publish`, `installApp` | nur Rolle `designer`; Entwürfe dürfen unvollständig sein; Veröffentlichen entfernt den Entwurf in derselben Transaktion |
+| Backup | `createBackup`, `verifyBackup`, `restoreVerified`, `exportCsv`, `settings` | Wiederherstellen nur `designer`, erzeugt vorher ein Backup des aktuellen Stands |
+| Diagnose | `checkIntegrity`, `storageInfo` | SQLite-Integrität, Fremdschlüssel, Definition ↔ Spalten, leere Pflichtfelder |
+| Ereignisse | `service.subscribe(filter, cb)` | nach dem Commit, aus dem Journal abgeleitet; fehlerhafte Abonnenten stören nichts |
+
 ### 3.3 Migrationsplan
 
 ```ts

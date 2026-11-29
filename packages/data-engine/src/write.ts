@@ -25,8 +25,9 @@ export async function inWriteTransaction<T>(
   actor: string,
   fn: (tx: SqlTx, ctx: WriteContext) => Promise<T>,
   tm?: TableModel,
+  opts: { clientOpId?: string; txId?: string } = {},
 ): Promise<Result<T>> {
-  const ctx: WriteContext = { ws, actor, txId: newTxId(ws) };
+  const ctx: WriteContext = { ws, actor, txId: opts.txId ?? newTxId(ws), ...(opts.clientOpId ? { clientOpId: opts.clientOpId } : {}) };
   try {
     return ok(await ws.storage.transaction((tx) => fn(tx, ctx), 'write'));
   } catch (e) {

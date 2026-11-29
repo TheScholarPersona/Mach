@@ -41,6 +41,9 @@ importers:
       '@forge/adapter-sqlite-wasm':
         specifier: workspace:*
         version: link:../../packages/adapter-sqlite-wasm
+      '@forge/app-service':
+        specifier: workspace:*
+        version: link:../../packages/app-service
       '@forge/data-engine':
         specifier: workspace:*
         version: link:../../packages/data-engine
@@ -84,6 +87,31 @@ importers:
       '@sqlite.org/sqlite-wasm':
         specifier: 3.54.1-build1
         version: 3.54.1-build1
+
+  packages/app-service:
+    dependencies:
+      '@forge/data-engine':
+        specifier: workspace:*
+        version: link:../data-engine
+      '@forge/definition':
+        specifier: workspace:*
+        version: link:../definition
+      '@forge/field-types':
+        specifier: workspace:*
+        version: link:../field-types
+      '@forge/foundation':
+        specifier: workspace:*
+        version: link:../foundation
+      '@forge/ports':
+        specifier: workspace:*
+        version: link:../ports
+      '@forge/vault':
+        specifier: workspace:*
+        version: link:../vault
+    devDependencies:
+      '@forge/adapter-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../adapter-sqlite-wasm
 
   packages/data-engine:
     dependencies:

@@ -160,3 +160,5 @@ fieldset.multi { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wra
 .notice-text { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-weight: 600; }
 button.danger.solid { background: var(--bad); color: #fff; border-color: var(--bad); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.toast.has-action { pointer-events: auto; display: flex; gap: 12px; align-items: center; }
+.toast-action { background: transparent; color: inherit; border: 1px solid currentColor; min-height: 32px; padding: 4px 10px; font-weight: 700; }

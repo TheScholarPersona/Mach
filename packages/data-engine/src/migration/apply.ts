@@ -48,6 +48,8 @@ export interface ApplyOptions {
   source?: RevisionSource;
   /** Schnappschuss vor der Migration ablegen; Rückgabe = Verweis (wird im Protokoll vermerkt). */
   storeSnapshot?: (bytes: Uint8Array, plan: MigrationPlan) => Promise<string | undefined>;
+  /** Läuft innerhalb DERSELBEN Transaktion nach der Migration (z. B. Entwurf entfernen). */
+  afterApply?: (tx: SqlTx) => Promise<void>;
 }
 
 export interface AppliedMigration {
@@ -135,6 +137,7 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
       [migrationId, appId, plan.fromRevision, plan.toRevision, JSON.stringify(plan), JSON.stringify([...confirmed]), snapshotRef, now, hlc],
     );
     await writeJournal(tx, ctx, { kind: 'definition.publish', appId, payload: { revision: draft.app.revision, parentRevision: plan.fromRevision, sha256: plan.definitionHash, migrationId } }, hlc);
+    await opts.afterApply?.(tx);
     return { model: toModel, plan, migrationId };
   });
 }

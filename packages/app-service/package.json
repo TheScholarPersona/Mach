@@ -1,0 +1,19 @@
+{
+  "name": "@forge/app-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Anwendungsschicht: Commands, Abfragen, Studio-Entwürfe und Veröffentlichung, Rückgängig, Ereignisse, Rollen, Backup. Einzige Schnittstelle der UI zum Kern.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@forge/foundation": "workspace:*",
+    "@forge/ports": "workspace:*",
+    "@forge/field-types": "workspace:*",
+    "@forge/definition": "workspace:*",
+    "@forge/data-engine": "workspace:*",
+    "@forge/vault": "workspace:*"
+  },
+  "devDependencies": {
+    "@forge/adapter-sqlite-wasm": "workspace:*"
+  }
+}

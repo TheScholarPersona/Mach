@@ -91,6 +91,21 @@ CREATE TABLE _forge_blob (
 ) STRICT;
 `,
   },
+  {
+    version: 2,
+    name: 'client-op-id-und-entwuerfe',
+    sql: `
+ALTER TABLE _forge_journal ADD COLUMN client_op_id TEXT;
+CREATE UNIQUE INDEX _forge_journal_client_op ON _forge_journal(client_op_id) WHERE client_op_id IS NOT NULL;
+
+CREATE TABLE _forge_app_draft (
+  app_id     TEXT PRIMARY KEY NOT NULL REFERENCES _forge_app(id),
+  definition TEXT NOT NULL CHECK (json_valid(definition)),
+  updated_at TEXT NOT NULL,
+  updated_by TEXT
+) STRICT;
+`,
+  },
 ];
 
 export const PLATFORM_SCHEMA_VERSION = PLATFORM_MIGRATIONS[PLATFORM_MIGRATIONS.length - 1]!.version;

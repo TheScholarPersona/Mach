@@ -78,6 +78,13 @@ for (const colorScheme of ['light', 'dark']) {
   await page.waitForSelector('.grid tbody tr');
   check((await page.textContent('.grid tbody tr'))?.includes('M-AB 1234'), `${tag} Datensatz nach Neuladen verloren`);
 
+  // Löschen und über die Meldung rückgängig machen (Journal, app-service)
+  await page.click('.grid tbody tr');
+  await page.click('dialog button:has-text("In den Papierkorb")');
+  await page.waitForSelector('text=Noch keine Fahrzeuge.');
+  await page.click('.toast .toast-action:has-text("Rückgängig")');
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234")'), `${tag} Rückgängig nach Löschen wirkungslos`);
+
   // Papierkorb und Wiederherstellen
   await page.click('.grid tbody tr');
   await page.click('dialog button:has-text("In den Papierkorb")');

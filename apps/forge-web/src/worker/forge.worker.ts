@@ -1,54 +1,31 @@
 /// <reference lib="webworker" />
 /**
- * Datenbank-Worker: SQLite-WASM (OPFS) + Data Engine. Die Oberfläche greift nur über RPC zu (docs/architecture/01 §4).
- * Enthält eine VORLÄUFIGE Anwendungsschicht (Pflichtfelder, Regeln) bis @forge/app-service (Schritt 2.6).
+ * Datenbank-Worker: SQLite-WASM (OPFS) + Anwendungsschicht (@forge/app-service). Die Oberfläche greift nur über
+ * RPC zu (docs/architecture/01 §4). Hier steht KEINE Fachlogik und KEIN SQL – nur Verdrahtung.
+ * Rollen: Runtime-Aufrufe laufen als `user`, Installation und Wiederherstellung als `designer`.
  */
 import { gunzipSync } from 'fflate';
-import { forgeError, unwrap } from '@forge/foundation';
+import { unwrap } from '@forge/foundation';
 import { SqliteWasmStorage, loadSqlite, openOpfsStorage } from '@forge/adapter-sqlite-wasm';
-import { createBackup, toCsv, verifyBackup } from '@forge/vault';
-import {
-  createApp,
-  createRecord,
-  deleteRecord,
-  getRecord,
-  getWorkspaceSettings,
-  inWriteTransaction,
-  updateWorkspaceSettings,
-  loadActiveApp,
-  openWorkspace,
-  requireTable,
-  restoreRecord,
-  runQuery,
-  updateRecord,
-  type AppModel,
-  type FieldValues,
-  type TableModel,
-  type Workspace,
-} from '@forge/data-engine';
-import type { StoragePort } from '@forge/ports';
-import type { FieldIssue, ForgeApi, InitInfo, RpcRequest, RpcResponse, WriteResult } from './protocol.ts';
+import { openWorkspace } from '@forge/data-engine';
+import { ForgeService, type SessionService } from '@forge/app-service';
+import type { ForgeApi, InitInfo, RpcRequest, RpcResponse } from './protocol.ts';
 
-const ACTOR = 'user:local';
-let ws: Workspace | null = null;
-let storage: StoragePort | null = null;
+let svc: ForgeService | null = null;
+let runtime: SessionService | null = null;
+let designer: SessionService | null = null;
+let info: InitInfo | null = null;
 const verified = new Map<string, Uint8Array>();
 const MIME_BACKUP = 'application/zip';
-let info: InitInfo | null = null;
-const models = new Map<string, AppModel>();
 
-const requireWs = () => {
-  if (!ws) throw new Error('Worker nicht initialisiert');
-  return ws;
+const rt = () => {
+  if (!runtime) throw new Error('Worker nicht initialisiert');
+  return runtime;
 };
-
-async function model(appId: string): Promise<AppModel> {
-  const cached = models.get(appId);
-  if (cached) return cached;
-  const m = unwrap(await loadActiveApp(requireWs(), appId));
-  models.set(appId, m);
-  return m;
-}
+const ds = () => {
+  if (!designer) throw new Error('Worker nicht initialisiert');
+  return designer;
+};
 
 async function gunzip(gz: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream !== 'undefined') {
@@ -62,39 +39,22 @@ async function gunzip(gz: Uint8Array): Promise<Uint8Array> {
   return gunzipSync(gz);
 }
 
-/** Pflichtfelder und Regeln (vorläufig hier, künftig app-service). Prüft den Endzustand des Datensatzes. */
-function validateValues(tm: TableModel, values: Record<string, unknown>, touched: Iterable<string>): FieldIssue[] {
-  const issues: FieldIssue[] = [];
-  const touchedSet = new Set(touched);
-  for (const m of tm.ordered) {
-    if (!m.writable) continue;
-    const v = values[m.field.id] ?? null;
-    if (m.field.required && v === null) issues.push({ fieldId: m.field.id, message: 'Pflichtfeld' });
-    if (v !== null && touchedSet.has(m.field.id)) for (const i of m.module.validate(v as never, m.spec)) issues.push({ fieldId: m.field.id, message: i.message });
-  }
-  return issues;
-}
-
-const invalid = (fieldIssues: FieldIssue[]): WriteResult => ({ ok: false, error: forgeError('record.invalid', 'Bitte Eingaben prüfen'), fieldIssues });
-
-/** Standardwerte der Definition für neue Datensätze. */
-function withDefaults(tm: TableModel, values: FieldValues): FieldValues {
-  const out: Record<string, unknown> = { ...values };
-  for (const m of tm.ordered) {
-    if (!m.writable || m.field.default === undefined || m.field.id in out) continue;
-    const r = m.module.fromJson(m.field.default, m.spec);
-    if (r.ok) out[m.field.id] = r.value;
-  }
-  return out as FieldValues;
-}
-
 const api: ForgeApi = {
   async init(wasmGz) {
     if (info) return info;
     const wasm = await gunzip(wasmGz);
     const opened = await openOpfsStorage('forge-workspace', { wasmBinary: wasm });
-    storage = opened.storage;
-    ws = unwrap(await openWorkspace(opened.storage));
+    const ws = unwrap(await openWorkspace(opened.storage));
+    svc = new ForgeService(ws, {
+      forgeVersion: __FORGE_VERSION__,
+      openTempStorage: async () => {
+        const temp = new SqliteWasmStorage(await loadSqlite());
+        await temp.open({ workspaceId: 'verify' });
+        return temp;
+      },
+    });
+    runtime = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
+    designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
     const si = await opened.storage.info();
     info = {
       sqliteVersion: si.version,
@@ -105,98 +65,43 @@ const api: ForgeApi = {
     };
     return info;
   },
-  async listApps() {
-    const rows = await requireWs().storage.transaction(
-      (tx) => tx.all<{ id: string; key: string; definition: string }>('SELECT a.id, a.key, r.definition FROM _forge_app a JOIN _forge_app_revision r ON r.app_id = a.id AND r.revision = a.active_revision WHERE a.archived_at IS NULL ORDER BY a.created_at'),
-      'read',
-    );
-    return rows.map((r) => ({ id: r.id, key: r.key, name: (JSON.parse(r.definition) as { app: { name: string } }).app.name }));
-  },
-  async installApp(definition) {
-    const r = await createApp(requireWs(), definition, { actor: ACTOR, source: 'template' });
-    if (!r.ok) return r;
-    models.set(r.value.model.def.app.id, r.value.model);
-    return { ok: true, value: r.value.model.def.app.id };
-  },
-  async getDefinition(appId) {
-    return (await model(appId)).def;
-  },
-  async query(appId, spec) {
-    const tm = requireTable(await model(appId), spec.tableId);
-    return requireWs().storage.transaction((tx) => runQuery(tx, tm, spec), 'read');
-  },
-  async create(appId, tableId, values) {
-    const tm = requireTable(await model(appId), tableId);
-    const full = withDefaults(tm, values);
-    const issues = validateValues(tm, full, Object.keys(full));
-    if (issues.length) return invalid(issues);
-    return inWriteTransaction(requireWs(), ACTOR, (tx, ctx) => createRecord(tx, ctx, tm, full), tm);
-  },
-  async update(appId, tableId, id, patch, expectedVersion) {
-    const w = requireWs();
-    const tm = requireTable(await model(appId), tableId);
-    const current = await w.storage.transaction((tx) => getRecord(tx, tm, id), 'read');
-    if (!current) return { ok: false, error: forgeError('record.not_found', 'Datensatz existiert nicht mehr') };
-    const issues = validateValues(tm, { ...current.values, ...patch }, Object.keys(patch));
-    if (issues.length) return invalid(issues);
-    return inWriteTransaction(w, ACTOR, (tx, ctx) => updateRecord(tx, ctx, tm, id, patch, expectedVersion), tm);
-  },
-  async remove(appId, tableId, id) {
-    const tm = requireTable(await model(appId), tableId);
-    return inWriteTransaction(requireWs(), ACTOR, (tx, ctx) => deleteRecord(tx, ctx, tm, id), tm);
-  },
-  async restore(appId, tableId, id) {
-    const tm = requireTable(await model(appId), tableId);
-    return inWriteTransaction(requireWs(), ACTOR, (tx, ctx) => restoreRecord(tx, ctx, tm, id), tm);
-  },
-  async storageInfo() {
-    const w = requireWs();
-    const si = await w.storage.info();
-    const [j] = await w.storage.transaction((tx) => tx.all<{ n: number }>('SELECT count(*) AS n FROM _forge_journal'), 'read');
-    return { sizeBytes: si.sizeBytes, persistent: si.persistent, vfs: si.vfs, journalEntries: Number(j?.n ?? 0) };
-  },
-  async settings() {
-    const s = await getWorkspaceSettings(requireWs());
-    return { lastBackupAt: typeof s.lastBackupAt === 'string' ? s.lastBackupAt : null };
-  },
+  listApps: () => rt().listApps(),
+  installApp: (definition) => ds().installApp(definition, 'template'),
+  getDefinition: (appId) => rt().getDefinition(appId),
+  query: (appId, spec) => rt().query(appId, spec),
+  getRecord: (appId, tableId, recordId) => rt().getRecord(appId, tableId, recordId),
+  create: (appId, tableId, values, clientOpId) => rt().execute({ type: 'record.create', appId, tableId, values, clientOpId }),
+  update: (appId, tableId, recordId, patch, expectedVersion, clientOpId) => rt().execute({ type: 'record.update', appId, tableId, recordId, patch, expectedVersion, clientOpId }),
+  remove: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.delete', appId, tableId, recordId, clientOpId }),
+  restore: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.restore', appId, tableId, recordId, clientOpId }),
+  undo: (txId) => rt().undo(txId),
+  storageInfo: () => rt().storageInfo(),
+  settings: () => rt().settings(),
   async createBackup() {
-    const w = requireWs();
-    const b = await createBackup(w, { forgeVersion: __FORGE_VERSION__ });
-    await updateWorkspaceSettings(w, { lastBackupAt: b.manifest.createdAt });
+    const b = await rt().createBackup();
     return { bytes: b.bytes, fileName: b.fileName, mime: MIME_BACKUP };
   },
   async verifyBackup(bytes) {
-    const report = await verifyBackup(bytes, {
-      openTempStorage: async () => {
-        const temp = new SqliteWasmStorage(await loadSqlite());
-        await temp.open({ workspaceId: 'verify' });
-        return temp;
-      },
-    });
-    const { sqlite, ...rest } = report;
-    if (!report.ok || !sqlite) return { token: null, report: rest };
-    const token = requireWs().uuid.next();
+    const { sqlite, ...report } = await rt().verifyBackup(bytes);
+    if (!report.ok || !sqlite) return { token: null, report };
+    const token = svc!.workspace.uuid.next();
     verified.clear();
     verified.set(token, sqlite);
-    return { token, report: rest };
+    return { token, report };
   },
   async restoreBackup(token) {
     const sqlite = verified.get(token);
-    if (!sqlite || !storage) throw new Error('Backup wurde nicht geprüft oder ist abgelaufen');
-    const w = requireWs();
-    const pre = await createBackup(w, { forgeVersion: __FORGE_VERSION__ });
-    await storage.restore(sqlite);
+    if (!sqlite) throw new Error('Backup wurde nicht geprüft oder ist abgelaufen');
+    const r = unwrap(await ds().restoreVerified(sqlite));
     verified.clear();
-    models.clear();
-    ws = unwrap(await openWorkspace(storage, { keepDeviceId: w.deviceId }));
+    const ws = svc!.workspace;
     info = { ...info!, workspaceId: ws.id, deviceId: ws.deviceId };
+    const pre = r.preRestore;
     return { preRestore: { bytes: pre.bytes, fileName: pre.fileName.replace('.forgebackup', '-vor-wiederherstellung.forgebackup'), mime: MIME_BACKUP }, info };
   },
   async exportCsv(appId, tableId) {
-    const tm = requireTable(await model(appId), tableId);
-    const { records } = await requireWs().storage.transaction((tx) => runQuery(tx, tm, { tableId, limit: 10_000, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] }), 'read');
-    const text = toCsv(tm, records, { locale: 'de-DE' });
-    return { bytes: new TextEncoder().encode(text), fileName: `${tm.table.key}-${new Date().toISOString().slice(0, 10)}.csv`, mime: 'text/csv' };
+    const { text, fileName } = await rt().exportCsv(appId, tableId);
+    return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/csv' };
   },
 };
 
