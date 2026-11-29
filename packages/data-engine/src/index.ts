@@ -10,3 +10,4 @@ export { writeJournal, type JournalKind, type WriteContext } from './journal.ts'
 export { inWriteTransaction, ForgeFailure, fail } from './write.ts';
 export { tableName, columnName, linkTableName, viewName, shadowColumnName, q } from './sql.ts';
 export { listRevisions, listRecordsForExport, journalHighWatermark, integrityCheck, getWorkspaceSettings, updateWorkspaceSettings, type StoredRevision } from './export.ts';
+export * from './migration/index.ts';

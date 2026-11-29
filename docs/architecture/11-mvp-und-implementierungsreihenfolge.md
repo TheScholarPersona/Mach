@@ -72,7 +72,7 @@ S1–S3 und S6 sind **Voraussetzung** für Phase 1. Stand und Testanleitung: [Sp
 
 ### Phase 2 – Data Engine
 
-**Stand 2026-11-28: Schritte 2.1–2.4 umgesetzt**, 2.5–2.6 offen. Statt `adapter-sqlite-node` läuft dasselbe SQLite-WASM wie im Browser auch in Node (`@forge/adapter-sqlite-wasm`). Der Property-Test aus 2.4 hat einen echten Fehler gefunden (Sortierung nach Einfachauswahl stellte leere Werte bei absteigender Reihenfolge nach vorn) – behoben.
+**Stand 2026-11-29: Schritte 2.1–2.5 umgesetzt**, 2.6 offen. 2.5 siehe [08](08-migrationen.md) §3.0. Statt `adapter-sqlite-node` läuft dasselbe SQLite-WASM wie im Browser auch in Node (`@forge/adapter-sqlite-wasm`). Der Property-Test aus 2.4 hat einen echten Fehler gefunden (Sortierung nach Einfachauswahl stellte leere Werte bei absteigender Reihenfolge nach vorn) – behoben.
 
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|

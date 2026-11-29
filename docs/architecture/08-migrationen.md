@@ -27,6 +27,17 @@ const upgraders: Record<number, Upgrader> = { 1: v1ToV2, 2: v2ToV3 };
 
 ## 3. M3 – Schemamigrationen (Nutzerdaten)
 
+### 3.0 Umsetzungsstand (2026-11-29)
+
+Umgesetzt in `packages/data-engine/src/migration/` (`planMigration`, `applyMigration`). Abweichungen und Präzisierungen gegenüber dem Entwurf unten:
+
+- **Typänderung ohne Tabellen-Neuaufbau:** alte Spalte wird zur Schattenspalte `c_<fieldId>__r<Ausgangsrevision>` umbenannt, die neue Spalte angelegt und mit `convertValue` befüllt. Gab es keine Verluste, wird die Schattenspalte sofort entfernt. Einfacher und weniger fehleranfällig als der zwölfschrittige Neuaufbau.
+- **Indizes werden deklarativ abgeglichen** (Soll aus der Definition gegen Ist in `sqlite_schema`), statt einzelne Index-Schritte zu planen.
+- **Plan wird in der Schreibtransaktion neu berechnet** und gegen die Bestätigungen geprüft. Ändern sich Daten oder Revision zwischen Vorschau und Ausführung, wird abgebrochen (`migration.unconfirmed`, `migration.concurrent`, `migration.draft_changed`).
+- **Umwandlungen erzeugen keine Journal-Einträge je Datensatz**; der Plan steht im Journal-Eintrag `definition.publish` und in `_forge_schema_migration` und ist auf anderen Geräten deterministisch wiederholbar.
+- Noch nicht unterstützt (klare Fehlermeldung): Änderung/Entfernen von Beziehungen und Referenzfeldern (ab 0.3), Wechsel zwischen gespeicherten und berechneten Feldern.
+- Tests: 8 Einzelfälle (inkl. Rollback mitten in der Migration) und ein Property-Test über zufällige Änderungsfolgen (Werte, Spalten, Integrität, Views; bei Blockade: exakt unveränderter Zustand).
+
 ### 3.1 Ablauf
 
 ```mermaid

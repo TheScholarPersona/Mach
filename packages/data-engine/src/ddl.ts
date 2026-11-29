@@ -7,6 +7,7 @@
  * - Lesbare Views `v_<appKey>__<tableKey>` für Export und fremde Werkzeuge.
  */
 import { columnName, linkTableName, q, tableName, viewName } from './sql.ts';
+import type { RelationDef } from '@forge/definition';
 import type { AppModel, FieldModel, TableModel } from './model.ts';
 
 export const SYSTEM_COLUMNS = `id TEXT PRIMARY KEY NOT NULL,
@@ -69,13 +70,10 @@ export function indexStatements(tm: TableModel): string[] {
   return out;
 }
 
-export function createLinkTableStatements(model: AppModel): string[] {
-  const out: string[] = [];
-  for (const r of model.relations.values()) {
-    if (r.kind !== 'many_to_many') continue;
-    const l = q(linkTableName(r.id));
-    out.push(
-      `CREATE TABLE ${l} (
+export function linkTableStatementsFor(r: RelationDef): string[] {
+  const l = q(linkTableName(r.id));
+  return [
+    `CREATE TABLE ${l} (
   left_id TEXT NOT NULL REFERENCES ${q(tableName(r.from.tableId))}(id),
   right_id TEXT NOT NULL REFERENCES ${q(tableName(r.to.tableId))}(id),
   position INTEGER,
@@ -84,10 +82,12 @@ export function createLinkTableStatements(model: AppModel): string[] {
   _hlc TEXT NOT NULL,
   PRIMARY KEY (left_id, right_id)
 ) STRICT`,
-      `CREATE INDEX ${q(`i_${r.id}__right`)} ON ${l} (right_id)`,
-    );
-  }
-  return out;
+    `CREATE INDEX ${q(`i_${r.id}__right`)} ON ${l} (right_id)`,
+  ];
+}
+
+export function createLinkTableStatements(model: AppModel): string[] {
+  return [...model.relations.values()].filter((r) => r.kind === 'many_to_many').flatMap(linkTableStatementsFor);
 }
 
 /** SQL-Ausdruck, der eine skalierte Ganzzahl exakt als Dezimaltext darstellt (kein REAL, keine Rundung). */
