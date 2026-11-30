@@ -89,7 +89,7 @@ import {
   type Workspace,
   type WriteContext,
 } from '@forge/data-engine';
-import { createBackup, toCsv, verifyBackup, type BackupVerification, type CreatedBackup } from '@forge/vault';
+import { createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, verifyBackup, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -700,24 +700,86 @@ export class SessionService {
     return { lastBackupAt: typeof s.lastBackupAt === 'string' ? s.lastBackupAt : null, onboardingDismissed: s.onboardingDismissed === true };
   }
 
+  /** Unverschlüsseltes Backup-Paket (intern und für Tests); für Anwender: createProtectedBackup. */
   async createBackup(): Promise<CreatedBackup> {
     const b = await createBackup(this.ws, { forgeVersion: this.svc.options.forgeVersion, ...(this.svc.options.blobs ? { blobs: this.svc.options.blobs } : {}) });
     await updateWorkspaceSettings(this.ws, { lastBackupAt: b.manifest.createdAt });
     return b;
   }
 
-  async verifyBackup(bytes: Uint8Array): Promise<BackupVerification> {
-    return verifyBackup(bytes, { openTempStorage: this.svc.options.openTempStorage });
+  // ================= Backup-Schutz (Stufe F3, ADR-0029) =================
+
+  /** Schutz-Einstellung des Arbeitsbereichs. Beim Schlüssel wird nur der öffentliche Teil gespeichert, beim Passwort nichts. */
+  async backupProtection(): Promise<BackupProtectionSetting> {
+    const s = await getWorkspaceSettings(this.ws);
+    const p = s.backupProtection as BackupProtectionSetting | undefined;
+    if (p?.kind === 'key' && typeof p.recipient === 'string' && isRecipient(p.recipient)) return { kind: 'key', recipient: p.recipient };
+    if (p?.kind === 'passphrase') return { kind: 'passphrase' };
+    return { kind: 'none' };
+  }
+
+  /**
+   * Schutz einschalten/ändern (nur Designer). Mit Probe: Passwort zweimal; Schlüssel muss wieder eingefügt werden –
+   * gespeichert wird nur der daraus abgeleitete öffentliche Teil.
+   */
+  async setBackupProtection(input: { kind: 'none' } | { kind: 'passphrase'; passphrase: string; repeat: string } | { kind: 'key'; identity: string }): Promise<Result<BackupProtectionSetting>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    let setting: BackupProtectionSetting;
+    if (input.kind === 'passphrase') {
+      const problems = passphraseProblems(input.passphrase);
+      if (problems.length) return err(forgeError('backup.passphrase_weak', `Passwort zu schwach: ${problems.join(', ')}`));
+      if (input.passphrase !== input.repeat) return err(forgeError('backup.passphrase_mismatch', 'Die beiden Eingaben stimmen nicht überein'));
+      setting = { kind: 'passphrase' };
+    } else if (input.kind === 'key') {
+      const r = await recipientOf(input.identity);
+      if (!r.ok) return r;
+      setting = { kind: 'key', recipient: r.value };
+    } else setting = { kind: 'none' };
+    await updateWorkspaceSettings(this.ws, { backupProtection: setting });
+    return ok(setting);
+  }
+
+  /** Erzeugt ein neues Schlüsselpaar zum Aufbewahren (nicht gespeichert; erst setBackupProtection mit Probe aktiviert). */
+  async newBackupKey(): Promise<{ identity: string; recipient: string }> {
+    return generateBackupKey();
+  }
+
+  /** Backup gemäß Schutz-Einstellung; bei Passwortschutz muss das Passwort übergeben werden. */
+  async createProtectedBackup(opts: { passphrase?: string } = {}): Promise<Result<CreatedBackup & { encrypted: 'none' | 'passphrase' | 'key' }>> {
+    const p = await this.backupProtection();
+    if (p.kind === 'passphrase' && !opts.passphrase) return err(forgeError('backup.passphrase_required', 'Für dieses Backup wird ein Passwort benötigt'));
+    const b = await this.createBackup();
+    if (p.kind === 'none') return ok({ ...b, encrypted: 'none' });
+    const enc = await encryptBackup(b.bytes, p.kind === 'key' ? { kind: 'key', recipient: p.recipient } : { kind: 'passphrase', passphrase: opts.passphrase! });
+    if (!enc.ok) return enc;
+    return ok({ ...b, bytes: enc.value, fileName: b.fileName.replace(/\.forgebackup$/, ENCRYPTED_BACKUP_EXTENSION), encrypted: p.kind });
+  }
+
+  /**
+   * Prüft ein Backup. Verschlüsselte Dateien: ohne passendes Geheimnis `needsSecret`, mit Geheimnis wird entschlüsselt
+   * und das enthaltene Paket wie gewohnt geprüft.
+   */
+  async verifyBackup(bytes: Uint8Array, secret?: BackupSecret): Promise<BackupVerification & { needsSecret?: 'passphrase' | 'key'; encrypted?: boolean }> {
+    const need = requiredSecret(bytes);
+    if (need === 'none') return verifyBackup(bytes, { openTempStorage: this.svc.options.openTempStorage });
+    if (!secret) return { ok: false, errors: [need === 'key' ? 'Dieses Backup ist verschlüsselt – bitte den Backup-Schlüssel angeben' : 'Dieses Backup ist verschlüsselt – bitte das Passwort angeben'], warnings: [], needsSecret: need, encrypted: true };
+    const plain = await decryptBackup(bytes, secret);
+    if (!plain.ok) return { ok: false, errors: [plain.error.message], warnings: [], needsSecret: need, encrypted: true };
+    return { ...(await verifyBackup(plain.value, { openTempStorage: this.svc.options.openTempStorage })), encrypted: true };
   }
 
   /**
    * Ersetzt den Workspace durch eine GEPRÜFTE SQLite-Datei (aus verifyBackup). Vorher wird der aktuelle Stand
    * als Backup erzeugt und zurückgegeben. Nur für `designer` (ersetzt alles inkl. Struktur).
    */
-  async restoreVerified(sqlite: Uint8Array, blobs: Record<string, Uint8Array> = {}): Promise<Result<{ preRestore: CreatedBackup }>> {
+  async restoreVerified(sqlite: Uint8Array, blobs: Record<string, Uint8Array> = {}, opts: { passphrase?: string } = {}): Promise<Result<{ preRestore: CreatedBackup }>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
-    const preRestore = await this.createBackup();
+    // Der bisherige Stand wird mit derselben Schutz-Einstellung gesichert (nie ungeschützt, wenn Schutz eingeschaltet ist)
+    const pre = await this.createProtectedBackup(opts);
+    if (!pre.ok) return pre;
+    const preRestore = pre.value;
     // Dateien zuerst ablegen (unveränderlich, inhaltsadressiert – schadet nie), dann die Datenbank ersetzen.
     if (this.svc.options.blobs) {
       for (const [sha, bytes] of Object.entries(blobs)) {
@@ -757,7 +819,7 @@ export class SessionService {
    * Stellt einen Schnappschuss wieder her (nur `designer`): erst in einer temporären Datenbank prüfen,
    * dann den aktuellen Stand als Backup sichern, dann ersetzen.
    */
-  async restoreSnapshot(ref: string): Promise<Result<{ preRestore: CreatedBackup }>> {
+  async restoreSnapshot(ref: string, opts: { passphrase?: string } = {}): Promise<Result<{ preRestore: CreatedBackup }>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
     const bytes = await this.getSnapshot(ref);
@@ -774,7 +836,7 @@ export class SessionService {
     } finally {
       await temp.close();
     }
-    return this.restoreVerified(bytes);
+    return this.restoreVerified(bytes, {}, opts);
   }
 
   // ================= Systemzustand (Stufe E4) =================
@@ -802,6 +864,7 @@ export class SessionService {
         journalEntries: info.journalEntries,
         dbBytes: info.sizeBytes,
         lastBackupAt,
+        backupProtection: (await this.backupProtection()).kind,
         snapshots: { count: snaps.length, latestAt: latest },
         drafts: apps.filter((a) => a.hasDraft).map((a) => ({ appId: a.id, name: a.name })),
         missingSearchIndexes: facts.missing,
@@ -844,6 +907,8 @@ export class SessionService {
     }, 'read');
   }
 }
+
+export type BackupProtectionSetting = { kind: 'none' } | { kind: 'passphrase' } | { kind: 'key'; recipient: string };
 
 export interface NexusOverview {
   apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];

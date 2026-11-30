@@ -491,6 +491,70 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.grid tbody tr:has-text("Mietvertrag")'), `${tag} Suche über Dateinamen findet nichts`);
   await page.fill('.toolbar input.search', '');
 
+  // ---------- Stufe F3: verschlüsselte Backups (age) – Schlüssel und Passwort ----------
+  const slow = (sel) => page.waitForSelector(sel, { timeout: 30000 }).then(() => true, () => false);
+  await toSettings();
+  await page.click('[data-role="backup-protection"] button:has-text("Schlüssel verwenden")');
+  await page.waitForSelector('dialog textarea[aria-label="Neuer Backup-Schlüssel"]');
+  const backupKey = await page.inputValue('dialog textarea[aria-label="Neuer Backup-Schlüssel"]');
+  check(/^AGE-SECRET-KEY-1[0-9A-Z]{58}$/.test(backupKey), `${tag} Schlüsselformat: ${backupKey.slice(0, 20)}`);
+  const [keyDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Als Datei speichern")')]);
+  check(readFileSync(await keyDl.path(), 'utf8').includes(backupKey), `${tag} Schlüsseldatei ohne Schlüssel`);
+  await page.click('dialog button:has-text("Verschlüsselung einschalten")');
+  check(await appears(page, 'dialog .form-error:has-text("Probe")'), `${tag} Einschalten ohne Probe nicht verhindert`);
+  await page.fill('dialog textarea[aria-label="Schlüssel zur Probe"]', `# Kommentar\n${backupKey}\n`);
+  await page.click('dialog button:has-text("Verschlüsselung einschalten")');
+  check(await appears(page, '[data-role="backup-protection"][data-mode="key"]'), `${tag} Schlüsselschutz nicht eingeschaltet`);
+  const [encDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Backup erstellen")')]);
+  check(encDl.suggestedFilename().endsWith('.forgebackup.age'), `${tag} verschlüsselter Dateiname: ${encDl.suggestedFilename()}`);
+  const encPath = await encDl.path();
+  check(readFileSync(encPath).subarray(0, 21).toString() === 'age-encryption.org/v1', `${tag} Backup nicht im age-Format`);
+  const [chooserEnc] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooserEnc.setFiles(encPath);
+  await page.waitForSelector('dialog #backup-key');
+  await page.fill('dialog #backup-key', backupKey);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('dialog:has-text("Backup wiederherstellen?")'), `${tag} verschlüsseltes Backup (Schlüssel) nicht geprüft`);
+  const [preEnc] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Wiederherstellen")')]);
+  check(preEnc.suggestedFilename().endsWith('.age'), `${tag} Sicherung vor Wiederherstellung nicht verschlüsselt: ${preEnc.suggestedFilename()}`);
+  check(await slow('.toast:has-text("Backup wiederhergestellt")'), `${tag} Wiederherstellung (Schlüssel) fehlgeschlagen`);
+
+  // Passwort: einrichten, Backup mit Passwort, Wiederherstellen mit falschem und richtigem Passwort
+  const PW = 'korrekt-pferd-batterie-42';
+  await toSettings();
+  check(await appears(page, '[data-role="backup-protection"][data-mode="key"]'), `${tag} Schutz-Einstellung nach Wiederherstellung verloren`);
+  await page.click('[data-role="backup-protection"] button:has-text("Passwort verwenden")');
+  await page.fill('dialog #backup-pass', PW);
+  await page.fill('dialog #backup-pass-2', `${PW}x`);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await appears(page, 'dialog .form-error:has-text("stimmen nicht überein")'), `${tag} Tippfehler beim Passwort nicht erkannt`);
+  await page.fill('dialog #backup-pass-2', PW);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('[data-role="backup-protection"][data-mode="passphrase"]'), `${tag} Passwortschutz nicht eingeschaltet`);
+  await page.click('button:has-text("Backup erstellen")');
+  await page.fill('dialog #backup-pass', PW);
+  await page.fill('dialog #backup-pass-2', PW);
+  const [pwDl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('dialog button:has-text("Weiter")')]);
+  check(pwDl.suggestedFilename().endsWith('.forgebackup.age'), `${tag} Passwort-Backup-Dateiname: ${pwDl.suggestedFilename()}`);
+  const [chooserPw] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooserPw.setFiles(await pwDl.path());
+  await page.fill('dialog #backup-pass', 'ganz-falsches-passwort');
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('dialog:has-text("Passwort falsch")'), `${tag} falsches Passwort nicht gemeldet`);
+  await page.fill('dialog #backup-pass', PW);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('dialog:has-text("Backup wiederherstellen?")'), `${tag} verschlüsseltes Backup (Passwort) nicht geprüft`);
+  await page.click('dialog button:has-text("Wiederherstellen")');
+  await page.waitForSelector('dialog #backup-pass-2');
+  await page.fill('dialog #backup-pass', PW);
+  await page.fill('dialog #backup-pass-2', PW);
+  const [prePw] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('dialog button:has-text("Weiter")')]);
+  check(prePw.suggestedFilename().endsWith('.age'), `${tag} Sicherung vor Wiederherstellung (Passwort) nicht verschlüsselt`);
+  check(await slow('.toast:has-text("Backup wiederhergestellt")'), `${tag} Wiederherstellung (Passwort) fehlgeschlagen`);
+  await toSettings();
+  await page.click('[data-role="backup-protection"] button:has-text("Verschlüsselung ausschalten")');
+  check(await appears(page, '[data-role="backup-protection"][data-mode="none"]'), `${tag} Verschlüsselung nicht ausgeschaltet`);
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

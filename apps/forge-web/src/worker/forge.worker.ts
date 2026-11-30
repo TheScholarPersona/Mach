@@ -107,27 +107,33 @@ const api: ForgeApi = {
   rebuildSearch: () => rt().rebuildSearch(),
   setOnboardingDismissed: (d) => rt().setOnboardingDismissed(d),
   settings: () => rt().settings(),
-  async createBackup() {
-    const b = await rt().createBackup();
-    return { bytes: b.bytes, fileName: b.fileName, mime: MIME_BACKUP };
+  async createBackup(opts) {
+    const r = await rt().createProtectedBackup(opts ?? {});
+    if (!r.ok) return r;
+    return { ok: true, value: { bytes: r.value.bytes, fileName: r.value.fileName, mime: r.value.encrypted === 'none' ? MIME_BACKUP : 'application/octet-stream', encrypted: r.value.encrypted } };
   },
-  async verifyBackup(bytes) {
-    const { sqlite, blobs, ...report } = await rt().verifyBackup(bytes);
-    if (!report.ok || !sqlite) return { token: null, report };
+  backupProtection: () => rt().backupProtection(),
+  setBackupProtection: (input) => ds().setBackupProtection(input),
+  newBackupKey: () => ds().newBackupKey(),
+  async verifyBackup(bytes, secret) {
+    const { sqlite, blobs, needsSecret, ...report } = await rt().verifyBackup(bytes, secret);
+    if (!report.ok || !sqlite) return { token: null, report, ...(needsSecret ? { needsSecret } : {}) };
     const token = svc!.workspace.uuid.next();
     verified.clear();
     verified.set(token, { sqlite, blobs: blobs ?? {} });
     return { token, report };
   },
-  async restoreBackup(token) {
+  async restoreBackup(token, opts) {
     const v = verified.get(token);
     if (!v) throw new Error('Backup wurde nicht geprüft oder ist abgelaufen');
-    const r = unwrap(await ds().restoreVerified(v.sqlite, v.blobs));
+    const res = await ds().restoreVerified(v.sqlite, v.blobs, opts ?? {});
+    if (!res.ok) return res;
+    const r = res.value;
     verified.clear();
     const ws = svc!.workspace;
     info = { ...info!, workspaceId: ws.id, deviceId: ws.deviceId };
     const pre = r.preRestore;
-    return { preRestore: { bytes: pre.bytes, fileName: pre.fileName.replace('.forgebackup', '-vor-wiederherstellung.forgebackup'), mime: MIME_BACKUP }, info };
+    return { ok: true, value: { preRestore: { bytes: pre.bytes, fileName: pre.fileName.replace('.forgebackup', '-vor-wiederherstellung.forgebackup'), mime: MIME_BACKUP }, info: info! } };
   },
   async exportCsv(appId, tableId) {
     const { text, fileName } = await rt().exportCsv(appId, tableId);
@@ -148,9 +154,9 @@ const api: ForgeApi = {
     const bytes = await ds().getSnapshot(ref);
     return bytes ? { bytes, fileName: `${ref}.sqlite3`, mime: 'application/vnd.sqlite3' } : null;
   },
-  async restoreSnapshot(ref) {
-    const r = await ds().restoreSnapshot(ref);
-    if (!r.ok) return { error: r.error.message };
+  async restoreSnapshot(ref, opts) {
+    const r = await ds().restoreSnapshot(ref, opts ?? {});
+    if (!r.ok) return { error: r.error.message, code: r.error.code };
     const ws = svc!.workspace;
     info = { ...info!, workspaceId: ws.id, deviceId: ws.deviceId };
     return { preRestore: { bytes: r.value.preRestore.bytes, fileName: r.value.preRestore.fileName.replace('.forgebackup', '-vor-wiederherstellung.forgebackup'), mime: MIME_BACKUP } };

@@ -44,6 +44,8 @@ export interface CoreFacts {
   missingSearchIndexes: number;
   trash: { count: number; oldestAt: string | null };
   records: number;
+  /** Schutz der Backups (Stufe F3). */
+  backupProtection?: 'none' | 'passphrase' | 'key';
   /** Dateien (Stufe F1): fehlend/beschädigt trotz Verweis, aufräumbar, insgesamt. */
   files?: { missing: number; unused: number; unusedBytes: number; total: number };
 }
@@ -72,6 +74,12 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
   else {
     const d = days(core.lastBackupAt, now);
     add({ id: 'backup', title: 'Backup', status: d > 30 ? 'bad' : d > 7 ? 'warn' : 'ok', detail: d === 0 ? 'Letztes Backup heute.' : `Letztes Backup vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}.`, action: d > 7 ? 'backup' : null });
+  }
+
+  if (core.backupProtection && core.records > 0) {
+    add(core.backupProtection === 'none'
+      ? { id: 'backup_protection', title: 'Backup-Verschlüsselung', status: 'info', detail: 'Backups sind nicht verschlüsselt. Wer eine Backup-Datei findet (z. B. in iCloud Drive), kann sie lesen. Unter „Daten & Sicherung“ lässt sich ein Passwort oder Schlüssel einrichten.', action: 'restore_hint' }
+      : { id: 'backup_protection', title: 'Backup-Verschlüsselung', status: 'ok', detail: core.backupProtection === 'key' ? 'Backups werden mit Ihrem Schlüssel verschlüsselt (age). Bewahren Sie den Schlüssel sicher auf – ohne ihn sind die Backups nicht lesbar.' : 'Backups werden mit einem Passwort verschlüsselt (age). Ohne das Passwort sind sie nicht lesbar.', action: null });
   }
 
   // Integrität

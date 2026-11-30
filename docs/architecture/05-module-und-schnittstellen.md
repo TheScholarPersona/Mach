@@ -16,7 +16,7 @@ forge/
 │  ├─ formula/                   Lexer, Pratt-Parser, Druck (AST → Text), Typprüfung, Interpreter ohne eval, Funktionsbibliothek; abhängig nur von foundation, field-types, definition (Stufe B)
 │  ├─ data-engine/               Query-AST → SQL, DDL-Generator, Migrationsplaner und -ausführung, Integritätsprüfung, Journal
 │  ├─ app-service/               Anwendungsfälle: Commands, Queries, Publish, Undo, Events; Rechteprüfung Studio/Runtime
-│  ├─ vault/                     Blob-Store-Logik, Backup-Paket, Export/Import (JSON/CSV/Markdown), Prüfsummen
+│  ├─ vault/                     Blob-Store-Logik, Backup-Paket, Export/Import (JSON/CSV/Markdown), Prüfsummen, Verschlüsselung (age-encryption, ADR-0029)
 │  ├─ ports/                     reine Interfaces: StoragePort, BlobPort, SyncPort, ClockPort, RandomPort, AIPort, NotifierPort
 │  ├─ rpc/                       serialisierbares Protokoll Haupt-Thread ↔ Worker (später ↔ Server)
 │  ├─ adapter-sqlite-wasm/       StoragePort auf SQLite-WASM: Node (Tests, im Speicher) und Browser (Worker, OPFS ab Phase 3)

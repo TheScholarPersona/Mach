@@ -9,6 +9,7 @@
 
 **Sicherung:** Unten auf der Seite unter „Daten & Sicherung“ → „Backup erstellen“. Auf iPhone/iPad öffnet sich
 der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten liegen sonst nur im Browserspeicher
-**dieser Adresse**. Backups sind noch **unverschlüsselt** (Verschlüsselung folgt).
+**dieser Adresse**. Unter „Backup-Verschlüsselung“ lassen sich Backups mit **Passwort** oder **Schlüssel** verschlüsseln
+(Format age, `.forgebackup.age`). Passwort bzw. Schlüssel sicher aufbewahren – ohne sie ist ein Backup nicht lesbar.
 
 **Vorschau-Status:** Datenmodell kann sich bis 0.1 noch ändern; Backups bleiben lesbar (offenes Format: SQLite + JSON).

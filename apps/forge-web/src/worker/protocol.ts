@@ -5,9 +5,9 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, BackupProtectionSetting, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
-import type { BackupVerification } from '@forge/vault';
+import type { BackupSecret, BackupVerification } from '@forge/vault';
 
 export interface InitInfo {
   sqliteVersion: string;
@@ -43,10 +43,14 @@ export interface ForgeApi {
   systemHealth(browser: BrowserFacts): Promise<{ items: HealthItem[]; overall: 'ok' | 'warn' | 'bad'; checkedAt: string }>;
   rebuildSearch(): Promise<number>;
   setOnboardingDismissed(dismissed: boolean): Promise<void>;
-  createBackup(): Promise<FileOut>;
+  /** Backup gemäß Schutz-Einstellung (Stufe F3); bei Passwortschutz mit Passwort. */
+  createBackup(opts?: { passphrase?: string }): Promise<Result<FileOut & { encrypted: 'none' | 'passphrase' | 'key' }>>;
+  backupProtection(): Promise<BackupProtectionSetting>;
+  setBackupProtection(input: { kind: 'none' } | { kind: 'passphrase'; passphrase: string; repeat: string } | { kind: 'key'; identity: string }): Promise<Result<BackupProtectionSetting>>;
+  newBackupKey(): Promise<{ identity: string; recipient: string }>;
   /** Prüft ein Backup; bei Erfolg wird es im Worker vorgehalten und über `token` wiederhergestellt. */
-  verifyBackup(bytes: Uint8Array): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite'> }>;
-  restoreBackup(token: string): Promise<{ preRestore: FileOut; info: InitInfo }>;
+  verifyBackup(bytes: Uint8Array, secret?: BackupSecret): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite' | 'blobs'>; needsSecret?: 'passphrase' | 'key' }>;
+  restoreBackup(token: string, opts?: { passphrase?: string }): Promise<Result<{ preRestore: FileOut; info: InitInfo }>>;
   exportCsv(appId: string, tableId: string): Promise<FileOut>;
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
@@ -84,7 +88,7 @@ export interface ForgeApi {
   createNewApp(definition: AppDefinition): Promise<Result<string>>;
   listSnapshots(): Promise<SnapshotInfo[]>;
   downloadSnapshot(ref: string): Promise<FileOut | null>;
-  restoreSnapshot(ref: string): Promise<{ preRestore: FileOut } | { error: string }>;
+  restoreSnapshot(ref: string, opts?: { passphrase?: string }): Promise<{ preRestore: FileOut } | { error: string; code?: string }>;
   checkIntegrity(): Promise<IntegrityReport>;
 }
 

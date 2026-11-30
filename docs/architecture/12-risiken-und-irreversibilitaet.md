@@ -52,7 +52,7 @@ Diese Vereinfachungen sind gewollt. Sie werden hier festgehalten, damit sie spä
 | # | Schuld | Eingegangen in | Abbau geplant |
 |---|---|---|---|
 | D1 | Nur ein Tab kann schreiben; weitere Tabs zeigen einen Hinweis | 0.1 | bei Bedarf (BroadcastChannel-Proxy zum Leader) |
-| D2 | Keine Verschlüsselung der Backups (Backup-Dateien in iCloud/Dateien liegen im Klartext) | 0.1 | 0.2 (Spike S4) |
+| D2 | ~~Keine Verschlüsselung der Backups~~ – **abgebaut**: Backups wahlweise mit Passwort oder Schlüssel im Format age ([ADR-0029](../adr/0029-verschluesselte-backups-age.md)); ohne Einrichtung weiterhin unverschlüsselt, der Systemzustand weist darauf hin | 0.1 | erledigt 2026-11-30 |
 | D3 | Pflichtfelder nur in der Anwendungsschicht geprüft, nicht immer per `NOT NULL` | 0.1 (bewusst, dauerhaft) | – |
 | D4 | Volltextsuche über `LIKE` statt FTS5 | 0.1 | 0.4 (FTS5, falls im WASM-Build enthalten) |
 | D5 | Ein Workspace pro Installation | 0.1 | 0.2 |

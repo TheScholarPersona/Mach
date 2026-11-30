@@ -561,3 +561,7 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .version-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .version-file { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; width: 100%; }
 @media (max-width: 640px) { .file-item { grid-template-columns: 48px minmax(0, 1fr); } .file-actions { grid-column: 2; } }
+
+/* Backup-Verschlüsselung (Stufe F3) */
+.key-input { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; word-break: break-all; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); resize: vertical; margin: 8px 0; }
+.passphrase-shown { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }

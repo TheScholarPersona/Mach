@@ -15,6 +15,7 @@ import { startStudio } from './ui/studio.ts';
 import { newAppDefinition } from '@forge/studio-core';
 import { button, confirmBox, el, newOpId, toast } from './ui/dom.ts';
 import { deliver, pickFile } from './ui/files.ts';
+import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup } from './ui/backup.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
@@ -138,18 +139,32 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   const actions = el('div', 'diag-actions');
   actions.append(
     button('Backup erstellen', 'primary', async () => {
-      const f = await api.createBackup();
-      const r = await deliver(f);
-      toast(r === 'cancelled' ? 'Backup erstellt, aber nicht gespeichert' : `Backup gesichert: ${f.fileName}`, r === 'cancelled' ? 'bad' : 'ok');
-      await onBackup();
+      if (await runBackup(api)) await onBackup();
     }),
     button('Backup wiederherstellen …', 'ghost', async () => {
-      const file = await pickFile('.forgebackup,.zip,application/zip');
+      const file = await pickFile('.forgebackup,.age,.zip,application/zip,application/octet-stream');
       if (!file) return;
-      const { token, report } = await api.verifyBackup(new Uint8Array(await file.arrayBuffer()));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let v = await api.verifyBackup(bytes.slice()); // Puffer wird an den Worker übertragen – je Versuch eine Kopie
+      // Verschlüsseltes Backup (Stufe F3): Passwort bzw. Schlüssel abfragen, bei Fehler erneut fragen.
+      let hint = '';
+      while (!v.token && v.needsSecret) {
+        const secret =
+          v.needsSecret === 'key'
+            ? await askKey('Verschlüsseltes Backup', `${hint}Dieses Backup ist mit einem Schlüssel verschlüsselt. Bitte den aufbewahrten Backup-Schlüssel einfügen oder die Schlüsseldatei laden.`)
+            : await askPassphrase('Verschlüsseltes Backup', `${hint}Dieses Backup ist mit einem Passwort verschlüsselt.`);
+        if (!secret) return;
+        v = await api.verifyBackup(bytes.slice(), v.needsSecret === 'key' ? { identity: secret } : { passphrase: secret });
+        if (!v.token && v.needsSecret) hint = `${v.report.errors[0] ?? 'Entschlüsselung fehlgeschlagen'}. `;
+      }
+      const { token, report } = v;
       if (!token) return toast(`Backup abgelehnt: ${report.errors[0] ?? 'unbekannter Fehler'}`, 'bad');
       if (!(await confirmRestore(report))) return;
-      const res = await api.restoreBackup(token);
+      const opts = await preRestorePassphrase(api);
+      if (!opts) return;
+      const out = await api.restoreBackup(token, opts);
+      if (!out.ok) return toast(out.error.message, 'bad');
+      const res = out.value;
       await deliver(res.preRestore);
       toast('Backup wiederhergestellt; bisheriger Stand wurde gesichert');
       await onRestored(res.info);
@@ -182,7 +197,12 @@ function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElem
         }),
         button('Wiederherstellen', 'ghost small danger', async () => {
           if (!(await confirmBox('Schnappschuss wiederherstellen?', 'Der aktuelle Stand wird vorher als Backup gesichert und dann ersetzt.', 'Wiederherstellen'))) return;
-          const r = await api.restoreSnapshot(it.ref);
+          let r = await api.restoreSnapshot(it.ref);
+          if ('error' in r && r.code === 'backup.passphrase_required') {
+            const opts = await preRestorePassphrase(api);
+            if (!opts) return;
+            r = await api.restoreSnapshot(it.ref, opts);
+          }
           if ('error' in r) return toast(r.error, 'bad');
           await deliver(r.preRestore);
           toast('Schnappschuss wiederhergestellt; bisheriger Stand wurde gesichert');
@@ -306,7 +326,7 @@ async function boot(): Promise<void> {
         const apps = await api.listApps();
         await go(apps.length ? { kind: 'app', appId: apps[0]!.id, mode: 'data' } : { kind: 'settings' });
       };
-      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), snapshotPanel(api, () => restored()), diagnostics(api, info, EXAMPLE_APP, render));
+      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info, EXAMPLE_APP, render));
       return;
     }
     const r = route;

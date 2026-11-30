@@ -7,7 +7,7 @@ import type { ForgeApi } from '../worker/protocol.ts';
 import { onboardingComplete, onboardingSteps, type OnboardingAction, type OnboardingStep } from '@forge/view-model';
 import type { InitInfo } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
-import { deliver } from './files.ts';
+import { runBackup } from './backup.ts';
 import { healthSummaryCard } from './health.ts';
 
 const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: 'Beispiel öffnen', new_app: 'Neue App …', backup: 'Backup erstellen', persist: 'Speicher schützen', home_screen: 'So geht’s' };
@@ -143,9 +143,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
       case 'new_app':
         return ctx.newApp();
       case 'backup': {
-        const f = await api.createBackup();
-        const r = await deliver(f);
-        toast(r === 'cancelled' ? 'Backup erstellt, aber nicht gespeichert' : `Backup gesichert: ${f.fileName}`, r === 'cancelled' ? 'bad' : 'ok');
+        await runBackup(api);
         return ctx.refresh();
       }
       case 'persist': {

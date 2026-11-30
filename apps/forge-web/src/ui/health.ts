@@ -5,7 +5,7 @@
 import type { BrowserFacts, HealthItem } from '@forge/app-service';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
-import { deliver } from './files.ts';
+import { runBackup } from './backup.ts';
 
 export const STATUS_TEXT: Record<HealthItem['status'], { icon: string; label: string }> = {
   ok: { icon: '✓', label: 'In Ordnung' },
@@ -53,9 +53,7 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
   const act = async (i: HealthItem) => {
     switch (i.action) {
       case 'backup': {
-        const f = await api.createBackup();
-        const r = await deliver(f);
-        toast(r === 'cancelled' ? 'Backup erstellt, aber nicht gespeichert' : `Backup gesichert: ${f.fileName}`, r === 'cancelled' ? 'bad' : 'ok');
+        await runBackup(api);
         break;
       }
       case 'persist': {
