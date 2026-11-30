@@ -35,7 +35,8 @@ interface State {
 
 const PAGE = 500;
 
-export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = []): Promise<void> {
+/** `initial`: Einstieg von der Nexus-Startseite (Tabelle, Datensatz oder Dashboard direkt öffnen). */
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string } = {}): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
   const now = new Date();
@@ -63,6 +64,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const selectDefaultView = () => {
     state.viewId = viewsOf(state.tableId)[0]?.id ?? null;
   };
+  if (initial.tableId && def.tables.some((t) => t.id === initial.tableId && !t.archived)) state.tableId = initial.tableId;
+  if (initial.dashboardId && (def.dashboards ?? []).some((d) => d.id === initial.dashboardId)) state.dashboardId = initial.dashboardId;
   selectDefaultView();
   const TL_DAYS = 91;
 
@@ -571,6 +574,11 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   renderTabs();
   renderViewBar();
   await refresh();
+  if (initial.recordId && initial.tableId) {
+    const rec = await api.getRecord(state.appId, initial.tableId, initial.recordId);
+    if (rec) await openForm(rec);
+    else toast('Eintrag nicht mehr vorhanden (gelöscht oder im Papierkorb)', 'bad');
+  }
 }
 
 const VIEW_ICONS: Record<string, string> = { table: '▦', gallery: '▤', kanban: '▥', calendar: '▣', timeline: '▬' };

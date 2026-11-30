@@ -5,6 +5,7 @@
 import './style.css';
 import { wasmGzBase64 } from 'virtual:forge-sqlite-wasm';
 import { fahrzeugverwaltungTemplate } from './templates/fahrzeugverwaltung.ts';
+import { startNexus, type NexusTarget } from './ui/nexus.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
@@ -158,7 +159,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
 
 const EXAMPLE_APP = 'app_4f8k2m9q1x';
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio' } | { kind: 'settings' };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -247,7 +248,8 @@ async function boot(): Promise<void> {
   const content = el('section', 'content');
   shell.append(side, content);
   root.replaceChildren(shell);
-  let route: Route = { kind: 'app', appId: (await api.listApps())[0]!.id, mode: 'data' };
+  // Startseite ist Nexus (Stufe E2) – wie in Studio 3.0
+  let route: Route = { kind: 'nexus' };
 
   const go = async (r: Route) => {
     route = r;
@@ -262,7 +264,9 @@ async function boot(): Promise<void> {
     brand.append(el('span', 'brand', 'FORGE'), el('span', 'muted', __FORGE_VERSION__));
     const list = el('nav', 'app-nav');
     list.setAttribute('aria-label', 'Anwendungen');
-    list.append(el('div', 'side-label', 'Anwendungen'));
+    const nexusBtn = button('Nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }));
+    nexusBtn.dataset.role = 'nexus-link';
+    list.append(nexusBtn, el('div', 'side-label', 'Anwendungen'));
     for (const a of apps) {
       const b = button(a.name + (a.hasDraft ? ' •' : ''), `nav-item${route.kind === 'app' && route.appId === a.id ? ' active' : ''}`, () => go({ kind: 'app', appId: a.id, mode: route.kind === 'app' ? route.mode : 'data' }));
       b.dataset.role = 'app-link';
@@ -291,6 +295,11 @@ async function boot(): Promise<void> {
 
   async function render(): Promise<void> {
     await renderSidebar();
+    if (route.kind === 'nexus') {
+      const { lastBackupAt } = await api.settings();
+      await startNexus(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }), lastBackupAt);
+      return;
+    }
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
       const h = el('h1', 'page-title', 'Daten & Sicherung');
@@ -306,7 +315,7 @@ async function boot(): Promise<void> {
     const tabs = el('div', 'mode-tabs');
     tabs.setAttribute('role', 'tablist');
     for (const [mode, label] of [['data', 'Daten'], ['studio', 'Studio']] as const) {
-      const b = button(label, `mode-tab${r.mode === mode ? ' active' : ''}`, () => go({ ...r, mode }));
+      const b = button(label, `mode-tab${r.mode === mode ? ' active' : ''}`, () => go({ kind: 'app', appId: r.appId, mode }));
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(r.mode === mode));
       b.dataset.role = `mode-${mode}`;
@@ -315,7 +324,8 @@ async function boot(): Promise<void> {
     const view = el('div', 'view');
     content.replaceChildren(tabs, view);
     if (r.mode === 'studio') await startStudio(view, api, r.appId, renderSidebar);
-    else await startApp(view, api, r.appId, info, [], []);
+    else await startApp(view, api, r.appId, info, [], [], r.open ?? {});
+    if (r.open) route = { kind: 'app', appId: r.appId, mode: r.mode }; // Einstieg nur einmal anwenden
   }
 
   await render();

@@ -12,6 +12,11 @@ import {
   applyMigration,
   buildAppModel,
   computeWidget,
+  lastChangeAt,
+  recentRecords,
+  tableStats,
+  type RecentRecord,
+  type TableStat,
   searchApp,
   syncSearchIndexes,
   type SearchHit,
@@ -304,6 +309,28 @@ export class SessionService {
     return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
   }
 
+  // ================= Nexus (Stufe E2) =================
+
+  /** Startseite: Apps mit Kennzahlen, zuletzt bearbeitete Einträge (über alle Apps). */
+  async nexus(recentLimit = 12): Promise<NexusOverview> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    return this.ws.storage.transaction(async (tx) => {
+      const overview: NexusOverview['apps'] = [];
+      for (const [i, a] of apps.entries()) {
+        overview.push({ appId: a.id, name: a.name, hasDraft: a.hasDraft, tables: await tableStats(tx, models[i]!), lastChangeAt: await lastChangeAt(tx, a.id), dashboards: (models[i]!.def.dashboards ?? []).map((d) => ({ id: d.id, name: d.name })) });
+      }
+      return { apps: overview, recent: await recentRecords(tx, models, recentLimit) };
+    }, 'read');
+  }
+
+  /** Volltextsuche über alle Apps (Treffer mit App-ID, nach Rang). */
+  async searchAll(text: string, limitPerTable = 5): Promise<(SearchHit & { appId: string })[]> {
+    const out: (SearchHit & { appId: string })[] = [];
+    for (const a of await this.listApps()) for (const h of await this.search(a.id, text, limitPerTable)) out.push({ ...h, appId: a.id });
+    return out.sort((x, y) => x.rank - y.rank).slice(0, 50);
+  }
+
   // ================= Suche (Stufe E1) =================
 
   /** App-weite Volltextsuche mit Rangfolge und Auszug (ADR-0025). */
@@ -591,6 +618,11 @@ export class SessionService {
       return { ok, sqlite: ic.integrity, foreignKeyViolations: ic.foreignKeys, apps: reports };
     }, 'read');
   }
+}
+
+export interface NexusOverview {
+  apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];
+  recent: RecentRecord[];
 }
 
 export type WidgetOutcome = { widgetId: string; ok: true; data: WidgetData } | { widgetId: string; ok: false; error: ForgeError };

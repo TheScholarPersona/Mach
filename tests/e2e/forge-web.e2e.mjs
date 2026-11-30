@@ -39,6 +39,10 @@ for (const colorScheme of ['light', 'dark']) {
   for (const c of checks) check(c.status === 'ok', `${tag} Selbsttest ${c.name}: ${c.detail}`);
   const info = await page.evaluate(() => globalThis.__forgeInfo);
   check(info?.persistent === true, `${tag} keine dauerhafte Speicherung: ${JSON.stringify(info)}`);
+  // Startseite ist Nexus (Stufe E2)
+  check(await appears(page, '.nexus .app-card:has-text("Fahrzeugverwaltung")'), `${tag} Nexus-Startseite fehlt`);
+  const openApp = () => page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await openApp();
   check(await appears(page, 'text=Noch keine Fahrzeuge.'), `${tag} leere Liste nicht angezeigt`);
 
   // Pflichtfeld-Prüfung
@@ -75,6 +79,7 @@ for (const colorScheme of ['light', 'dark']) {
   // Neuladen: Daten bleiben erhalten
   await page.reload();
   await page.waitForSelector('body[data-ready="true"]');
+  await openApp();
   await page.waitForSelector('.grid tbody tr');
   check((await page.textContent('.grid tbody tr'))?.includes('M-AB 1234'), `${tag} Datensatz nach Neuladen verloren`);
 
@@ -134,6 +139,7 @@ for (const colorScheme of ['light', 'dark']) {
   await page.waitForSelector('.grid tbody tr:has-text("N-AC 1")');
   await page.reload();
   await page.waitForSelector('body[data-ready="true"]');
+  await openApp();
   check(await appears(page, '.grid tbody tr:has-text("N-AC 1")'), `${tag} nach Wiederherstellung angelegter Datensatz nach Neuladen verloren`);
   check(await appears(page, '.grid tbody tr:has-text("M-AB 1234")'), `${tag} wiederhergestellter Datensatz nach Neuladen verloren`);
   check((await page.evaluate(() => globalThis.__forgeInfo))?.persistent === true, `${tag} nach Wiederherstellung nicht mehr dauerhaft`);
@@ -354,6 +360,21 @@ for (const colorScheme of ['light', 'dark']) {
   await page.fill('.toolbar input.search', 'xyzzy');
   check(await appears(page, '.empty:has-text("Keine Treffer")'), `${tag} Suche ohne Treffer zeigt keinen Hinweis`);
   await page.fill('.toolbar input.search', '');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Stufe E2: Nexus-Startseite ----------
+  await page.click('[data-role="nexus-link"]');
+  check(await appears(page, '.nexus .recent-list .recent'), `${tag} „Zuletzt bearbeitet“ ist leer`);
+  check(await appears(page, '.app-card .app-stats dt:has-text("Fahrzeuge")'), `${tag} Kennzahlen je Tabelle fehlen`);
+  await page.fill('.nexus-search', 'mustermann');
+  check(await appears(page, '.hit-list .hit:has-text("Erika Mustermann") mark'), `${tag} Suche über alle Apps ohne markierten Treffer`);
+  await page.click('.hit-list .hit:has-text("Erika Mustermann")');
+  check(await appears(page, 'dialog[open] h2:has-text("Halter")'), `${tag} Treffer öffnet den Eintrag nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="nexus-link"]');
+  await page.click('.recent-list .recent >> nth=0');
+  check(await appears(page, 'dialog[open] .form-body'), `${tag} „Zuletzt bearbeitet“ öffnet den Eintrag nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
   // ---------- Neue App ----------

@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, SearchHit, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, CommandResult, FieldValues, IntegrityReport, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, CommandResult, FieldValues, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupVerification } from '@forge/vault';
 
@@ -47,6 +47,9 @@ export interface ForgeApi {
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** Stufe E2: Startseite (Apps mit Kennzahlen, zuletzt bearbeitet) und Suche über alle Apps. */
+  nexus(recentLimit?: number): Promise<NexusOverview>;
+  searchAll(text: string, limitPerTable?: number): Promise<(SearchHit & { appId: string })[]>;
   /** Stufe E1: app-weite Volltextsuche (Treffer mit Auszug). */
   search(appId: string, text: string, limitPerTable?: number): Promise<SearchHit[]>;
   /** Stufe D: Werte aller Widgets eines Dashboards (Fehler je Widget isoliert). */
