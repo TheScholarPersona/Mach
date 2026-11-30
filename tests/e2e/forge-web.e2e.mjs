@@ -283,6 +283,22 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog button:has-text("Abbrechen")');
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
+  // ---------- Stufe D3: Dashboard der Vorlage ----------
+  await toData();
+  await page.click('.tabs [data-dashboard-id]');
+  check(await appears(page, '.dashboard .widget .kpi-value'), `${tag} Dashboard zeigt keine Kennzahl`);
+  const total = await page.textContent('.widget[data-widget-id="wdg_wert0000001"] .kpi-value');
+  check(/€/.test(total ?? ''), `${tag} Kaufpreis gesamt nicht als Betrag formatiert: ${total}`);
+  check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .seg, .widget[data-widget-id="wdg_kraftstoff1"] .hbar'), `${tag} Anteile werden nicht gezeichnet`);
+  await page.click('.widget[data-widget-id="wdg_kraftstoff1"] button:has-text("Tabelle")');
+  check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .viz-table td'), `${tag} Tabellenansicht des Widgets fehlt`);
+  const bar = await page.$('.widget .hbar');
+  if (bar) {
+    await bar.hover();
+    check(await appears(page, '.viz-tip:not([hidden])'), `${tag} kein Tooltip beim Überfahren`);
+  }
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

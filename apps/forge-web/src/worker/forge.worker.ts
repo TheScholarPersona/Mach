@@ -84,6 +84,8 @@ const api: ForgeApi = {
   lookupLabels: (appId, tableId, ids) => rt().lookupLabels(appId, tableId, ids),
   recordOptions: (appId, tableId, search) => rt().recordOptions(appId, tableId, search),
   related: (appId, relationId, recordId) => rt().related(appId, relationId, recordId),
+  dashboardData: (appId, dashboardId, opts) => rt().dashboardData(appId, dashboardId, opts),
+  widgetPreview: (appId, widget, opts) => rt().widgetPreview(appId, widget, opts),
   storageInfo: () => rt().storageInfo(),
   settings: () => rt().settings(),
   async createBackup() {

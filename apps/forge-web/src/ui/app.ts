@@ -6,6 +6,7 @@ import { fieldType, type CanonicalValue } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
 import { addDays, isoDay, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
 import { renderCalendar, renderGallery, renderKanban, renderTimeline, type ViewContext } from './views.ts';
+import { renderDashboard } from './dashboard.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, newOpId, toast } from './dom.ts';
@@ -18,6 +19,8 @@ interface State {
   tableId: string;
   search: string;
   sort: { fieldId: string; dir: 'asc' | 'desc' } | null;
+  /** Gewähltes Dashboard (Stufe D); null = Tabellenbereich. */
+  dashboardId: string | null;
   /** Gewählte gespeicherte Ansicht (null = Standardtabelle, falls die Tabelle keine Ansichten hat). */
   viewId: string | null;
   /** Kalender: angezeigter Monat; Zeitleiste: erster Tag des Fensters. */
@@ -47,6 +50,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     search: '',
     sort: null,
     viewId: null,
+    dashboardId: null,
     month: { y: now.getFullYear(), m: now.getMonth() + 1 },
     tlFrom: addDays(todayIso(), -14),
     scope: 'alive',
@@ -137,11 +141,25 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   function renderTabs(): void {
+    const dashTabs = (def.dashboards ?? []).map((d) => {
+      const active = state.dashboardId === d.id;
+      const b = button(d.name, `tab dash-tab${active ? ' active' : ''}`, async () => {
+        state.dashboardId = d.id;
+        renderTabs();
+        await refresh();
+      });
+      b.dataset.dashboardId = d.id;
+      b.prepend(el('span', 'view-icon', '◧'));
+      b.setAttribute('aria-current', String(active));
+      return b;
+    });
     tabs.replaceChildren(
+      ...dashTabs,
       ...def.tables
         .filter((t) => !t.archived)
         .map((t) => {
-          const b = button(t.name, `tab${t.id === state.tableId ? ' active' : ''}`, async () => {
+          const b = button(t.name, `tab${!state.dashboardId && t.id === state.tableId ? ' active' : ''}`, async () => {
+            state.dashboardId = null;
             state.tableId = t.id;
             state.sort = null;
             selectDefaultView();
@@ -151,7 +169,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
             renderTabs();
             await refresh();
           });
-          b.setAttribute('aria-current', String(t.id === state.tableId));
+          b.setAttribute('aria-current', String(!state.dashboardId && t.id === state.tableId));
           return b;
         }),
     );
@@ -189,6 +207,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   async function refresh(): Promise<void> {
+    const dash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
+    toolbar.hidden = !!dash;
+    if (dash) {
+      viewBar.hidden = true;
+      listWrap.className = 'list-wrap view-dashboard';
+      // Anzeigezeitzone: Versatz östlich von UTC in Minuten (für Zeitpunkte in Zeitrastern)
+      const zoneOffsetMinutes = -new Date().getTimezoneOffset();
+      await renderDashboard(listWrap, def, dash, async () => {
+        const r = await api.dashboardData(state.appId, dash.id, { zoneOffsetMinutes });
+        return r.ok ? r.value.widgets : { error: r.error.message };
+      });
+      return;
+    }
+    renderViewBar();
     const r = renderer();
     const range = visibleRange();
     const extraWhere: Filter | undefined = range && (r.kind === 'calendar' || r.kind === 'timeline') ? rangeFilter(r.start, r.end, range.from, range.to) : undefined;
@@ -405,7 +437,13 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         if (f.type === 'formula' && !record) return; // Formeln erst nach dem Anlegen
         node = await readOnlyBox(f, item.help);
       } else {
-        const value = record ? (record.values[f.id] ?? null) : ((prefill[f.id] as CanonicalValue | null | undefined) ?? null);
+        // Neuer Eintrag: Vorbelegung, sonst Standardwert der Definition (sonst schickte z. B. ein leeres Kontrollkästchen „Nein“)
+        const fallback = () => {
+          if (f.default === undefined) return null;
+          const r = fieldType(f.type).fromJson(f.default, specOf(f));
+          return r.ok ? r.value : null;
+        };
+        const value = record ? (record.values[f.id] ?? null) : f.id in prefill ? ((prefill[f.id] as CanonicalValue | null) ?? null) : fallback();
         let extras = {};
         if (f.type === 'reference') {
           const target = targetOf(f);

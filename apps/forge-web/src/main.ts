@@ -4,7 +4,7 @@
  */
 import './style.css';
 import { wasmGzBase64 } from 'virtual:forge-sqlite-wasm';
-import exampleDefinition from '../../../schema/examples/fahrzeugverwaltung.forge.json';
+import { fahrzeugverwaltungTemplate } from './templates/fahrzeugverwaltung.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
@@ -238,7 +238,7 @@ async function boot(): Promise<void> {
   let info = await api.init(b64ToBytes(wasmGzBase64));
   g.__forgeInfo = info;
   if (!(await api.listApps()).length) {
-    const r = await api.installApp(exampleDefinition);
+    const r = await api.installApp(fahrzeugverwaltungTemplate());
     if (!r.ok) throw new Error(r.error.message);
   }
 

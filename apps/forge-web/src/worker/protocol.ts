@@ -3,9 +3,9 @@
  * (BigInt eingeschlossen). Der Worker reicht an @forge/app-service durch; Fachlogik liegt NICHT hier.
  */
 import type { Result } from '@forge/foundation';
-import type { AppDefinition, ValidationReport } from '@forge/definition';
-import type { MigrationPlan, QueryResult, QuerySpec, RecordData } from '@forge/data-engine';
-import type { AppSummary, CommandResult, FieldValues, IntegrityReport } from '@forge/app-service';
+import type { AppDefinition, ValidationReport, WidgetDef } from '@forge/definition';
+import type { MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
+import type { AppSummary, CommandResult, FieldValues, IntegrityReport, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupVerification } from '@forge/vault';
 
@@ -47,6 +47,10 @@ export interface ForgeApi {
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** Stufe D: Werte aller Widgets eines Dashboards (Fehler je Widget isoliert). */
+  dashboardData(appId: string, dashboardId: string, opts?: WidgetOptions): Promise<Result<{ dashboardId: string; widgets: WidgetOutcome[] }>>;
+  /** Stufe D: Vorschau eines Widgets aus dem Entwurf gegen die aktiven Daten. */
+  widgetPreview(appId: string, widget: WidgetDef, opts?: WidgetOptions): Promise<WidgetOutcome>;
 
   // ---------- Studio (Rolle designer) ----------
   /** Entwurf, falls vorhanden, sonst aktive Definition. */
