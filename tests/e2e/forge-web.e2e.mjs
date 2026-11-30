@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Buffer } from 'node:buffer';
 
 const html = readFileSync(new URL('../../apps/forge-web/dist/forge.html', import.meta.url));
 const server = createServer((req, res) => {
