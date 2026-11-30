@@ -12,6 +12,7 @@ import {
   FIELD_TYPE_CATALOG,
   addField,
   addReferenceField,
+  addDashboard,
   addFormulaField,
   FORMULA_FUNCTIONS,
   FORMULA_RESULT_TYPES,
@@ -42,6 +43,7 @@ import { button, el, toast } from './dom.ts';
 import { checkbox, input, labeled } from './controls.ts';
 import { relationGraph } from './graph.ts';
 import { formPanel, viewsPanel, type DesignerContext } from './studio-views.ts';
+import { dashboardPanel } from './studio-dashboards.ts';
 
 interface StudioState {
   appId: string;
@@ -51,7 +53,9 @@ interface StudioState {
   tableId: string;
   errors: string[];
   /** Feldliste einer Tabelle oder Beziehungsübersicht. */
-  panel: 'table' | 'graph';
+  panel: 'table' | 'graph' | 'dashboard';
+  /** Gewähltes Dashboard (panel = 'dashboard'). */
+  dashboardId: string | null;
   /** Unterbereich einer Tabelle (Stufe C). */
   sub: 'fields' | 'views' | 'form';
 }
@@ -69,6 +73,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     tableId: definition.tables.find((t) => !t.archived)?.id ?? definition.tables[0]!.id,
     errors: [],
     panel: 'table',
+    dashboardId: null,
     sub: 'fields',
   };
 
@@ -117,6 +122,30 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
           state.panel = 'table';
           render();
         }, state.tableId),
+      );
+    } else if (state.panel === 'dashboard') {
+      const dash = (state.draft.dashboards ?? []).find((d) => d.id === state.dashboardId);
+      if (!dash) {
+        state.panel = 'table';
+        return render();
+      }
+      main.replaceChildren(
+        el('h2', undefined, `Dashboard „${dash.name}“`),
+        dashboardPanel(
+          {
+            draft: () => state.draft,
+            apply: (fn, pick) => apply(fn, pick),
+            dialog,
+            confirm: confirmDialog,
+            api,
+            appId: state.appId,
+            onRemoved: () => {
+              state.panel = 'table';
+              render();
+            },
+          },
+          dash,
+        ),
       );
     } else renderTable();
   }
@@ -173,8 +202,34 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       render();
     });
     graphBtn.dataset.role = 'relations';
+    const dashItems = (state.draft.dashboards ?? []).map((d) => {
+      const b = button(d.name, `studio-table${state.panel === 'dashboard' && d.id === state.dashboardId ? ' active' : ''}`, () => {
+        state.panel = 'dashboard';
+        state.dashboardId = d.id;
+        render();
+      });
+      b.dataset.dashboardId = d.id;
+      if (!(state.active.dashboards ?? []).some((x) => x.id === d.id)) b.append(el('span', 'tag', 'neu'));
+      return b;
+    });
+    const addDash = button('+ Dashboard', 'ghost small', () =>
+      prompt('Neues Dashboard', '', async (v) => {
+        const r = await apply(
+          (d) => addDashboard(d, v),
+          (x) => x.def,
+        );
+        if (r) {
+          state.panel = 'dashboard';
+          state.dashboardId = r.dashboardId;
+          render();
+        }
+      }),
+    );
     tablesNav.replaceChildren(
       graphBtn,
+      el('div', 'side-label', 'Dashboards'),
+      ...dashItems,
+      addDash,
       el('div', 'side-label', 'Tabellen'),
       ...items,
       button('+ Tabelle', 'ghost small', () =>

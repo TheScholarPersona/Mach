@@ -266,3 +266,69 @@ describe('Dashboards (Stufe D1)', () => {
     expect(!rmT.ok && rmT.error.code).toBe('studio.dashboard_in_use');
   });
 });
+
+describe('Dashboard-Designer (Stufe D4)', () => {
+  const load = (): AppDefinition => JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+  const T = 'tbl_8k2m4q7x1p';
+  const errors = (d: AppDefinition) => validateDefinition(d).issues.filter((i) => i.severity === 'error').map((i) => `${i.code} ${i.path}`);
+
+  it('anlegen, ändern, verschieben, entfernen – mit Prüfung und Bereinigung', async () => {
+    const m = await import('../src/index.ts');
+    const a = unwrap(m.addDashboard(load(), 'Flotte'));
+    const bad = m.addWidget(a.def, a.dashboardId, { type: 'bar', title: 'X', source: { tableId: T }, measure: { fn: 'sum', fieldId: 'fld_3n9v0r2k1a' } });
+    expect(!bad.ok && bad.error.code).toBe('studio.widget_invalid');
+    expect(m.checkWidget(a.def, { type: 'line', title: '', source: { tableId: T }, measure: { fn: 'count' }, groupBy: { fieldId: 'fld_5t7y9u1i3o' } }).map((p) => p.code)).toEqual(['widget.title', 'widget.line_date']);
+    // Kennzahl mit Gruppierung → Gruppierung wird entfernt; Datum ohne Zeitraster → Monat
+    const k = unwrap(m.addWidget(a.def, a.dashboardId, { type: 'kpi', title: 'Anzahl', source: { tableId: T }, measure: { fn: 'count' }, groupBy: { fieldId: 'fld_5t7y9u1i3o' } }));
+    const l = unwrap(m.addWidget(k.def, a.dashboardId, { type: 'line', title: 'Käufe', width: 9, source: { tableId: T }, measure: { fn: 'count' }, groupBy: { fieldId: 'fld_1w3e5r7t9y' } }));
+    const ws = l.def.dashboards![0]!.widgets;
+    expect(ws[0]!.groupBy).toBeUndefined();
+    expect(ws[1]).toMatchObject({ width: 4, groupBy: { bucket: 'month' } });
+    expect(errors(l.def)).toEqual([]);
+    const moved = unwrap(m.moveWidget(l.def, a.dashboardId, l.widgetId, -1));
+    expect(moved.dashboards![0]!.widgets[0]!.id).toBe(l.widgetId);
+    const upd = unwrap(m.updateWidget(moved, a.dashboardId, l.widgetId, { ...ws[1]!, type: 'bar', groupBy: { fieldId: 'fld_5t7y9u1i3o', bucket: 'year' } }));
+    expect(upd.dashboards![0]!.widgets[0]!.groupBy).toEqual({ fieldId: 'fld_5t7y9u1i3o' }); // Zeitraster nur bei Datum
+    const renamed = unwrap(m.updateDashboard(upd, a.dashboardId, { name: 'Flotte 2026', description: 'Kennzahlen' }));
+    expect(renamed.dashboards![0]).toMatchObject({ name: 'Flotte 2026', description: 'Kennzahlen' });
+    const gone = unwrap(m.removeDashboard(renamed, a.dashboardId));
+    expect(gone.dashboards).toEqual([]);
+    expect(m.groupFieldsForWidget(load(), load().tables[1]!).map((f) => f.label)).not.toContain('Fahrzeuge'); // Rückwärtsfeld nicht gruppierbar
+  });
+
+  it('Eigenschaft: Folgen von Dashboard-Operationen ergeben immer eine gültige Definition', async () => {
+    const m = await import('../src/index.ts');
+    const fields = ['fld_5t7y9u1i3o', 'fld_3n9v0r2k1a', 'fld_1w3e5r7t9y', 'fld_2a4s6d8f0g', 'fld_8u0i2o4p6a', 'fld_0q4w6e8r1t'];
+    const op = fc.record({
+      kind: fc.constantFrom('add', 'update', 'move', 'remove'),
+      type: fc.constantFrom('kpi', 'bar', 'line', 'donut', 'table'),
+      fn: fc.constantFrom('count', 'sum', 'avg', 'min', 'max'),
+      measure: fc.constantFrom(undefined, 'fld_7p1x5m8q2c', 'fld_0q4w6e8r1t', 'fld_3n9v0r2k1a'),
+      group: fc.constantFrom(undefined, ...fields),
+      width: fc.integer({ min: 0, max: 6 }),
+      i: fc.nat(),
+    });
+    fc.assert(
+      fc.property(fc.array(op, { maxLength: 12 }), (ops) => {
+        const start = unwrap(m.addDashboard(load(), 'D'));
+        const dashboardId = start.dashboardId;
+        let def = start.def;
+        for (const o of ops) {
+          const ws = def.dashboards![0]!.widgets;
+          const w = { type: o.type, title: 'W', width: o.width, source: { tableId: T }, measure: { fn: o.fn, ...(o.measure ? { fieldId: o.measure } : {}) }, ...(o.group ? { groupBy: { fieldId: o.group } } : {}) } as never;
+          const target = ws[o.i % Math.max(1, ws.length)];
+          const r =
+            o.kind === 'add' ? m.addWidget(def, dashboardId, w)
+            : !target ? null
+            : o.kind === 'update' ? m.updateWidget(def, dashboardId, target.id, w)
+            : o.kind === 'move' ? m.moveWidget(def, dashboardId, target.id, o.i % 2 ? 1 : -1)
+            : m.removeWidget(def, dashboardId, target.id);
+          if (r?.ok) def = 'def' in (r.value as object) ? (r.value as { def: AppDefinition }).def : (r.value as AppDefinition);
+          if (errors(def).length) return false;
+        }
+        return true;
+      }),
+      { numRuns: 150 },
+    );
+  });
+});

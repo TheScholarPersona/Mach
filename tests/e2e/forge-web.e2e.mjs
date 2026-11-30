@@ -299,6 +299,31 @@ for (const colorScheme of ['light', 'dark']) {
   }
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
+  // ---------- Stufe D4: Dashboard im Studio anlegen → veröffentlichen → in der App ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("+ Dashboard")');
+  await page.fill('dialog input', 'Kosten');
+  await page.click('dialog button:has-text("OK")');
+  check(await appears(page, '.studio-tables [data-dashboard-id]:has-text("Kosten") .tag:has-text("neu")'), `${tag} Dashboard nicht angelegt`);
+  await page.click('button:has-text("+ Widget")');
+  await page.selectOption('dialog select[aria-label="Darstellung"]', 'line');
+  await page.selectOption('dialog select[aria-label="Kennzahl"]', 'sum');
+  check(await appears(page, 'dialog .widget-problems li:has-text("Titel")'), `${tag} Live-Prüfung meldet fehlenden Titel nicht`);
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Kaufpreis je Kraftstoff');
+  await page.selectOption('dialog select[aria-label="Darstellung"]', 'bar');
+  await page.selectOption('dialog select[aria-label="Gruppieren nach"]', { label: 'Kraftstoff' });
+  check(await appears(page, 'dialog .widget-preview .widget'), `${tag} Widget-Vorschau fehlt`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row[data-widget-id]:has-text("Kaufpreis je Kraftstoff")'), `${tag} Widget nicht hinzugefügt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 8 veröffentlicht")'), `${tag} Dashboard nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Kosten")');
+  check(await appears(page, '.dashboard .widget:has-text("Kaufpreis je Kraftstoff") .widget-body'), `${tag} neues Dashboard nicht in der App`);
+  check(!(await page.$('.dashboard .widget-error')), `${tag} neues Widget zeigt einen Fehler`);
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

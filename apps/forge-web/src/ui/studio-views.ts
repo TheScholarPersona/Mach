@@ -3,7 +3,7 @@
  * Logik in @forge/studio-core (rein, getestet); hier nur Darstellung. Jede Änderung ändert den Entwurf.
  */
 import { fieldType } from '@forge/field-types';
-import type { AppDefinition, FieldDef, TableDef, ViewDef, ViewType } from '@forge/definition';
+import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef, ViewType } from '@forge/definition';
 import type { Result } from '@forge/foundation';
 import {
   OPERATOR_LABELS,
@@ -163,91 +163,9 @@ function openViewDialog(ctx: DesignerContext, t: TableDef, v: ViewDef | null): v
     readSort = () => (sortField.value ? [{ fieldId: sortField.value, dir: sortDir.value as 'asc' | 'desc' }] : []);
 
     // Filter (UND-Liste)
-    const filterBox = el('fieldset', 'form-section');
-    filterBox.append(el('legend', undefined, 'Filter (alle Bedingungen müssen zutreffen)'));
-    const conds = filterToConditions(v.config?.filter);
-    const filterable = usable.filter((f) => f.type !== 'formula' && operatorsFor(f).length);
-    if (conds === null) {
-      filterBox.append(el('p', 'meta', 'Dieser Filter ist zu komplex für den Baukasten und bleibt unverändert.'));
-      readFilter = () => null;
-    } else {
-      const rows: (() => Condition | null | 'invalid')[] = [];
-      const list = el('div', 'cond-list');
-      const addRow = (c?: Condition) => {
-        const row = el('div', 'cond-row');
-        const fSel = select(fieldOptions(filterable), c?.fieldId ?? filterable[0]?.id, 'Feld');
-        const opSel = el('select');
-        opSel.setAttribute('aria-label', 'Bedingung');
-        const valWrap = el('span', 'cond-value');
-        let readVal: () => { ok: true; value: unknown } | { ok: false } = () => ({ ok: true, value: undefined });
-        const renderValue = (init?: unknown) => {
-          const f = filterable.find((x) => x.id === fSel.value)!;
-          valWrap.replaceChildren();
-          if (['is_empty', 'is_not_empty'].includes(opSel.value)) {
-            readVal = () => ({ ok: true, value: undefined });
-            return;
-          }
-          const m = fieldType(f.type);
-          const spec = { type: f.type, options: f.options as never, validation: f.validation };
-          if (f.type === 'boolean' || f.type === 'single_select') {
-            const opts = f.type === 'boolean' ? [{ value: 'true', label: 'Ja' }, { value: 'false', label: 'Nein' }] : (f.options?.choices ?? []).filter((x) => !x.archived).map((x) => ({ value: x.id, label: x.label }));
-            const s = select(opts, init === undefined ? undefined : String(init), 'Wert');
-            valWrap.append(s);
-            readVal = () => ({ ok: true, value: f.type === 'boolean' ? s.value === 'true' : s.value });
-            return;
-          }
-          const i = input(f.type === 'date' ? 'date' : 'text', init === undefined || init === null ? '' : String(init).replace('.', f.type === 'currency' || f.type === 'decimal' ? ',' : '.'));
-          i.setAttribute('aria-label', 'Wert');
-          valWrap.append(i);
-          readVal = () => {
-            const p = m.parse(i.value, spec, { locale: LOCALE });
-            if (!p.ok || p.value === null) {
-              i.classList.add('invalid');
-              return { ok: false };
-            }
-            i.classList.remove('invalid');
-            return { ok: true, value: m.toJson(p.value, spec) };
-          };
-        };
-        const renderOps = (op?: string) => {
-          const f = filterable.find((x) => x.id === fSel.value)!;
-          opSel.replaceChildren(...operatorsFor(f).map((o) => {
-            const opt = el('option', undefined, OPERATOR_LABELS[o] ?? o);
-            opt.value = o;
-            opt.selected = o === op;
-            return opt;
-          }));
-        };
-        renderOps(c?.op);
-        renderValue(c?.value);
-        fSel.addEventListener('change', () => {
-          renderOps();
-          renderValue();
-        });
-        opSel.addEventListener('change', () => renderValue());
-        const read = () => {
-          if (!row.isConnected) return null;
-          const val = readVal();
-          if (!val.ok) return 'invalid' as const;
-          return { fieldId: fSel.value, op: opSel.value, ...(val.value !== undefined ? { value: val.value } : {}) };
-        };
-        rows.push(read);
-        row.append(fSel, opSel, valWrap, button('✕', 'ghost small', () => row.remove(), 'Bedingung entfernen'));
-        list.append(row);
-      };
-      for (const c of conds) addRow(c);
-      filterBox.append(list);
-      if (filterable.length) filterBox.append(button('+ Bedingung', 'ghost small', () => addRow()));
-      readFilter = () => {
-        const out: Condition[] = [];
-        for (const r of rows) {
-          const x = r();
-          if (x === 'invalid') throw new Error('Bitte die Werte der Filterbedingungen prüfen.');
-          if (x) out.push(x);
-        }
-        return out;
-      };
-    }
+    const fb = filterBuilder(usable, v.config?.filter);
+    const filterBox = fb.root;
+    readFilter = fb.read;
     extra.append(colsBox, sortRow, filterBox);
   }
 
@@ -295,6 +213,107 @@ function openViewDialog(ctx: DesignerContext, t: TableDef, v: ViewDef | null): v
   dialog.replaceChildren(form);
   dialog.showModal();
   name.focus();
+}
+
+/**
+ * Filter-Baukasten (UND-Liste von Bedingungen) – für Ansichten und Dashboard-Widgets.
+ * `read()` liefert die Bedingungen, `null` bei einem zu komplexen (unverändert bleibenden) Filter; wirft bei ungültigen Werten.
+ */
+export function filterBuilder(fields: FieldDef[], filter: Filter | undefined, onChange?: () => void, legend = 'Filter (alle Bedingungen müssen zutreffen)'): { root: HTMLElement; read: () => Condition[] | null } {
+  const filterBox = el('fieldset', 'form-section');
+  filterBox.append(el('legend', undefined, legend));
+  const conds = filterToConditions(filter);
+  const filterable = fields.filter((f) => f.type !== 'formula' && operatorsFor(f).length);
+  let readFilter: () => Condition[] | null = () => null;
+  if (conds === null) {
+    filterBox.append(el('p', 'meta', 'Dieser Filter ist zu komplex für den Baukasten und bleibt unverändert.'));
+  } else {
+    const rows: (() => Condition | null | 'invalid')[] = [];
+    const list = el('div', 'cond-list');
+    const addRow = (c?: Condition) => {
+      const row = el('div', 'cond-row');
+      const fSel = select(fieldOptions(filterable), c?.fieldId ?? filterable[0]?.id, 'Feld');
+      const opSel = el('select');
+      opSel.setAttribute('aria-label', 'Bedingung');
+      const valWrap = el('span', 'cond-value');
+      let readVal: () => { ok: true; value: unknown } | { ok: false } = () => ({ ok: true, value: undefined });
+      const renderValue = (init?: unknown) => {
+        const f = filterable.find((x) => x.id === fSel.value)!;
+        valWrap.replaceChildren();
+        if (['is_empty', 'is_not_empty'].includes(opSel.value)) {
+          readVal = () => ({ ok: true, value: undefined });
+          return;
+        }
+        const m = fieldType(f.type);
+        const spec = { type: f.type, options: f.options as never, validation: f.validation };
+        if (f.type === 'boolean' || f.type === 'single_select') {
+          const opts = f.type === 'boolean' ? [{ value: 'true', label: 'Ja' }, { value: 'false', label: 'Nein' }] : (f.options?.choices ?? []).filter((x) => !x.archived).map((x) => ({ value: x.id, label: x.label }));
+          const s = select(opts, init === undefined ? undefined : String(init), 'Wert');
+          valWrap.append(s);
+          readVal = () => ({ ok: true, value: f.type === 'boolean' ? s.value === 'true' : s.value });
+          return;
+        }
+        const i = input(f.type === 'date' ? 'date' : 'text', init === undefined || init === null ? '' : String(init).replace('.', f.type === 'currency' || f.type === 'decimal' ? ',' : '.'));
+        i.setAttribute('aria-label', 'Wert');
+        valWrap.append(i);
+        readVal = () => {
+          const p = m.parse(i.value, spec, { locale: LOCALE });
+          if (!p.ok || p.value === null) {
+            i.classList.add('invalid');
+            return { ok: false };
+          }
+          i.classList.remove('invalid');
+          return { ok: true, value: m.toJson(p.value, spec) };
+        };
+      };
+      const renderOps = (op?: string) => {
+        const f = filterable.find((x) => x.id === fSel.value)!;
+        opSel.replaceChildren(...operatorsFor(f).map((o) => {
+          const opt = el('option', undefined, OPERATOR_LABELS[o] ?? o);
+          opt.value = o;
+          opt.selected = o === op;
+          return opt;
+        }));
+      };
+      renderOps(c?.op);
+      renderValue(c?.value);
+      fSel.addEventListener('change', () => {
+        renderOps();
+        renderValue();
+      });
+      opSel.addEventListener('change', () => renderValue());
+      const read = () => {
+        if (!row.isConnected) return null;
+        const val = readVal();
+        if (!val.ok) return 'invalid' as const;
+        return { fieldId: fSel.value, op: opSel.value, ...(val.value !== undefined ? { value: val.value } : {}) };
+      };
+      rows.push(read);
+      row.append(fSel, opSel, valWrap, button('✕', 'ghost small', () => {
+        row.remove();
+        onChange?.();
+      }, 'Bedingung entfernen'));
+      row.addEventListener('change', () => onChange?.());
+      row.addEventListener('input', () => onChange?.());
+      list.append(row);
+    };
+    for (const c of conds) addRow(c);
+    filterBox.append(list);
+    if (filterable.length) filterBox.append(button('+ Bedingung', 'ghost small', () => {
+      addRow();
+      onChange?.();
+    }));
+    readFilter = () => {
+      const out: Condition[] = [];
+      for (const r of rows) {
+        const x = r();
+        if (x === 'invalid') throw new Error('Bitte die Werte der Filterbedingungen prüfen.');
+        if (x) out.push(x);
+      }
+      return out;
+    };
+  }
+  return { root: filterBox, read: () => readFilter() };
 }
 
 // ====================== Formular ======================

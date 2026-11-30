@@ -27,7 +27,7 @@ const tick = (n: number) => (Math.abs(n) >= 10_000 ? compact.format(n) : new Int
 
 // ---------------- Tooltip (eines je Dashboard) ----------------
 
-function tooltip(host: HTMLElement): { show(x: number, y: number, title: string, value: string): void; hide(): void } {
+export function tooltip(host: HTMLElement): { show(x: number, y: number, title: string, value: string): void; hide(): void } {
   const tip = el('div', 'viz-tip');
   tip.setAttribute('role', 'status');
   tip.hidden = true;
@@ -46,7 +46,7 @@ function tooltip(host: HTMLElement): { show(x: number, y: number, title: string,
     },
   };
 }
-type Tip = ReturnType<typeof tooltip>;
+export type Tip = ReturnType<typeof tooltip>;
 
 /** Hover und Tastaturfokus zeigen dasselbe Tooltip. */
 function hover(node: Element, tip: Tip, title: string, value: string): void {

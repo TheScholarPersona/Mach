@@ -424,3 +424,15 @@ input.invalid { border-color: var(--bad); }
 .viz-table th { color: var(--muted); font-weight: 600; }
 .viz-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .dash-tab .view-icon { margin-right: 4px; }
+
+/* Studio: Dashboard-Designer (Stufe D4) */
+.dash-preview { display: grid; gap: 8px; }
+.dash-preview h3, .widget-side h3 { margin: 4px 0 0; font-size: 0.95rem; }
+.widget-dialog { max-width: 980px; }
+.widget-dialog-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.widget-side { display: grid; gap: 8px; position: sticky; top: 0; }
+.widget-preview .widget { grid-column: auto; }
+.widget-problems { margin: 0; padding-left: 18px; color: var(--bad); font-size: 0.85rem; }
+.widget-problems:empty { display: none; }
+@media (max-width: 760px) { .widget-dialog-cols { grid-template-columns: 1fr; } .widget-side { position: static; } }
+@media (min-width: 761px) { dialog.sheet:has(.widget-dialog) { width: min(1000px, calc(100vw - 32px)); } }
