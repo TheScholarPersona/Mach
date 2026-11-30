@@ -6,7 +6,7 @@
  */
 import { gunzipSync } from 'fflate';
 import { unwrap } from '@forge/foundation';
-import { SqliteWasmStorage, loadSqlite, openOpfsStorage } from '@forge/adapter-sqlite-wasm';
+import { MemorySnapshotStore, OpfsSnapshotStore, SqliteWasmStorage, loadSqlite, openOpfsStorage } from '@forge/adapter-sqlite-wasm';
 import { openWorkspace } from '@forge/data-engine';
 import { ForgeService, type SessionService } from '@forge/app-service';
 import type { ForgeApi, InitInfo, RpcRequest, RpcResponse } from './protocol.ts';
@@ -44,8 +44,14 @@ const api: ForgeApi = {
     if (info) return info;
     const wasm = await gunzip(wasmGz);
     const opened = await openOpfsStorage('forge-workspace', { wasmBinary: wasm });
-    const ws = unwrap(await openWorkspace(opened.storage));
+    const snapshots = opened.persistent ? new OpfsSnapshotStore(5) : new MemorySnapshotStore(5);
+    const ws = unwrap(
+      await openWorkspace(opened.storage, {
+        beforePlatformMigration: async (bytes, from, to) => void (await snapshots.put(bytes, { reason: `Vor Plattform-Update ${from} → ${to}`, createdAt: new Date().toISOString() })),
+      }),
+    );
     svc = new ForgeService(ws, {
+      snapshots,
       forgeVersion: __FORGE_VERSION__,
       openTempStorage: async () => {
         const temp = new SqliteWasmStorage(await loadSqlite());
@@ -103,6 +109,29 @@ const api: ForgeApi = {
     const { text, fileName } = await rt().exportCsv(appId, tableId);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/csv' };
   },
+  async getDraft(appId) {
+    const apps = await ds().listApps();
+    const isDraft = apps.find((a) => a.id === appId)?.hasDraft ?? false;
+    return { definition: await ds().getDefinition(appId, 'draft'), isDraft };
+  },
+  saveDraft: (appId, draft) => ds().saveDraft(appId, draft),
+  discardDraft: (appId) => ds().discardDraft(appId),
+  planPublish: (appId) => ds().planPublish(appId),
+  publish: (appId, expectedDefinitionHash, confirmedSteps) => ds().publish(appId, { expectedDefinitionHash, confirmedSteps }),
+  createNewApp: (definition) => ds().installApp(definition, 'studio'),
+  listSnapshots: () => ds().listSnapshots(),
+  async downloadSnapshot(ref) {
+    const bytes = await ds().getSnapshot(ref);
+    return bytes ? { bytes, fileName: `${ref}.sqlite3`, mime: 'application/vnd.sqlite3' } : null;
+  },
+  async restoreSnapshot(ref) {
+    const r = await ds().restoreSnapshot(ref);
+    if (!r.ok) return { error: r.error.message };
+    const ws = svc!.workspace;
+    info = { ...info!, workspaceId: ws.id, deviceId: ws.deviceId };
+    return { preRestore: { bytes: r.value.preRestore.bytes, fileName: r.value.preRestore.fileName.replace('.forgebackup', '-vor-wiederherstellung.forgebackup'), mime: MIME_BACKUP } };
+  },
+  checkIntegrity: () => ds().checkIntegrity(),
 };
 
 self.onmessage = async (ev: MessageEvent<RpcRequest>) => {

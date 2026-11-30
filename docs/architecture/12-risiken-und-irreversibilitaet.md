@@ -60,7 +60,7 @@ Diese Vereinfachungen sind gewollt. Sie werden hier festgehalten, damit sie spä
 | D7 | Mehrwährung nicht unterstützt | 0.1 | bei Bedarf (Zusatzspalte Währung) |
 | D8 | ~~Undo nur innerhalb der Sitzung~~ – **abgebaut**: Rückgängig über das Journal, dauerhaft, mit Konfliktprüfung (`app-service`) | 0.1 | erledigt 2026-11-29 |
 | D9 | ~~Vorläufige Anwendungsschicht im Worker~~ – **abgebaut**: Worker ist reine Verdrahtung zu `@forge/app-service`; dabei auch zwei SQL-Abfragen aus dem Worker entfernt (Regel 3) | Vorschau Phase 3 | erledigt 2026-11-29 |
-| D11 | Schnappschüsse vor Plattform- und Strukturmigrationen werden erzeugt, aber noch **nicht dauerhaft abgelegt** (kein Snapshot-Speicher im OPFS); Absicherung bis dahin über Backups | 0.1 | vor Freigabe des Studios (Phase 4) |
+| D11 | ~~Schnappschüsse nicht dauerhaft abgelegt~~ – **abgebaut**: `SnapshotPort` mit OPFS-Ablage (letzte 5), vor jeder Veröffentlichung und jedem Plattform-Update; Herunterladen und Wiederherstellen unter „Daten & Sicherung“ | 0.1 | erledigt 2026-11-30 |
 | D10 | ~~Vorschau ohne Backup/Export~~ – **abgebaut** (Backup, Prüfung, Wiederherstellung, CSV) | Vorschau Phase 3 | erledigt 2026-11-28 |
 
 ## 4. Was diese Architektur nicht verhindert

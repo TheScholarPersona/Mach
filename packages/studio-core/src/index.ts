@@ -1,0 +1,359 @@
+/**
+ * Operationen auf Definitionsentwürfen für FORGE Studio. Alle Funktionen sind rein: Sie verändern die Eingabe nicht
+ * und liefern einen neuen Entwurf oder einen Fehler. IDs werden neu erzeugt und nie wiederverwendet (ADR-0006);
+ * Keys werden aus Bezeichnungen abgeleitet und bleiben beim Umbenennen unverändert (lesbare Views bleiben stabil).
+ */
+import { err, forgeError, keyFromLabel, newId, ok, type RandomSource, type Result } from '@forge/foundation';
+import { conversionClass, fieldType, MVP_FIELD_TYPES, type Choice, type FieldType } from '@forge/field-types';
+import type { AppDefinition, FieldDef, FieldOptions, Filter, TableDef } from '@forge/definition';
+
+export interface StudioContext {
+  random?: RandomSource;
+  nowIso?: () => string;
+}
+
+/** Feldtypen, die das Studio in 0.1 anbietet, mit deutschen Bezeichnungen und Gruppen. */
+export const FIELD_TYPE_CATALOG: { type: FieldType; label: string; group: string }[] = [
+  { type: 'text', label: 'Text', group: 'Text' },
+  { type: 'long_text', label: 'Langtext', group: 'Text' },
+  { type: 'email', label: 'E-Mail', group: 'Text' },
+  { type: 'phone', label: 'Telefon', group: 'Text' },
+  { type: 'url', label: 'Webadresse', group: 'Text' },
+  { type: 'integer', label: 'Ganzzahl', group: 'Zahl' },
+  { type: 'decimal', label: 'Dezimalzahl', group: 'Zahl' },
+  { type: 'currency', label: 'Währung', group: 'Zahl' },
+  { type: 'percent', label: 'Prozent', group: 'Zahl' },
+  { type: 'date', label: 'Datum', group: 'Zeit' },
+  { type: 'time', label: 'Uhrzeit', group: 'Zeit' },
+  { type: 'datetime', label: 'Datum und Uhrzeit', group: 'Zeit' },
+  { type: 'boolean', label: 'Ja / Nein', group: 'Auswahl' },
+  { type: 'single_select', label: 'Einfachauswahl', group: 'Auswahl' },
+  { type: 'multi_select', label: 'Mehrfachauswahl', group: 'Auswahl' },
+  { type: 'created_at', label: 'Erstellt am', group: 'System' },
+  { type: 'updated_at', label: 'Geändert am', group: 'System' },
+];
+const OTHER_LABELS: Partial<Record<FieldType, string>> = {
+  reference: 'Verknüpfung',
+  formula: 'Formel',
+  rollup: 'Zusammenfassung',
+  autonumber: 'Laufende Nummer',
+  address: 'Adresse',
+  geo: 'Geokoordinaten',
+  file: 'Datei',
+  image: 'Bild',
+};
+export const typeLabel = (t: FieldType): string => FIELD_TYPE_CATALOG.find((c) => c.type === t)?.label ?? OTHER_LABELS[t] ?? t;
+
+/** Kann ein Feld dieses Typs eindeutig sein? (entspricht der Validierung in @forge/definition) */
+export function canBeUnique(type: FieldType): boolean {
+  return !fieldType(type).system && !['long_text', 'multi_select', 'file', 'image', 'address', 'geo', 'formula', 'rollup'].includes(type);
+}
+
+const fail = (code: string, message: string): Result<never> => err(forgeError(`studio.${code}`, message));
+const clone = (d: AppDefinition): AppDefinition => structuredClone(d);
+const tableOf = (d: AppDefinition, tableId: string) => d.tables.find((t) => t.id === tableId);
+const fieldOf = (t: TableDef, fieldId: string) => t.fields.find((f) => f.id === fieldId);
+
+/** Standardoptionen je Typ (das Schema verlangt z. B. Skala und Währung). */
+export function defaultOptions(type: FieldType): FieldOptions | undefined {
+  switch (type) {
+    case 'decimal':
+      return { scale: 2 };
+    case 'percent':
+      return { scale: 2 };
+    case 'currency':
+      return { currency: 'EUR', scale: 2 };
+    case 'single_select':
+    case 'multi_select':
+      return { choices: [] };
+    default:
+      return undefined;
+  }
+}
+
+/** Neuer Entwurf aus der aktiven Revision: Revision +1. */
+export function startDraft(active: AppDefinition, ctx: StudioContext = {}): AppDefinition {
+  const d = clone(active);
+  d.app.revision = active.app.revision + 1;
+  if (ctx.nowIso) d.app.updatedAt = ctx.nowIso();
+  return d;
+}
+
+/** Neue, leere App mit einer Tabelle „Einträge“ und dem Primärfeld „Titel“. */
+export function newAppDefinition(name: string, takenKeys: ReadonlySet<string> = new Set(), ctx: StudioContext = {}): AppDefinition {
+  const fieldId = newId('fld', ctx.random);
+  const now = ctx.nowIso?.();
+  return {
+    format: 'forge.app',
+    formatVersion: 1,
+    app: { id: newId('app', ctx.random), key: keyFromLabel(name, takenKeys), name: name.trim() || 'Neue App', revision: 1, ...(now ? { createdAt: now, updatedAt: now } : {}) },
+    tables: [{ id: newId('tbl', ctx.random), key: 'eintraege', name: 'Einträge', primaryFieldId: fieldId, fields: [{ id: fieldId, key: 'titel', label: 'Titel', type: 'text', required: true, createdInRevision: 1 }] }],
+  };
+}
+
+export function addTable(def: AppDefinition, name: string, ctx: StudioContext = {}): Result<{ def: AppDefinition; tableId: string }> {
+  const label = name.trim();
+  if (!label) return fail('name_required', 'Bitte einen Namen angeben');
+  const d = clone(def);
+  const tableId = newId('tbl', ctx.random);
+  const fieldId = newId('fld', ctx.random);
+  d.tables.push({
+    id: tableId,
+    key: keyFromLabel(label, new Set(d.tables.map((t) => t.key))),
+    name: label,
+    primaryFieldId: fieldId,
+    fields: [{ id: fieldId, key: 'name', label: 'Name', type: 'text', required: true, createdInRevision: d.app.revision }],
+  });
+  return ok({ def: d, tableId });
+}
+
+export function renameTable(def: AppDefinition, tableId: string, name: string): Result<AppDefinition> {
+  const label = name.trim();
+  if (!label) return fail('name_required', 'Bitte einen Namen angeben');
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
+  t.name = label;
+  return ok(d);
+}
+
+export function setTableArchived(def: AppDefinition, tableId: string, archived: boolean): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
+  if (archived && d.tables.filter((x) => !x.archived).length <= 1) return fail('last_table', 'Die letzte aktive Tabelle kann nicht archiviert werden');
+  if (archived && (d.relations ?? []).some((r) => r.to.tableId === tableId || r.from.tableId === tableId)) return fail('table_related', 'Tabellen mit Beziehungen können erst ab FORGE 0.3 archiviert werden');
+  t.archived = archived;
+  return ok(d);
+}
+
+/** Entfernt eine (archivierte) Tabelle und alle Verweise darauf in Ansichten, Formularen und Navigation. */
+export function removeTable(def: AppDefinition, tableId: string): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
+  if (!t.archived) return fail('archive_first', 'Tabelle zuerst archivieren und veröffentlichen');
+  d.tables = d.tables.filter((x) => x.id !== tableId);
+  const removedViews = new Set((d.views ?? []).filter((v) => v.tableId === tableId).map((v) => v.id));
+  const removedForms = new Set((d.forms ?? []).filter((f) => f.tableId === tableId).map((f) => f.id));
+  if (d.views) d.views = d.views.filter((v) => !removedViews.has(v.id));
+  if (d.forms) d.forms = d.forms.filter((f) => !removedForms.has(f.id));
+  if (d.navigation) d.navigation.items = d.navigation.items.filter((n) => !removedViews.has(n.target.id) && !removedForms.has(n.target.id));
+  return ok(d);
+}
+
+export interface NewField {
+  label: string;
+  type: FieldType;
+  required?: boolean;
+  unique?: boolean;
+  options?: FieldOptions;
+  description?: string;
+}
+
+export function addField(def: AppDefinition, tableId: string, input: NewField, ctx: StudioContext = {}): Result<{ def: AppDefinition; fieldId: string }> {
+  const label = input.label.trim();
+  if (!label) return fail('name_required', 'Bitte eine Bezeichnung angeben');
+  if (!MVP_FIELD_TYPES.includes(input.type)) return fail('type_unsupported', `Feldtyp ${input.type} wird noch nicht unterstützt`);
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
+  const system = fieldType(input.type).system;
+  const options = input.options ?? defaultOptions(input.type);
+  const f: FieldDef = {
+    id: newId('fld', ctx.random),
+    key: keyFromLabel(label, new Set(t.fields.map((x) => x.key))),
+    label,
+    type: input.type,
+    ...(input.required && !system ? { required: true } : {}),
+    ...(input.unique && canBeUnique(input.type) ? { unique: true } : {}),
+    ...(options ? { options: withChoiceIds(options, ctx) } : {}),
+    ...(input.description ? { description: input.description } : {}),
+    createdInRevision: d.app.revision,
+  };
+  t.fields.push(f);
+  appendToForms(d, tableId, f.id);
+  return ok({ def: d, fieldId: f.id });
+}
+
+/** Neue Felder erscheinen auch in vorhandenen Formularen (am Ende des letzten Abschnitts). */
+function appendToForms(d: AppDefinition, tableId: string, fieldId: string): void {
+  for (const form of d.forms ?? []) {
+    if (form.tableId !== tableId) continue;
+    const last = form.layout.sections[form.layout.sections.length - 1];
+    if (last) last.items.push({ fieldId });
+  }
+}
+
+function withChoiceIds(options: FieldOptions, ctx: StudioContext): FieldOptions {
+  if (!options.choices) return options;
+  return { ...options, choices: options.choices.map((c) => ({ ...c, id: c.id || newId('opt', ctx.random) })) };
+}
+
+export interface FieldPatch {
+  label?: string;
+  required?: boolean;
+  unique?: boolean;
+  description?: string | null;
+  /** Nur Anzeige-/Formatoptionen; Skala und Währung ändern = Typänderung (changeFieldType). */
+  options?: Pick<FieldOptions, 'format' | 'display'>;
+}
+
+export function updateField(def: AppDefinition, tableId: string, fieldId: string, patch: FieldPatch): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  const f = t && fieldOf(t, fieldId);
+  if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
+  if (patch.label !== undefined) {
+    if (!patch.label.trim()) return fail('name_required', 'Bitte eine Bezeichnung angeben');
+    f.label = patch.label.trim();
+  }
+  const system = fieldType(f.type).system;
+  if (patch.required !== undefined) setFlag(f, 'required', patch.required && !system);
+  if (patch.unique !== undefined) setFlag(f, 'unique', patch.unique && canBeUnique(f.type) && !f.archived);
+  if (patch.description !== undefined) {
+    if (patch.description) f.description = patch.description;
+    else delete f.description;
+  }
+  if (patch.options) f.options = { ...(f.options ?? {}), ...patch.options };
+  return ok(d);
+}
+
+function setFlag(f: FieldDef, k: 'required' | 'unique', v: boolean): void {
+  if (v) f[k] = true;
+  else delete f[k];
+}
+
+/** Ändert Typ oder speicherrelevante Optionen (Skala, Währung). Nur erlaubte Umwandlungen; Standardwert und Regeln werden zurückgesetzt. */
+export function changeFieldType(def: AppDefinition, tableId: string, fieldId: string, type: FieldType, options?: FieldOptions, ctx: StudioContext = {}): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  const f = t && fieldOf(t, fieldId);
+  if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
+  if (f.id === t.primaryFieldId && !['text', 'integer', 'decimal', 'currency', 'date', 'datetime', 'email', 'phone', 'url', 'single_select'].includes(type)) {
+    return fail('primary_type', 'Dieser Typ eignet sich nicht als Primärfeld');
+  }
+  if (f.type !== type && conversionClass(f.type, type) === null) return fail('conversion_forbidden', `Umwandlung ${typeLabel(f.type)} → ${typeLabel(type)} ist nicht möglich – bitte ein neues Feld anlegen`);
+  const next = options ?? (f.type === type ? f.options : defaultOptions(type));
+  // Bei Auswahl → Auswahl die Optionen behalten (IDs bleiben, Werte bleiben gültig).
+  const keepChoices = (f.type === 'single_select' || f.type === 'multi_select') && (type === 'single_select' || type === 'multi_select') ? f.options?.choices : undefined;
+  f.type = type;
+  if (next || keepChoices) f.options = withChoiceIds({ ...(next ?? {}), ...(keepChoices ? { choices: keepChoices } : {}) }, ctx);
+  else delete f.options;
+  delete f.default;
+  delete f.validation;
+  if (fieldType(type).system) {
+    delete f.required;
+    delete f.unique;
+  }
+  if (!canBeUnique(type)) delete f.unique;
+  return ok(d);
+}
+
+/**
+ * Setzt die Auswahloptionen. Bestehende Optionen werden über ihre ID erkannt (Bezeichnung änderbar, Werte bleiben);
+ * neue erhalten eine ID; nicht mehr aufgeführte werden ARCHIVIERT statt entfernt (Werte bleiben gültig).
+ */
+export function setChoices(def: AppDefinition, tableId: string, fieldId: string, choices: { id?: string; label: string; color?: string }[], ctx: StudioContext = {}): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  const f = t && fieldOf(t, fieldId);
+  if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
+  if (f.type !== 'single_select' && f.type !== 'multi_select') return fail('not_select', 'Kein Auswahlfeld');
+  const labels = choices.map((c) => c.label.trim().toLowerCase());
+  if (labels.some((l) => !l)) return fail('choice_empty', 'Auswahloptionen brauchen eine Bezeichnung');
+  if (new Set(labels).size !== labels.length) return fail('choice_duplicate', 'Auswahloptionen müssen unterschiedlich heißen');
+  const old = f.options?.choices ?? [];
+  const next: Choice[] = choices.map((c) => ({ id: c.id || newId('opt', ctx.random), label: c.label.trim(), ...(c.color ? { color: c.color } : {}) }));
+  const kept = new Set(next.map((c) => c.id));
+  for (const o of old) if (!kept.has(o.id)) next.push({ ...o, archived: true });
+  f.options = { ...(f.options ?? {}), choices: next };
+  return ok(d);
+}
+
+export function setFieldArchived(def: AppDefinition, tableId: string, fieldId: string, archived: boolean): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  const f = t && fieldOf(t, fieldId);
+  if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
+  if (archived && f.id === t.primaryFieldId) return fail('primary', 'Das Primärfeld kann nicht archiviert werden');
+  if (archived && f.type === 'reference') return fail('reference', 'Verknüpfungen können erst ab FORGE 0.3 archiviert werden');
+  if (archived) {
+    f.archived = true;
+    delete f.unique;
+  } else delete f.archived;
+  return ok(d);
+}
+
+/** Entfernt ein archiviertes Feld samt Verweisen (Ansichten, Formulare, Indizes, Filter). Daten werden erst beim Veröffentlichen gelöscht. */
+export function removeField(def: AppDefinition, tableId: string, fieldId: string): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  const f = t && fieldOf(t, fieldId);
+  if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
+  if (!f.archived) return fail('archive_first', 'Feld zuerst archivieren und veröffentlichen');
+  t.fields = t.fields.filter((x) => x.id !== fieldId);
+  if (t.indexes) t.indexes = t.indexes.filter((i) => !i.fieldIds.includes(fieldId));
+  for (const v of d.views ?? []) {
+    if (v.tableId !== tableId || !v.config) continue;
+    const c = v.config;
+    if (c.columns) c.columns = c.columns.filter((x) => x.fieldId !== fieldId);
+    if (c.sort) c.sort = c.sort.filter((x) => x.fieldId !== fieldId);
+    if (c.groupBy) c.groupBy = c.groupBy.filter((x) => x !== fieldId);
+    if (c.filter) {
+      const f2 = pruneFilter(c.filter, fieldId);
+      if (f2) c.filter = f2;
+      else delete c.filter;
+    }
+    for (const k of ['groupFieldId', 'dateFieldId', 'endDateFieldId', 'imageFieldId'] as const) if (c[k] === fieldId) delete c[k];
+  }
+  // Kanban ohne Spaltenfeld wäre ungültig → solche Ansichten entfernen.
+  if (d.views) d.views = d.views.filter((v) => !(v.tableId === tableId && v.type === 'kanban' && !v.config?.groupFieldId));
+  for (const form of d.forms ?? []) {
+    if (form.tableId !== tableId) continue;
+    for (const s of form.layout.sections) {
+      s.items = s.items.filter((i) => i.fieldId !== fieldId).map((i) => (i.visibleIf ? { ...i, visibleIf: pruneFilter(i.visibleIf, fieldId) ?? undefined } : i));
+      if (s.visibleIf) s.visibleIf = pruneFilter(s.visibleIf, fieldId) ?? undefined;
+      for (const i of s.items) if (i.visibleIf === undefined) delete i.visibleIf;
+      if (s.visibleIf === undefined) delete s.visibleIf;
+    }
+  }
+  if (d.navigation) {
+    const viewIds = new Set((d.views ?? []).map((v) => v.id));
+    const formIds = new Set((d.forms ?? []).map((f) => f.id));
+    d.navigation.items = d.navigation.items.filter((n) => (n.target.type === 'view' ? viewIds.has(n.target.id) : n.target.type === 'form' ? formIds.has(n.target.id) : true));
+  }
+  return ok(d);
+}
+
+/** Entfernt Bedingungen auf ein Feld aus einem Filter; liefert null, wenn nichts übrig bleibt. */
+export function pruneFilter(f: Filter, fieldId: string): Filter | null {
+  if (f.op === 'and' || f.op === 'or') {
+    const args = (f as { args: Filter[] }).args.map((a) => pruneFilter(a, fieldId)).filter((a): a is Filter => a !== null);
+    return args.length ? ({ op: f.op, args } as Filter) : null;
+  }
+  if (f.op === 'not') {
+    const inner = pruneFilter((f as { arg: Filter }).arg, fieldId);
+    return inner ? ({ op: 'not', arg: inner } as Filter) : null;
+  }
+  return (f as { field: string }).field === fieldId ? null : f;
+}
+
+/** Verschiebt ein Feld in der Feldreihenfolge (beeinflusst automatisch erzeugte Formulare und Spalten). */
+export function moveField(def: AppDefinition, tableId: string, fieldId: string, delta: -1 | 1): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
+  const i = t.fields.findIndex((f) => f.id === fieldId);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= t.fields.length) return ok(d);
+  [t.fields[i], t.fields[j]] = [t.fields[j]!, t.fields[i]!];
+  return ok(d);
+}
+
+export function renameApp(def: AppDefinition, name: string): Result<AppDefinition> {
+  if (!name.trim()) return fail('name_required', 'Bitte einen Namen angeben');
+  const d = clone(def);
+  d.app.name = name.trim();
+  return ok(d);
+}

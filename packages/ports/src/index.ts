@@ -76,3 +76,20 @@ export interface SyncPort {
 export interface AIPort {
   generateDefinition(req: { prompt: string; base?: unknown; schema: object }): Promise<{ draft: unknown; notes: string }>;
 }
+
+// ---------- Schnappschüsse vor Migrationen (docs/architecture/08, Schuld D11) ----------
+export interface SnapshotInfo {
+  ref: string;
+  createdAt: string;
+  reason: string;
+  sizeBytes: number;
+}
+
+export interface SnapshotPort {
+  /** Legt einen Schnappschuss ab; ältere über die Aufbewahrungsgrenze hinaus werden entfernt. */
+  put(bytes: Uint8Array, meta: { reason: string; createdAt: string }): Promise<SnapshotInfo>;
+  /** Neueste zuerst. */
+  list(): Promise<SnapshotInfo[]>;
+  get(ref: string): Promise<Uint8Array | null>;
+  delete(ref: string): Promise<void>;
+}

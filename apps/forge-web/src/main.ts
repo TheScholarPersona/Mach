@@ -8,7 +8,9 @@ import exampleDefinition from '../../../schema/examples/fahrzeugverwaltung.forge
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
-import { button, el, newOpId, toast } from './ui/dom.ts';
+import { startStudio } from './ui/studio.ts';
+import { newAppDefinition } from '@forge/studio-core';
+import { button, confirmBox, el, newOpId, toast } from './ui/dom.ts';
 import { deliver, pickFile } from './ui/files.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
@@ -154,28 +156,170 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   return s;
 }
 
+const EXAMPLE_APP = 'app_4f8k2m9q1x';
+
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio' } | { kind: 'settings' };
+
+function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
+  const s = el('section', 'data-panel');
+  s.append(el('h2', undefined, 'Schnappschüsse'), el('p', 'muted', 'Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt FORGE automatisch einen Schnappschuss an (die letzten 5).'));
+  const list = el('div', 'snapshot-list');
+  s.append(list);
+  void api.listSnapshots().then((items) => {
+    if (!items.length) return void list.append(el('p', 'muted', 'Noch keine Schnappschüsse.'));
+    for (const it of items) {
+      const row = el('div', 'snapshot-row');
+      row.dataset.role = 'snapshot';
+      row.append(el('span', undefined, `${new Date(it.createdAt).toLocaleString('de-DE')} · ${it.reason} · ${(it.sizeBytes / 1024).toFixed(0)} KB`));
+      const actions = el('span', 'diag-actions');
+      actions.append(
+        button('Herunterladen', 'ghost small', async () => {
+          const f = await api.downloadSnapshot(it.ref);
+          if (f) await deliver(f);
+        }),
+        button('Wiederherstellen', 'ghost small danger', async () => {
+          if (!(await confirmBox('Schnappschuss wiederherstellen?', 'Der aktuelle Stand wird vorher als Backup gesichert und dann ersetzt.', 'Wiederherstellen'))) return;
+          const r = await api.restoreSnapshot(it.ref);
+          if ('error' in r) return toast(r.error, 'bad');
+          await deliver(r.preRestore);
+          toast('Schnappschuss wiederhergestellt; bisheriger Stand wurde gesichert');
+          await onRestored();
+        }),
+      );
+      row.append(actions);
+      list.append(row);
+    }
+  });
+  const integrity = button('Integrität prüfen', 'ghost', async () => {
+    const r = await api.checkIntegrity();
+    const warn = r.apps.flatMap((a) => a.requiredEmpty.map((x) => `${x.label}: ${x.count} leer`));
+    toast(r.ok ? `Integrität in Ordnung${warn.length ? ` · Hinweise: ${warn.join(', ')}` : ''}` : `Probleme gefunden: ${[...r.sqlite.filter((x) => x !== 'ok'), ...r.apps.flatMap((a) => a.missingColumns.map((m) => `Spalte fehlt: ${m.label}`))].join('; ')}`, r.ok ? 'ok' : 'bad');
+  });
+  s.append(el('div', 'diag-actions'), integrity);
+  return s;
+}
+
+function promptName(title: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const d = el('dialog', 'sheet');
+    const form = el('form', 'form');
+    form.append(el('h2', undefined, title));
+    const i = el('input');
+    i.type = 'text';
+    i.id = 'new-app-name';
+    const l = el('label', 'field-label', 'Name');
+    l.htmlFor = i.id;
+    const field = el('div', 'field');
+    field.append(l, i);
+    const actions = el('div', 'form-actions');
+    const ok = el('button', 'primary', 'Anlegen');
+    ok.type = 'submit';
+    const close = (v: string | null) => {
+      d.close();
+      d.remove();
+      resolve(v);
+    };
+    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(null)), ok);
+    form.append(field, actions);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      close(i.value.trim() || null);
+    });
+    d.append(form);
+    document.body.append(d);
+    d.showModal();
+    i.focus();
+  });
+}
+
 async function boot(): Promise<void> {
   const worker = new ForgeWorker({ name: 'forge-db' });
   const api = connect(worker);
-  const info = await api.init(b64ToBytes(wasmGzBase64));
+  let info = await api.init(b64ToBytes(wasmGzBase64));
   g.__forgeInfo = info;
   if (!(await api.listApps()).length) {
     const r = await api.installApp(exampleDefinition);
     if (!r.ok) throw new Error(r.error.message);
   }
-  let current = info;
-  const restart = async () => {
-    const list = await api.listApps();
-    if (!list.length) throw new Error('Keine App im Workspace');
-    const appId = list[0]!.id;
+
+  const shell = el('div', 'shell');
+  const side = el('aside', 'sidebar');
+  const content = el('section', 'content');
+  shell.append(side, content);
+  root.replaceChildren(shell);
+  let route: Route = { kind: 'app', appId: (await api.listApps())[0]!.id, mode: 'data' };
+
+  const go = async (r: Route) => {
+    route = r;
+    await render();
+  };
+
+  async function renderSidebar(): Promise<void> {
+    const apps = await api.listApps();
     const { lastBackupAt } = await api.settings();
     const age = backupAge(lastBackupAt);
+    const brand = el('div', 'brand-row');
+    brand.append(el('span', 'brand', 'FORGE'), el('span', 'muted', __FORGE_VERSION__));
+    const list = el('nav', 'app-nav');
+    list.setAttribute('aria-label', 'Anwendungen');
+    list.append(el('div', 'side-label', 'Anwendungen'));
+    for (const a of apps) {
+      const b = button(a.name + (a.hasDraft ? ' •' : ''), `nav-item${route.kind === 'app' && route.appId === a.id ? ' active' : ''}`, () => go({ kind: 'app', appId: a.id, mode: route.kind === 'app' ? route.mode : 'data' }));
+      b.dataset.role = 'app-link';
+      if (a.hasDraft) b.title = 'Unveröffentlichter Entwurf vorhanden';
+      list.append(b);
+    }
+    list.append(
+      button('+ Neue App', 'nav-item add', async () => {
+        const name = await promptName('Neue App');
+        if (!name) return;
+        const keys = new Set(apps.map((a) => a.key));
+        const r = await api.createNewApp(newAppDefinition(name, keys));
+        if (!r.ok) return toast(r.error.message, 'bad');
+        toast(`App „${name}“ angelegt`);
+        await go({ kind: 'app', appId: r.value, mode: 'studio' });
+      }),
+    );
+    const bottom = el('div', 'side-bottom');
     const pill = el('span', `status ${age.warn ? 'warn' : 'ok'}`, age.text);
     pill.dataset.role = 'backup-status';
-    await startApp(root, api, appId, current, [dataPanel(api, lastBackupAt, async (i) => ((current = i), restart()), restart), diagnostics(api, current, appId, restart)], [pill]);
-  };
-  await restart();
-  if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Diagnose', 'bad');
+    const settingsBtn = button('Daten & Sicherung', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }));
+    settingsBtn.dataset.role = 'settings-link';
+    bottom.append(settingsBtn, pill);
+    side.replaceChildren(brand, list, bottom);
+  }
+
+  async function render(): Promise<void> {
+    await renderSidebar();
+    if (route.kind === 'settings') {
+      const { lastBackupAt } = await api.settings();
+      const h = el('h1', 'page-title', 'Daten & Sicherung');
+      const restored = async (i?: InitInfo) => {
+        if (i) info = i;
+        const apps = await api.listApps();
+        await go(apps.length ? { kind: 'app', appId: apps[0]!.id, mode: 'data' } : { kind: 'settings' });
+      };
+      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), snapshotPanel(api, () => restored()), diagnostics(api, info, EXAMPLE_APP, render));
+      return;
+    }
+    const r = route;
+    const tabs = el('div', 'mode-tabs');
+    tabs.setAttribute('role', 'tablist');
+    for (const [mode, label] of [['data', 'Daten'], ['studio', 'Studio']] as const) {
+      const b = button(label, `mode-tab${r.mode === mode ? ' active' : ''}`, () => go({ ...r, mode }));
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(r.mode === mode));
+      b.dataset.role = `mode-${mode}`;
+      tabs.append(b);
+    }
+    const view = el('div', 'view');
+    content.replaceChildren(tabs, view);
+    if (r.mode === 'studio') await startStudio(view, api, r.appId, renderSidebar);
+    else await startApp(view, api, r.appId, info, [], []);
+  }
+
+  await render();
+  if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung', 'bad');
 }
 
 async function main(): Promise<void> {

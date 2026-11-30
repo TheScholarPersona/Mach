@@ -154,3 +154,45 @@ describe('Backup über den Dienst', () => {
     expect((await create(user, { [F.kz]: 'M-AB 10', [F.hersteller]: 'Opel' })).ok).toBe(true);
   });
 });
+
+describe('Schnappschüsse (D11)', () => {
+  it('vor jeder Veröffentlichung abgelegt, Aufbewahrung begrenzt, wiederherstellbar', async () => {
+    const { MemorySnapshotStore } = await import('@forge/adapter-sqlite-wasm');
+    const ws = unwrap(await openWorkspace(await createMemoryStorage()));
+    const snapshots = new MemorySnapshotStore(2);
+    const svc = new ForgeService(ws, { forgeVersion: '0.0.0', openTempStorage: () => createMemoryStorage('wsp_tmp0000000'), snapshots });
+    const designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
+    unwrap(await designer.installApp(example()));
+    let def = example();
+    for (let rev = 4; rev <= 6; rev++) {
+      def = structuredClone(def);
+      def.app.revision = rev;
+      def.tables[0]!.fields[1]!.label = `Hersteller ${rev}`;
+      unwrap(await designer.saveDraft(APP, def));
+      const p = unwrap(await designer.planPublish(APP));
+      unwrap(await designer.publish(APP, { expectedDefinitionHash: p.definitionHash, confirmedSteps: [] }));
+    }
+    const list = await designer.listSnapshots();
+    expect(list.map((s) => s.reason)).toEqual(['Vor Veröffentlichung Revision 6 (sicher)', 'Vor Veröffentlichung Revision 5 (sicher)']);
+    const migrations = await ws.storage.transaction((tx) => tx.all<{ snapshot_ref: string }>('SELECT snapshot_ref FROM _forge_schema_migration ORDER BY to_revision'), 'read');
+    expect(migrations.map((m) => m.snapshot_ref).slice(1)).toEqual(list.map((s) => s.ref).reverse());
+
+    // Stand vor Revision 6 (also Revision 5) wiederherstellen
+    unwrap(await designer.restoreSnapshot(list[0]!.ref));
+    expect((await designer.getDefinition(APP)).app.revision).toBe(5);
+    const user = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
+    expect(!(await user.restoreSnapshot(list[1]!.ref)).ok).toBe(true);
+  });
+
+  it('Plattform-Update legt vorher einen Schnappschuss ab', async () => {
+    const { PLATFORM_MIGRATIONS } = await import('@forge/data-engine');
+    const storage = await createMemoryStorage();
+    await storage.transaction(async (tx) => {
+      for (const s of PLATFORM_MIGRATIONS[0]!.sql.split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await tx.run(s);
+      await tx.run('PRAGMA user_version = 1');
+    });
+    const seen: [number, number][] = [];
+    unwrap(await openWorkspace(storage, { beforePlatformMigration: async (b, from, to) => void seen.push([from, to, b.byteLength > 0 ? 1 : 0] as never) }));
+    expect(seen).toEqual([[1, 2, 1]]);
+  });
+});

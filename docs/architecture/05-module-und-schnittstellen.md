@@ -21,6 +21,7 @@ forge/
 │  ├─ rpc/                       serialisierbares Protokoll Haupt-Thread ↔ Worker (später ↔ Server)
 │  ├─ adapter-sqlite-wasm/       StoragePort auf SQLite-WASM: Node (Tests, im Speicher) und Browser (Worker, OPFS ab Phase 3)
 │  ├─ (adapter-sqlite-node/)     [OFFEN] nur falls Server/CLI Dateien direkt öffnen müssen (node:sqlite)
+│  ├─ studio-core/               Reine Operationen auf Definitionsentwürfen (Tabellen/Felder/Auswahl anlegen, ändern, archivieren, löschen inkl. Verweisbereinigung); ohne DOM, property-getestet
 │  ├─ ui-kit/                    Design-Tokens, Grundkomponenten, Tastaturbedienung, a11y
 │  ├─ runtime-ui/                Renderer: Formular, Tabellenansicht, Detailansicht, Navigation
 │  ├─ studio-ui/                 Designer: Tabellen/Felder, Formulare, Ansichten, Publish-Dialog mit Migrationsplan

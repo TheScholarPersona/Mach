@@ -95,13 +95,20 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.toolbar button:has-text("Papierkorb")');
   check((await page.textContent('.grid tbody tr'))?.includes('M-AB 1234'), `${tag} Wiederherstellen fehlgeschlagen`);
 
-  // Backup erstellen (Download), Status „Backup: heute“
+  // Backup erstellen (Download), Status „Backup: heute“ – im Bereich „Daten & Sicherung“
+  const toSettings = () => page.click('[data-role="settings-link"]');
+  const toData = async () => {
+    await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+    await page.click('[data-role="mode-data"]');
+  };
+  await toSettings();
   const [backupDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Backup erstellen")')]);
   check(backupDl.suggestedFilename().endsWith('.forgebackup'), `${tag} Backup-Dateiname: ${backupDl.suggestedFilename()}`);
   const backupPath = await backupDl.path();
   check(await appears(page, '[data-role="backup-status"]:has-text("Backup: heute")'), `${tag} Backup-Status nicht aktualisiert`);
 
   // CSV-Export
+  await toData();
   const [csvDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("CSV")')]);
   const csv = readFileSync(await csvDl.path(), 'utf8');
   check(csv.includes('M-AB 1234') && csv.includes('24.999,90'), `${tag} CSV-Inhalt: ${csv.slice(0, 120)}`);
@@ -110,6 +117,7 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.grid tbody tr');
   await page.click('dialog button:has-text("In den Papierkorb")');
   await page.waitForSelector('text=Noch keine Fahrzeuge.');
+  await toSettings();
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
   await chooser.setFiles(backupPath);
   check(await appears(page, 'dialog:has-text("Backup wiederherstellen?")'), `${tag} Bestätigungsdialog fehlt`);
@@ -131,11 +139,59 @@ for (const colorScheme of ['light', 'dark']) {
   check((await page.evaluate(() => globalThis.__forgeInfo))?.persistent === true, `${tag} nach Wiederherstellung nicht mehr dauerhaft`);
 
   // Ungültige Datei wird abgelehnt
+  await toSettings();
   const junk = join(mkdtempSync(join(tmpdir(), 'forge-e2e-')), 'kaputt.forgebackup');
   writeFileSync(junk, 'kein backup');
   const [chooser2] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
   await chooser2.setFiles(junk);
   check(await appears(page, '.toast:has-text("Backup abgelehnt")'), `${tag} ungültige Datei nicht abgelehnt`);
+
+  // ---------- Studio: Feld anlegen → veröffentlichen → im Formular nutzen ----------
+  await toData();
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Farbe');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '[data-role="draft-status"]:has-text("Entwurf")'), `${tag} Entwurf nicht angezeigt`);
+  check(await appears(page, '.field-row:has-text("Farbe") .tag.new'), `${tag} neues Feld nicht markiert`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  check(await appears(page, 'dialog .plan-step:has-text("Farbe")'), `${tag} Plan zeigt neues Feld nicht`);
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 4 veröffentlicht")'), `${tag} Veröffentlichung nicht bestätigt`);
+
+  await page.click('[data-role="mode-data"]');
+  await page.click('.grid tbody tr:has-text("M-AB 1234")');
+  await page.fill('dialog >> label:has-text("Farbe") >> xpath=following-sibling::input', 'Rot');
+  await page.fill('dialog >> label:has-text("Modell") >> xpath=following-sibling::input', 'Golf');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} neues Feld nicht speicherbar`);
+
+  // ---------- Studio: verlustbehaftete Typänderung braucht Bestätigung ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.field-row[data-field-id="fld_6h8j0k2l4z"] button:has-text("Bearbeiten")');
+  await page.selectOption('dialog select', 'integer');
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  check(await appears(page, 'dialog .plan-step.lossy:has-text("Modell")'), `${tag} verlustbehaftete Umwandlung nicht erkannt`);
+  check(await appears(page, 'dialog .samples td:has-text("Golf")'), `${tag} Vorschau zeigt betroffenen Wert nicht`);
+  check(await page.isDisabled('dialog button:has-text("Jetzt veröffentlichen")'), `${tag} Veröffentlichen ohne Bestätigung möglich`);
+  await page.check('dialog input[data-step]');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 5 veröffentlicht")'), `${tag} verlustbehaftete Veröffentlichung fehlgeschlagen`);
+
+  // Schnappschüsse wurden abgelegt (vor Revision 4 und 5)
+  await toSettings();
+  check(await appears(page, '[data-role="snapshot"]:has-text("Revision 5")'), `${tag} Schnappschuss vor Revision 5 fehlt`);
+  check((await page.$$('[data-role="snapshot"]')).length >= 2, `${tag} zu wenige Schnappschüsse`);
+
+  // ---------- Neue App ----------
+  await page.click('button:has-text("+ Neue App")');
+  await page.fill('#new-app-name', 'Haushalt');
+  await page.click('dialog button:has-text("Anlegen")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Haushalt")'), `${tag} neue App nicht in der Navigation`);
+  check(await appears(page, '.studio-table:has-text("Einträge")'), `${tag} neue App nicht im Studio geöffnet`);
+  await page.click('[data-role="mode-data"]');
+  check(await appears(page, 'text=Noch keine Einträge.'), `${tag} neue App ohne Datenansicht`);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   check(!overflow, `${tag} horizontales Scrollen bei 390 px`);

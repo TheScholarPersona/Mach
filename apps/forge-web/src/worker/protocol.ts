@@ -3,9 +3,10 @@
  * (BigInt eingeschlossen). Der Worker reicht an @forge/app-service durch; Fachlogik liegt NICHT hier.
  */
 import type { Result } from '@forge/foundation';
-import type { AppDefinition } from '@forge/definition';
-import type { QueryResult, QuerySpec, RecordData } from '@forge/data-engine';
-import type { AppSummary, CommandResult, FieldValues } from '@forge/app-service';
+import type { AppDefinition, ValidationReport } from '@forge/definition';
+import type { MigrationPlan, QueryResult, QuerySpec, RecordData } from '@forge/data-engine';
+import type { AppSummary, CommandResult, FieldValues, IntegrityReport } from '@forge/app-service';
+import type { SnapshotInfo } from '@forge/ports';
 import type { BackupVerification } from '@forge/vault';
 
 export interface InitInfo {
@@ -43,6 +44,19 @@ export interface ForgeApi {
   verifyBackup(bytes: Uint8Array): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite'> }>;
   restoreBackup(token: string): Promise<{ preRestore: FileOut; info: InitInfo }>;
   exportCsv(appId: string, tableId: string): Promise<FileOut>;
+
+  // ---------- Studio (Rolle designer) ----------
+  /** Entwurf, falls vorhanden, sonst aktive Definition. */
+  getDraft(appId: string): Promise<{ definition: AppDefinition; isDraft: boolean }>;
+  saveDraft(appId: string, draft: AppDefinition): Promise<Result<ValidationReport>>;
+  discardDraft(appId: string): Promise<Result<true>>;
+  planPublish(appId: string): Promise<Result<MigrationPlan>>;
+  publish(appId: string, expectedDefinitionHash: string, confirmedSteps: string[]): Promise<Result<{ revision: number; migrationId: string }>>;
+  createNewApp(definition: AppDefinition): Promise<Result<string>>;
+  listSnapshots(): Promise<SnapshotInfo[]>;
+  downloadSnapshot(ref: string): Promise<FileOut | null>;
+  restoreSnapshot(ref: string): Promise<{ preRestore: FileOut } | { error: string }>;
+  checkIntegrity(): Promise<IntegrityReport>;
 }
 
 export type RpcRequest = { id: number; method: keyof ForgeApi; args: unknown[] };

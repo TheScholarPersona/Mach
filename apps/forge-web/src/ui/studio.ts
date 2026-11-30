@@ -1,0 +1,501 @@
+/**
+ * FORGE Studio (Phase 4, erster Ausbau): Tabellen und Felder einer App bearbeiten.
+ * Jede Bearbeitung ändert nur den ENTWURF (sofort gespeichert); Fachdaten ändern sich erst beim Veröffentlichen
+ * über den Migrationsplan mit Vorschau und Bestätigung (docs/architecture/08, ADR-0009).
+ * Bearbeitungslogik liegt in @forge/studio-core (rein, getestet); hier nur Darstellung.
+ */
+import { conversionClass, fieldType, type FieldType } from '@forge/field-types';
+import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';
+import type { MigrationPlan } from '@forge/data-engine';
+import type { Result } from '@forge/foundation';
+import {
+  FIELD_TYPE_CATALOG,
+  addField,
+  addTable,
+  canBeUnique,
+  changeFieldType,
+  moveField,
+  removeField,
+  removeTable,
+  renameApp,
+  renameTable,
+  setChoices,
+  setFieldArchived,
+  setTableArchived,
+  startDraft,
+  typeLabel,
+  updateField,
+} from '@forge/studio-core';
+import type { ForgeApi } from '../worker/protocol.ts';
+import { button, el, toast } from './dom.ts';
+
+interface StudioState {
+  appId: string;
+  active: AppDefinition;
+  draft: AppDefinition;
+  isDraft: boolean;
+  tableId: string;
+  errors: string[];
+}
+
+const SEVERITY_LABEL = { safe: 'sicher', lossy: 'verlustbehaftet', destructive: 'destruktiv' } as const;
+
+export async function startStudio(root: HTMLElement, api: ForgeApi, appId: string, onPublished: () => Promise<void>): Promise<void> {
+  const { definition, isDraft } = await api.getDraft(appId);
+  const active = await api.getDefinition(appId);
+  const state: StudioState = {
+    appId,
+    active,
+    draft: definition,
+    isDraft,
+    tableId: definition.tables.find((t) => !t.archived)?.id ?? definition.tables[0]!.id,
+    errors: [],
+  };
+
+  const bar = el('div', 'studio-bar');
+  const tablesNav = el('nav', 'studio-tables');
+  tablesNav.setAttribute('aria-label', 'Tabellen');
+  const main = el('div', 'studio-main');
+  const layout = el('div', 'studio-layout');
+  layout.append(tablesNav, main);
+  const dialog = el('dialog', 'sheet');
+  root.replaceChildren(bar, layout, dialog);
+
+  const table = (): TableDef => state.draft.tables.find((t) => t.id === state.tableId) ?? state.draft.tables[0]!;
+  const activeTable = (id: string) => state.active.tables.find((t) => t.id === id);
+  const activeField = (tableId: string, fieldId: string) => activeTable(tableId)?.fields.find((f) => f.id === fieldId);
+
+  /** Wendet eine studio-core-Operation an und speichert den Entwurf sofort. */
+  async function apply<T>(fn: (d: AppDefinition) => Result<T>, pick: (v: T) => AppDefinition = (v) => v as unknown as AppDefinition): Promise<T | null> {
+    const base = state.isDraft ? state.draft : startDraft(state.active, { nowIso: () => new Date().toISOString() });
+    const r = fn(base);
+    if (!r.ok) {
+      toast(r.error.message, 'bad');
+      return null;
+    }
+    const next = pick(r.value);
+    const saved = await api.saveDraft(state.appId, next);
+    if (!saved.ok) {
+      toast(saved.error.message, 'bad');
+      return null;
+    }
+    state.draft = next;
+    state.isDraft = true;
+    state.errors = saved.value.issues.filter((i) => i.severity === 'error').map((i) => `${i.message} (${i.path})`);
+    render();
+    return r.value;
+  }
+
+  function render(): void {
+    renderBar();
+    renderTables();
+    renderTable();
+  }
+
+  function renderBar(): void {
+    const title = el('div', 'studio-title');
+    const name = el('h1', undefined, state.draft.app.name);
+    title.append(el('span', 'eyebrow', 'Studio'), name);
+    const status = el('span', `status ${state.isDraft ? 'warn' : 'ok'}`, state.isDraft ? `Entwurf · Revision ${state.draft.app.revision}` : `Veröffentlicht · Revision ${state.active.app.revision}`);
+    status.dataset.role = 'draft-status';
+    const actions = el('div', 'studio-actions');
+    actions.append(
+      button('App umbenennen', 'ghost', () =>
+        prompt('App umbenennen', state.draft.app.name, (v) => apply((d) => renameApp(d, v))),
+      ),
+    );
+    if (state.isDraft) {
+      actions.append(
+        button('Entwurf verwerfen', 'ghost danger', async () => {
+          if (!(await confirmDialog('Entwurf verwerfen?', 'Alle unveröffentlichten Änderungen gehen verloren. Daten sind nicht betroffen.'))) return;
+          await api.discardDraft(state.appId);
+          state.draft = state.active;
+          state.isDraft = false;
+          state.errors = [];
+          render();
+          toast('Entwurf verworfen');
+        }),
+        button('Veröffentlichen …', 'primary', () => openPublish()),
+      );
+    }
+    bar.replaceChildren(title, status, actions);
+    if (state.errors.length) {
+      const box = el('div', 'notice bad');
+      box.append(el('strong', undefined, 'Der Entwurf kann so noch nicht veröffentlicht werden:'));
+      const ul = el('ul');
+      for (const e of state.errors.slice(0, 5)) ul.append(el('li', undefined, e));
+      box.append(ul);
+      bar.append(box);
+    }
+  }
+
+  function renderTables(): void {
+    const items = state.draft.tables.map((t) => {
+      const b = button(`${t.name}${t.archived ? ' (archiviert)' : ''}`, `studio-table${t.id === state.tableId ? ' active' : ''}${t.archived ? ' archived' : ''}`, () => {
+        state.tableId = t.id;
+        render();
+      });
+      if (!activeTable(t.id)) b.append(el('span', 'tag', 'neu'));
+      return b;
+    });
+    tablesNav.replaceChildren(
+      el('div', 'side-label', 'Tabellen'),
+      ...items,
+      button('+ Tabelle', 'ghost small', () =>
+        prompt('Neue Tabelle', '', async (v) => {
+          const r = await apply(
+            (d) => addTable(d, v),
+            (x) => x.def,
+          );
+          if (r) {
+            state.tableId = r.tableId;
+            render();
+          }
+        }),
+      ),
+    );
+  }
+
+  function renderTable(): void {
+    const t = table();
+    const head = el('div', 'studio-table-head');
+    head.append(el('h2', undefined, t.name));
+    const tActions = el('div', 'studio-actions');
+    tActions.append(button('Umbenennen', 'ghost small', () => prompt('Tabelle umbenennen', t.name, (v) => apply((d) => renameTable(d, t.id, v)))));
+    if (!t.archived) tActions.append(button('Archivieren', 'ghost small', () => apply((d) => setTableArchived(d, t.id, true))));
+    else {
+      tActions.append(button('Wiederherstellen', 'ghost small', () => apply((d) => setTableArchived(d, t.id, false))));
+      const wasArchived = activeTable(t.id)?.archived || !activeTable(t.id);
+      if (wasArchived) {
+        tActions.append(
+          button('Endgültig löschen', 'ghost small danger', async () => {
+            if (!(await confirmDialog(`„${t.name}“ löschen?`, 'Die Tabelle und alle ihre Daten werden beim Veröffentlichen endgültig gelöscht. Vorher wird ein Schnappschuss angelegt.'))) return;
+            await apply((d) => removeTable(d, t.id));
+            state.tableId = state.draft.tables[0]!.id;
+            render();
+          }),
+        );
+      }
+    }
+    head.append(tActions);
+
+    const list = el('div', 'field-list');
+    t.fields.forEach((f, i) => list.append(fieldRow(t, f, i)));
+    const add = button('+ Feld hinzufügen', 'primary', () => openFieldDialog(t, null));
+    main.replaceChildren(head, list, add);
+  }
+
+  function fieldRow(t: TableDef, f: FieldDef, i: number): HTMLElement {
+    const row = el('div', `field-row${f.archived ? ' archived' : ''}`);
+    row.dataset.fieldId = f.id;
+    const info = el('div', 'field-info');
+    info.append(el('span', 'field-name', f.label));
+    const tags = el('span', 'tags');
+    const tag = (s: string, cls = '') => tags.append(el('span', `tag ${cls}`, s));
+    tag(typeLabel(f.type), 'type');
+    if (f.id === t.primaryFieldId) tag('Primärfeld');
+    if (f.required) tag('Pflicht');
+    if (f.unique) tag('eindeutig');
+    if (f.archived) tag('archiviert', 'warn');
+    const supported = fieldType(f.type).supported;
+    if (!supported) tag(f.type === 'formula' ? 'bearbeitbar ab 0.5' : 'bearbeitbar ab 0.3');
+    const old = activeField(t.id, f.id);
+    if (!old) tag('neu', 'new');
+    else if (old.type !== f.type || JSON.stringify(old.options ?? {}) !== JSON.stringify(f.options ?? {})) tag('geändert', 'new');
+    info.append(tags);
+    const actions = el('div', 'field-actions');
+    actions.append(
+      button('↑', 'ghost small', () => apply((d) => moveField(d, t.id, f.id, -1)), `„${f.label}“ nach oben`),
+      button('↓', 'ghost small', () => apply((d) => moveField(d, t.id, f.id, 1)), `„${f.label}“ nach unten`),
+    );
+    if (!f.archived && supported) actions.append(button('Bearbeiten', 'ghost small', () => openFieldDialog(t, f)));
+    if (f.id !== t.primaryFieldId && f.type !== 'reference') {
+      if (!f.archived) actions.append(button('Archivieren', 'ghost small', () => apply((d) => setFieldArchived(d, t.id, f.id, true))));
+      else actions.append(button('Wiederherstellen', 'ghost small', () => apply((d) => setFieldArchived(d, t.id, f.id, false))));
+    }
+    // Endgültig löschen: nur wenn das Feld bereits archiviert VERÖFFENTLICHT ist oder nie veröffentlicht wurde.
+    if (f.archived && (!old || old.archived)) {
+      actions.append(
+        button('Löschen', 'ghost small danger', async () => {
+          if (old && !(await confirmDialog(`„${f.label}“ endgültig löschen?`, 'Alle Werte dieses Feldes werden beim Veröffentlichen gelöscht. Vorher wird ein Schnappschuss angelegt.'))) return;
+          await apply((d) => removeField(d, t.id, f.id));
+        }),
+      );
+    }
+    row.append(info, actions);
+    void i;
+    return row;
+  }
+
+  // ---------- Felddialog ----------
+  function openFieldDialog(t: TableDef, f: FieldDef | null): void {
+    const form = el('form', 'form');
+    form.noValidate = true;
+    form.append(el('h2', undefined, f ? `Feld „${f.label}“` : `Neues Feld in „${t.name}“`));
+    const grid = el('div', 'form-grid');
+
+    const labelInput = input('text', f?.label ?? '');
+    grid.append(labeled('Bezeichnung', labelInput));
+
+    const typeSel = el('select');
+    const allowed = FIELD_TYPE_CATALOG.filter((c) => !f || c.type === f.type || conversionClass(f.type, c.type) !== null);
+    let group = '';
+    let og: HTMLOptGroupElement | null = null;
+    for (const c of allowed) {
+      if (c.group !== group) {
+        og = el('optgroup');
+        og.label = group = c.group;
+        typeSel.append(og);
+      }
+      const o = el('option', undefined, c.label);
+      o.value = c.type;
+      o.selected = (f?.type ?? 'text') === c.type;
+      og!.append(o);
+    }
+    grid.append(labeled(f ? 'Typ (nur verträgliche Typen)' : 'Typ', typeSel));
+
+    const req = checkbox('Pflichtfeld', !!f?.required);
+    const uniq = checkbox('Eindeutig (keine doppelten Werte)', !!f?.unique);
+    grid.append(req.root, uniq.root);
+
+    const opts = el('div', 'type-options');
+    grid.append(opts);
+    let choiceRows: { id?: string; input: HTMLInputElement }[] = [];
+    let scaleInput: HTMLInputElement | null = null;
+    let currencyInput: HTMLInputElement | null = null;
+
+    const renderOptions = () => {
+      const type = typeSel.value as FieldType;
+      uniq.root.hidden = !canBeUnique(type);
+      req.root.hidden = type === 'created_at' || type === 'updated_at';
+      opts.replaceChildren();
+      scaleInput = currencyInput = null;
+      const same = f && f.type === type;
+      if (type === 'decimal' || type === 'percent' || type === 'currency') {
+        scaleInput = input('number', String(same && typeof f!.options?.scale === 'number' ? f!.options.scale : 2));
+        scaleInput.min = '0';
+        scaleInput.max = '6';
+        opts.append(labeled(type === 'percent' ? 'Nachkommastellen des Anteils' : 'Nachkommastellen', scaleInput));
+        if (type === 'currency') {
+          currencyInput = input('text', same ? String(f!.options?.currency ?? 'EUR') : 'EUR');
+          currencyInput.maxLength = 3;
+          opts.append(labeled('Währung (ISO, z. B. EUR)', currencyInput));
+        }
+      }
+      if (type === 'single_select' || type === 'multi_select') {
+        const box = el('div', 'choices');
+        box.append(el('span', 'field-label', 'Auswahloptionen'));
+        const list = el('div', 'choice-list');
+        const existing = f && (f.type === 'single_select' || f.type === 'multi_select') ? (f.options?.choices ?? []).filter((c) => !c.archived) : [];
+        choiceRows = [];
+        const addRow = (id: string | undefined, label: string) => {
+          const r = el('div', 'choice-row');
+          const i = input('text', label);
+          i.setAttribute('aria-label', 'Option');
+          const entry = { ...(id ? { id } : {}), input: i };
+          choiceRows.push(entry);
+          r.append(
+            i,
+            button('✕', 'ghost small', () => {
+              choiceRows = choiceRows.filter((x) => x !== entry);
+              r.remove();
+            }, 'Option entfernen (wird archiviert)'),
+          );
+          list.append(r);
+        };
+        for (const c of existing) addRow(c.id, c.label);
+        if (!existing.length) addRow(undefined, '');
+        box.append(list, button('+ Option', 'ghost small', () => addRow(undefined, '')));
+        opts.append(box);
+      }
+    };
+    typeSel.addEventListener('change', renderOptions);
+    renderOptions();
+
+    const err = el('div', 'form-error');
+    const actions = el('div', 'form-actions');
+    const save = el('button', 'primary', f ? 'Übernehmen' : 'Hinzufügen');
+    save.type = 'submit';
+    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => dialog.close()), save);
+    form.append(grid, err, actions);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const type = typeSel.value as FieldType;
+      const options: Record<string, unknown> = {};
+      if (scaleInput) options.scale = Math.max(0, Math.min(6, Number(scaleInput.value) || 0));
+      if (currencyInput) options.currency = currencyInput.value.trim().toUpperCase();
+      const choices = choiceRows.map((c) => ({ ...(c.id ? { id: c.id } : {}), label: c.input.value })).filter((c) => c.label.trim());
+      const isSelect = type === 'single_select' || type === 'multi_select';
+      if (isSelect) options.choices = choices.map((c) => ({ id: c.id ?? '', label: c.label.trim() }));
+
+      const ok = await apply((d): Result<{ def: AppDefinition }> => {
+        if (!f) {
+          const a = addField(d, t.id, { label: labelInput.value, type, required: req.box.checked, unique: uniq.box.checked, ...(Object.keys(options).length ? { options } : {}) });
+          return a.ok ? { ok: true, value: { def: a.value.def } } : a;
+        }
+        let r = updateField(d, t.id, f.id, { label: labelInput.value, required: req.box.checked, unique: uniq.box.checked });
+        if (!r.ok) return r;
+        const cur = r.value.tables.find((x) => x.id === t.id)!.fields.find((x) => x.id === f.id)!;
+        const storageChanged = cur.type !== type || (options.scale !== undefined && options.scale !== cur.options?.scale) || (options.currency !== undefined && options.currency !== cur.options?.currency);
+        if (storageChanged) {
+          const { choices: _c, ...rest } = options;
+          r = changeFieldType(r.value, t.id, f.id, type, isSelect ? undefined : (rest as never));
+          if (!r.ok) return r;
+        }
+        if (isSelect) r = setChoices(r.value, t.id, f.id, choices);
+        return r.ok ? { ok: true as const, value: { def: r.value } } : r;
+      }, (v) => v.def);
+      if (ok) dialog.close();
+      else err.textContent = 'Änderung nicht übernommen – siehe Meldung.';
+    });
+    dialog.replaceChildren(form);
+    dialog.showModal();
+    labelInput.focus();
+  }
+
+  // ---------- Veröffentlichen ----------
+  async function openPublish(): Promise<void> {
+    const r = await api.planPublish(state.appId);
+    const box = el('div', 'form');
+    box.append(el('h2', undefined, `Revision ${state.draft.app.revision} veröffentlichen`));
+    if (!r.ok) {
+      box.append(el('p', 'form-error', r.error.message), button('Schließen', 'ghost', () => dialog.close()));
+      dialog.replaceChildren(box);
+      dialog.showModal();
+      return;
+    }
+    const plan: MigrationPlan = r.value;
+    const confirms: { id: string; box: HTMLInputElement }[] = [];
+    const list = el('ul', 'plan-steps');
+    for (const s of plan.steps) {
+      const li = el('li', `plan-step ${s.severity}`);
+      li.append(el('span', `badge-sev ${s.severity}`, SEVERITY_LABEL[s.severity]), el('span', undefined, s.description));
+      if (s.op === 'change_type' && s.samples.length) {
+        const t = el('table', 'kv samples');
+        const h = el('tr');
+        for (const x of ['Vorher', 'Nachher', 'Hinweis']) h.append(el('th', undefined, x));
+        t.append(h);
+        for (const smp of s.samples) {
+          const tr = el('tr');
+          tr.append(el('td', undefined, smp.before), el('td', undefined, smp.after ?? '— (leer)'), el('td', undefined, smp.reason));
+          t.append(tr);
+        }
+        li.append(t);
+      }
+      if (s.severity !== 'safe') {
+        const c = checkbox(s.severity === 'destructive' ? 'Ich bestätige das endgültige Löschen' : 'Ich bestätige die Umwandlung (Originale bleiben in einer Schattenspalte erhalten)', false);
+        c.box.dataset.step = s.id;
+        confirms.push({ id: s.id, box: c.box });
+        li.append(c.root);
+      }
+      list.append(li);
+    }
+    if (!plan.steps.length) list.append(el('li', 'muted', 'Keine Änderungen gegenüber der veröffentlichten Revision.'));
+    box.append(list);
+    for (const w of plan.warnings) box.append(el('p', 'meta', `Hinweis: ${w.message}`));
+    if (plan.errors.length) {
+      const errBox = el('div', 'notice bad');
+      errBox.append(el('strong', undefined, 'Veröffentlichen nicht möglich:'));
+      const ul = el('ul');
+      for (const e of plan.errors) ul.append(el('li', undefined, e.message));
+      errBox.append(ul);
+      box.append(errBox);
+    }
+    box.append(el('p', 'meta', 'Vor dem Veröffentlichen wird automatisch ein Schnappschuss angelegt.'));
+    const status = el('div', 'form-error');
+    const go = button('Jetzt veröffentlichen', plan.severity === 'safe' ? 'primary' : 'danger solid', async () => {
+      go.disabled = true;
+      const res = await api.publish(state.appId, plan.definitionHash, confirms.filter((c) => c.box.checked).map((c) => c.id));
+      go.disabled = false;
+      if (!res.ok) return void (status.textContent = res.error.message);
+      dialog.close();
+      toast(`Revision ${res.value.revision} veröffentlicht`);
+      state.active = await api.getDefinition(state.appId);
+      state.draft = state.active;
+      state.isDraft = false;
+      state.errors = [];
+      render();
+      await onPublished();
+    });
+    const update = () => (go.disabled = plan.errors.length > 0 || confirms.some((c) => !c.box.checked));
+    for (const c of confirms) c.box.addEventListener('change', update);
+    update();
+    const actions = el('div', 'form-actions');
+    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => dialog.close()), go);
+    box.append(status, actions);
+    dialog.replaceChildren(box);
+    dialog.showModal();
+  }
+
+  // ---------- kleine Dialoge ----------
+  function prompt(title: string, value: string, onOk: (v: string) => void | Promise<unknown>): void {
+    const form = el('form', 'form');
+    form.append(el('h2', undefined, title));
+    const i = input('text', value);
+    form.append(labeled('Name', i));
+    const actions = el('div', 'form-actions');
+    const ok = el('button', 'primary', 'OK');
+    ok.type = 'submit';
+    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => dialog.close()), ok);
+    form.append(actions);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      dialog.close();
+      await onOk(i.value);
+    });
+    dialog.replaceChildren(form);
+    dialog.showModal();
+    i.select();
+  }
+
+  function confirmDialog(title: string, text: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      const box = el('div', 'form');
+      box.append(el('h2', undefined, title), el('p', undefined, text));
+      const actions = el('div', 'form-actions');
+      const done = (v: boolean) => {
+        dialog.close();
+        resolve(v);
+      };
+      actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => done(false)), button('Bestätigen', 'danger solid', () => done(true)));
+      box.append(actions);
+      dialog.replaceChildren(box);
+      dialog.showModal();
+    });
+  }
+
+  render();
+}
+
+function input(type: string, value: string): HTMLInputElement {
+  const i = el('input');
+  i.type = type;
+  i.value = value;
+  i.autocomplete = 'off';
+  return i;
+}
+
+let uid = 0;
+function labeled(text: string, control: HTMLElement): HTMLElement {
+  const id = `s${++uid}`;
+  control.id = id;
+  const wrap = el('div', 'field');
+  const l = el('label', 'field-label', text);
+  l.htmlFor = id;
+  wrap.append(l, control);
+  return wrap;
+}
+
+function checkbox(text: string, checked: boolean): { root: HTMLElement; box: HTMLInputElement } {
+  const id = `s${++uid}`;
+  const box = el('input');
+  box.type = 'checkbox';
+  box.id = id;
+  box.checked = checked;
+  const l = el('label', 'field-label', text);
+  l.htmlFor = id;
+  const root = el('div', 'check');
+  root.append(box, l);
+  return { root, box };
+}

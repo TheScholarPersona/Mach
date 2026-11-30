@@ -7,7 +7,7 @@
  */
 import { err, forgeError, ok, type ForgeError, type Result } from '@forge/foundation';
 import { loadDefinition, validateDefinition, type AppDefinition, type ValidationReport } from '@forge/definition';
-import type { StoragePort } from '@forge/ports';
+import type { SnapshotInfo, SnapshotPort, StoragePort } from '@forge/ports';
 import {
   applyMigration,
   buildAppModel,
@@ -28,6 +28,7 @@ import {
   listApps,
   loadActiveApp,
   loadDraft,
+  migratePlatform,
   openWorkspace,
   planMigration,
   purgeRecord,
@@ -57,8 +58,8 @@ export interface ServiceOptions {
   forgeVersion: string;
   /** Leere Datenbank für Backup-Prüfungen (z. B. im Arbeitsspeicher). */
   openTempStorage: () => Promise<StoragePort>;
-  /** Ablage des Schnappschusses vor Strukturmigrationen. */
-  storeSnapshot?: (bytes: Uint8Array, plan: MigrationPlan) => Promise<string | undefined>;
+  /** Ablage der Schnappschüsse vor Strukturmigrationen (Schuld D11). Ohne Ablage wird nichts aufbewahrt. */
+  snapshots?: SnapshotPort;
 }
 
 export interface AppSummary {
@@ -224,7 +225,12 @@ export class SessionService {
       confirmedSteps: opts.confirmedSteps,
       expectedDefinitionHash: opts.expectedDefinitionHash,
       source: 'studio',
-      ...(this.svc.options.storeSnapshot ? { storeSnapshot: this.svc.options.storeSnapshot } : {}),
+      ...(this.svc.options.snapshots
+        ? {
+            storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
+              (await this.svc.options.snapshots!.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
+          }
+        : {}),
       afterApply: (tx) => deleteDraftTx(tx, appId),
     });
     if (!r.ok) return r;
@@ -438,6 +444,38 @@ export class SessionService {
     const tm = requireTable(await this.svc.model(appId), tableId);
     const { records } = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId, limit: 10_000, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] }), 'read');
     return { text: toCsv(tm, records, { locale }), fileName: `${tm.table.key}-${this.ws.nowIso().slice(0, 10)}.csv` };
+  }
+
+  async listSnapshots(): Promise<SnapshotInfo[]> {
+    return this.svc.options.snapshots ? this.svc.options.snapshots.list() : [];
+  }
+
+  async getSnapshot(ref: string): Promise<Uint8Array | null> {
+    return this.svc.options.snapshots ? this.svc.options.snapshots.get(ref) : null;
+  }
+
+  /**
+   * Stellt einen Schnappschuss wieder her (nur `designer`): erst in einer temporären Datenbank prüfen,
+   * dann den aktuellen Stand als Backup sichern, dann ersetzen.
+   */
+  async restoreSnapshot(ref: string): Promise<Result<{ preRestore: CreatedBackup }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const bytes = await this.getSnapshot(ref);
+    if (!bytes) return err(forgeError('snapshot.not_found', 'Schnappschuss nicht gefunden'));
+    const temp = await this.svc.options.openTempStorage();
+    try {
+      await temp.restore(bytes);
+      const m = await migratePlatform(temp);
+      if (!m.ok) return m;
+      const ic = await temp.transaction(integrityCheck, 'read');
+      if (ic.integrity.join() !== 'ok' || ic.foreignKeys) return err(forgeError('snapshot.corrupt', 'Schnappschuss ist beschädigt'));
+    } catch (e) {
+      return err(forgeError('snapshot.corrupt', `Schnappschuss nicht lesbar: ${(e as Error).message}`));
+    } finally {
+      await temp.close();
+    }
+    return this.restoreVerified(bytes);
   }
 
   async checkIntegrity(): Promise<IntegrityReport> {

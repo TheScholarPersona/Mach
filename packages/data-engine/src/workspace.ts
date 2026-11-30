@@ -39,12 +39,14 @@ export interface OpenWorkspaceOptions {
    * Verhindert, dass zwei Geräte dieselbe Identität tragen (wichtig für die spätere Synchronisation, ADR-0013).
    */
   keepDeviceId?: string;
+  /** Ablage des Schnappschusses vor einem Plattform-Update (Schuld D11). */
+  beforePlatformMigration?: (snapshot: Uint8Array, from: number, to: number) => Promise<void>;
 }
 
 export async function openWorkspace(storage: StoragePort, opts: OpenWorkspaceOptions = {}): Promise<Result<Workspace>> {
   const clock = opts.clock ?? systemClock;
   const random = opts.random ?? cryptoRandom;
-  const migrated = await migratePlatform(storage);
+  const migrated = await migratePlatform(storage, opts.beforePlatformMigration ? { beforeMigrate: opts.beforePlatformMigration } : {});
   if (!migrated.ok) return migrated;
   const nowIso = () => new Date(clock.nowMs()).toISOString();
 

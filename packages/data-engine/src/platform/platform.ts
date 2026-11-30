@@ -25,13 +25,18 @@ export interface PlatformMigrationResult {
  * Bringt das Plattformschema auf den Stand des Codes – alles in EINER Transaktion.
  * Ist die Datenbank neuer als der Code, wird abgebrochen (nur lesend öffnen).
  */
-export async function migratePlatform(storage: StoragePort, opts: { snapshot?: boolean } = {}): Promise<Result<PlatformMigrationResult>> {
+export async function migratePlatform(
+  storage: StoragePort,
+  opts: { snapshot?: boolean; beforeMigrate?: (snapshot: Uint8Array, from: number, to: number) => Promise<void> } = {},
+): Promise<Result<PlatformMigrationResult>> {
   const current = await storage.transaction(platformVersion, 'read');
   if (current > PLATFORM_SCHEMA_VERSION) {
     return err(forgeError('platform.too_new', `Workspace stammt von einer neueren FORGE-Version (Schema ${current} > ${PLATFORM_SCHEMA_VERSION}). Nur lesend öffnen.`));
   }
   if (current === PLATFORM_SCHEMA_VERSION) return ok({ from: current, to: current });
-  const snapshot = opts.snapshot && current > 0 ? await storage.snapshot() : undefined;
+  const snapshot = (opts.snapshot || opts.beforeMigrate) && current > 0 ? await storage.snapshot() : undefined;
+  // Schnappschuss wird VOR der Migration abgelegt – scheitert die Ablage, wird nicht migriert.
+  if (snapshot && opts.beforeMigrate) await opts.beforeMigrate(snapshot, current, PLATFORM_SCHEMA_VERSION);
   await storage.transaction(async (tx) => {
     for (const m of PLATFORM_MIGRATIONS) {
       if (m.version <= current) continue;

@@ -95,6 +95,8 @@ S1–S3 und S6 sind **Voraussetzung** für Phase 1. Stand und Testanleitung: [Sp
 
 ### Phase 4 – Oberfläche
 
+**Stand 2026-11-30: Studio-Grundgerüst umgesetzt (Teile von 4.1–4.4).** Hülle mit Seitenleiste (Anwendungen, „Neue App“, „Daten & Sicherung“), Umschalter Daten/Studio je App, Tabellen- und Felddesigner (anlegen, umbenennen, Pflicht/eindeutig, Typ ändern nur in verträgliche Typen, Skala/Währung, Auswahloptionen mit stabilen IDs, archivieren, löschen, Reihenfolge), Entwürfe mit sofortiger Speicherung, Veröffentlichen-Dialog mit Plan, Vorschau betroffener Werte und Bestätigungspflicht, Schnappschüsse. Bearbeitungslogik in `@forge/studio-core` (rein, Property-Test: zufällige Folgen sind gültig und veröffentlichbar). Gestaltung angelehnt an Studio 0.9 ([Vergleich](../vergleich/forge-studio-0.9.md)). **Offen in Phase 4:** Formular- und Ansichtsdesigner, `ui-kit` als eigenes Paket, Tastaturkürzel, `axe`-Prüfung, Test auf Apple-Geräten.
+
 | Schritt | Inhalt | Fertig, wenn |
 |---|---|---|
 | 4.1 | `ui-kit`: Tokens, Typografie, Hell/Dunkel, Grundkomponenten, Fokus- und Tastaturkonzept | Komponentenübersicht, `axe` grün |

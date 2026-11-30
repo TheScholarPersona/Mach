@@ -6,7 +6,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
   return e;
 }
 
-export function button(label: string, cls: string, onClick: () => void | Promise<void>, title?: string): HTMLButtonElement {
+export function button(label: string, cls: string, onClick: () => unknown, title?: string): HTMLButtonElement {
   const b = el('button', cls, label);
   b.type = 'button';
   if (title) {
@@ -49,3 +49,24 @@ export function toast(message: string, kind: 'ok' | 'bad' = 'ok', action?: Toast
 
 /** Idempotenzschlüssel für Commands (app-service): einmal je Bedienvorgang. */
 export const newOpId = (): string => globalThis.crypto.randomUUID();
+
+/** Bestätigungsdialog (statt window.confirm: einheitlich gestaltet, barrierearm, testbar). */
+export function confirmBox(title: string, text: string, confirmLabel = 'Bestätigen'): Promise<boolean> {
+  return new Promise((resolve) => {
+    const d = el('dialog', 'sheet');
+    const box = el('div', 'form');
+    box.append(el('h2', undefined, title), el('p', undefined, text));
+    const actions = el('div', 'form-actions');
+    const close = (v: boolean) => {
+      d.close();
+      d.remove();
+      resolve(v);
+    };
+    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(false)), button(confirmLabel, 'danger solid', () => close(true)));
+    box.append(actions);
+    d.append(box);
+    d.addEventListener('cancel', () => close(false));
+    document.body.append(d);
+    d.showModal();
+  });
+}
