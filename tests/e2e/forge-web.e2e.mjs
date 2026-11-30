@@ -290,6 +290,18 @@ for (const colorScheme of ['light', 'dark']) {
   const total = await page.textContent('.widget[data-widget-id="wdg_wert0000001"] .kpi-value');
   check(/€/.test(total ?? ''), `${tag} Kaufpreis gesamt nicht als Betrag formatiert: ${total}`);
   check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .seg, .widget[data-widget-id="wdg_kraftstoff1"] .hbar'), `${tag} Anteile werden nicht gezeichnet`);
+  // Stufe D5: Dashboard-Filter wirken auf die Werte
+  const countAll = Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'));
+  await page.selectOption('.dash-filters select[aria-label="Kraftstoff"]', { label: '(ohne Angabe)' });
+  await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
+  const countEmpty = Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'));
+  check(countEmpty <= countAll, `${tag} Filter „ohne Angabe“ erhöht die Anzahl (${countAll} → ${countEmpty})`);
+  await page.selectOption('.dash-filters select[aria-label="Kaufdatum"]', 'today');
+  await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
+  check((await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'))?.trim() === '0', `${tag} Zeitraum „Heute“ filtert nicht`);
+  await page.click('.dash-filters button:has-text("Zurücksetzen")');
+  await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
+  check(Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value')) === countAll, `${tag} Zurücksetzen stellt die Werte nicht wieder her`);
   await page.click('.widget[data-widget-id="wdg_kraftstoff1"] button:has-text("Tabelle")');
   check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .viz-table td'), `${tag} Tabellenansicht des Widgets fehlt`);
   const bar = await page.$('.widget .hbar');
@@ -315,9 +327,19 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, 'dialog .widget-preview .widget'), `${tag} Widget-Vorschau fehlt`);
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.field-row[data-widget-id]:has-text("Kaufpreis je Kraftstoff")'), `${tag} Widget nicht hinzugefügt`);
+  await page.click('button:has-text("+ Filter")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Kauf');
+  await page.selectOption('dialog select[aria-label="Feld"]', { label: 'Kaufdatum' });
+  await page.selectOption('dialog select[aria-label="Voreinstellung"]', 'this_year');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.fds-item[data-filter-id]:has-text("wirkt auf 1 Widget")'), `${tag} Dashboard-Filter nicht angelegt`);
   await page.click('button:has-text("Veröffentlichen …")');
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
   check(await appears(page, '.toast:has-text("Revision 8 veröffentlicht")'), `${tag} Dashboard nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Kosten")');
+  check((await page.inputValue('.dash-filters select[aria-label="Kauf"]')) === 'this_year', `${tag} Voreinstellung des Filters nicht aktiv`);
+  await page.click('[data-role="mode-studio"]');
   await page.click('[data-role="mode-data"]');
   await page.click('.tabs button:has-text("Kosten")');
   check(await appears(page, '.dashboard .widget:has-text("Kaufpreis je Kraftstoff") .widget-body'), `${tag} neues Dashboard nicht in der App`);

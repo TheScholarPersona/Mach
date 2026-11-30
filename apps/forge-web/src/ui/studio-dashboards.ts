@@ -2,10 +2,15 @@
  * Studio (Stufe D4): Dashboards und Widgets bearbeiten. Logik in @forge/studio-core (rein, getestet),
  * Werte der Vorschau aus der Data Engine (aktive Revision) über die RPC-Schnittstelle.
  */
-import type { DashboardDef, TableDef, WidgetDef } from '@forge/definition';
+import type { DashboardDef, DashboardFilterDef, PeriodPreset, TableDef, WidgetDef } from '@forge/definition';
 import type { WidgetOutcome } from '@forge/app-service';
 import {
   BUCKET_LABELS,
+  PERIOD_LABELS,
+  addDashboardFilter,
+  filterFieldsFor,
+  removeDashboardFilter,
+  updateDashboardFilter,
   MEASURE_LABELS,
   WIDGET_TYPE_LABELS,
   addWidget,
@@ -106,6 +111,33 @@ export function dashboardPanel(ctx: DashboardDesignerContext, dash: DashboardDef
     }),
   );
   box.append(list, tools);
+
+  // Filter für das ganze Dashboard (Stufe D5)
+  const fsec = el('section', 'form-designer-section');
+  fsec.append(el('h3', undefined, 'Filter für das ganze Dashboard'), el('p', 'meta', 'Ein Filter wirkt auf alle Widgets seiner Tabelle. Die Auswahl treffen die Betrachter; hier legen Sie die Voreinstellung fest.'));
+  for (const f of dash.filters ?? []) {
+    const t = ctx.draft().tables.find((x) => x.id === f.tableId);
+    const field = t?.fields.find((x) => x.id === f.fieldId);
+    const row = el('div', 'fds-item');
+    row.dataset.filterId = f.id;
+    const affected = dash.widgets.filter((w) => w.source.tableId === f.tableId).length;
+    row.append(
+      el('span', 'field-name', f.label),
+      el('span', 'tag type', f.kind === 'period' ? 'Zeitraum' : 'Auswahl'),
+      el('span', 'tag', `${t?.name ?? '?'} · ${field?.label ?? '?'}`),
+      ...(f.kind === 'period' ? [el('span', 'tag', PERIOD_LABELS[f.defaultPeriod ?? 'all'])] : []),
+      el('span', `tag${affected ? '' : ' warn'}`, affected ? `wirkt auf ${affected} Widget${affected === 1 ? '' : 's'}` : 'wirkt auf kein Widget'),
+    );
+    const act = el('div', 'field-actions');
+    act.append(
+      button('Bearbeiten', 'ghost small', () => openFilterDialog(ctx, dash, f)),
+      button('Löschen', 'ghost small danger', () => ctx.apply((d) => removeDashboardFilter(d, dash.id, f.id))),
+    );
+    row.append(act);
+    fsec.append(row);
+  }
+  fsec.append(button('+ Filter', 'ghost small', () => openFilterDialog(ctx, dash, null)));
+  box.append(fsec);
 
   // Vorschau aller Widgets (Daten der aktiven Revision)
   if (dash.widgets.length) {
@@ -286,4 +318,64 @@ function openWidgetDialog(ctx: DashboardDesignerContext, dash: DashboardDef, w: 
   dialog.showModal();
   title.focus();
   void refreshPreview();
+}
+
+function openFilterDialog(ctx: DashboardDesignerContext, dash: DashboardDef, f: DashboardFilterDef | null): void {
+  const { dialog } = ctx;
+  const draft = ctx.draft();
+  // Tabellen, die Widgets nutzen, zuerst
+  const used = new Set(dash.widgets.map((w) => w.source.tableId));
+  const tables = draft.tables.filter((t) => !t.archived).sort((a, b) => Number(used.has(b.id)) - Number(used.has(a.id)));
+  const form = el('form', 'form');
+  form.noValidate = true;
+  form.append(el('h2', undefined, f ? `Filter „${f.label}“` : `Neuer Filter in „${dash.name}“`));
+  const grid = el('div', 'form-grid');
+  const label = input('text', f?.label ?? '');
+  const kindSel = select([{ value: 'period', label: 'Zeitraum' }, { value: 'choice', label: 'Auswahl' }], f?.kind ?? 'period', 'Art');
+  const tableSel = select(tables.map((t) => ({ value: t.id, label: t.name })), f?.tableId ?? tables[0]?.id, 'Tabelle');
+  grid.append(labeled('Bezeichnung', label), labeled('Art', kindSel), labeled('Tabelle', tableSel));
+  const dyn = el('div', 'type-options');
+  grid.append(dyn);
+  let fieldSel: HTMLSelectElement | null = null;
+  let periodSel: HTMLSelectElement | null = null;
+  const renderDyn = () => {
+    dyn.replaceChildren();
+    const t = draft.tables.find((x) => x.id === tableSel.value)!;
+    const fields = filterFieldsFor(draft, t, kindSel.value as DashboardFilterDef['kind']);
+    fieldSel = select(fields.map((x) => ({ value: x.id, label: x.label })), f?.fieldId, 'Feld');
+    dyn.append(labeled('Feld', fieldSel));
+    if (!fields.length) dyn.append(el('p', 'form-error', kindSel.value === 'period' ? `„${t.name}“ hat kein Datumsfeld.` : `„${t.name}“ hat kein Auswahl-, Ja/Nein- oder Verknüpfungsfeld.`));
+    periodSel = null;
+    if (kindSel.value === 'period') {
+      periodSel = select(Object.entries(PERIOD_LABELS).map(([value, l]) => ({ value, label: l })), f?.defaultPeriod ?? 'all', 'Voreinstellung');
+      dyn.append(labeled('Voreinstellung', periodSel));
+    }
+    if (!used.has(t.id)) dyn.append(el('p', 'meta', 'Hinweis: Kein Widget dieses Dashboards nutzt diese Tabelle – der Filter hätte keine Wirkung.'));
+    if (!label.value.trim() && fieldSel.selectedOptions[0]) label.placeholder = fieldSel.selectedOptions[0].textContent ?? '';
+  };
+  kindSel.addEventListener('change', renderDyn);
+  tableSel.addEventListener('change', renderDyn);
+  renderDyn();
+  const err = el('div', 'form-error');
+  const actions = el('div', 'form-actions');
+  const save = el('button', 'primary', f ? 'Übernehmen' : 'Hinzufügen');
+  save.type = 'submit';
+  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => dialog.close()), save);
+  form.append(grid, err, actions);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input0 = {
+      kind: kindSel.value as DashboardFilterDef['kind'],
+      label: label.value.trim() || label.placeholder,
+      tableId: tableSel.value,
+      fieldId: fieldSel?.value ?? '',
+      ...(periodSel ? { defaultPeriod: periodSel.value as PeriodPreset } : {}),
+    };
+    const r = f ? await ctx.apply((d) => updateDashboardFilter(d, dash.id, f.id, input0)) : await ctx.apply((d) => addDashboardFilter(d, dash.id, input0), (x) => x.def);
+    if (r) dialog.close();
+    else err.textContent = 'Nicht übernommen – siehe Meldung.';
+  });
+  dialog.replaceChildren(form);
+  dialog.showModal();
+  label.focus();
 }

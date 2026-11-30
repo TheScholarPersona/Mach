@@ -214,9 +214,19 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       listWrap.className = 'list-wrap view-dashboard';
       // Anzeigezeitzone: Versatz östlich von UTC in Minuten (für Zeitpunkte in Zeitrastern)
       const zoneOffsetMinutes = -new Date().getTimezoneOffset();
-      await renderDashboard(listWrap, def, dash, async () => {
-        const r = await api.dashboardData(state.appId, dash.id, { zoneOffsetMinutes });
-        return r.ok ? r.value.widgets : { error: r.error.message };
+      await renderDashboard(listWrap, def, dash, {
+        load: async (selections) => {
+          const r = await api.dashboardData(state.appId, dash.id, { zoneOffsetMinutes, selections });
+          return r.ok ? r.value.widgets : { error: r.error.message };
+        },
+        options: async (f) => {
+          const field = def.tables.find((t) => t.id === f.tableId)?.fields.find((x) => x.id === f.fieldId);
+          if (!field) return [];
+          if (field.type === 'boolean') return [{ value: 'true', label: 'Ja' }, { value: 'false', label: 'Nein' }];
+          if (field.type === 'single_select') return (field.options?.choices ?? []).filter((c) => !c.archived).map((c) => ({ value: c.id, label: c.label }));
+          const target = targetOf(field);
+          return target ? (await api.recordOptions(state.appId, target)).map((o) => ({ value: o.id, label: o.label })) : [];
+        },
       });
       return;
     }

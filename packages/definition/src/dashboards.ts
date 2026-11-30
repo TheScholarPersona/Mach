@@ -3,7 +3,7 @@
  * Kennzahlen werden in SQL über gespeicherte Spalten berechnet – Formelfelder sind daher (noch) keine Kennzahl [OFFEN].
  */
 import type { FieldType } from '@forge/field-types';
-import type { DashboardDef, FieldDef, RelationDef, WidgetDef } from './types.ts';
+import type { DashboardDef, DashboardFilterDef, FieldDef, PeriodPreset, RelationDef, WidgetDef } from './types.ts';
 
 /** Felder, über die summiert/gemittelt werden kann (exakte Dezimalspalten oder Ganzzahl). */
 export const MEASURE_FIELD_TYPES: readonly FieldType[] = ['integer', 'decimal', 'currency', 'percent'];
@@ -13,6 +13,24 @@ export const DATE_GROUP_TYPES: readonly FieldType[] = ['date', 'datetime', 'crea
 export const GROUP_FIELD_TYPES: readonly FieldType[] = ['text', 'email', 'single_select', 'boolean', 'reference', ...DATE_GROUP_TYPES];
 
 export const WIDGET_TYPES: readonly WidgetDef['type'][] = ['kpi', 'bar', 'line', 'donut', 'table'];
+
+/** Felder für Auswahlfilter eines Dashboards (Stufe D5). */
+export const CHOICE_FILTER_TYPES: readonly FieldType[] = ['single_select', 'boolean', 'reference'];
+export const PERIOD_PRESETS: readonly PeriodPreset[] = ['all', 'today', 'last_7_days', 'last_30_days', 'last_90_days', 'this_month', 'last_month', 'this_quarter', 'this_year', 'last_year'];
+
+/** Fachliche Prüfung eines Dashboard-Filters gegen sein Feld. */
+export function filterProblems(f: DashboardFilterDef, field: FieldDef | undefined, relations: readonly RelationDef[]): WidgetProblem[] {
+  const out: WidgetProblem[] = [];
+  if (!field) return out;
+  if (f.kind === 'period') {
+    if (!DATE_GROUP_TYPES.includes(field.type)) out.push({ code: 'filter.period_type', at: '/fieldId', message: `Zeitraum-Filter: „${field.label}“ ist kein Datumsfeld` });
+  } else {
+    const inverse = relations.some((r) => r.to.inverseFieldId === field.id);
+    if (!CHOICE_FILTER_TYPES.includes(field.type) || inverse) out.push({ code: 'filter.choice_type', at: '/fieldId', message: `Auswahl-Filter: nach „${field.label}“ kann nicht gefiltert werden (Auswahl, Ja/Nein oder Verknüpfung)` });
+    if (f.defaultPeriod) out.push({ code: 'filter.default_period', at: '/defaultPeriod', message: 'Eine Zeitraum-Voreinstellung gibt es nur beim Zeitraum-Filter' });
+  }
+  return out;
+}
 
 export interface WidgetProblem {
   code: string;
@@ -67,5 +85,6 @@ export function dashboardFieldIds(d: DashboardDef): Set<string> {
     if (w.groupBy) ids.add(w.groupBy.fieldId);
     walk(w.source.filter);
   }
+  for (const f of d.filters ?? []) ids.add(f.fieldId);
   return ids;
 }

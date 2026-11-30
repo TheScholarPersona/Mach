@@ -15,3 +15,4 @@ export { saveDraft, loadDraft, deleteDraft, deleteDraftTx, listApps } from './dr
 export { findIncoming, recordLabels, recordOptions, type IncomingReference } from './relations.ts';
 export { computeFormulas, type FormulaFieldError } from './formulas.ts';
 export { computeWidget, widgetValueSpec, type WidgetData, type WidgetGroup, type WidgetOptions } from './dashboards.ts';
+export { periodRange, periodFilter, choiceFilter, localToday, effectiveSelection, activeFiltersFor, applyDashboardFilters, EMPTY_CHOICE, type DashboardSelections } from './dashboard-filters.ts';

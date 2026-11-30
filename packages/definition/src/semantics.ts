@@ -5,7 +5,7 @@
 import { KEY_PATTERN } from '@forge/foundation';
 import { fieldType, type FieldSpec, type FieldType } from '@forge/field-types';
 import type { DefinitionIssue, Severity } from './issues.ts';
-import { widgetProblems } from './dashboards.ts';
+import { filterProblems, widgetProblems } from './dashboards.ts';
 import type { AppDefinition, FieldDef, Filter, FormulaNode, RelationDef, TableDef } from './types.ts';
 
 /** Grenzen gegen fehlerhafte oder böswillige Definitionen (Sicherheitskonzept T4). */
@@ -74,6 +74,7 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
   dashboards.forEach((d, i) => {
     claim(d.id, `/dashboards/${i}/id`);
     d.widgets.forEach((w, wi) => claim(w.id, `/dashboards/${i}/widgets/${wi}/id`));
+    d.filters?.forEach((f, fi) => claim(f.id, `/dashboards/${i}/filters/${fi}/id`));
   });
 
   // ---------- Nachschlagetabellen ----------
@@ -242,6 +243,14 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
       const mf = fieldOf(t, w.measure.fieldId, `${wp}/measure/fieldId`, 'Kennzahl');
       const gf = fieldOf(t, w.groupBy?.fieldId, `${wp}/groupBy/fieldId`, 'Gruppierung');
       for (const p of widgetProblems(w, mf, gf, relations)) c.error(p.code, `${wp}${p.at}`, p.message);
+    });
+    d.filters?.forEach((f, fi) => {
+      const fp = `/dashboards/${di}/filters/${fi}`;
+      const t = tableOf(f.tableId, `${fp}/tableId`, 'Dashboard-Filter');
+      if (!t) return;
+      const field = fieldOf(t, f.fieldId, `${fp}/fieldId`, 'Dashboard-Filter');
+      for (const p of filterProblems(f, field, relations)) c.error(p.code, `${fp}${p.at}`, p.message);
+      if (!d.widgets.some((w) => w.source.tableId === f.tableId)) c.warn('filter.unused', fp, `Filter „${f.label}“ wirkt auf kein Widget (keines nutzt „${t.name}“)`);
     });
   });
 

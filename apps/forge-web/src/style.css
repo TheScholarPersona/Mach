@@ -436,3 +436,10 @@ input.invalid { border-color: var(--bad); }
 .widget-problems:empty { display: none; }
 @media (max-width: 760px) { .widget-dialog-cols { grid-template-columns: 1fr; } .widget-side { position: static; } }
 @media (min-width: 761px) { dialog.sheet:has(.widget-dialog) { width: min(1000px, calc(100vw - 32px)); } }
+
+/* Dashboard-Filter (Stufe D5) */
+.dash-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 0 0 12px; }
+.dash-filter { display: grid; gap: 2px; font-size: 0.78rem; color: var(--muted); min-width: 0; }
+.dash-filter select { min-width: 160px; max-width: 100%; }
+.dash-grid.loading { opacity: 0.6; transition: opacity 0.15s; }
+@media (max-width: 640px) { .dash-filter { flex: 1 1 100%; } .dash-filter select { width: 100%; } }

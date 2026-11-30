@@ -332,3 +332,25 @@ describe('Dashboard-Designer (Stufe D4)', () => {
     );
   });
 });
+
+describe('Dashboard-Filter im Studio (Stufe D5)', () => {
+  it('anlegen, ändern, entfernen; nur passende Felder; Löschschutz', async () => {
+    const m = await import('../src/index.ts');
+    const base: AppDefinition = JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+    const T = 'tbl_8k2m4q7x1p';
+    const a = unwrap(m.addDashboard(base, 'Flotte'));
+    const w = unwrap(m.addWidget(a.def, a.dashboardId, { type: 'kpi', title: 'Anzahl', source: { tableId: T }, measure: { fn: 'count' } }));
+    expect(m.filterFieldsFor(base, base.tables[0]!, 'period').map((f) => f.label)).toEqual(['Kaufdatum', 'Erstellt am']);
+    expect(m.filterFieldsFor(base, base.tables[0]!, 'choice').map((f) => f.label)).toEqual(['Kraftstoff', 'Im Bestand', 'Halter']);
+    expect(m.filterFieldsFor(base, base.tables[1]!, 'choice')).toEqual([]); // Rückwärtsfeld nicht
+    const bad = m.addDashboardFilter(w.def, a.dashboardId, { kind: 'period', label: 'X', tableId: T, fieldId: 'fld_5t7y9u1i3o' });
+    expect(!bad.ok && bad.error.code).toBe('studio.filter_invalid');
+    const f = unwrap(m.addDashboardFilter(w.def, a.dashboardId, { kind: 'period', label: 'Kauf', tableId: T, fieldId: 'fld_1w3e5r7t9y', defaultPeriod: 'this_year' }));
+    const g = unwrap(m.updateDashboardFilter(f.def, a.dashboardId, f.filterId, { kind: 'choice', label: 'Kraftstoff', tableId: T, fieldId: 'fld_5t7y9u1i3o', defaultPeriod: 'today' }));
+    expect(g.dashboards![0]!.filters).toEqual([{ id: f.filterId, kind: 'choice', label: 'Kraftstoff', tableId: T, fieldId: 'fld_5t7y9u1i3o' }]); // Voreinstellung entfällt
+    expect(validateDefinition(g).issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const arch = unwrap(m.setFieldArchived(g, T, 'fld_5t7y9u1i3o', true));
+    expect(m.removeField(arch, T, 'fld_5t7y9u1i3o').ok).toBe(false); // vom Filter verwendet
+    expect(unwrap(m.removeDashboardFilter(g, a.dashboardId, f.filterId)).dashboards![0]!.filters).toBeUndefined();
+  });
+});

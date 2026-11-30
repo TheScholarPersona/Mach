@@ -28,12 +28,14 @@ export function niceScale(values: readonly number[], target = 4): Scale {
   const hi = Math.max(0, ...values);
   if (lo === hi) return { min: 0, max: 1, ticks: [0, 1] };
   const raw = (hi - lo) / target;
+  // Winzige Spannen (z. B. 5e-324, vom Property-Test gefunden): log10 → −∞ – dann Einheitsachse
+  if (!(raw > 1e-300) || !Number.isFinite(raw)) return { min: lo < 0 ? -1 : 0, max: hi > 0 ? 1 : 0, ticks: lo < 0 && hi > 0 ? [-1, 0, 1] : lo < 0 ? [-1, 0] : [0, 1] };
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
   const min = Math.floor(lo / step) * step;
   const max = Math.ceil(hi / step) * step;
   const ticks: number[] = [];
-  for (let t = min; t <= max + step / 2; t += step) ticks.push(Math.round(t / step) * step);
+  for (let t = min, i = 0; t <= max + step / 2 && i < 50; t += step, i++) ticks.push(Math.round(t / step) * step);
   return { min, max, ticks };
 }
 
@@ -107,11 +109,22 @@ export function fillBuckets<G extends { key: string | null; label: string; value
   return out;
 }
 
-/** Höchstens `n` Achsenbeschriftungen gleichmäßig verteilt; erste und letzte sind immer dabei. */
+/**
+ * Höchstens `n` Achsenbeschriftungen in ganzzahligen Schritten; erste und letzte sind immer dabei.
+ * Liegt die letzte zu nah am vorherigen Schritt (< ¾ Schritt), ersetzt sie ihn – sonst überlappen die Beschriftungen.
+ */
 export function labelIndexes(count: number, n: number): number[] {
+  if (count <= 0) return [];
   if (count <= n) return Array.from({ length: count }, (_, i) => i);
-  const step = (count - 1) / (n - 1);
-  return [...new Set(Array.from({ length: n }, (_, i) => Math.round(i * step)))];
+  const k = Math.ceil((count - 1) / Math.max(1, n - 1));
+  const out: number[] = [];
+  for (let i = 0; i <= count - 1; i += k) out.push(i);
+  const last = count - 1;
+  if (out[out.length - 1] !== last) {
+    if (last - out[out.length - 1]! < 0.75 * k && out.length > 1) out[out.length - 1] = last;
+    else out.push(last);
+  }
+  return out;
 }
 
 /** ISO-Kalenderwoche eines Montags (JJJJ-MM-TT). */

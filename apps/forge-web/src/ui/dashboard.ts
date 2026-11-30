@@ -5,7 +5,7 @@
  * Widget-Typ `donut` wird als Anteilsbalken (≤ 6 Teile) bzw. sortierte Balken gezeichnet – besser lesbar als ein Ring.
  */
 import { fieldType, type CanonicalValue, type FieldSpec } from '@forge/field-types';
-import type { AppDefinition, DashboardDef, WidgetDef } from '@forge/definition';
+import type { AppDefinition, DashboardDef, DashboardFilterDef, PeriodPreset, WidgetDef } from '@forge/definition';
 import type { WidgetData, WidgetGroup } from '@forge/data-engine';
 import type { WidgetOutcome } from '@forge/app-service';
 import { bucketLabel, fillBuckets, labelIndexes, niceScale, plotNumber, shares } from '@forge/view-model';
@@ -170,7 +170,7 @@ function line(d: WidgetData, w: WidgetDef, tip: Tip): HTMLElement {
       lab.textContent = tick(t);
       root.append(lab);
     }
-    for (const i of labelIndexes(pts.length, Math.max(2, Math.floor((W - m.l) / 90)))) {
+    for (const i of labelIndexes(pts.length, Math.max(2, Math.floor((W - m.l - m.r) / 80)))) {
       const lab = svg('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle', class: 'tick' });
       lab.textContent = (d.groups ?? []).find((g) => g.key === pts[i]!.key)?.label ?? pts[i]!.label;
       root.append(lab);
@@ -306,22 +306,116 @@ export function renderWidget(def: AppDefinition, w: WidgetDef, o: WidgetOutcome 
   return card;
 }
 
-/** Zeichnet ein Dashboard; Daten werden asynchron nachgeladen. */
-export async function renderDashboard(host: HTMLElement, def: AppDefinition, dash: DashboardDef, load: () => Promise<WidgetOutcome[] | { error: string }>): Promise<void> {
+export interface DashboardIO {
+  /** Werte laden (mit der aktuellen Filterauswahl). */
+  load(selections: Record<string, string>): Promise<WidgetOutcome[] | { error: string }>;
+  /** Auswahlmöglichkeiten eines Auswahl-Filters (Auswahl/Ja-Nein direkt, Verknüpfung über den Kern). */
+  options(f: DashboardFilterDef): Promise<{ value: string; label: string }[]>;
+}
+
+const PERIODS: [PeriodPreset, string][] = [
+  ['all', 'Gesamter Zeitraum'],
+  ['today', 'Heute'],
+  ['last_7_days', 'Letzte 7 Tage'],
+  ['last_30_days', 'Letzte 30 Tage'],
+  ['last_90_days', 'Letzte 90 Tage'],
+  ['this_month', 'Dieser Monat'],
+  ['last_month', 'Letzter Monat'],
+  ['this_quarter', 'Dieses Quartal'],
+  ['this_year', 'Dieses Jahr'],
+  ['last_year', 'Letztes Jahr'],
+];
+const EMPTY = '__empty__';
+
+/** Filterauswahl je Betrachter im Browser merken – reine Bequemlichkeit, darf fehlen (privates Fenster). */
+const storeKey = (dashId: string) => `forge.dashboard.${dashId}.filters`;
+function loadSelections(dashId: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(storeKey(dashId));
+    const v: unknown = raw ? JSON.parse(raw) : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'string')) as Record<string, string> : {};
+  } catch {
+    return {};
+  }
+}
+function saveSelections(dashId: string, sel: Record<string, string>): void {
+  try {
+    localStorage.setItem(storeKey(dashId), JSON.stringify(sel));
+  } catch {
+    /* nicht speicherbar – Auswahl gilt nur bis zum Neuladen */
+  }
+}
+
+/** Zeichnet ein Dashboard mit Filterleiste; Werte werden asynchron (und bei jeder Filteränderung neu) geladen. */
+export async function renderDashboard(host: HTMLElement, def: AppDefinition, dash: DashboardDef, io: DashboardIO): Promise<void> {
   const page = el('div', 'dashboard');
   page.dataset.dashboardId = dash.id;
   const tip = tooltip(page);
   if (dash.description) page.append(el('p', 'dash-desc', dash.description));
+  const filters = dash.filters ?? [];
+  const known = new Set(filters.map((f) => f.id));
+  const sel = Object.fromEntries(Object.entries(loadSelections(dash.id)).filter(([k]) => known.has(k)));
   const grid = el('div', 'dash-grid');
+  let seq = 0;
+  const reload = async () => {
+    const my = ++seq;
+    grid.classList.add('loading');
+    const res = await io.load(sel);
+    if (my !== seq) return; // eine neuere Auswahl ist unterwegs
+    grid.classList.remove('loading');
+    if ('error' in res) return void grid.replaceChildren(el('p', 'widget-error', res.error));
+    const byId = new Map(res.map((o) => [o.widgetId, o] as const));
+    grid.replaceChildren(...dash.widgets.map((w) => renderWidget(def, w, byId.get(w.id), tip)));
+    if (!dash.widgets.length) grid.append(el('p', 'meta pad', 'Dieses Dashboard hat noch keine Widgets.'));
+  };
+  if (filters.length) {
+    const bar = el('div', 'dash-filters');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Filter');
+    for (const f of filters) {
+      const s = el('select');
+      s.dataset.filterId = f.id;
+      s.setAttribute('aria-label', f.label);
+      const affected = dash.widgets.filter((w) => w.source.tableId === f.tableId).length;
+      s.title = `Wirkt auf ${affected} von ${dash.widgets.length} Widgets`;
+      const opt = (value: string, label: string) => {
+        const o = el('option', undefined, label);
+        o.value = value;
+        return o;
+      };
+      if (f.kind === 'period') {
+        s.append(...PERIODS.map(([v, l]) => opt(v, l)));
+        s.value = sel[f.id] ?? f.defaultPeriod ?? 'all';
+      } else {
+        s.append(opt('', `Alle`));
+        for (const o of await io.options(f)) s.append(opt(o.value, o.label));
+        s.append(opt(EMPTY, '(ohne Angabe)'));
+        s.value = sel[f.id] ?? '';
+        if (s.selectedIndex < 0) s.value = ''; // gemerkte Auswahl existiert nicht mehr
+      }
+      s.addEventListener('change', () => {
+        sel[f.id] = s.value;
+        saveSelections(dash.id, sel);
+        void reload();
+      });
+      const lab = el('label', 'dash-filter');
+      lab.append(el('span', undefined, f.label), s);
+      bar.append(lab);
+    }
+    const reset = button('Zurücksetzen', 'ghost small', () => {
+      for (const k of Object.keys(sel)) delete sel[k];
+      saveSelections(dash.id, sel);
+      for (const s of bar.querySelectorAll<HTMLSelectElement>('select')) {
+        const f = filters.find((x) => x.id === s.dataset.filterId)!;
+        s.value = f.kind === 'period' ? (f.defaultPeriod ?? 'all') : '';
+      }
+      void reload();
+    });
+    bar.append(reset);
+    page.append(bar);
+  }
   page.append(grid);
-  if (!dash.widgets.length) grid.append(el('p', 'meta pad', 'Dieses Dashboard hat noch keine Widgets.'));
   for (const w of dash.widgets) grid.append(renderWidget(def, w, undefined, tip));
   host.replaceChildren(page);
-  const res = await load();
-  if ('error' in res) {
-    grid.replaceChildren(el('p', 'widget-error', res.error));
-    return;
-  }
-  const byId = new Map(res.map((o) => [o.widgetId, o] as const));
-  grid.replaceChildren(...dash.widgets.map((w) => renderWidget(def, w, byId.get(w.id), tip)));
+  await reload();
 }

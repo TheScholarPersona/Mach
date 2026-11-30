@@ -154,6 +154,21 @@ export interface DashboardDef extends Extensions {
   name: string;
   description?: string;
   widgets: WidgetDef[];
+  /** Filter für das ganze Dashboard (Stufe D5). */
+  filters?: DashboardFilterDef[];
+}
+
+export type PeriodPreset = 'all' | 'today' | 'last_7_days' | 'last_30_days' | 'last_90_days' | 'this_month' | 'last_month' | 'this_quarter' | 'this_year' | 'last_year';
+
+/** Wirkt auf alle Widgets mit `source.tableId === tableId`. */
+export interface DashboardFilterDef extends Extensions {
+  id: string;
+  kind: 'period' | 'choice';
+  label: string;
+  tableId: string;
+  fieldId: string;
+  /** Voreinstellung für `period` (Standard: all). */
+  defaultPeriod?: PeriodPreset;
 }
 
 export type WidgetType = 'kpi' | 'bar' | 'line' | 'donut' | 'table';

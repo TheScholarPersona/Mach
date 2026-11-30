@@ -14,6 +14,10 @@ export function fahrzeugverwaltungTemplate(): AppDefinition {
       id: 'dsh_uebersicht01',
       name: 'Übersicht',
       description: 'Bestand und Kosten der Flotte auf einen Blick.',
+      filters: [
+        { id: 'flt_kaufdatum01', kind: 'period', label: 'Kaufdatum', tableId: FZ, fieldId: 'fld_1w3e5r7t9y' },
+        { id: 'flt_kraftstoff1', kind: 'choice', label: 'Kraftstoff', tableId: FZ, fieldId: 'fld_5t7y9u1i3o' },
+      ],
       widgets: [
         { id: 'wdg_anzahl00001', type: 'kpi', title: 'Fahrzeuge im Bestand', source: { tableId: FZ, filter: { op: 'eq', field: 'fld_8u0i2o4p6a', value: true } }, measure: { fn: 'count' } },
         { id: 'wdg_wert0000001', type: 'kpi', title: 'Kaufpreis gesamt', source: { tableId: FZ }, measure: { fn: 'sum', fieldId: 'fld_7p1x5m8q2c' } },

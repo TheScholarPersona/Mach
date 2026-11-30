@@ -23,7 +23,7 @@
   "$defs": {
     "id": {
       "type": "string",
-      "pattern": "^(wsp|app|tbl|fld|opt|rel|idx|viw|frm|pag|dsh|wdg|aut|sec|rpt|nav)_[0-9a-z]{10,26}$"
+      "pattern": "^(wsp|app|tbl|fld|opt|rel|idx|viw|frm|pag|dsh|wdg|flt|aut|sec|rpt|nav)_[0-9a-z]{10,26}$"
     },
     "tableId": { "type": "string", "pattern": "^tbl_[0-9a-z]{10,26}$" },
     "fieldId": { "type": "string", "pattern": "^fld_[0-9a-z]{10,26}$" },
@@ -288,7 +288,23 @@
         "id": { "type": "string", "pattern": "^dsh_[0-9a-z]{10,26}$" },
         "name": { "$ref": "#/$defs/label" },
         "description": { "type": "string", "maxLength": 2000 },
-        "widgets": { "type": "array", "maxItems": 48, "items": { "$ref": "#/$defs/widget" } }
+        "widgets": { "type": "array", "maxItems": 48, "items": { "$ref": "#/$defs/widget" } },
+        "filters": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/dashboardFilter" }, "default": [] }
+      }
+    },
+    "dashboardFilter": {
+      "type": "object",
+      "description": "Dashboard-Filter (Stufe D5): wirkt auf alle Widgets, deren Quelle die Tabelle des Filters ist. Die Auswahl trifft der Betrachter; gespeichert wird nur die Voreinstellung.",
+      "required": ["id", "kind", "label", "tableId", "fieldId"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^flt_[0-9a-z]{10,26}$" },
+        "kind": { "enum": ["period", "choice"] },
+        "label": { "$ref": "#/$defs/label" },
+        "tableId": { "$ref": "#/$defs/tableId" },
+        "fieldId": { "$ref": "#/$defs/fieldId" },
+        "defaultPeriod": { "enum": ["all", "today", "last_7_days", "last_30_days", "last_90_days", "this_month", "last_month", "this_quarter", "this_year", "last_year"] }
       }
     },
     "widget": {

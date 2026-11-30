@@ -22,7 +22,7 @@ Normativ: [`schema/forge-app-definition.v1.schema.json`](../../schema/forge-app-
 | Wiederverwendung nach Löschen | **nie** | ja | ja |
 | Physischer Name in SQLite | `t_<id>`, `c_<id>` | nur in lesbaren Views | – |
 
-Präfixe: `wsp` Workspace, `app` App, `tbl` Tabelle, `fld` Feld, `opt` Auswahloption, `rel` Beziehung, `idx` Index, `viw` Ansicht, `frm` Formular, `pag` Seite, `dsh` Dashboard, `wdg` Widget, `aut` Automation, `sec` Abschnitt, `rpt` Bericht.
+Präfixe: `wsp` Workspace, `app` App, `tbl` Tabelle, `fld` Feld, `opt` Auswahloption, `rel` Beziehung, `idx` Index, `viw` Ansicht, `frm` Formular, `pag` Seite, `dsh` Dashboard, `wdg` Widget, `flt` Dashboard-Filter, `aut` Automation, `sec` Abschnitt, `rpt` Bericht.
 
 Wird eine Vorlage zweimal installiert oder eine App importiert, die mit vorhandenen IDs kollidiert, werden **alle IDs konsistent neu vergeben** (ID-Remapping beim Import). Dafür kennt der Kern alle Stellen, an denen IDs referenziert werden. Dies ist ein Grund, warum Formeln als AST mit ID-Knoten gespeichert werden.
 
@@ -41,7 +41,8 @@ AppDefinition
 ├─ navigation     { items[] { id, label, icon?, target {type: view|form|dashboard|page, id} } }
 ├─ dashboards[]   { id, name, description?, widgets[] { id, type: kpi|bar|line|donut|table, title, width? 1–4,
 │                   source { tableId, filter? }, measure { fn: count|sum|avg|min|max, fieldId? },
-│                   groupBy? { fieldId, bucket?: day|week|month|quarter|year }, sort?, limit? } }   (Stufe D, ADR-0024)
+│                   groupBy? { fieldId, bucket?: day|week|month|quarter|year }, sort?, limit? },
+│                   filters?[] { id, kind: period|choice, label, tableId, fieldId, defaultPeriod? } }   (Stufe D, ADR-0024)
 ├─ automations[]  (ab 0.8, im Schema reserviert)
 └─ x-*            Erweiterungen
 ```

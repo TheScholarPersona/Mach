@@ -4,7 +4,7 @@
  */
 import { err, forgeError, newId, ok, type RandomSource, type Result } from '@forge/foundation';
 import { fieldType } from '@forge/field-types';
-import { DATE_GROUP_TYPES, GROUP_FIELD_TYPES, MEASURE_FIELD_TYPES, widgetProblems, type AppDefinition, type DashboardDef, type FieldDef, type TableDef, type WidgetDef, type WidgetProblem } from '@forge/definition';
+import { CHOICE_FILTER_TYPES, DATE_GROUP_TYPES, GROUP_FIELD_TYPES, MEASURE_FIELD_TYPES, filterProblems, widgetProblems, type AppDefinition, type DashboardDef, type DashboardFilterDef, type FieldDef, type PeriodPreset, type TableDef, type WidgetDef, type WidgetProblem } from '@forge/definition';
 
 const fail = (code: string, message: string): Result<never> => err(forgeError(`studio.${code}`, message));
 
@@ -122,5 +122,70 @@ export function moveWidget(def: AppDefinition, dashboardId: string, widgetId: st
   const j = i + delta;
   if (j < 0 || j >= ws.length) return ok(def);
   [ws[i], ws[j]] = [ws[j]!, ws[i]!];
+  return ok(d);
+}
+
+// ---------------- Dashboard-Filter (Stufe D5) ----------------
+
+export const PERIOD_LABELS: Record<PeriodPreset, string> = {
+  all: 'Gesamter Zeitraum',
+  today: 'Heute',
+  last_7_days: 'Letzte 7 Tage',
+  last_30_days: 'Letzte 30 Tage',
+  last_90_days: 'Letzte 90 Tage',
+  this_month: 'Dieser Monat',
+  last_month: 'Letzter Monat',
+  this_quarter: 'Dieses Quartal',
+  this_year: 'Dieses Jahr',
+  last_year: 'Letztes Jahr',
+};
+
+/** Felder, nach denen ein Dashboard-Filter der Art `kind` filtern kann. */
+export function filterFieldsFor(def: AppDefinition, t: TableDef, kind: DashboardFilterDef['kind']): FieldDef[] {
+  const inverse = new Set((def.relations ?? []).map((r) => r.to.inverseFieldId).filter(Boolean));
+  return t.fields.filter((f) => !f.archived && !inverse.has(f.id) && (kind === 'period' ? DATE_GROUP_TYPES.includes(f.type) : CHOICE_FILTER_TYPES.includes(f.type)));
+}
+
+export type NewDashboardFilter = Omit<DashboardFilterDef, 'id'>;
+
+function checkFilter(def: AppDefinition, f: NewDashboardFilter): Result<NewDashboardFilter> {
+  if (!f.label.trim()) return fail('name_required', 'Bitte eine Bezeichnung angeben');
+  const t = def.tables.find((x) => x.id === f.tableId);
+  const field = t?.fields.find((x) => x.id === f.fieldId);
+  if (!t || !field) return fail('filter_field', 'Bitte Tabelle und Feld wählen');
+  const clean: NewDashboardFilter = { kind: f.kind, label: f.label.trim(), tableId: f.tableId, fieldId: f.fieldId, ...(f.kind === 'period' && f.defaultPeriod && f.defaultPeriod !== 'all' ? { defaultPeriod: f.defaultPeriod } : {}) };
+  const p = filterProblems({ id: 'flt_pruefung000', ...clean }, field, def.relations ?? []);
+  return p.length ? fail('filter_invalid', p[0]!.message) : ok(clean);
+}
+
+export function addDashboardFilter(def: AppDefinition, dashboardId: string, input: NewDashboardFilter, ctx: { random?: RandomSource } = {}): Result<{ def: AppDefinition; filterId: string }> {
+  const d = structuredClone(def);
+  const dash = dashOf(d, dashboardId);
+  if (!dash) return fail('dashboard_missing', 'Dashboard nicht gefunden');
+  if ((dash.filters ?? []).length >= 8) return fail('filter_limit', 'Höchstens 8 Filter je Dashboard');
+  const c = checkFilter(d, input);
+  if (!c.ok) return c;
+  const f: DashboardFilterDef = { id: newId('flt', ctx.random), ...c.value };
+  dash.filters = [...(dash.filters ?? []), f];
+  return ok({ def: d, filterId: f.id });
+}
+
+export function updateDashboardFilter(def: AppDefinition, dashboardId: string, filterId: string, input: NewDashboardFilter): Result<AppDefinition> {
+  const d = structuredClone(def);
+  const fs = dashOf(d, dashboardId)?.filters;
+  const i = fs?.findIndex((f) => f.id === filterId) ?? -1;
+  if (!fs || i < 0) return fail('filter_missing', 'Filter nicht gefunden');
+  const c = checkFilter(d, input);
+  if (!c.ok) return c;
+  fs[i] = { id: filterId, ...c.value };
+  return ok(d);
+}
+
+export function removeDashboardFilter(def: AppDefinition, dashboardId: string, filterId: string): Result<AppDefinition> {
+  const d = structuredClone(def);
+  const dash = dashOf(d, dashboardId);
+  if (!dash?.filters?.some((f) => f.id === filterId)) return fail('filter_missing', 'Filter nicht gefunden');
+  dash.filters = dash.filters.filter((f) => f.id !== filterId);
+  if (!dash.filters.length) delete dash.filters;
   return ok(d);
 }

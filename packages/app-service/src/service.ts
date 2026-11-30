@@ -12,6 +12,9 @@ import {
   applyMigration,
   buildAppModel,
   computeWidget,
+  applyDashboardFilters,
+  localToday,
+  type DashboardSelections,
   ForgeFailure,
   computeFormulas,
   createApp,
@@ -301,16 +304,21 @@ export class SessionService {
    * Werte aller Widgets eines Dashboards der aktiven Revision – in einer Lesetransaktion (konsistenter Stand).
    * Jedes Widget liefert Daten ODER einen Fehler; ein fehlerhaftes Widget blockiert die anderen nicht.
    */
-  async dashboardData(appId: string, dashboardId: string, opts: WidgetOptions = {}): Promise<Result<{ dashboardId: string; widgets: WidgetOutcome[] }>> {
+  async dashboardData(appId: string, dashboardId: string, opts: WidgetOptions & { selections?: DashboardSelections } = {}): Promise<Result<{ dashboardId: string; today: string; widgets: WidgetOutcome[] }>> {
     const model = await this.svc.model(appId);
     const d = model.def.dashboards?.find((x) => x.id === dashboardId);
     if (!d) return err(forgeError('dashboard.missing', 'Dashboard nicht gefunden'));
+    // „Heute“ in der Anzeigezeitzone über die injizierte Uhr (deterministisch in Tests)
+    const today = localToday(this.ws.clock.nowMs(), opts.zoneOffsetMinutes ?? 0);
     const widgets = await this.ws.storage.transaction(async (tx) => {
       const out: WidgetOutcome[] = [];
-      for (const w of d.widgets) out.push(await outcome(w.id, () => computeWidget(tx, model, w, opts)));
+      for (const w of d.widgets) {
+        const filtered = applyDashboardFilters(model, d, w, opts.selections ?? {}, today, opts.zoneOffsetMinutes ?? 0);
+        out.push(await outcome(w.id, () => computeWidget(tx, model, filtered, opts)));
+      }
       return out;
     }, 'read');
-    return ok({ dashboardId, widgets });
+    return ok({ dashboardId, today, widgets });
   }
 
   /** Vorschau eines (noch nicht veröffentlichten) Widgets gegen die Daten der aktiven Revision – für den Designer. */
