@@ -119,6 +119,16 @@ function orderExpr(m: FieldModel, expr: string, params: SqlValue[]): string {
   return expr;
 }
 
+/** WHERE-Klausel „lebend + Filter“ (für Auswertungen, z. B. Dashboards) – dieselbe Semantik wie in Abfragen. */
+export function compileAliveWhere(tm: TableModel, filter: Filter | undefined, params: SqlValue[]): string {
+  return filter ? `_deleted_at IS NULL AND ${compileFilter(tm, filter, params)}` : '_deleted_at IS NULL';
+}
+
+/** Ausdruck eines Feldes (Spalte oder Systemspalte); wirft bei berechneten Feldern. */
+export function fieldColumnExpr(tm: TableModel, fieldId: string): { m: FieldModel; expr: string } {
+  return fieldExpr(tm, fieldId);
+}
+
 export function compileQuery(tm: TableModel, spec: QuerySpec): CompiledQuery {
   const where: string[] = [];
   const params: SqlValue[] = [];

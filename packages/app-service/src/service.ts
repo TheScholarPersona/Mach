@@ -6,11 +6,13 @@
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
 import { err, forgeError, ok, type ForgeError, type Result } from '@forge/foundation';
-import { loadDefinition, validateDefinition, type AppDefinition, type ValidationReport } from '@forge/definition';
+import { loadDefinition, validateDefinition, type AppDefinition, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import {
   applyMigration,
   buildAppModel,
+  computeWidget,
+  ForgeFailure,
   computeFormulas,
   createApp,
   createRecord,
@@ -46,6 +48,8 @@ import {
   updateWorkspaceSettings,
   writeJournal,
   type AppModel,
+  type WidgetData,
+  type WidgetOptions,
   type MigrationPlan,
   type QueryResult,
   type QuerySpec,
@@ -289,6 +293,30 @@ export class SessionService {
   async recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]> {
     const tm = requireTable(await this.svc.model(appId), tableId);
     return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
+  }
+
+  // ================= Dashboards (Stufe D) =================
+
+  /**
+   * Werte aller Widgets eines Dashboards der aktiven Revision – in einer Lesetransaktion (konsistenter Stand).
+   * Jedes Widget liefert Daten ODER einen Fehler; ein fehlerhaftes Widget blockiert die anderen nicht.
+   */
+  async dashboardData(appId: string, dashboardId: string, opts: WidgetOptions = {}): Promise<Result<{ dashboardId: string; widgets: WidgetOutcome[] }>> {
+    const model = await this.svc.model(appId);
+    const d = model.def.dashboards?.find((x) => x.id === dashboardId);
+    if (!d) return err(forgeError('dashboard.missing', 'Dashboard nicht gefunden'));
+    const widgets = await this.ws.storage.transaction(async (tx) => {
+      const out: WidgetOutcome[] = [];
+      for (const w of d.widgets) out.push(await outcome(w.id, () => computeWidget(tx, model, w, opts)));
+      return out;
+    }, 'read');
+    return ok({ dashboardId, widgets });
+  }
+
+  /** Vorschau eines (noch nicht veröffentlichten) Widgets gegen die Daten der aktiven Revision – für den Designer. */
+  async widgetPreview(appId: string, widget: WidgetDef, opts: WidgetOptions = {}): Promise<WidgetOutcome> {
+    const model = await this.svc.model(appId);
+    return this.ws.storage.transaction((tx) => outcome(widget.id, () => computeWidget(tx, model, widget, opts)), 'read');
   }
 
   /** Datensätze, die über eine Beziehung auf `recordId` verweisen (Rückwärtsanzeige). */
@@ -540,6 +568,17 @@ export class SessionService {
       const ok = ic.integrity.join() === 'ok' && ic.foreignKeys === 0 && reports.every((r) => !r.missingColumns.length);
       return { ok, sqlite: ic.integrity, foreignKeyViolations: ic.foreignKeys, apps: reports };
     }, 'read');
+  }
+}
+
+export type WidgetOutcome = { widgetId: string; ok: true; data: WidgetData } | { widgetId: string; ok: false; error: ForgeError };
+
+async function outcome(widgetId: string, run: () => Promise<WidgetData>): Promise<WidgetOutcome> {
+  try {
+    return { widgetId, ok: true, data: await run() };
+  } catch (e) {
+    if (e instanceof ForgeFailure) return { widgetId, ok: false, error: e.error };
+    throw e;
   }
 }
 

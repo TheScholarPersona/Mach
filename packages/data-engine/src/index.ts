@@ -5,7 +5,7 @@ export { buildAppModel, requireTable, specOf, type AppModel, type TableModel, ty
 export { createTableStatements, createLinkTableStatements, createViewStatements, indexStatements, exactDecimalExpr } from './ddl.ts';
 export { createApp, loadActiveApp, rebuildViews, type PublishedApp, type RevisionSource } from './publish.ts';
 export { createRecord, updateRecord, deleteRecord, restoreRecord, purgeRecord, getRecord, type RecordData, type FieldValues } from './records.ts';
-export { compileQuery, runQuery, MAX_LIMIT, type QuerySpec, type QueryResult, type CompiledQuery } from './query.ts';
+export { compileQuery, compileAliveWhere, runQuery, MAX_LIMIT, type QuerySpec, type QueryResult, type CompiledQuery } from './query.ts';
 export { writeJournal, journalOfTx, journalByClientOpId, isUndone, recentTransactions, journalCount, type JournalKind, type WriteContext, type StoredJournalEntry } from './journal.ts';
 export { inWriteTransaction, ForgeFailure, fail } from './write.ts';
 export { tableName, columnName, linkTableName, viewName, shadowColumnName, q } from './sql.ts';
@@ -14,3 +14,4 @@ export * from './migration/index.ts';
 export { saveDraft, loadDraft, deleteDraft, deleteDraftTx, listApps } from './drafts.ts';
 export { findIncoming, recordLabels, recordOptions, type IncomingReference } from './relations.ts';
 export { computeFormulas, type FormulaFieldError } from './formulas.ts';
+export { computeWidget, widgetValueSpec, type WidgetData, type WidgetGroup, type WidgetOptions } from './dashboards.ts';

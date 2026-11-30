@@ -1,3 +1,3 @@
-export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport } from './service.ts';
+export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome } from './service.ts';
 export { EventBus, eventsFromJournal } from './events.ts';
 export * from './types.ts';
