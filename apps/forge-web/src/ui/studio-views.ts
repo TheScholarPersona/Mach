@@ -1,0 +1,381 @@
+/**
+ * Studio (Stufe C): Ansichten und Formularlayout einer Tabelle bearbeiten.
+ * Logik in @forge/studio-core (rein, getestet); hier nur Darstellung. Jede Änderung ändert den Entwurf.
+ */
+import { fieldType } from '@forge/field-types';
+import type { AppDefinition, FieldDef, TableDef, ViewDef, ViewType } from '@forge/definition';
+import type { Result } from '@forge/foundation';
+import {
+  OPERATOR_LABELS,
+  STUDIO_VIEW_TYPES,
+  addSection,
+  addView,
+  conditionsToFilter,
+  dateFieldsOf,
+  endDateFieldsOf,
+  ensureForm,
+  fieldsNotInForm,
+  filterToConditions,
+  groupFieldsOf,
+  hideFormField,
+  moveSection,
+  moveView,
+  operatorsFor,
+  placeFormField,
+  removeSection,
+  removeView,
+  setFormItem,
+  typeLabel,
+  updateSection,
+  updateView,
+  type Condition,
+} from '@forge/studio-core';
+import { VIEW_TYPE_LABELS } from '@forge/view-model';
+import { button, el } from './dom.ts';
+import { checkbox, input, labeled } from './controls.ts';
+
+export interface DesignerContext {
+  draft(): AppDefinition;
+  apply<T>(fn: (d: AppDefinition) => Result<T>, pick?: (v: T) => AppDefinition): Promise<T | null>;
+  dialog: HTMLDialogElement;
+  confirm(title: string, text: string): Promise<boolean>;
+}
+
+const LOCALE = 'de-DE';
+
+function select(options: { value: string; label: string }[], value: string | undefined, aria: string): HTMLSelectElement {
+  const s = el('select');
+  s.setAttribute('aria-label', aria);
+  for (const o of options) {
+    const opt = el('option', undefined, o.label);
+    opt.value = o.value;
+    opt.selected = o.value === value;
+    s.append(opt);
+  }
+  return s;
+}
+const fieldOptions = (fs: FieldDef[]) => fs.map((f) => ({ value: f.id, label: f.label }));
+
+// ====================== Ansichten ======================
+
+export function viewsPanel(ctx: DesignerContext, t: TableDef): HTMLElement {
+  const box = el('div', 'designer');
+  const views = (ctx.draft().views ?? []).filter((v) => v.tableId === t.id);
+  const list = el('div', 'field-list');
+  if (!views.length) list.append(el('p', 'meta pad', 'Noch keine gespeicherten Ansichten – die App zeigt eine Standardtabelle.'));
+  for (const v of views) {
+    const row = el('div', 'field-row');
+    row.dataset.viewId = v.id;
+    const info = el('div', 'field-info');
+    info.append(el('span', 'field-name', v.name));
+    const tags = el('span', 'tags');
+    tags.append(el('span', 'tag type', VIEW_TYPE_LABELS[v.type] ?? v.type));
+    if (v.config?.filter) tags.append(el('span', 'tag', 'gefiltert'));
+    if (v.config?.sort?.length) tags.append(el('span', 'tag', 'sortiert'));
+    if (!VIEW_TYPE_LABELS[v.type]) tags.append(el('span', 'tag warn', 'als Tabelle angezeigt'));
+    info.append(tags);
+    const actions = el('div', 'field-actions');
+    actions.append(
+      button('↑', 'ghost small', () => ctx.apply((d) => moveView(d, v.id, -1)), `„${v.name}“ nach oben`),
+      button('↓', 'ghost small', () => ctx.apply((d) => moveView(d, v.id, 1)), `„${v.name}“ nach unten`),
+      button('Bearbeiten', 'ghost small', () => openViewDialog(ctx, t, v)),
+      button('Löschen', 'ghost small danger', async () => {
+        if (await ctx.confirm(`Ansicht „${v.name}“ löschen?`, 'Nur die Ansicht wird entfernt – Daten bleiben unverändert.')) await ctx.apply((d) => removeView(d, v.id));
+      }),
+    );
+    row.append(info, actions);
+    list.append(row);
+  }
+  box.append(list, button('+ Ansicht', 'primary', () => openViewDialog(ctx, t, null)));
+  return box;
+}
+
+function openViewDialog(ctx: DesignerContext, t: TableDef, v: ViewDef | null): void {
+  const { dialog } = ctx;
+  const form = el('form', 'form');
+  form.noValidate = true;
+  form.append(el('h2', undefined, v ? `Ansicht „${v.name}“` : `Neue Ansicht für „${t.name}“`));
+  const grid = el('div', 'form-grid');
+  const name = input('text', v?.name ?? '');
+  grid.append(labeled('Name', name));
+  const typeOptions = STUDIO_VIEW_TYPES.map((x) => ({ value: x.type, label: x.label }));
+  const typeSel = select(v && !STUDIO_VIEW_TYPES.some((x) => x.type === v.type) ? [...typeOptions, { value: v.type, label: v.type }] : typeOptions, v?.type ?? 'table', 'Ansichtstyp');
+  typeSel.disabled = !!v; // Typ einer bestehenden Ansicht bleibt (neue Ansicht anlegen)
+  grid.append(labeled('Darstellung', typeSel));
+
+  const cfgBox = el('div', 'type-options');
+  grid.append(cfgBox);
+  let groupSel: HTMLSelectElement | null = null;
+  let dateSel: HTMLSelectElement | null = null;
+  let endSel: HTMLSelectElement | null = null;
+  const renderCfg = () => {
+    cfgBox.replaceChildren();
+    groupSel = dateSel = endSel = null;
+    const type = typeSel.value as ViewType;
+    if (type === 'kanban') {
+      const gs = groupFieldsOf(t);
+      if (!gs.length) cfgBox.append(el('p', 'form-error', 'Für Kanban braucht die Tabelle ein Einfachauswahl-Feld.'));
+      else cfgBox.append(labeled('Spalten nach', (groupSel = select(fieldOptions(gs), v?.config?.groupFieldId, 'Spalten nach'))));
+    }
+    if (type === 'calendar' || type === 'timeline' || type === 'gantt') {
+      const ds = dateFieldsOf(t);
+      if (!ds.length) cfgBox.append(el('p', 'form-error', 'Dafür braucht die Tabelle ein Datumsfeld.'));
+      else {
+        cfgBox.append(labeled('Datum (Beginn)', (dateSel = select(fieldOptions(ds), v?.config?.dateFieldId, 'Datum (Beginn)'))));
+        cfgBox.append(labeled('Ende (optional)', (endSel = select([{ value: '', label: '— kein Ende —' }, ...fieldOptions(endDateFieldsOf(t))], v?.config?.endDateFieldId ?? '', 'Ende (optional)'))));
+      }
+    }
+  };
+  typeSel.addEventListener('change', renderCfg);
+  renderCfg();
+
+  // Nur beim Bearbeiten: Felder, Sortierung, Filter
+  let readCols: (() => string[]) | null = null;
+  let readSort: (() => { fieldId: string; dir: 'asc' | 'desc' }[]) | null = null;
+  let readFilter: (() => Condition[] | null) | null = null;
+  const extra = el('div', 'designer-extra');
+  if (v) {
+    const usable = t.fields.filter((f) => !f.archived && (fieldType(f.type).supported || f.type === 'formula'));
+    // Felder
+    const colsBox = el('fieldset', 'form-section');
+    colsBox.append(el('legend', undefined, 'Angezeigte Felder'));
+    const selected = new Set((v.config?.columns ?? []).filter((c) => !c.hidden).map((c) => c.fieldId));
+    const order = [...(v.config?.columns ?? []).map((c) => c.fieldId), ...usable.map((f) => f.id)].filter((id, i, a) => a.indexOf(id) === i && usable.some((f) => f.id === id));
+    const checks: { id: string; box: HTMLInputElement }[] = [];
+    const colGrid = el('div', 'check-grid');
+    for (const id of order) {
+      const f = usable.find((x) => x.id === id)!;
+      const c = checkbox(f.label, selected.size ? selected.has(id) : false);
+      c.box.dataset.fieldId = id;
+      checks.push({ id, box: c.box });
+      colGrid.append(c.root);
+    }
+    colsBox.append(el('p', 'meta', 'Keine Auswahl = die ersten Felder der Tabelle.'), colGrid);
+    readCols = () => checks.filter((c) => c.box.checked).map((c) => c.id);
+
+    // Sortierung
+    const sortable = usable.filter((f) => !['formula', 'multi_select', 'long_text'].includes(f.type));
+    const s0 = v.config?.sort?.[0];
+    const sortField = select([{ value: '', label: '— Primärfeld —' }, ...fieldOptions(sortable)], s0?.fieldId ?? '', 'Sortieren nach');
+    const sortDir = select([{ value: 'asc', label: 'aufsteigend' }, { value: 'desc', label: 'absteigend' }], s0?.dir ?? 'asc', 'Richtung');
+    const sortRow = el('div', 'inline-row');
+    sortRow.append(labeled('Sortieren nach', sortField), labeled('Richtung', sortDir));
+    readSort = () => (sortField.value ? [{ fieldId: sortField.value, dir: sortDir.value as 'asc' | 'desc' }] : []);
+
+    // Filter (UND-Liste)
+    const filterBox = el('fieldset', 'form-section');
+    filterBox.append(el('legend', undefined, 'Filter (alle Bedingungen müssen zutreffen)'));
+    const conds = filterToConditions(v.config?.filter);
+    const filterable = usable.filter((f) => f.type !== 'formula' && operatorsFor(f).length);
+    if (conds === null) {
+      filterBox.append(el('p', 'meta', 'Dieser Filter ist zu komplex für den Baukasten und bleibt unverändert.'));
+      readFilter = () => null;
+    } else {
+      const rows: (() => Condition | null | 'invalid')[] = [];
+      const list = el('div', 'cond-list');
+      const addRow = (c?: Condition) => {
+        const row = el('div', 'cond-row');
+        const fSel = select(fieldOptions(filterable), c?.fieldId ?? filterable[0]?.id, 'Feld');
+        const opSel = el('select');
+        opSel.setAttribute('aria-label', 'Bedingung');
+        const valWrap = el('span', 'cond-value');
+        let readVal: () => { ok: true; value: unknown } | { ok: false } = () => ({ ok: true, value: undefined });
+        const renderValue = (init?: unknown) => {
+          const f = filterable.find((x) => x.id === fSel.value)!;
+          valWrap.replaceChildren();
+          if (['is_empty', 'is_not_empty'].includes(opSel.value)) {
+            readVal = () => ({ ok: true, value: undefined });
+            return;
+          }
+          const m = fieldType(f.type);
+          const spec = { type: f.type, options: f.options as never, validation: f.validation };
+          if (f.type === 'boolean' || f.type === 'single_select') {
+            const opts = f.type === 'boolean' ? [{ value: 'true', label: 'Ja' }, { value: 'false', label: 'Nein' }] : (f.options?.choices ?? []).filter((x) => !x.archived).map((x) => ({ value: x.id, label: x.label }));
+            const s = select(opts, init === undefined ? undefined : String(init), 'Wert');
+            valWrap.append(s);
+            readVal = () => ({ ok: true, value: f.type === 'boolean' ? s.value === 'true' : s.value });
+            return;
+          }
+          const i = input(f.type === 'date' ? 'date' : 'text', init === undefined || init === null ? '' : String(init).replace('.', f.type === 'currency' || f.type === 'decimal' ? ',' : '.'));
+          i.setAttribute('aria-label', 'Wert');
+          valWrap.append(i);
+          readVal = () => {
+            const p = m.parse(i.value, spec, { locale: LOCALE });
+            if (!p.ok || p.value === null) {
+              i.classList.add('invalid');
+              return { ok: false };
+            }
+            i.classList.remove('invalid');
+            return { ok: true, value: m.toJson(p.value, spec) };
+          };
+        };
+        const renderOps = (op?: string) => {
+          const f = filterable.find((x) => x.id === fSel.value)!;
+          opSel.replaceChildren(...operatorsFor(f).map((o) => {
+            const opt = el('option', undefined, OPERATOR_LABELS[o] ?? o);
+            opt.value = o;
+            opt.selected = o === op;
+            return opt;
+          }));
+        };
+        renderOps(c?.op);
+        renderValue(c?.value);
+        fSel.addEventListener('change', () => {
+          renderOps();
+          renderValue();
+        });
+        opSel.addEventListener('change', () => renderValue());
+        const read = () => {
+          if (!row.isConnected) return null;
+          const val = readVal();
+          if (!val.ok) return 'invalid' as const;
+          return { fieldId: fSel.value, op: opSel.value, ...(val.value !== undefined ? { value: val.value } : {}) };
+        };
+        rows.push(read);
+        row.append(fSel, opSel, valWrap, button('✕', 'ghost small', () => row.remove(), 'Bedingung entfernen'));
+        list.append(row);
+      };
+      for (const c of conds) addRow(c);
+      filterBox.append(list);
+      if (filterable.length) filterBox.append(button('+ Bedingung', 'ghost small', () => addRow()));
+      readFilter = () => {
+        const out: Condition[] = [];
+        for (const r of rows) {
+          const x = r();
+          if (x === 'invalid') throw new Error('Bitte die Werte der Filterbedingungen prüfen.');
+          if (x) out.push(x);
+        }
+        return out;
+      };
+    }
+    extra.append(colsBox, sortRow, filterBox);
+  }
+
+  const err = el('div', 'form-error');
+  const actions = el('div', 'form-actions');
+  const save = el('button', 'primary', v ? 'Übernehmen' : 'Anlegen');
+  save.type = 'submit';
+  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => dialog.close()), save);
+  form.append(grid, extra, err, actions);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    const cfg = {
+      ...(groupSel ? { groupFieldId: groupSel.value } : {}),
+      ...(dateSel ? { dateFieldId: dateSel.value } : {}),
+    };
+    let ok: unknown;
+    if (!v) {
+      ok = await ctx.apply(
+        (d) => addView(d, t.id, { name: name.value, type: typeSel.value as ViewType, ...cfg, ...(endSel?.value ? { endDateFieldId: endSel.value } : {}) }),
+        (x) => x.def,
+      );
+    } else {
+      let conds: Condition[] | null;
+      try {
+        conds = readFilter ? readFilter() : null;
+      } catch (x) {
+        err.textContent = (x as Error).message;
+        return;
+      }
+      ok = await ctx.apply((d) =>
+        updateView(d, v.id, {
+          name: name.value,
+          ...cfg,
+          ...(endSel ? { endDateFieldId: endSel.value || null } : {}),
+          ...(readCols ? { columns: readCols() } : {}),
+          ...(readSort ? { sort: readSort() } : {}),
+          ...(conds !== null ? { filter: conditionsToFilter(conds) } : {}),
+        }),
+      );
+    }
+    if (ok) dialog.close();
+    else err.textContent = 'Nicht übernommen – siehe Meldung.';
+  });
+  dialog.replaceChildren(form);
+  dialog.showModal();
+  name.focus();
+}
+
+// ====================== Formular ======================
+
+export function formPanel(ctx: DesignerContext, t: TableDef): HTMLElement {
+  const box = el('div', 'designer');
+  const draft = ctx.draft();
+  const form = draft.forms?.find((f) => f.tableId === t.id);
+  if (!form) {
+    box.append(
+      el('p', 'meta', 'Noch kein eigenes Formular – die App zeigt alle Felder in Tabellenreihenfolge.'),
+      button('Formular gestalten', 'primary', () => ctx.apply((d) => ensureForm(d, t.id), (x) => x.def)),
+    );
+    return box;
+  }
+  const byId = new Map(t.fields.map((f) => [f.id, f] as const));
+  const secs = form.layout.sections;
+  secs.forEach((s, si) => {
+    const card = el('section', 'form-designer-section');
+    card.dataset.sectionId = s.id;
+    const head = el('div', 'fds-head');
+    const title = input('text', s.title ?? '');
+    title.placeholder = 'Abschnitt ohne Titel';
+    title.setAttribute('aria-label', 'Abschnittstitel');
+    title.addEventListener('change', () => ctx.apply((d) => updateSection(d, form.id, s.id, { title: title.value })));
+    const cols = select([1, 2, 3, 4].map((n) => ({ value: String(n), label: `${n} Spalte${n > 1 ? 'n' : ''}` })), String(s.columns ?? 1), 'Spalten');
+    cols.addEventListener('change', () => ctx.apply((d) => updateSection(d, form.id, s.id, { columns: Number(cols.value) })));
+    head.append(
+      title,
+      cols,
+      button('↑', 'ghost small', () => ctx.apply((d) => moveSection(d, form.id, s.id, -1)), 'Abschnitt nach oben'),
+      button('↓', 'ghost small', () => ctx.apply((d) => moveSection(d, form.id, s.id, 1)), 'Abschnitt nach unten'),
+    );
+    if (secs.length > 1) head.append(button('✕', 'ghost small danger', () => ctx.apply((d) => removeSection(d, form.id, s.id)), 'Abschnitt entfernen (Felder wandern in den Nachbarabschnitt)'));
+    const items = el('div', 'fds-items');
+    s.items.forEach((it, ii) => {
+      const f = byId.get(it.fieldId);
+      if (!f) return;
+      const row = el('div', 'fds-item');
+      row.dataset.fieldId = f.id;
+      const name = el('span', 'field-name', `${f.type === 'formula' ? 'ƒ ' : ''}${f.label}${f.required ? ' *' : ''}`);
+      const tag = el('span', 'tag type', typeLabel(f.type));
+      const ctl = el('div', 'field-actions');
+      ctl.append(
+        button('↑', 'ghost small', () => ctx.apply((d) => (ii > 0 ? placeFormField(d, form.id, f.id, s.id, ii - 1) : si > 0 ? placeFormField(d, form.id, f.id, secs[si - 1]!.id, 999) : { ok: true, value: d })), `„${f.label}“ nach oben`),
+        button('↓', 'ghost small', () => ctx.apply((d) => (ii < s.items.length - 1 ? placeFormField(d, form.id, f.id, s.id, ii + 2) : si < secs.length - 1 ? placeFormField(d, form.id, f.id, secs[si + 1]!.id, 0) : { ok: true, value: d })), `„${f.label}“ nach unten`),
+      );
+      if ((s.columns ?? 1) > 1) {
+        const span = select(Array.from({ length: s.columns ?? 1 }, (_, k) => ({ value: String(k + 1), label: k === 0 ? 'schmal' : `${k + 1} Spalten breit` })), String(it.span ?? 1), `Breite von „${f.label}“`);
+        span.addEventListener('change', () => ctx.apply((d) => setFormItem(d, form.id, f.id, { span: Number(span.value) })));
+        ctl.append(span);
+      }
+      if (f.type !== 'formula') {
+        const ro = checkbox('nur lesen', !!it.readOnly);
+        ro.box.addEventListener('change', () => ctx.apply((d) => setFormItem(d, form.id, f.id, { readOnly: ro.box.checked })));
+        ctl.append(ro.root);
+      }
+      if (!f.required) ctl.append(button('Ausblenden', 'ghost small', () => ctx.apply((d) => hideFormField(d, form.id, f.id))));
+      row.append(name, tag, ctl);
+      items.append(row);
+    });
+    if (!s.items.length) items.append(el('p', 'meta pad', 'Leer – Felder mit ↑/↓ oder unten hinzufügen.'));
+    card.append(head, items);
+    box.append(card);
+  });
+  box.append(button('+ Abschnitt', 'ghost', () => ctx.apply((d) => addSection(d, form.id, 'Neuer Abschnitt'), (x) => x.def)));
+  const missing = fieldsNotInForm(draft, form.id);
+  if (missing.length) {
+    const hidden = el('section', 'form-designer-section');
+    hidden.append(el('h3', undefined, 'Nicht im Formular'));
+    for (const f of missing) {
+      const row = el('div', 'fds-item');
+      row.dataset.fieldId = f.id;
+      row.append(
+        el('span', 'field-name', f.label),
+        el('span', 'tag type', typeLabel(f.type)),
+        button('Hinzufügen', 'ghost small', () => ctx.apply((d) => placeFormField(d, form.id, f.id, secs[secs.length - 1]!.id, 999))),
+      );
+      hidden.append(row);
+    }
+    box.append(hidden);
+  }
+  return box;
+}

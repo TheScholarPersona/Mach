@@ -19,7 +19,8 @@
     "@forge/vault": "workspace:*",
     "@forge/app-service": "workspace:*",
     "@forge/studio-core": "workspace:*",
-    "@forge/formula": "workspace:*"
+    "@forge/formula": "workspace:*",
+    "@forge/view-model": "workspace:*"
   },
   "devDependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",

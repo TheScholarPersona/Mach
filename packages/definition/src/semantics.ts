@@ -13,6 +13,7 @@ export const LIMITS = { tables: 500, fieldsPerTable: 500, views: 2000, forms: 20
 const NUMERIC: ReadonlySet<FieldType> = new Set(['integer', 'decimal', 'currency', 'percent']);
 const TEXTUAL: ReadonlySet<FieldType> = new Set(['text', 'long_text', 'email', 'phone', 'url']);
 /** Felder ohne eigenen schreibbaren Wert. */
+const RUNTIME_VIEWS: ReadonlySet<string> = new Set(['table', 'list', 'cards', 'gallery', 'kanban', 'calendar', 'timeline', 'gantt']);
 const COMPUTED: ReadonlySet<FieldType> = new Set(['formula', 'rollup', 'autonumber', 'created_at', 'updated_at']);
 const UNINDEXABLE: ReadonlySet<FieldType> = new Set(['formula', 'rollup', 'multi_select', 'long_text', 'file', 'image', 'address', 'geo']);
 const PRIMARY_OK: ReadonlySet<FieldType> = new Set(['text', 'integer', 'decimal', 'currency', 'date', 'datetime', 'email', 'phone', 'url', 'autonumber', 'formula', 'single_select']);
@@ -193,7 +194,8 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
     }
     typed(cfg.endDateFieldId, `${vp}/config/endDateFieldId`, ['date', 'datetime'], 'Enddatum');
     typed(cfg.imageFieldId, `${vp}/config/imageFieldId`, ['image'], 'Bildfeld');
-    if (v.type !== 'table') c.warn('view.unsupported_in_runtime', `${vp}/type`, `Ansichtstyp „${v.type}“ wird von der Runtime 0.1 noch nicht dargestellt`);
+    // Stufe C: Tabelle, Liste/Karten/Galerie, Kanban, Kalender, Zeitleiste (Gantt als Zeitleiste) – siehe @forge/view-model
+    if (!RUNTIME_VIEWS.has(v.type)) c.warn('view.unsupported_in_runtime', `${vp}/type`, `Ansichtstyp „${v.type}“ wird von der Runtime noch nicht dargestellt (erscheint als Tabelle)`);
   });
 
   // ---------- Formulare ----------

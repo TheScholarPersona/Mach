@@ -1,9 +1,11 @@
 /**
- * Runtime-Oberfläche (Vorschau, Stand Phase 2): Tabellenansicht mit Suche, Sortierung, Papierkorb und
- * automatisch erzeugtem Formular. Schreibt nie SQL – alles über die ForgeApi (RPC zum Worker).
+ * Runtime-Oberfläche: gespeicherte Ansichten (Tabelle, Galerie, Kanban, Kalender, Zeitleiste) mit Suche, Sortierung,
+ * Papierkorb und Formularen nach Layout. Schreibt nie SQL – alles über die ForgeApi (RPC zum Worker).
  */
 import { fieldType, type CanonicalValue } from '@forge/field-types';
-import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';
+import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
+import { addDays, isoDay, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
+import { renderCalendar, renderGallery, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, newOpId, toast } from './dom.ts';
@@ -16,6 +18,11 @@ interface State {
   tableId: string;
   search: string;
   sort: { fieldId: string; dir: 'asc' | 'desc' } | null;
+  /** Gewählte gespeicherte Ansicht (null = Standardtabelle, falls die Tabelle keine Ansichten hat). */
+  viewId: string | null;
+  /** Kalender: angezeigter Monat; Zeitleiste: erster Tag des Fensters. */
+  month: { y: number; m: number };
+  tlFrom: string;
   scope: 'alive' | 'trash';
   records: RecordData[];
   total: number;
@@ -28,7 +35,32 @@ const PAGE = 500;
 export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = []): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
-  const state: State = { appId, def, tableId: firstTable.id, search: '', sort: null, scope: 'alive', records: [], total: 0, labels: {} };
+  const now = new Date();
+  const todayIso = () => {
+    const d = new Date();
+    return isoDay(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  };
+  const state: State = {
+    appId,
+    def,
+    tableId: firstTable.id,
+    search: '',
+    sort: null,
+    viewId: null,
+    month: { y: now.getFullYear(), m: now.getMonth() + 1 },
+    tlFrom: addDays(todayIso(), -14),
+    scope: 'alive',
+    records: [],
+    total: 0,
+    labels: {},
+  };
+  const viewsOf = (tableId: string): ViewDef[] => (def.views ?? []).filter((v) => v.tableId === tableId);
+  const currentView = (): ViewDef | undefined => viewsOf(state.tableId).find((v) => v.id === state.viewId);
+  const selectDefaultView = () => {
+    state.viewId = viewsOf(state.tableId)[0]?.id ?? null;
+  };
+  selectDefaultView();
+  const TL_DAYS = 91;
 
   const header = el('header', 'topbar');
   const title = el('div', 'title');
@@ -41,6 +73,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   const tabs = el('nav', 'tabs');
   tabs.setAttribute('aria-label', 'Tabellen');
+  const viewBar = el('nav', 'viewbar');
+  viewBar.setAttribute('aria-label', 'Ansichten');
   const toolbar = el('div', 'toolbar');
   const search = el('input', 'search');
   search.type = 'search';
@@ -63,7 +97,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
-  root.replaceChildren(header, tabs, toolbar, listWrap, dialog, ...below);
+  root.replaceChildren(header, tabs, viewBar, toolbar, listWrap, dialog, ...below);
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   search.addEventListener('input', () => {
@@ -79,11 +113,27 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const table = (): TableDef => def.tables.find((t) => t.id === state.tableId)!;
 
   function columns(t: TableDef): FieldDef[] {
-    const view = def.views?.find((v) => v.tableId === t.id && v.type === 'table');
-    const byId = new Map(t.fields.map((f) => [f.id, f] as const));
-    const fromView = view?.config?.columns?.filter((c) => !c.hidden).map((c) => byId.get(c.fieldId)).filter((f): f is FieldDef => !!f) ?? [];
-    const base = fromView.length ? fromView : t.fields.filter((f) => isEditable(f, def) || f.type === 'formula').slice(0, 7);
-    return base.filter((f) => fieldType(f.type).supported && !f.archived && !isInverse(f, def));
+    return viewFields(t, currentView(), (f) => fieldType(f.type).supported && !f.archived && !isInverse(f, def));
+  }
+
+  function renderViewBar(): void {
+    const views = viewsOf(state.tableId);
+    viewBar.hidden = views.length < 2;
+    viewBar.replaceChildren(
+      ...views.map((v) => {
+        const b = button(`${v.name}`, `view-tab${v.id === state.viewId ? ' active' : ''}`, async () => {
+          state.viewId = v.id;
+          state.sort = null;
+          renderViewBar();
+          await refresh();
+        });
+        b.dataset.viewId = v.id;
+        b.title = VIEW_TYPE_LABELS[v.type] ?? 'Tabelle';
+        b.setAttribute('aria-current', String(v.id === state.viewId));
+        b.prepend(el('span', 'view-icon', VIEW_ICONS[rendererOf(v.type)]));
+        return b;
+      }),
+    );
   }
 
   function renderTabs(): void {
@@ -94,6 +144,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           const b = button(t.name, `tab${t.id === state.tableId ? ' active' : ''}`, async () => {
             state.tableId = t.id;
             state.sort = null;
+            selectDefaultView();
+            renderViewBar();
             state.scope = 'alive';
             trashBtn.classList.remove('active');
             renderTabs();
@@ -105,19 +157,55 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     );
   }
 
+  /** Darstellung der aktuellen Ansicht; im Papierkorb immer Tabelle. Fehlt ein Konfigurationsfeld, ebenfalls Tabelle. */
+  function renderer(): { kind: 'table' } | { kind: 'gallery' } | { kind: 'kanban'; group: FieldDef } | { kind: 'calendar' | 'timeline'; start: FieldDef; end?: FieldDef } {
+    const v = currentView();
+    if (!v || state.scope === 'trash') return { kind: 'table' };
+    const t = table();
+    const f = (id?: string) => (id ? t.fields.find((x) => x.id === id && !x.archived) : undefined);
+    const kind = rendererOf(v.type);
+    if (kind === 'kanban') {
+      const g = f(v.config?.groupFieldId);
+      return g ? { kind, group: g } : { kind: 'table' };
+    }
+    if (kind === 'calendar' || kind === 'timeline') {
+      const st = f(v.config?.dateFieldId);
+      const en = f(v.config?.endDateFieldId);
+      return st ? { kind, start: st, ...(en ? { end: en } : {}) } : { kind: 'table' };
+    }
+    return kind === 'gallery' ? { kind } : { kind: 'table' };
+  }
+
+  function visibleRange(): { from: string; to: string } | null {
+    const r = renderer();
+    if (r.kind === 'calendar') {
+      const first = isoDay(state.month.y, state.month.m, 1);
+      const wd = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7;
+      const from = addDays(first, -wd);
+      return { from, to: addDays(from, 41) };
+    }
+    if (r.kind === 'timeline') return { from: state.tlFrom, to: addDays(state.tlFrom, TL_DAYS - 1) };
+    return null;
+  }
+
   async function refresh(): Promise<void> {
+    const r = renderer();
+    const range = visibleRange();
+    const extraWhere: Filter | undefined = range && (r.kind === 'calendar' || r.kind === 'timeline') ? rangeFilter(r.start, r.end, range.from, range.to) : undefined;
+    const q = viewQuery(table(), state.scope === 'trash' ? undefined : currentView(), { sort: state.sort, ...(extraWhere ? { extraWhere } : {}) });
     const spec: QuerySpec = {
       tableId: state.tableId,
       scope: state.scope,
       limit: PAGE,
       ...(state.search ? { search: state.search } : {}),
-      orderBy: state.sort ? [state.sort] : [{ fieldId: table().primaryFieldId, dir: 'asc' }],
+      ...(q.where ? { where: q.where } : {}),
+      orderBy: q.orderBy,
     };
     const res = await api.query(state.appId, spec);
     state.records = res.records;
     state.total = res.total;
     state.labels = {};
-    for (const f of columns(table()).filter((x) => x.type === 'reference')) {
+    for (const f of [...columns(table()), table().fields.find((x) => x.id === table().primaryFieldId)!].filter((x) => x.type === 'reference')) {
       const target = targetOf(f);
       const ids = [...new Set(res.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
       if (target && ids.length) state.labels[f.id] = await api.lookupLabels(state.appId, target, ids);
@@ -125,16 +213,59 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     renderList();
   }
 
+  /** Formatierter Zellwert (Verknüpfungsnamen, Ja/Nein, Formelfehler). */
+  function cellText(f: FieldDef, r: RecordData): string {
+    const fe = r.formulaErrors?.[f.id];
+    if (fe) return fe.code;
+    const v = r.values[f.id] ?? null;
+    if (f.type === 'reference') return v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…');
+    if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
+    return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
+  }
+
+  async function moveTo(r: RecordData, fieldId: string, key: string | null, label: string): Promise<void> {
+    const res = await api.update(state.appId, state.tableId, r.id, { [fieldId]: key } as FieldValues, r.version, newOpId());
+    if (res.ok) toast(`Nach „${label}“ verschoben`, 'ok', undoAction(res.txId));
+    else toast(res.error.code === 'record.invalid' ? (res.fieldIssues?.[0]?.message ?? res.error.message) : res.error.message, 'bad');
+    await refresh();
+  }
+
   function renderList(): void {
     const t = table();
     const cols = columns(t);
-    count.textContent = `${state.total} ${state.scope === 'trash' ? 'im Papierkorb' : 'Einträge'}${state.total > PAGE ? ` (erste ${PAGE})` : ''}`;
+    const r = renderer();
+    const range = visibleRange();
+    count.textContent = `${state.total} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${state.total > PAGE ? ` (erste ${PAGE})` : ''}`;
     newBtn.disabled = state.scope === 'trash';
+    listWrap.className = `list-wrap view-${r.kind}`;
+    if (r.kind !== 'table') {
+      const primary = t.fields.find((f) => f.id === t.primaryFieldId)!;
+      const ctx: ViewContext = {
+        records: state.records,
+        fields: cols.filter((f) => f.id !== primary.id && !(r.kind === 'kanban' && f.id === r.group.id)),
+        primary,
+        text: cellText,
+        open: (rec) => void openForm(rec),
+        create: (prefill) => void openForm(null, prefill as Record<string, CanonicalValue | null>),
+      };
+      const shift = (delta: -1 | 0 | 1) => {
+        if (r.kind === 'calendar') {
+          if (delta === 0) state.month = { y: new Date().getFullYear(), m: new Date().getMonth() + 1 };
+          else {
+            const m0 = state.month.y * 12 + (state.month.m - 1) + delta;
+            state.month = { y: Math.floor(m0 / 12), m: (m0 % 12) + 1 };
+          }
+        } else state.tlFrom = delta === 0 ? addDays(todayIso(), -14) : addDays(state.tlFrom, delta * 30);
+        void refresh();
+      };
+      if (r.kind === 'gallery') listWrap.replaceChildren(state.records.length ? renderGallery(ctx) : emptyNode(t));
+      else if (r.kind === 'kanban') listWrap.replaceChildren(renderKanban(ctx, r.group, (rec, col) => void moveTo(rec, r.group.id, col.key, col.label)));
+      else if (r.kind === 'calendar') listWrap.replaceChildren(renderCalendar(ctx, r.start, r.end, state.month.y, state.month.m, todayIso(), shift));
+      else listWrap.replaceChildren(renderTimeline(ctx, r.start, r.end, range!.from, range!.to, todayIso(), shift));
+      return;
+    }
     if (!state.records.length) {
-      const empty = el('div', 'empty');
-      empty.append(el('p', undefined, state.scope === 'trash' ? 'Der Papierkorb ist leer.' : state.search ? 'Keine Treffer.' : `Noch keine ${t.name}.`));
-      if (state.scope === 'alive' && !state.search) empty.append(button(`Ersten Eintrag anlegen`, 'primary', () => openForm(null)));
-      listWrap.replaceChildren(empty);
+      listWrap.replaceChildren(emptyNode(t));
       return;
     }
     const tbl = el('table', 'grid');
@@ -206,12 +337,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     listWrap.replaceChildren(tbl);
   }
 
-  function formFields(t: TableDef): FieldDef[] {
-    const form = def.forms?.find((f) => f.tableId === t.id);
-    const byId = new Map(t.fields.map((f) => [f.id, f] as const));
-    const ordered = form ? form.layout.sections.flatMap((s) => s.items.map((i) => byId.get(i.fieldId))).filter((f): f is FieldDef => !!f) : [];
-    const rest = t.fields.filter((f) => !ordered.includes(f));
-    return [...ordered, ...rest].filter((f) => isEditable(f, def));
+  function emptyNode(t: TableDef): HTMLElement {
+    const empty = el('div', 'empty');
+    const filtered = !!currentView()?.config?.filter;
+    empty.append(el('p', undefined, state.scope === 'trash' ? 'Der Papierkorb ist leer.' : state.search ? 'Keine Treffer.' : filtered ? 'Keine Einträge in dieser Ansicht.' : `Noch keine ${t.name}.`));
+    if (state.scope === 'alive' && !state.search && !filtered) empty.append(button(`Ersten Eintrag anlegen`, 'primary', () => openForm(null)));
+    return empty;
   }
 
   /** Zieltabelle eines Verknüpfungsfelds (Ausgangsseite). */
@@ -231,7 +362,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     };
   }
 
-  async function openForm(record: RecordData | null): Promise<void> {
+  async function openForm(record: RecordData | null, prefill: Record<string, CanonicalValue | null> = {}): Promise<void> {
     const t = table();
     // Ein Schlüssel je geöffnetem Formular: Doppelklick oder verlorene Antwort erzeugt keinen zweiten Datensatz.
     const opId = newOpId();
@@ -239,32 +370,87 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const form = el('form', 'form');
     form.noValidate = true;
     const h = el("h2", undefined, `${t.name} · ${record ? "Eintrag bearbeiten" : "Neuer Eintrag"}`);
-    const grid = el('div', 'form-grid');
-    for (const f of formFields(t)) {
-      const value = record ? (record.values[f.id] ?? null) : null;
-      let extras = {};
-      if (f.type === 'reference') {
+    const body = el('div', 'form-body');
+    /** Abschnitt mit eigener Spaltenzahl (auf schmalen Bildschirmen immer einspaltig). */
+    const section = (title: string | undefined, columns: number): HTMLElement => {
+      const fs = el('fieldset', 'form-section');
+      if (title) fs.append(el('legend', undefined, title));
+      const g = el('div', 'form-grid');
+      g.style.setProperty('--cols', String(columns));
+      fs.append(g);
+      body.append(fs);
+      return g;
+    };
+    const readOnlyBox = async (f: FieldDef, help?: string): Promise<HTMLElement> => {
+      const box = el('div', `field computed`);
+      box.append(el('span', 'field-label', `${f.type === 'formula' ? 'ƒ ' : ''}${f.label}`));
+      const fe = record?.formulaErrors?.[f.id];
+      let text = '—';
+      const v = record?.values[f.id] ?? prefill[f.id] ?? null;
+      if (fe) text = `${fe.code} – ${fe.message}`;
+      else if (f.type === 'reference' && typeof v === 'string') {
         const target = targetOf(f);
-        const options = target ? await api.recordOptions(state.appId, target) : [];
-        const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
-        extras = { options, ...(currentLabel ? { currentLabel } : {}) };
+        text = (target && (await api.lookupLabels(state.appId, target, [v]))[v]) || '…';
+      } else if (v !== null) text = cellText(f, { ...(record ?? { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: {} }), values: { [f.id]: v } } as RecordData) || '—';
+      else if (f.type === 'formula' && !record) text = 'wird beim Speichern berechnet';
+      const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, text);
+      out.dataset.fieldId = f.id;
+      box.append(out);
+      if (help) box.append(el('p', 'field-help', help));
+      return box;
+    };
+    const addField = async (g: HTMLElement, f: FieldDef, item: { span?: number; readOnly?: boolean; help?: string } = {}) => {
+      let node: HTMLElement;
+      if (f.type === 'formula' || item.readOnly || !isEditable(f, def)) {
+        if (f.type === 'formula' && !record) return; // Formeln erst nach dem Anlegen
+        node = await readOnlyBox(f, item.help);
+      } else {
+        const value = record ? (record.values[f.id] ?? null) : ((prefill[f.id] as CanonicalValue | null | undefined) ?? null);
+        let extras = {};
+        if (f.type === 'reference') {
+          const target = targetOf(f);
+          const options = target ? await api.recordOptions(state.appId, target) : [];
+          const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
+          extras = { options, ...(currentLabel ? { currentLabel } : {}) };
+        }
+        const ed = createEditor(f, value, extras);
+        editors.set(f.id, ed);
+        node = ed.root;
+        if (item.help) node.append(el('p', 'field-help', item.help));
       }
-      const ed = createEditor(f, value, extras);
-      editors.set(f.id, ed);
-      grid.append(ed.root);
-    }
-    // Berechnete Felder (Formeln) nur lesend
-    if (record) {
-      for (const f of t.fields.filter((x) => x.type === 'formula' && !x.archived)) {
-        const box = el('div', 'field computed');
-        box.append(el('span', 'field-label', `ƒ ${f.label}`));
-        const fe = record.formulaErrors?.[f.id];
-        const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, fe ? `${fe.code} – ${fe.message}` : fieldType(f.type).format(record.values[f.id] ?? null, specOf(f), { locale: LOCALE }) || '—');
-        out.dataset.fieldId = f.id;
-        box.append(out);
-        grid.append(box);
+      if (item.span && item.span > 1) node.style.gridColumn = `span ${item.span}`;
+      g.append(node);
+    };
+    const layout = def.forms?.find((x) => x.tableId === t.id);
+    const placed = new Set<string>();
+    const byId = new Map(t.fields.map((f) => [f.id, f] as const));
+    if (layout) {
+      for (const sec of layout.layout.sections) {
+        const items = sec.items.filter((i) => {
+          const f = byId.get(i.fieldId);
+          return f && !f.archived && (fieldType(f.type).supported || f.type === 'formula') && !isInverse(f, def);
+        });
+        if (!items.length) continue;
+        const g = section(sec.title, sec.columns ?? 1);
+        for (const i of items) {
+          placed.add(i.fieldId);
+          await addField(g, byId.get(i.fieldId)!, i);
+        }
       }
     }
+    // Ohne Formular: alle Felder; mit Formular: fehlende Pflichtfelder (sonst wäre Anlegen unmöglich) und Formeln
+    const restEditable = t.fields.filter((f) => !placed.has(f.id) && isEditable(f, def) && (!layout || f.required));
+    if (restEditable.length) {
+      const g = section(layout ? 'Weitere Felder' : undefined, 2);
+      for (const f of restEditable) await addField(g, f);
+    }
+    const restFormula = record ? t.fields.filter((f) => !placed.has(f.id) && f.type === 'formula' && !f.archived) : [];
+    if (restFormula.length) {
+      const g = section('Berechnet', 2);
+      for (const f of restFormula) await addField(g, f);
+    }
+    const grid = el('div', 'form-grid');
+    body.append(grid);
     // Rückwärtsseiten: verknüpfte Datensätze anzeigen (nur lesend)
     if (record) {
       for (const f of t.fields.filter((x) => isInverse(x, def) && !x.archived)) {
@@ -310,6 +496,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         else if (!record || r.value !== null || record.values[id] !== null) values[id] = r.value;
       }
       if (bad) return void (formError.textContent = 'Bitte markierte Felder prüfen.');
+      // Vorbelegung ohne eigenes Eingabefeld (z. B. Kanban-Spalte, die im Formular ausgeblendet ist)
+      if (!record) for (const [k, v] of Object.entries(prefill)) if (!(k in values) && v !== null) values[k] = v;
       save.disabled = true;
       const res = record
         ? await api.update(state.appId, state.tableId, record.id, values as FieldValues, record.version, opId)
@@ -326,12 +514,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       toast(record ? 'Gespeichert' : 'Angelegt', 'ok', undoAction(res.txId));
       await refresh();
     });
-    form.append(h, grid, meta, formError, actions);
+    form.append(h, body, meta, formError, actions);
     dialog.replaceChildren(form);
     dialog.showModal();
-    (grid.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
+    (body.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
   }
 
   renderTabs();
+  renderViewBar();
   await refresh();
 }
+
+const VIEW_ICONS: Record<string, string> = { table: '▦', gallery: '▤', kanban: '▥', calendar: '▣', timeline: '▬' };

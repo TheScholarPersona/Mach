@@ -229,6 +229,60 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog button:has-text("Abbrechen")');
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
+  // ---------- Stufe C: Ansichten und Formular im Studio → in der App ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Fahrzeuge")');
+  await page.click('[data-sub="views"]');
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Kaufkalender');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'calendar');
+  await page.selectOption('dialog select[aria-label="Datum (Beginn)"]', { label: 'Kaufdatum' });
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Kaufkalender") .tag:has-text("Kalender")'), `${tag} Kalenderansicht nicht angelegt`);
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Galerie 1234');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'gallery');
+  await page.click('dialog button[type="submit"]');
+  await page.click('.field-row:has-text("Galerie 1234") button:has-text("Bearbeiten")');
+  await page.click('dialog button:has-text("+ Bedingung")');
+  await page.selectOption('dialog .cond-row select[aria-label="Feld"]', { label: 'Kennzeichen' });
+  await page.selectOption('dialog .cond-row select[aria-label="Bedingung"]', 'contains');
+  await page.fill('dialog .cond-row input[aria-label="Wert"]', '1234');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Galerie 1234") .tag:has-text("gefiltert")'), `${tag} Filter nicht gespeichert`);
+  await page.click('.studio-table:has-text("Halter")');
+  await page.click('[data-sub="form"]');
+  await page.click('button:has-text("Formular gestalten")');
+  await page.click('.fds-item[data-field-id="fld_0x2c4v6b8n"] button:has-text("Ausblenden")');
+  check(await appears(page, '.form-designer-section:has-text("Nicht im Formular") .fds-item:has-text("E-Mail")'), `${tag} Feld nicht ausgeblendet`);
+  await page.click('button:has-text("+ Abschnitt")');
+  check(await appears(page, '.form-designer-section[data-section-id] >> nth=1'), `${tag} Abschnitt nicht angelegt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 7 veröffentlicht")'), `${tag} Ansichten/Formular nicht veröffentlicht`);
+
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.view-tab:has-text("Nach Kraftstoff")');
+  check(await appears(page, '.kanban .lane .card'), `${tag} Kanban ohne Karten`);
+  await page.click('.kanban .card .card-move button >> nth=0');
+  check(await appears(page, '.toast:has-text("verschoben")'), `${tag} Kanban-Verschieben fehlgeschlagen`);
+  await page.click('.view-tab:has-text("Galerie 1234")');
+  check(await appears(page, '.gallery .card:has-text("M-AB 1234")'), `${tag} Galerie zeigt gefilterten Eintrag nicht`);
+  check((await page.$$('.gallery .card')).length === 1, `${tag} Galerie-Filter wirkt nicht`);
+  await page.click('.view-tab:has-text("Kaufkalender")');
+  check(await appears(page, '.calendar .cal-grid .cal-day.today'), `${tag} Kalender ohne heutigen Tag`);
+  await page.click('.cal-day.today .cal-num');
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  check((await page.inputValue('dialog >> label:has-text("Kaufdatum") >> xpath=following-sibling::input')) === today, `${tag} Kalender belegt das Datum nicht vor`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Halter")');
+  await page.click('.grid tbody tr:has-text("Erika Mustermann")');
+  await page.waitForSelector('dialog .form-section');
+  check(!(await page.$('dialog label:has-text("E-Mail")')), `${tag} ausgeblendetes Feld erscheint im Formular`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

@@ -9,7 +9,7 @@ const forbiddenDomSinks = [
 ];
 
 /** Kernpakete laufen auch im Worker, in Node und nativ: keine Browser-Globals (AGENTS.md Regel 3). */
-const CORE = ['packages/foundation/src/**', 'packages/ports/src/**', 'packages/field-types/src/**', 'packages/definition/src/**', 'packages/formula/src/**', 'packages/data-engine/src/**', 'packages/adapter-sqlite-wasm/src/**', 'packages/vault/src/**', 'packages/app-service/src/**', 'packages/studio-core/src/**'];
+const CORE = ['packages/foundation/src/**', 'packages/ports/src/**', 'packages/field-types/src/**', 'packages/definition/src/**', 'packages/formula/src/**', 'packages/data-engine/src/**', 'packages/adapter-sqlite-wasm/src/**', 'packages/vault/src/**', 'packages/app-service/src/**', 'packages/studio-core/src/**', 'packages/view-model/src/**'];
 const browserGlobals = ['window', 'document', 'navigator', 'localStorage', 'sessionStorage', 'indexedDB', 'location', 'alert', 'confirm'].map((name) => ({
   name,
   message: 'Browser-API im Kern verboten – über einen Port injizieren.',

@@ -1,0 +1,13 @@
+{
+  "name": "@forge/view-model",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reine Ansichtslogik der Runtime (ohne DOM): Abfrage aus gespeicherter Ansicht, Kanban-Spalten, Kalenderraster, Zeitleisten-Layout.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@forge/foundation": "workspace:*",
+    "@forge/field-types": "workspace:*",
+    "@forge/definition": "workspace:*"
+  }
+}

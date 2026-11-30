@@ -196,3 +196,57 @@ describe('Formeln (Stufe B)', () => {
     expect(!rm.ok && rm.error.code).toBe('studio.formula_in_use');
   });
 });
+
+describe('Ansichten und Formulare (Stufe C)', () => {
+  it('Ansichten anlegen, ändern, entfernen – Ergebnis bleibt gültig', async () => {
+    const m = await import('../src/index.ts');
+    const base: AppDefinition = JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+    const T = 'tbl_8k2m4q7x1p';
+    const errors = (d: AppDefinition) => validateDefinition(d).issues.filter((i) => i.severity === 'error').map((i) => `${i.code} ${i.path}`);
+    expect(m.addView(base, T, { name: 'Kanban', type: 'kanban', groupFieldId: 'fld_3n9v0r2k1a' }).ok).toBe(false); // Text ist keine Auswahl
+    expect(m.addView(base, T, { name: 'Kalender', type: 'calendar' }).ok).toBe(false);
+    const cal = unwrap(m.addView(base, T, { name: 'Käufe', type: 'calendar', dateFieldId: 'fld_1w3e5r7t9y' }));
+    expect(errors(cal.def)).toEqual([]);
+    const upd = unwrap(
+      m.updateView(cal.def, cal.viewId, {
+        name: 'Käufe 2024',
+        columns: ['fld_9b1n3m5k7j', 'fld_3n9v0r2k1a', 'fld_unbekannt'],
+        filter: m.conditionsToFilter([{ fieldId: 'fld_1w3e5r7t9y', op: 'gte', value: '2024-01-01' }]),
+        sort: [{ fieldId: 'fld_1w3e5r7t9y', dir: 'desc' }],
+      }),
+    );
+    const v = upd.views!.find((x) => x.id === cal.viewId)!;
+    expect(v.config!.columns!.map((c) => c.fieldId)).toEqual(['fld_9b1n3m5k7j', 'fld_3n9v0r2k1a']);
+    expect(m.filterToConditions(v.config!.filter)).toEqual([{ fieldId: 'fld_1w3e5r7t9y', op: 'gte', value: '2024-01-01' }]);
+    expect(m.filterToConditions({ op: 'or', args: [] })).toBeNull();
+    expect(errors(upd)).toEqual([]);
+    // Navigation auf eine entfernte Ansicht wird mit entfernt
+    const rm = unwrap(m.removeView(upd, 'viw_8a0s2d4f6g'));
+    expect(rm.navigation!.items.some((n) => n.target.id === 'viw_8a0s2d4f6g')).toBe(false);
+    expect(errors(rm)).toEqual([]);
+  });
+
+  it('Formularlayout: Abschnitte, Spalten, Felder verschieben und ausblenden', async () => {
+    const m = await import('../src/index.ts');
+    const base: AppDefinition = JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+    const errors = (d: AppDefinition) => validateDefinition(d).issues.filter((i) => i.severity === 'error').map((i) => `${i.code} ${i.path}`);
+    // Halter hat noch kein Formular → wird erzeugt (ohne Rückwärtsfeld)
+    const H = 'tbl_1z3x5c7v9b';
+    const e = unwrap(m.ensureForm(base, H));
+    const form = e.def.forms!.find((f) => f.id === e.formId)!;
+    expect(form.layout.sections[0]!.items.map((i) => i.fieldId)).toEqual(['fld_7c9v1b3n5m', 'fld_0x2c4v6b8n', 'fld_3v5b7n9m1q']);
+    const s = unwrap(m.addSection(e.def, e.formId, 'Kontakt'));
+    let d = unwrap(m.placeFormField(s.def, e.formId, 'fld_0x2c4v6b8n', s.sectionId, 0));
+    d = unwrap(m.placeFormField(d, e.formId, 'fld_3v5b7n9m1q', s.sectionId, 0));
+    d = unwrap(m.updateSection(d, e.formId, s.sectionId, { columns: 1 }));
+    const secs = d.forms!.find((f) => f.id === e.formId)!.layout.sections;
+    expect(secs[1]!.items.map((i) => i.fieldId)).toEqual(['fld_3v5b7n9m1q', 'fld_0x2c4v6b8n']);
+    expect(m.hideFormField(d, e.formId, 'fld_7c9v1b3n5m').ok).toBe(false); // Pflichtfeld
+    d = unwrap(m.hideFormField(d, e.formId, 'fld_3v5b7n9m1q'));
+    expect(m.fieldsNotInForm(d, e.formId).map((f) => f.id)).toEqual(['fld_3v5b7n9m1q']);
+    d = unwrap(m.removeSection(d, e.formId, secs[0]!.id));
+    expect(d.forms!.find((f) => f.id === e.formId)!.layout.sections[0]!.items.map((i) => i.fieldId)).toEqual(['fld_0x2c4v6b8n', 'fld_7c9v1b3n5m']);
+    expect(m.removeSection(d, e.formId, d.forms!.find((f) => f.id === e.formId)!.layout.sections[0]!.id).ok).toBe(false);
+    expect(errors(d)).toEqual([]);
+  });
+});

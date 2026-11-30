@@ -39,7 +39,9 @@ import {
 } from '@forge/studio-core';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
+import { checkbox, input, labeled } from './controls.ts';
 import { relationGraph } from './graph.ts';
+import { formPanel, viewsPanel, type DesignerContext } from './studio-views.ts';
 
 interface StudioState {
   appId: string;
@@ -50,6 +52,8 @@ interface StudioState {
   errors: string[];
   /** Feldliste einer Tabelle oder Beziehungsübersicht. */
   panel: 'table' | 'graph';
+  /** Unterbereich einer Tabelle (Stufe C). */
+  sub: 'fields' | 'views' | 'form';
 }
 
 const SEVERITY_LABEL = { safe: 'sicher', lossy: 'verlustbehaftet', destructive: 'destruktiv' } as const;
@@ -65,6 +69,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     tableId: definition.tables.find((t) => !t.archived)?.id ?? definition.tables[0]!.id,
     errors: [],
     panel: 'table',
+    sub: 'fields',
   };
 
   const bar = el('div', 'studio-bar');
@@ -210,10 +215,24 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     }
     head.append(tActions);
 
+    const subnav = el('nav', 'subtabs');
+    subnav.setAttribute('aria-label', 'Bereich');
+    for (const [k, label] of [['fields', 'Felder'], ['views', 'Ansichten'], ['form', 'Formular']] as const) {
+      const b = button(label, `tab${state.sub === k ? ' active' : ''}`, () => {
+        state.sub = k;
+        render();
+      });
+      b.dataset.sub = k;
+      b.setAttribute('aria-current', String(state.sub === k));
+      subnav.append(b);
+    }
+    const designer: DesignerContext = { draft: () => state.draft, apply: (fn, pick) => apply(fn, pick), dialog, confirm: confirmDialog };
+    if (state.sub === 'views') return void main.replaceChildren(head, subnav, viewsPanel(designer, t));
+    if (state.sub === 'form') return void main.replaceChildren(head, subnav, formPanel(designer, t));
     const list = el('div', 'field-list');
     t.fields.forEach((f, i) => list.append(fieldRow(t, f, i)));
     const add = button('+ Feld hinzufügen', 'primary', () => openFieldDialog(t, null));
-    main.replaceChildren(head, list, add);
+    main.replaceChildren(head, subnav, list, add);
   }
 
   function fieldRow(t: TableDef, f: FieldDef, i: number): HTMLElement {
@@ -671,36 +690,4 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
   }
 
   render();
-}
-
-function input(type: string, value: string): HTMLInputElement {
-  const i = el('input');
-  i.type = type;
-  i.value = value;
-  i.autocomplete = 'off';
-  return i;
-}
-
-let uid = 0;
-function labeled(text: string, control: HTMLElement): HTMLElement {
-  const id = `s${++uid}`;
-  control.id = id;
-  const wrap = el('div', 'field');
-  const l = el('label', 'field-label', text);
-  l.htmlFor = id;
-  wrap.append(l, control);
-  return wrap;
-}
-
-function checkbox(text: string, checked: boolean): { root: HTMLElement; box: HTMLInputElement } {
-  const id = `s${++uid}`;
-  const box = el('input');
-  box.type = 'checkbox';
-  box.id = id;
-  box.checked = checked;
-  const l = el('label', 'field-label', text);
-  l.htmlFor = id;
-  const root = el('div', 'check');
-  root.append(box, l);
-  return { root, box };
 }

@@ -22,6 +22,7 @@ forge/
 │  ├─ adapter-sqlite-wasm/       StoragePort auf SQLite-WASM: Node (Tests, im Speicher) und Browser (Worker, OPFS ab Phase 3)
 │  ├─ (adapter-sqlite-node/)     [OFFEN] nur falls Server/CLI Dateien direkt öffnen müssen (node:sqlite)
 │  ├─ studio-core/               Reine Operationen auf Definitionsentwürfen (Tabellen/Felder/Auswahl anlegen, ändern, archivieren, löschen inkl. Verweisbereinigung); ohne DOM, property-getestet
+│  ├─ view-model/                Reine Ansichtslogik der Runtime (ohne DOM): Abfrage aus gespeicherter Ansicht, Kanban-Spalten, Kalenderraster, Zeitleiste (Stufe C)
 │  ├─ ui-kit/                    Design-Tokens, Grundkomponenten, Tastaturbedienung, a11y
 │  ├─ runtime-ui/                Renderer: Formular, Tabellenansicht, Detailansicht, Navigation
 │  ├─ studio-ui/                 Designer: Tabellen/Felder, Formulare, Ansichten, Publish-Dialog mit Migrationsplan
@@ -50,6 +51,7 @@ Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
 | vault | ✓ | ✓ | ✓ | | ✓ (nur Lesefunktionen für Export; SQL bleibt in data-engine) | | | | | |
 | app-service | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | | | |
 | studio-core | | ✓ | ✓ | ✓ (Parser, Druck, Prüfung) | | | | | | |
+| view-model | | ✓ | ✓ | | | | | | | |
 | adapter-* | ✓ | | | | ✓ (nur Typen) | | | | | |
 | runtime-ui / studio-ui | | ✓ | ✓ | ✓ (nur Anzeige/Parser) | | | | ✓ | ✓ | |
 | forge-web | alle | | | | | | | | | ✓ |
