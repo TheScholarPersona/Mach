@@ -106,6 +106,20 @@ CREATE TABLE _forge_app_draft (
 ) STRICT;
 `,
   },
+  {
+    version: 3,
+    name: 'vorlagen',
+    sql: `
+CREATE TABLE _forge_template (
+  id          TEXT PRIMARY KEY NOT NULL,
+  name        TEXT NOT NULL,
+  description TEXT,
+  payload     TEXT NOT NULL CHECK (json_valid(payload)),
+  created_at  TEXT NOT NULL,
+  created_by  TEXT
+) STRICT;
+`,
+  },
 ];
 
 export const PLATFORM_SCHEMA_VERSION = PLATFORM_MIGRATIONS[PLATFORM_MIGRATIONS.length - 1]!.version;

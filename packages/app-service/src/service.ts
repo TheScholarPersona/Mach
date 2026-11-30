@@ -5,13 +5,19 @@
  * - Studio: Entwürfe speichern, Plan ansehen, veröffentlichen (über den Migrationsplaner).
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
-import { err, forgeError, ok, type ForgeError, type Result } from '@forge/foundation';
-import { loadDefinition, validateDefinition, type AppDefinition, type ValidationReport, type WidgetDef } from '@forge/definition';
+import { err, forgeError, newId, ok, type ForgeError, type Result } from '@forge/foundation';
+import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import {
   applyMigration,
   buildAppModel,
   computeWidget,
+  deleteTemplate,
+  insertTemplate,
+  listRecordsForExport,
+  listTemplates,
+  loadTemplatePayload,
+  type StoredTemplate,
   lastChangeAt,
   recentRecords,
   tableStats,
@@ -307,6 +313,90 @@ export class SessionService {
   async recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]> {
     const tm = requireTable(await this.svc.model(appId), tableId);
     return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
+  }
+
+  // ================= Vorlagen (Stufe E3) =================
+
+  /** Vorlage aus der aktiven Revision einer App; optional mit den aktuellen Einträgen als Beispieldaten. */
+  async exportTemplate(appId: string, meta: { name: string; description?: string; withData?: boolean }): Promise<Result<AppTemplate>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const model = await this.svc.model(appId);
+    let sample: Record<string, TemplateRecord[]> | undefined;
+    if (meta.withData) {
+      sample = {};
+      await this.ws.storage.transaction(async (tx) => {
+        for (const tm of model.tables.values()) {
+          if (tm.table.archived) continue;
+          const rows: TemplateRecord[] = [];
+          for (const r of await listRecordsForExport(tx, tm)) {
+            if (r.deletedAt) continue;
+            const values: Record<string, JsonCell> = {};
+            for (const m of tm.ordered) {
+              if (!m.writable || r.values[m.field.id] === undefined || r.values[m.field.id] === null) continue;
+              values[m.field.id] = m.module.toJson(r.values[m.field.id]!, m.spec) as JsonCell;
+            }
+            rows.push({ id: r.id, values });
+          }
+          if (rows.length) sample![tm.table.id] = rows;
+        }
+      }, 'read');
+    }
+    return buildTemplate(model.def, { name: meta.name, ...(meta.description ? { description: meta.description } : {}), createdAt: this.ws.nowIso(), forgeVersion: this.svc.options.forgeVersion }, sample);
+  }
+
+  /** Speichert eine Vorlage im Arbeitsbereich (geprüft: Form, Größe, Definition). */
+  async saveTemplate(input: unknown): Promise<Result<{ id: string }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const json = JSON.stringify(input);
+    const t = parseTemplate(input, new TextEncoder().encode(json).byteLength);
+    if (!t.ok) return t;
+    const loaded = loadDefinition(t.value.definition);
+    if (!loaded.valid) return err(forgeError('template.definition', `Definition der Vorlage ungültig: ${loaded.issues.find((i) => i.severity === 'error')?.message ?? 'unbekannt'}`));
+    const id = newId('tpl', this.ws.random);
+    await this.ws.storage.transaction((tx) => insertTemplate(tx, { id, name: t.value.template.name, ...(t.value.template.description ? { description: t.value.template.description } : {}), payload: json, createdAt: this.ws.nowIso(), createdBy: this.session.actor }), 'write');
+    return ok({ id });
+  }
+
+  async listTemplates(): Promise<StoredTemplate[]> {
+    return this.ws.storage.transaction((tx) => listTemplates(tx), 'read');
+  }
+
+  async getTemplate(id: string): Promise<Result<AppTemplate>> {
+    const payload = await this.ws.storage.transaction((tx) => loadTemplatePayload(tx, id), 'read');
+    if (!payload) return err(forgeError('template.missing', 'Vorlage nicht gefunden'));
+    return parseTemplate(JSON.parse(payload));
+  }
+
+  async deleteTemplate(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const done = await this.ws.storage.transaction((tx) => deleteTemplate(tx, id), 'write');
+    return done ? ok(true) : err(forgeError('template.missing', 'Vorlage nicht gefunden'));
+  }
+
+  /**
+   * Installiert eine Vorlage als NEUE App (alle IDs neu). Beispieldaten werden in EINER Transaktion mit denselben
+   * Prüfungen wie beim Anlegen übernommen; scheitert ein Datensatz, bleibt die App leer und die Meldung nennt den Grund.
+   */
+  async installTemplate(input: unknown, opts: { name?: string; withData?: boolean } = {}): Promise<Result<{ appId: string; records: number; dataError?: string }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const t = parseTemplate(input);
+    if (!t.ok) return t;
+    const apps = await this.listApps();
+    const inst = instantiateTemplate(t.value, { ...(opts.name ? { name: opts.name } : {}), takenKeys: new Set(apps.map((a) => a.key)), takenNames: new Set(apps.map((a) => a.name)), random: this.ws.random, nowIso: this.ws.nowIso() });
+    const installed = await this.installApp(inst.definition, 'template');
+    if (!installed.ok) return installed;
+    const appId = installed.value;
+    if (opts.withData === false || !Object.keys(inst.sampleData).length) return ok({ appId, records: 0 });
+    const model = await this.svc.model(appId);
+    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+    if (!r.ok) return ok({ appId, records: 0, dataError: r.error.message });
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok({ appId, records: r.value });
   }
 
   // ================= Nexus (Stufe E2) =================
@@ -634,6 +724,57 @@ async function outcome(widgetId: string, run: () => Promise<WidgetData>): Promis
     if (e instanceof ForgeFailure) return { widgetId, ok: false, error: e.error };
     throw e;
   }
+}
+
+/**
+ * Beispieldaten einer Vorlage übernehmen: Tabellen in Abhängigkeitsreihenfolge (Ziel einer Verknüpfung zuerst),
+ * Verknüpfungen auf noch nicht angelegte Einträge (Zyklen) werden danach nachgetragen.
+ */
+async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data: Record<string, TemplateRecord[]>): Promise<number> {
+  const tables = [...model.tables.values()].filter((tm) => data[tm.table.id]?.length);
+  const deps = new Map(tables.map((tm) => [tm.table.id, new Set([...model.relations.values()].filter((r) => r.from.tableId === tm.table.id && r.to.tableId !== tm.table.id).map((r) => r.to.tableId))] as const));
+  const order: TableModel[] = [];
+  const done = new Set<string>();
+  while (order.length < tables.length) {
+    const next = tables.find((tm) => !done.has(tm.table.id) && [...deps.get(tm.table.id)!].every((d) => done.has(d) || !deps.has(d))) ?? tables.find((tm) => !done.has(tm.table.id))!;
+    order.push(next);
+    done.add(next.table.id);
+  }
+  const newIds = new Map<string, string>();
+  const later: { tm: TableModel; id: string; field: string; ref: string }[] = [];
+  let n = 0;
+  for (const tm of order) {
+    for (const row of data[tm.table.id]!) {
+      const values: Record<string, unknown> = {};
+      for (const [fieldId, raw] of Object.entries(row.values)) {
+        const m = tm.fields.get(fieldId);
+        if (!m || !m.writable || raw === null) continue;
+        if (m.field.type === 'reference') {
+          const target = newIds.get(String(raw));
+          if (target) values[fieldId] = target;
+          else later.push({ tm, id: row.id, field: fieldId, ref: String(raw) });
+          continue;
+        }
+        const v = m.module.fromJson(raw, m.spec);
+        if (!v.ok) return fail(forgeError('template.sample', `Beispieldaten „${tm.table.name}“ / „${m.field.label}“: ${v.error.message}`));
+        values[fieldId] = v.value;
+      }
+      const full = withDefaults(tm, values as FieldValues);
+      const issues = validateValues(tm, full, 'create').filter((i) => !(i.code === 'record.required' && later.some((l) => l.id === row.id && l.field === i.fieldId)));
+      if (issues.length) return fail(forgeError('template.sample', `Beispieldaten „${tm.table.name}“: ${tm.fields.get(issues[0]!.fieldId)?.field.label ?? ''} – ${issues[0]!.message}`));
+      const rec = await createRecord(tx, ctx, tm, full);
+      newIds.set(row.id, rec.id);
+      n++;
+    }
+  }
+  for (const l of later) {
+    const id = newIds.get(l.id);
+    const target = newIds.get(l.ref);
+    if (!id || !target) continue; // Verweis ins Leere: Feld bleibt leer
+    const cur = await getRecord(tx, l.tm, id);
+    if (cur) await updateRecord(tx, ctx, l.tm, id, { [l.field]: target } as FieldValues, cur.version);
+  }
+  return n;
 }
 
 // ---------- fachliche Prüfung ----------

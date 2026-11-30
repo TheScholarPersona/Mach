@@ -185,7 +185,7 @@ describe('Schnappschüsse (D11)', () => {
   });
 
   it('Plattform-Update legt vorher einen Schnappschuss ab', async () => {
-    const { PLATFORM_MIGRATIONS } = await import('@forge/data-engine');
+    const { PLATFORM_MIGRATIONS, PLATFORM_SCHEMA_VERSION } = await import('@forge/data-engine');
     const storage = await createMemoryStorage();
     await storage.transaction(async (tx) => {
       for (const s of PLATFORM_MIGRATIONS[0]!.sql.split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await tx.run(s);
@@ -193,7 +193,7 @@ describe('Schnappschüsse (D11)', () => {
     });
     const seen: [number, number][] = [];
     unwrap(await openWorkspace(storage, { beforePlatformMigration: async (b, from, to) => void seen.push([from, to, b.byteLength > 0 ? 1 : 0] as never) }));
-    expect(seen).toEqual([[1, 2, 1]]);
+    expect(seen).toEqual([[1, PLATFORM_SCHEMA_VERSION, 1]]); // ein Schnappschuss vor allen ausstehenden Migrationen
   });
 });
 

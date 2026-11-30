@@ -29,3 +29,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0023](0023-formelsyntax-eckige-klammern.md) | Formelsyntax `[Feld]` (wie Studio 3.0), `{Feld}` weiterhin lesbar; gespeichert wird der AST | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0024](0024-dashboards-deklarativ.md) | Dashboards als deklarative Widgets (Kennzahl, Gruppierung), ausgewertet exakt in der Data Engine, SVG ohne Bibliothek | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0025](0025-volltextsuche-fts5.md) | Volltextsuche mit FTS5, ein Index je Tabelle, Trigger mit Signatur, Wortanfang-Suche | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0026](0026-app-vorlagen.md) | App-Vorlagen als offenes JSON-Format, Neuvergabe aller IDs, geprüfte Beispieldaten | Akzeptiert | [EMPFEHLUNG] | gering |

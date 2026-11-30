@@ -377,6 +377,41 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog button:has-text("Abbrechen")');
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
+  // ---------- Stufe E3: Vorlagen ----------
+  await toData();
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("Als Vorlage …")');
+  await page.fill('dialog >> label:has-text("Name der Vorlage") >> xpath=following-sibling::input', 'Meine Flotte');
+  await page.click('dialog button:has-text("Im Arbeitsbereich speichern")');
+  check(await appears(page, '.toast:has-text("Vorlage „Meine Flotte“ gespeichert")'), `${tag} Vorlage nicht gespeichert`);
+  await page.click('button:has-text("Als Vorlage …")');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Als Datei exportieren")')]);
+  const tplFile = join(mkdtempSync(join(tmpdir(), 'forge-e2e-')), dl.suggestedFilename());
+  await dl.saveAs(tplFile);
+  check(/\.forgetemplate\.json$/.test(tplFile), `${tag} Vorlagendatei falsch benannt: ${tplFile}`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  // Aus eingebauter Vorlage
+  await page.click('button:has-text("+ Neue App")');
+  check(await appears(page, 'dialog .template-card[data-template="Meine Flotte"] .tag:has-text("gespeichert")'), `${tag} gespeicherte Vorlage fehlt in der Galerie`);
+  await page.fill('#new-app-name', 'Budget');
+  await page.click('dialog .template-card[data-template="Haushaltsbuch"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Budget")'), `${tag} App aus Vorlage nicht angelegt`);
+  check(await appears(page, '.tabs [data-dashboard-id]:has-text("Monatsübersicht")'), `${tag} Dashboard der Vorlage fehlt`);
+  await page.click('.tabs button:has-text("Buchungen")');
+  check(await appears(page, 'text=Noch keine Buchungen.'), `${tag} Tabelle der Vorlage fehlt`);
+  // Aus Datei
+  await page.click('button:has-text("+ Neue App")');
+  await page.fill('#new-app-name', 'Flotte Import');
+  const [chooser3] = await Promise.all([page.waitForEvent('filechooser'), page.click('dialog [data-role="template-file"]')]);
+  await chooser3.setFiles(tplFile);
+  check(await appears(page, '[data-role="app-link"]:has-text("Flotte Import")'), `${tag} App aus Vorlagendatei nicht angelegt`);
+  check(await appears(page, '.tabs button:has-text("Halter")'), `${tag} importierte App unvollständig`);
+  // Gespeicherte Vorlage löschen
+  await page.click('button:has-text("+ Neue App")');
+  await page.click('dialog .template-card[data-template="Meine Flotte"] button:has-text("Löschen")');
+  check(await appears(page, '.toast:has-text("Vorlage „Meine Flotte“ gelöscht")'), `${tag} Vorlage nicht gelöscht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

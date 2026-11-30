@@ -1,0 +1,294 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Aufgaben",
+    "description": "Aufgaben mit Kanban-Board, Kalender und Überblick.",
+    "createdAt": "2026-11-30T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_aufgaben0001",
+      "key": "aufgaben",
+      "name": "Aufgaben",
+      "description": "Aufgaben mit Status, Priorität und Fälligkeit.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_aufgaben0001",
+        "key": "aufgaben",
+        "name": "Aufgaben",
+        "primaryFieldId": "fld_auftitel0001",
+        "fields": [
+          {
+            "id": "fld_auftitel0001",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_aufstatus001",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_aufoffen0001",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_aufoffen0001",
+                  "label": "Offen",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_aufarbeit001",
+                  "label": "In Arbeit",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_auferledigt1",
+                  "label": "Erledigt",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_auffaellig01",
+            "key": "faellig",
+            "label": "Fällig am",
+            "type": "date"
+          },
+          {
+            "id": "fld_aufprio00001",
+            "key": "prioritaet",
+            "label": "Priorität",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_aufhoch00001",
+                  "label": "Hoch",
+                  "color": "red"
+                },
+                {
+                  "id": "opt_aufmittel001",
+                  "label": "Mittel",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_aufniedrig01",
+                  "label": "Niedrig",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_aufnotiz0001",
+            "key": "notiz",
+            "label": "Notiz",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_auferstellt1",
+            "key": "erstellt",
+            "label": "Erstellt am",
+            "type": "created_at"
+          }
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "viw_aufboard0001",
+        "tableId": "tbl_aufgaben0001",
+        "name": "Board",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_aufstatus001"
+        }
+      },
+      {
+        "id": "viw_aufliste0001",
+        "tableId": "tbl_aufgaben0001",
+        "name": "Offene Aufgaben",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "neq",
+            "field": "fld_aufstatus001",
+            "value": "opt_auferledigt1"
+          },
+          "sort": [
+            {
+              "fieldId": "fld_auffaellig01",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "fieldId": "fld_auftitel0001"
+            },
+            {
+              "fieldId": "fld_aufstatus001"
+            },
+            {
+              "fieldId": "fld_aufprio00001"
+            },
+            {
+              "fieldId": "fld_auffaellig01"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_aufkalender1",
+        "tableId": "tbl_aufgaben0001",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_auffaellig01"
+        }
+      }
+    ],
+    "dashboards": [
+      {
+        "id": "dsh_aufueberbl01",
+        "name": "Überblick",
+        "filters": [
+          {
+            "id": "flt_aufprio00001",
+            "kind": "choice",
+            "label": "Priorität",
+            "tableId": "tbl_aufgaben0001",
+            "fieldId": "fld_aufprio00001"
+          }
+        ],
+        "widgets": [
+          {
+            "id": "wdg_aufoffen0001",
+            "type": "kpi",
+            "title": "Offen",
+            "source": {
+              "tableId": "tbl_aufgaben0001",
+              "filter": {
+                "op": "neq",
+                "field": "fld_aufstatus001",
+                "value": "opt_auferledigt1"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_aufhochoff01",
+            "type": "kpi",
+            "title": "Offen, hohe Priorität",
+            "source": {
+              "tableId": "tbl_aufgaben0001",
+              "filter": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "neq",
+                    "field": "fld_aufstatus001",
+                    "value": "opt_auferledigt1"
+                  },
+                  {
+                    "op": "eq",
+                    "field": "fld_aufprio00001",
+                    "value": "opt_aufhoch00001"
+                  }
+                ]
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_aufstatus001",
+            "type": "donut",
+            "title": "Nach Status",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_aufgaben0001"
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_aufstatus001"
+            },
+            "sort": "label"
+          },
+          {
+            "id": "wdg_auferledig01",
+            "type": "line",
+            "title": "Neue Aufgaben je Woche",
+            "width": 4,
+            "source": {
+              "tableId": "tbl_aufgaben0001"
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_auferstellt1",
+              "bucket": "week"
+            },
+            "limit": 12
+          }
+        ]
+      }
+    ],
+    "navigation": {
+      "items": [
+        {
+          "id": "nav_aufboard0001",
+          "label": "Board",
+          "target": {
+            "type": "view",
+            "id": "viw_aufboard0001"
+          }
+        }
+      ]
+    }
+  },
+  "sampleData": {
+    "tbl_aufgaben0001": [
+      {
+        "id": "a1",
+        "values": {
+          "fld_auftitel0001": "Steuererklärung vorbereiten",
+          "fld_aufstatus001": "opt_aufarbeit001",
+          "fld_aufprio00001": "opt_aufhoch00001",
+          "fld_auffaellig01": "2026-12-15"
+        }
+      },
+      {
+        "id": "a2",
+        "values": {
+          "fld_auftitel0001": "Winterreifen montieren",
+          "fld_aufstatus001": "opt_aufoffen0001",
+          "fld_aufprio00001": "opt_aufmittel001",
+          "fld_auffaellig01": "2026-12-05"
+        }
+      },
+      {
+        "id": "a3",
+        "values": {
+          "fld_auftitel0001": "Backup auf USB-Stick",
+          "fld_aufstatus001": "opt_auferledigt1",
+          "fld_aufprio00001": "opt_aufniedrig01"
+        }
+      }
+    ]
+  }
+}

@@ -18,3 +18,4 @@ export { computeWidget, widgetValueSpec, type WidgetData, type WidgetGroup, type
 export { periodRange, periodFilter, choiceFilter, localToday, effectiveSelection, activeFiltersFor, applyDashboardFilters, EMPTY_CHOICE, type DashboardSelections } from './dashboard-filters.ts';
 export { syncSearchIndexes, searchApp, ftsQuery, searchFields, HIT_START, HIT_END, type SearchHit } from './search.ts';
 export { recentRecords, tableStats, lastChangeAt, type RecentRecord, type TableStat } from './nexus.ts';
+export { insertTemplate, listTemplates, loadTemplatePayload, deleteTemplate, type StoredTemplate } from './templates.ts';

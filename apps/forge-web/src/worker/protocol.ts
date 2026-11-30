@@ -3,8 +3,8 @@
  * (BigInt eingeschlossen). Der Worker reicht an @forge/app-service durch; Fachlogik liegt NICHT hier.
  */
 import type { Result } from '@forge/foundation';
-import type { AppDefinition, ValidationReport, WidgetDef } from '@forge/definition';
-import type { DashboardSelections, SearchHit, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
+import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
+import type { DashboardSelections, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
 import type { AppSummary, CommandResult, FieldValues, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupVerification } from '@forge/vault';
@@ -47,6 +47,13 @@ export interface ForgeApi {
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** Stufe E3: Vorlagen (exportieren, speichern, auflisten, laden, löschen, installieren). */
+  exportTemplate(appId: string, meta: { name: string; description?: string; withData?: boolean }): Promise<Result<AppTemplate>>;
+  saveTemplate(template: unknown): Promise<Result<{ id: string }>>;
+  listTemplates(): Promise<StoredTemplate[]>;
+  getTemplate(id: string): Promise<Result<AppTemplate>>;
+  deleteTemplate(id: string): Promise<Result<true>>;
+  installTemplate(template: unknown, opts?: { name?: string; withData?: boolean }): Promise<Result<{ appId: string; records: number; dataError?: string }>>;
   /** Stufe E2: Startseite (Apps mit Kennzahlen, zuletzt bearbeitet) und Suche über alle Apps. */
   nexus(recentLimit?: number): Promise<NexusOverview>;
   searchAll(text: string, limitPerTable?: number): Promise<(SearchHit & { appId: string })[]>;

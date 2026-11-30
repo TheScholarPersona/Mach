@@ -44,6 +44,7 @@ import { checkbox, input, labeled } from './controls.ts';
 import { relationGraph } from './graph.ts';
 import { formPanel, viewsPanel, type DesignerContext } from './studio-views.ts';
 import { dashboardPanel } from './studio-dashboards.ts';
+import { openSaveTemplateDialog } from './templates.ts';
 
 interface StudioState {
   appId: string;
@@ -161,6 +162,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       button('App umbenennen', 'ghost', () =>
         prompt('App umbenennen', state.draft.app.name, (v) => apply((d) => renameApp(d, v))),
       ),
+      button('Als Vorlage …', 'ghost', () => openSaveTemplateDialog(api, state.appId, state.active.app.name, state.isDraft)),
     );
     if (state.isDraft) {
       actions.append(

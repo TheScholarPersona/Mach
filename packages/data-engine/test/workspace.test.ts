@@ -51,7 +51,7 @@ describe('Geräteidentität nach Wiederherstellung', () => {
 
 describe('Plattformmigration 1 → 2 mit Bestandsdaten', () => {
   it('erhält Journal und Workspace, ergänzt client_op_id und Entwurfstabelle, legt Schnappschuss an', async () => {
-    const { PLATFORM_MIGRATIONS, migratePlatform } = await import('../src/index.ts');
+    const { PLATFORM_MIGRATIONS, PLATFORM_SCHEMA_VERSION: latest, migratePlatform } = await import('../src/index.ts');
     const storage = await createMemoryStorage();
     // Zustand einer Datenbank aus der Vorschau (nur Migration 1)
     await storage.transaction(async (tx) => {
@@ -61,7 +61,7 @@ describe('Plattformmigration 1 → 2 mit Bestandsdaten', () => {
       await tx.run("INSERT INTO _forge_journal (op_id, hlc, device_id, actor, tx_id, kind, payload) VALUES ('op1', '1764288000000-0000-dev_alt0000001', 'dev_alt0000001', 'user:local', 'tx1', 'record.insert', '{}')");
     });
     const r = unwrap(await migratePlatform(storage, { snapshot: true }));
-    expect([r.from, r.to]).toEqual([1, 2]);
+    expect([r.from, r.to]).toEqual([1, latest]); // alle späteren Migrationen in einem Schritt
     expect(r.snapshot?.byteLength).toBeGreaterThan(0);
     const ws = unwrap(await openWorkspace(storage));
     expect(ws.id).toBe('wsp_alt0000001');
@@ -71,5 +71,7 @@ describe('Plattformmigration 1 → 2 mit Bestandsdaten', () => {
     expect(j).toEqual([{ op_id: 'op1', client_op_id: null }]);
     const draft = await storage.transaction((tx) => tx.all("SELECT name FROM sqlite_schema WHERE name = '_forge_app_draft'"), 'read');
     expect(draft.length).toBe(1);
+    const tpl = await storage.transaction((tx) => tx.all("SELECT name FROM sqlite_schema WHERE name = '_forge_template'"), 'read');
+    expect(tpl.length).toBe(1); // Migration 3 (Vorlagen)
   });
 });

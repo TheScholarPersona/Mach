@@ -6,6 +6,7 @@ import './style.css';
 import { wasmGzBase64 } from 'virtual:forge-sqlite-wasm';
 import { fahrzeugverwaltungTemplate } from './templates/fahrzeugverwaltung.ts';
 import { startNexus, type NexusTarget } from './ui/nexus.ts';
+import { openNewAppDialog } from './ui/templates.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
@@ -200,38 +201,6 @@ function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElem
   return s;
 }
 
-function promptName(title: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const d = el('dialog', 'sheet');
-    const form = el('form', 'form');
-    form.append(el('h2', undefined, title));
-    const i = el('input');
-    i.type = 'text';
-    i.id = 'new-app-name';
-    const l = el('label', 'field-label', 'Name');
-    l.htmlFor = i.id;
-    const field = el('div', 'field');
-    field.append(l, i);
-    const actions = el('div', 'form-actions');
-    const ok = el('button', 'primary', 'Anlegen');
-    ok.type = 'submit';
-    const close = (v: string | null) => {
-      d.close();
-      d.remove();
-      resolve(v);
-    };
-    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(null)), ok);
-    form.append(field, actions);
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      close(i.value.trim() || null);
-    });
-    d.append(form);
-    document.body.append(d);
-    d.showModal();
-    i.focus();
-  });
-}
 
 async function boot(): Promise<void> {
   const worker = new ForgeWorker({ name: 'forge-db' });
@@ -275,13 +244,18 @@ async function boot(): Promise<void> {
     }
     list.append(
       button('+ Neue App', 'nav-item add', async () => {
-        const name = await promptName('Neue App');
-        if (!name) return;
-        const keys = new Set(apps.map((a) => a.key));
-        const r = await api.createNewApp(newAppDefinition(name, keys));
-        if (!r.ok) return toast(r.error.message, 'bad');
-        toast(`App „${name}“ angelegt`);
-        await go({ kind: 'app', appId: r.value, mode: 'studio' });
+        // Stufe E3: leere App oder aus einer Vorlage (eingebaut, gespeichert, Datei)
+        const res = await openNewAppDialog(api, async (name) => {
+          const keys = new Set(apps.map((a) => a.key));
+          const r = await api.createNewApp(newAppDefinition(name, keys));
+          if (!r.ok) {
+            toast(r.error.message, 'bad');
+            return null;
+          }
+          toast(`App „${name}“ angelegt`);
+          return r.value;
+        });
+        if (res) await go({ kind: 'app', appId: res.appId, mode: res.mode });
       }),
     );
     const bottom = el('div', 'side-bottom');
