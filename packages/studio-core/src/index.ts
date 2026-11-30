@@ -5,7 +5,7 @@
  */
 import { err, forgeError, keyFromLabel, newId, ok, type RandomSource, type Result } from '@forge/foundation';
 import { conversionClass, fieldType, MVP_FIELD_TYPES, type Choice, type FieldType } from '@forge/field-types';
-import type { AppDefinition, FieldDef, FieldOptions, Filter, TableDef } from '@forge/definition';
+import { dashboardFieldIds, type AppDefinition, type FieldDef, type FieldOptions, type Filter, type TableDef } from '@forge/definition';
 import { formulaUsages } from './formula.ts';
 
 export * from './formula.ts';
@@ -139,6 +139,8 @@ export function removeTable(def: AppDefinition, tableId: string): Result<AppDefi
   const t = tableOf(d, tableId);
   if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
   if (!t.archived) return fail('archive_first', 'Tabelle zuerst archivieren und veröffentlichen');
+  const dash = (d.dashboards ?? []).filter((x) => x.widgets.some((w) => w.source.tableId === tableId));
+  if (dash.length) return fail('dashboard_in_use', `Wird noch im Dashboard „${dash.map((x) => x.name).join('“, „')}“ verwendet`);
   d.tables = d.tables.filter((x) => x.id !== tableId);
   const removedViews = new Set((d.views ?? []).filter((v) => v.tableId === tableId).map((v) => v.id));
   const removedForms = new Set((d.forms ?? []).filter((f) => f.tableId === tableId).map((f) => f.id));
@@ -312,6 +314,8 @@ export function removeField(def: AppDefinition, tableId: string, fieldId: string
   if (!f.archived) return fail('archive_first', 'Feld zuerst archivieren und veröffentlichen');
   const users = formulaUsages(d, fieldId);
   if (users.length) return fail('formula_in_use', `Wird noch in der Formel „${users.map((u) => u.label).join('“, „')}“ verwendet`);
+  const dash = (d.dashboards ?? []).filter((x) => dashboardFieldIds(x).has(fieldId));
+  if (dash.length) return fail('dashboard_in_use', `Wird noch im Dashboard „${dash.map((x) => x.name).join('“, „')}“ verwendet`);
   t.fields = t.fields.filter((x) => x.id !== fieldId);
   if (t.indexes) t.indexes = t.indexes.filter((i) => !i.fieldIds.includes(fieldId));
   for (const v of d.views ?? []) {

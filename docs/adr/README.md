@@ -27,3 +27,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0021](0021-single-file-build.md) | Vite-Build erzeugt eine einzelne HTML-Datei `forge.html` | Akzeptiert | [FEST]/[ANNAHME] | gering |
 | [0022](0022-vorkompilierter-schema-validator.md) | JSON-Schema-Validator wird beim Build vorkompiliert (kein eval zur Laufzeit) | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0023](0023-formelsyntax-eckige-klammern.md) | Formelsyntax `[Feld]` (wie Studio 3.0), `{Feld}` weiterhin lesbar; gespeichert wird der AST | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0024](0024-dashboards-deklarativ.md) | Dashboards als deklarative Widgets (Kennzahl, Gruppierung), ausgewertet exakt in der Data Engine, SVG ohne Bibliothek | Akzeptiert | [EMPFEHLUNG] | gering |

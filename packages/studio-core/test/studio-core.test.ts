@@ -250,3 +250,19 @@ describe('Ansichten und Formulare (Stufe C)', () => {
     expect(errors(d)).toEqual([]);
   });
 });
+
+describe('Dashboards (Stufe D1)', () => {
+  it('Felder und Tabellen, die ein Dashboard verwendet, können nicht gelöscht werden', async () => {
+    const m = await import('../src/index.ts');
+    const base: AppDefinition = JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+    const T = 'tbl_8k2m4q7x1p';
+    base.dashboards = [{ id: 'dsh_flotte0000', name: 'Flotte', widgets: [{ id: 'wdg_herst00000', type: 'bar', title: 'Je Hersteller', source: { tableId: T }, measure: { fn: 'count' }, groupBy: { fieldId: 'fld_3n9v0r2k1a' } }] }];
+    const arch = unwrap(m.setFieldArchived(base, T, 'fld_3n9v0r2k1a', true));
+    const rm = m.removeField(arch, T, 'fld_3n9v0r2k1a');
+    expect(!rm.ok && rm.error.message).toMatch(/Dashboard „Flotte“/);
+    const archT = structuredClone(base);
+    archT.tables[0]!.archived = true; // direkt gesetzt: Tabellen mit Beziehungen lassen sich im Studio (noch) nicht archivieren
+    const rmT = m.removeTable(archT, T);
+    expect(!rmT.ok && rmT.error.code).toBe('studio.dashboard_in_use');
+  });
+});

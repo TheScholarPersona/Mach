@@ -17,7 +17,7 @@
     "views": { "type": "array", "items": { "$ref": "#/$defs/view" }, "default": [] },
     "forms": { "type": "array", "items": { "$ref": "#/$defs/form" }, "default": [] },
     "navigation": { "$ref": "#/$defs/navigation" },
-    "dashboards": { "type": "array", "description": "Reserviert für FORGE 0.6.", "items": { "type": "object" } },
+    "dashboards": { "type": "array", "items": { "$ref": "#/$defs/dashboard" }, "default": [] },
     "automations": { "type": "array", "description": "Reserviert für FORGE 0.8.", "items": { "type": "object" } }
   },
   "$defs": {
@@ -278,6 +278,60 @@
       ]
     },
 
+    "dashboard": {
+      "type": "object",
+      "description": "Dashboard (Stufe D, ADR-0024): Widgets in Reihenfolge auf einem Raster mit 4 Spalten. Werte entstehen aus Aggregations-Abfragen der Data Engine.",
+      "required": ["id", "name", "widgets"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^dsh_[0-9a-z]{10,26}$" },
+        "name": { "$ref": "#/$defs/label" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "widgets": { "type": "array", "maxItems": 48, "items": { "$ref": "#/$defs/widget" } }
+      }
+    },
+    "widget": {
+      "type": "object",
+      "required": ["id", "type", "title", "source", "measure"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^wdg_[0-9a-z]{10,26}$" },
+        "type": { "enum": ["kpi", "bar", "line", "donut", "table"] },
+        "title": { "$ref": "#/$defs/label" },
+        "width": { "type": "integer", "minimum": 1, "maximum": 4, "default": 1 },
+        "source": {
+          "type": "object",
+          "required": ["tableId"],
+          "additionalProperties": false,
+          "properties": {
+            "tableId": { "$ref": "#/$defs/tableId" },
+            "filter": { "$ref": "#/$defs/filter" }
+          }
+        },
+        "measure": {
+          "type": "object",
+          "required": ["fn"],
+          "additionalProperties": false,
+          "properties": {
+            "fn": { "enum": ["count", "sum", "avg", "min", "max"] },
+            "fieldId": { "$ref": "#/$defs/fieldId" }
+          }
+        },
+        "groupBy": {
+          "type": "object",
+          "required": ["fieldId"],
+          "additionalProperties": false,
+          "properties": {
+            "fieldId": { "$ref": "#/$defs/fieldId" },
+            "bucket": { "enum": ["day", "week", "month", "quarter", "year"] }
+          }
+        },
+        "sort": { "enum": ["value_desc", "value_asc", "label"], "default": "value_desc" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 12 }
+      }
+    },
     "view": {
       "type": "object",
       "required": ["id", "tableId", "name", "type"],

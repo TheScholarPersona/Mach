@@ -21,7 +21,7 @@ export interface AppDefinition extends Extensions {
   views?: ViewDef[];
   forms?: FormDef[];
   navigation?: { items: NavItem[] };
-  dashboards?: Record<string, unknown>[];
+  dashboards?: DashboardDef[];
   automations?: Record<string, unknown>[];
 }
 
@@ -146,6 +146,32 @@ export interface FormSection {
   columns?: number;
   visibleIf?: Filter;
   items: { fieldId: string; span?: number; readOnly?: boolean; visibleIf?: Filter; help?: string }[];
+}
+
+/** Dashboard (Stufe D, ADR-0024): Widgets in Reihenfolge auf einem Raster mit 4 Spalten. */
+export interface DashboardDef extends Extensions {
+  id: string;
+  name: string;
+  description?: string;
+  widgets: WidgetDef[];
+}
+
+export type WidgetType = 'kpi' | 'bar' | 'line' | 'donut' | 'table';
+export type MeasureFn = 'count' | 'sum' | 'avg' | 'min' | 'max';
+export type DateBucket = 'day' | 'week' | 'month' | 'quarter' | 'year';
+
+export interface WidgetDef extends Extensions {
+  id: string;
+  type: WidgetType;
+  title: string;
+  /** Breite in Rasterspalten (1–4). */
+  width?: number;
+  source: { tableId: string; filter?: Filter };
+  /** count ohne fieldId zählt Datensätze; mit fieldId die gefüllten Werte. */
+  measure: { fn: MeasureFn; fieldId?: string };
+  groupBy?: { fieldId: string; bucket?: DateBucket };
+  sort?: 'value_desc' | 'value_asc' | 'label';
+  limit?: number;
 }
 
 export interface NavItem {

@@ -39,7 +39,9 @@ AppDefinition
 ├─ views[]        { id, tableId, name, type, config }
 ├─ forms[]        { id, tableId, name, layout { sections[] { id, title?, columns, items[] } } }
 ├─ navigation     { items[] { id, label, icon?, target {type: view|form|dashboard|page, id} } }
-├─ dashboards[]   (ab 0.6, im Schema reserviert)
+├─ dashboards[]   { id, name, description?, widgets[] { id, type: kpi|bar|line|donut|table, title, width? 1–4,
+│                   source { tableId, filter? }, measure { fn: count|sum|avg|min|max, fieldId? },
+│                   groupBy? { fieldId, bucket?: day|week|month|quarter|year }, sort?, limit? } }   (Stufe D, ADR-0024)
 ├─ automations[]  (ab 0.8, im Schema reserviert)
 └─ x-*            Erweiterungen
 ```

@@ -5,15 +5,17 @@
 import { KEY_PATTERN } from '@forge/foundation';
 import { fieldType, type FieldSpec, type FieldType } from '@forge/field-types';
 import type { DefinitionIssue, Severity } from './issues.ts';
+import { widgetProblems } from './dashboards.ts';
 import type { AppDefinition, FieldDef, Filter, FormulaNode, RelationDef, TableDef } from './types.ts';
 
 /** Grenzen gegen fehlerhafte oder böswillige Definitionen (Sicherheitskonzept T4). */
-export const LIMITS = { tables: 500, fieldsPerTable: 500, views: 2000, forms: 2000, filterDepth: 16, filterNodes: 500 } as const;
+export const LIMITS = { tables: 500, fieldsPerTable: 500, views: 2000, forms: 2000, dashboards: 200, filterDepth: 16, filterNodes: 500 } as const;
 
 const NUMERIC: ReadonlySet<FieldType> = new Set(['integer', 'decimal', 'currency', 'percent']);
 const TEXTUAL: ReadonlySet<FieldType> = new Set(['text', 'long_text', 'email', 'phone', 'url']);
-/** Felder ohne eigenen schreibbaren Wert. */
+/** Ansichtstypen, die die Runtime darstellt (Stufe C, siehe @forge/view-model). */
 const RUNTIME_VIEWS: ReadonlySet<string> = new Set(['table', 'list', 'cards', 'gallery', 'kanban', 'calendar', 'timeline', 'gantt']);
+/** Felder ohne eigenen schreibbaren Wert. */
 const COMPUTED: ReadonlySet<FieldType> = new Set(['formula', 'rollup', 'autonumber', 'created_at', 'updated_at']);
 const UNINDEXABLE: ReadonlySet<FieldType> = new Set(['formula', 'rollup', 'multi_select', 'long_text', 'file', 'image', 'address', 'geo']);
 const PRIMARY_OK: ReadonlySet<FieldType> = new Set(['text', 'integer', 'decimal', 'currency', 'date', 'datetime', 'email', 'phone', 'url', 'autonumber', 'formula', 'single_select']);
@@ -39,6 +41,7 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
   const relations = def.relations ?? [];
   const views = def.views ?? [];
   const forms = def.forms ?? [];
+  const dashboards = def.dashboards ?? [];
 
   // ---------- Grenzen ----------
   if (tables.length > LIMITS.tables) c.error('limit.tables', '/tables', `Höchstens ${LIMITS.tables} Tabellen`);
@@ -68,6 +71,10 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
     f.layout.sections.forEach((s, si) => claim(s.id, `/forms/${i}/layout/sections/${si}/id`));
   });
   def.navigation?.items.forEach((n, i) => claim(n.id, `/navigation/items/${i}/id`));
+  dashboards.forEach((d, i) => {
+    claim(d.id, `/dashboards/${i}/id`);
+    d.widgets.forEach((w, wi) => claim(w.id, `/dashboards/${i}/widgets/${wi}/id`));
+  });
 
   // ---------- Nachschlagetabellen ----------
   const tableById = new Map(tables.map((t) => [t.id, t] as const));
@@ -223,12 +230,28 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
     }
   });
 
+  // ---------- Dashboards (Stufe D) ----------
+  if (dashboards.length > LIMITS.dashboards) c.error('limit.dashboards', '/dashboards', `Höchstens ${LIMITS.dashboards} Dashboards`);
+  dashboards.forEach((d, di) => {
+    d.widgets.forEach((w, wi) => {
+      const wp = `/dashboards/${di}/widgets/${wi}`;
+      const t = tableOf(w.source.tableId, `${wp}/source/tableId`, 'Widget');
+      if (!t) return;
+      if (t.archived) c.warn('widget.table_archived', `${wp}/source/tableId`, `Tabelle „${t.name}“ ist archiviert`);
+      if (w.source.filter) validateFilter(c, w.source.filter, t, `${wp}/source/filter`, fieldOf);
+      const mf = fieldOf(t, w.measure.fieldId, `${wp}/measure/fieldId`, 'Kennzahl');
+      const gf = fieldOf(t, w.groupBy?.fieldId, `${wp}/groupBy/fieldId`, 'Gruppierung');
+      for (const p of widgetProblems(w, mf, gf, relations)) c.error(p.code, `${wp}${p.at}`, p.message);
+    });
+  });
+
   // ---------- Navigation ----------
   const viewIds = new Set(views.map((v) => v.id));
   const formIds = new Set(forms.map((f) => f.id));
+  const dashboardIds = new Set(dashboards.map((d) => d.id));
   def.navigation?.items.forEach((n, i) => {
     const np = `/navigation/items/${i}/target`;
-    const exists = n.target.type === 'view' ? viewIds.has(n.target.id) : n.target.type === 'form' ? formIds.has(n.target.id) : false;
+    const exists = n.target.type === 'view' ? viewIds.has(n.target.id) : n.target.type === 'form' ? formIds.has(n.target.id) : n.target.type === 'dashboard' ? dashboardIds.has(n.target.id) : false;
     if (!exists) c.error('nav.target_missing', np, `Navigationsziel ${n.target.type} ${n.target.id} existiert nicht`);
   });
 
