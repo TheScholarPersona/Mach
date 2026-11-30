@@ -22,7 +22,7 @@ Status: ✅ erreicht · 🟡 teilweise · ⬜ offen · ➖ bewusst anders gelös
 | 12 | Vorlagen / Marktplatz (lokal) | E | ✅ | 2026-11-30: offenes Vorlagenformat (ADR-0026), Galerie unter „+ Neue App“ mit eingebauten Vorlagen (Fahrzeugverwaltung, Aufgaben, Haushaltsbuch), gespeicherten Vorlagen und Import aus Datei; „Als Vorlage …“ im Studio (speichern oder als Datei exportieren, optional mit Beispieldaten); Installation vergibt alle IDs neu, Beispieldaten geprüft in einer Transaktion. Ein Online-Marktplatz ist nicht vorgesehen (lokal-first) |
 | 13 | Onboarding, System Health | E | ✅ | 2026-11-30: „Erste Schritte“ auf Nexus (hakt sich selbst ab, iPhone/iPad: Home-Bildschirm, ausblendbar, im Arbeitsbereich gemerkt); Seite „Systemzustand“ mit Ampel (Symbol + Text) für Speicherung, Speicherplatz, Backup-Alter, Integrität, Plattform-Schema, Suchindex, Schnappschüsse, Entwürfe, Papierkorb, Selbsttest – jeweils mit Handlung (Backup erstellen, Speicher schützen, Suchindex neu aufbauen, Studio öffnen); Bewertung im Kern getestet |
 | 14 | Dokumententresor, Datei-/Bildfelder | F | ✅ | 2026-11-30: F1 Datei- und Bildfelder (ADR-0027) und F2 Dokumententresor (ADR-0028): Versionen aus dem Journal mit „Diese Version übernehmen“, Vorschau für Bilder und Textdateien, PDFs über Systembetrachter, Suche über Dateinamen, Vorlage „Dokumententresor“ (Kategorien, Fristen, Überblick). Offen: PDF-Anzeige in der App, Volltext aus PDFs |
-| 15 | Verschlüsselte Backups (AES-GCM, PBKDF2) | F | ⬜ | Spike S4 / Schuld D2 |
+| 15 | Verschlüsselte Backups (AES-GCM, PBKDF2) | F | ⬜ | 2026-11-30: Spike S4 abgeschlossen (Server/Chromium) – Vorschlag age (Passwort oder Schlüssel), ADR-0029 vorgeschlagen; wartet auf Entscheidung und Gerätetest S4b |
 | 16 | Personal Wiki, Knowledge Timeline | G | ⬜ | |
 | 17 | Wissensgraph („Mind“) | G | ⬜ | |
 | 18 | Server (LAN, Anmeldung, TLS), Geräte-Sync, Konflikte | H | ⬜ | ADR-0013; Op-Log statt Schnappschuss-Merge |
@@ -32,4 +32,4 @@ Status: ✅ erreicht · 🟡 teilweise · ⬜ offen · ➖ bewusst anders gelös
 | 22 | Application Factory (KI-gestützte App-Erzeugung) | I | ⬜ | |
 | 23 | Project Leadership OS (Fachmodul) | J | ⬜ | als App-Definition/Vorlage statt eingebetteter Fremdanwendung |
 | 24 | Apple-Hülle (WKWebView, Keychain, Face ID) | – | ➖ | nur falls Spike S2 es erfordert (ADR-0012) |
-| 25 | Arbeitsbereich-Tresor (lokale Verschlüsselung) | F | ⬜ | |
+| 25 | Arbeitsbereich-Tresor (lokale Verschlüsselung) | F | ⬜ | Spike S4: Empfehlung ➖ bewusst anders lösen (Gerätverschlüsselung + verschlüsselte Backups) – Entscheidung des Anwenders offen |

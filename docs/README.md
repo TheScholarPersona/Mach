@@ -34,6 +34,7 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 | 12 | [Risiken, technische Schulden, Irreversibilität](architecture/12-risiken-und-irreversibilitaet.md) | 16, Irreversibilität |
 | –  | [Architecture Decision Records](adr/README.md) | 2 |
 | –  | [Spike S1·S3·S6: SQLite-WASM, OPFS, Tabs, Einzeldatei](spikes/S1-S3-S6-sqlite-opfs-singlefile.md) | Ergebnisse |
+| –  | [Spike S4: Verschlüsselte Backups und lokale Verschlüsselung](spikes/S4-verschluesselung.md) | Ergebnisse, Gerätetest offen |
 | –  | [Vergleich mit „FORGE Studio 0.9“](vergleich/forge-studio-0.9.md) | Referenz für Phase 4 |
 | –  | [Vergleich mit „FORGE Studio 3.0“](vergleich/forge-studio-3.0.md) | Referenz für 0.3–1.0 und Integrationen |
 | –  | [Funktionsparität mit Studio 3.0](paritaet-studio-3.0.md) | Fortschritt je Ausbaustufe |
