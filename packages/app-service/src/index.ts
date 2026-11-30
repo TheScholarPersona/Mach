@@ -1,3 +1,4 @@
 export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome, type NexusOverview } from './service.ts';
 export { EventBus, eventsFromJournal } from './events.ts';
 export * from './types.ts';
+export { assessHealth, overallHealth, type BrowserFacts, type CoreFacts, type HealthItem, type HealthStatus, type HealthAction } from './health.ts';

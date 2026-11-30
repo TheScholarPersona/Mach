@@ -149,3 +149,16 @@ export async function searchApp(tx: SqlTx, model: AppModel, input: string, limit
   }
   return out.sort((a, b) => a.rank - b.rank);
 }
+
+/** Tabellen mit Suchfeldern, deren Index fehlt oder veraltet ist. */
+export async function missingSearchIndexes(tx: SqlTx, model: AppModel): Promise<number> {
+  let n = 0;
+  for (const tm of model.tables.values()) if (searchFields(tm).length && !(await hasSearchIndex(tx, tm))) n++;
+  return n;
+}
+
+/** Reparatur: Suchindex aller Tabellen einer App vollständig neu aufbauen. */
+export async function rebuildSearchIndexes(tx: SqlTx, model: AppModel): Promise<number> {
+  for (const tm of model.tables.values()) await dropSearchIndex(tx, tm.table.id);
+  return syncSearchIndexes(tx, model);
+}

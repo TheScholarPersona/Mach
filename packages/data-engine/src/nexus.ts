@@ -85,3 +85,23 @@ export async function lastChangeAt(tx: SqlTx, appId: string): Promise<string | n
   const t = parseHlc(r.hlc);
   return t.ok ? new Date(t.value.ms).toISOString() : null;
 }
+
+/** Anzahl lebender Einträge und Papierkorb (ohne endgültig Gelöschtes) über alle Apps – für den Systemzustand. */
+export async function recordAndTrashStats(tx: SqlTx, models: readonly AppModel[]): Promise<{ records: number; trash: number; oldestTrashAt: string | null }> {
+  let records = 0;
+  let trash = 0;
+  let oldest: string | null = null;
+  for (const m of models)
+    for (const tm of m.tables.values()) {
+      const [r] = await tx.all<{ alive: number; trash: number; oldest: string | null }>(
+        `SELECT sum(_deleted_at IS NULL) AS alive,
+                sum(_deleted_at IS NOT NULL AND json_extract(_field_hlc, '$._purged') IS NULL) AS trash,
+                min(CASE WHEN _deleted_at IS NOT NULL AND json_extract(_field_hlc, '$._purged') IS NULL THEN _deleted_at END) AS oldest
+           FROM ${q(tm.sqlName)}`,
+      );
+      records += Number(r?.alive ?? 0);
+      trash += Number(r?.trash ?? 0);
+      if (r?.oldest && (!oldest || r.oldest < oldest)) oldest = r.oldest;
+    }
+  return { records, trash, oldestTrashAt: oldest };
+}

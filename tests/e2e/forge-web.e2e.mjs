@@ -41,6 +41,8 @@ for (const colorScheme of ['light', 'dark']) {
   check(info?.persistent === true, `${tag} keine dauerhafte Speicherung: ${JSON.stringify(info)}`);
   // Startseite ist Nexus (Stufe E2)
   check(await appears(page, '.nexus .app-card:has-text("Fahrzeugverwaltung")'), `${tag} Nexus-Startseite fehlt`);
+  check(await appears(page, '[data-role="onboarding"] [data-step="record"]:not(.done)'), `${tag} Einrichtungshilfe beim ersten Start fehlt`);
+  check(await appears(page, '[data-role="health-summary"]'), `${tag} Systemzustand auf Nexus fehlt`);
   const openApp = () => page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   await openApp();
   check(await appears(page, 'text=Noch keine Fahrzeuge.'), `${tag} leere Liste nicht angezeigt`);
@@ -411,6 +413,23 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog .template-card[data-template="Meine Flotte"] button:has-text("Löschen")');
   check(await appears(page, '.toast:has-text("Vorlage „Meine Flotte“ gelöscht")'), `${tag} Vorlage nicht gelöscht`);
   await page.click('dialog button:has-text("Abbrechen")');
+
+  // ---------- Stufe E4: Einrichtungshilfe und Systemzustand ----------
+  await page.click('[data-role="nexus-link"]');
+  if (await appears(page, '[data-role="onboarding"]')) {
+    check(await appears(page, '[data-role="onboarding"] [data-step="record"].done'), `${tag} Schritt „Ersten Eintrag anlegen“ nicht abgehakt`);
+    check(await appears(page, '[data-role="onboarding"] [data-step="app"].done'), `${tag} Schritt „Eigene App“ nicht abgehakt`);
+    await page.click('[data-role="onboarding"] button:has-text("Ausblenden")');
+    const gone = await page.waitForSelector('[data-role="onboarding"]', { state: 'detached', timeout: 5000 }).then(() => true, () => false);
+    check(gone, `${tag} Einrichtungshilfe nicht ausgeblendet`);
+  }
+  await page.click('[data-role="health-link"]');
+  check(await appears(page, '.health-item[data-health-id="integrity"].s-ok'), `${tag} Integrität nicht in Ordnung`);
+  check(await appears(page, '.health-item[data-health-id="search"].s-ok'), `${tag} Suchindex nicht in Ordnung`);
+  check(await appears(page, '.health-item[data-health-id="platform"].s-ok'), `${tag} Plattform-Schema nicht aktuell`);
+  check(await appears(page, '.health-item[data-health-id="backup"] .health-label'), `${tag} Backup-Status ohne Text`);
+  await page.click('button:has-text("„Erste Schritte“ wieder einblenden")');
+  check(await appears(page, '.nexus'), `${tag} zurück zu Nexus fehlgeschlagen`);
 
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');

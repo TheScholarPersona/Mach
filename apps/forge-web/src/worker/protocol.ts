@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, CommandResult, FieldValues, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupVerification } from '@forge/vault';
 
@@ -38,7 +38,11 @@ export interface ForgeApi {
   restore(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
   undo(txId: string): Promise<Result<{ txId: string }>>;
   storageInfo(): Promise<{ sizeBytes: number; persistent: boolean; vfs?: string; journalEntries: number }>;
-  settings(): Promise<{ lastBackupAt: string | null }>;
+  settings(): Promise<{ lastBackupAt: string | null; onboardingDismissed: boolean }>;
+  /** Stufe E4: Systemzustand (Browser-Fakten kommen von der Oberfläche), Reparatur Suchindex, Einrichtungshilfe. */
+  systemHealth(browser: BrowserFacts): Promise<{ items: HealthItem[]; overall: 'ok' | 'warn' | 'bad'; checkedAt: string }>;
+  rebuildSearch(): Promise<number>;
+  setOnboardingDismissed(dismissed: boolean): Promise<void>;
   createBackup(): Promise<FileOut>;
   /** Prüft ein Backup; bei Erfolg wird es im Worker vorgehalten und über `token` wiederhergestellt. */
   verifyBackup(bytes: Uint8Array): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite'> }>;

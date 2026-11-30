@@ -186,7 +186,7 @@ button.danger.solid { background: var(--bad); color: #fff; border-color: var(--b
   .app-nav { flex-direction: row; flex-wrap: wrap; min-width: 0; max-width: 100%; gap: 4px; }
   .app-nav .side-label, .brand-row .muted { display: none; }
   .nav-item { width: auto; white-space: nowrap; }
-  .side-bottom { margin: 0; flex-direction: row; align-items: center; padding: 0; }
+  .side-bottom { margin: 0; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 0; min-width: 0; max-width: 100%; }
 }
 
 /* Studio */
@@ -488,3 +488,36 @@ dialog.sheet:has(.new-app) { width: min(860px, calc(100vw - 32px)); }
 .template-actions .check { margin-top: 0; min-height: 32px; flex: 1 1 100%; }
 .warn-text { color: var(--warn); }
 @media (max-width: 640px) { .new-app-empty { grid-template-columns: 1fr; } dialog.sheet:has(.new-app) { width: 100vw; } }
+
+/* Systemzustand und Einrichtungshilfe (Stufe E4) – Status immer mit Symbol und Text */
+.health { display: grid; gap: 12px; max-width: 900px; }
+.health-head { display: grid; gap: 6px; justify-items: start; }
+.health-head .page-title { margin: 0; }
+.health-summary { margin: 0; font-weight: 600; }
+.health-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.health-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--radius); background: var(--panel); }
+.health-item.s-ok { border-left-color: var(--ok); }
+.health-item.s-warn { border-left-color: var(--warn); }
+.health-item.s-bad { border-left-color: var(--bad); }
+.health-item.s-info { border-left-color: var(--line); }
+.health-icon { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; color: #fff; background: var(--muted); }
+.health-icon.s-ok { background: var(--ok); }
+.health-icon.s-warn { background: var(--warn-bg); color: var(--warn); box-shadow: inset 0 0 0 1.5px var(--warn); }
+.health-icon.s-bad { background: var(--bad); }
+.health-text p { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.health-title { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.health-label { font-size: 0.78rem; color: var(--muted); }
+@media (max-width: 640px) { .health-item { grid-template-columns: 28px minmax(0, 1fr); } .health-item > button { grid-column: 2; justify-self: start; } }
+.health-card h2 { display: flex; align-items: center; gap: 6px; }
+.health-card { justify-items: start; }
+.onboarding { gap: 8px; }
+.onboarding-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.onboarding-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.onboarding-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.onboarding-steps li.done { opacity: 0.7; }
+.onboarding-steps .meta { margin: 2px 0 0; }
+.step-mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; border: 1px solid var(--line); font-size: 0.8rem; font-weight: 700; }
+.onboarding-steps li.done .step-mark { background: var(--ok); color: #fff; border-color: var(--ok); }
+@media (max-width: 640px) { .onboarding-steps li { grid-template-columns: 28px minmax(0, 1fr); } .onboarding-steps li > button { grid-column: 2; justify-self: start; } }
+
+.side-bottom .status { white-space: nowrap; }

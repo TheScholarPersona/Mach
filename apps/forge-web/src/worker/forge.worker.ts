@@ -96,6 +96,9 @@ const api: ForgeApi = {
   dashboardData: (appId, dashboardId, opts) => rt().dashboardData(appId, dashboardId, opts),
   widgetPreview: (appId, widget, opts) => rt().widgetPreview(appId, widget, opts),
   storageInfo: () => rt().storageInfo(),
+  systemHealth: (browser) => rt().systemHealth(browser),
+  rebuildSearch: () => rt().rebuildSearch(),
+  setOnboardingDismissed: (d) => rt().setOnboardingDismissed(d),
   settings: () => rt().settings(),
   async createBackup() {
     const b = await rt().createBackup();

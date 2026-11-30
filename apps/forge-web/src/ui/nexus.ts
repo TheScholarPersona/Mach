@@ -4,7 +4,13 @@
  */
 import type { NexusOverview } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
-import { button, el } from './dom.ts';
+import { onboardingComplete, onboardingSteps, type OnboardingAction, type OnboardingStep } from '@forge/view-model';
+import type { InitInfo } from '../worker/protocol.ts';
+import { button, el, toast } from './dom.ts';
+import { deliver } from './files.ts';
+import { healthSummaryCard } from './health.ts';
+
+const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: 'Beispiel öffnen', new_app: 'Neue App …', backup: 'Backup erstellen', persist: 'Speicher schützen', home_screen: 'So geht’s' };
 
 export interface NexusTarget {
   appId: string;
@@ -43,7 +49,18 @@ export function relativeTime(iso: string | null, now = Date.now()): string {
 
 const KIND_LABEL: Record<string, string> = { 'record.insert': 'angelegt', 'record.update': 'geändert', 'record.restore': 'wiederhergestellt' };
 
-export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void, lastBackupAt: string | null): Promise<void> {
+export interface NexusContext {
+  info: InitInfo;
+  selfTestFailures: string[];
+  onboardingDismissed: boolean;
+  lastBackupAt: string | null;
+  openHealth(): void;
+  newApp(): void;
+  /** Nach Änderungen, die die Seitenleiste betreffen (Backup-Status). */
+  refresh(): Promise<void>;
+}
+
+export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void, ctx: NexusContext): Promise<void> {
   const page = el('div', 'nexus');
   const head = el('header', 'nexus-head');
   head.append(el('h1', 'page-title', 'Nexus'), el('p', 'muted', 'Alle Apps und Daten auf einen Blick.'));
@@ -90,13 +107,67 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
     }, 150);
   });
 
-  // Hinweis auf fehlendes oder altes Backup
-  const age = lastBackupAt ? (Date.now() - Date.parse(lastBackupAt)) / 86_400_000 : Infinity;
-  if (age > 7) {
-    const n = el('div', 'notice warn nexus-notice');
-    n.append(el('strong', undefined, lastBackupAt ? `Letztes Backup vor ${Math.floor(age)} Tagen.` : 'Noch kein Backup.'), el('span', undefined, ' Unter „Daten & Sicherung“ lässt sich eines erstellen.'));
-    page.append(n);
+  function onboardingCard(steps: OnboardingStep[]): HTMLElement {
+    const card = el('section', 'nexus-card onboarding');
+    card.dataset.role = 'onboarding';
+    const head = el('div', 'onboarding-head');
+    const done = steps.filter((x) => x.done).length;
+    head.append(el('h2', undefined, `Erste Schritte (${done} von ${steps.length})`), button('Ausblenden', 'ghost small', async () => {
+      await api.setOnboardingDismissed(true);
+      card.remove();
+      toast('Erste Schritte ausgeblendet – wieder einblendbar unter „Systemzustand“');
+    }));
+    const ol = el('ol', 'onboarding-steps');
+    for (const st of steps) {
+      const li = el('li', st.done ? 'done' : '');
+      li.dataset.step = st.id;
+      const mark = el('span', 'step-mark', st.done ? '✓' : String(steps.indexOf(st) + 1));
+      mark.setAttribute('aria-hidden', 'true');
+      const body = el('div', 'step-body');
+      body.append(el('strong', undefined, `${st.title}${st.done ? ' – erledigt' : ''}`), el('p', 'meta', st.hint));
+      li.append(mark, body);
+      if (!st.done) li.append(button(ONBOARDING_LABEL[st.action], 'ghost small', () => runStep(st)));
+      ol.append(li);
+    }
+    card.append(head, ol);
+    return card;
   }
+
+  async function runStep(st: OnboardingStep): Promise<void> {
+    switch (st.action) {
+      case 'open_app': {
+        const first = overview.apps[0];
+        if (first) open({ appId: first.appId });
+        return;
+      }
+      case 'new_app':
+        return ctx.newApp();
+      case 'backup': {
+        const f = await api.createBackup();
+        const r = await deliver(f);
+        toast(r === 'cancelled' ? 'Backup erstellt, aber nicht gespeichert' : `Backup gesichert: ${f.fileName}`, r === 'cancelled' ? 'bad' : 'ok');
+        return ctx.refresh();
+      }
+      case 'persist': {
+        const ok = await navigator.storage?.persist?.();
+        toast(ok ? 'Speicher geschützt' : 'Nicht gewährt – der Browser entscheidet selbst (z. B. nach häufiger Nutzung)', ok ? 'ok' : 'bad');
+        return ctx.refresh();
+      }
+      case 'home_screen':
+        return void toast('In Safari unten auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.');
+    }
+  }
+
+  // Einrichtungshilfe (Stufe E4) – hakt sich selbst ab, ausblendbar (im Arbeitsbereich gemerkt)
+  if (!ctx.onboardingDismissed) {
+    const persisted = await (navigator.storage?.persisted?.() ?? Promise.resolve(null)).catch(() => null);
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+    const records = overview.apps.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.count, 0), 0);
+    const steps = onboardingSteps({ records, apps: overview.apps.length, lastBackupAt: ctx.lastBackupAt, persisted, touch, standalone });
+    if (!onboardingComplete(steps)) page.append(onboardingCard(steps));
+  }
+  page.append(await healthSummaryCard(api, ctx.info, ctx.selfTestFailures, ctx.openHealth));
 
   const cols = el('div', 'nexus-cols');
   // Zuletzt bearbeitet

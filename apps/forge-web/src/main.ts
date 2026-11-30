@@ -7,6 +7,7 @@ import { wasmGzBase64 } from 'virtual:forge-sqlite-wasm';
 import { fahrzeugverwaltungTemplate } from './templates/fahrzeugverwaltung.ts';
 import { startNexus, type NexusTarget } from './ui/nexus.ts';
 import { openNewAppDialog } from './ui/templates.ts';
+import { renderHealthPage } from './ui/health.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
@@ -160,7 +161,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
 
 const EXAMPLE_APP = 'app_4f8k2m9q1x';
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -225,6 +226,22 @@ async function boot(): Promise<void> {
     await render();
   };
 
+  /** „+ Neue App“ (Stufe E3): leere App oder aus einer Vorlage (eingebaut, gespeichert, Datei). */
+  async function newApp(): Promise<void> {
+    const apps = await api.listApps();
+    const res = await openNewAppDialog(api, async (name) => {
+      const keys = new Set(apps.map((a) => a.key));
+      const r = await api.createNewApp(newAppDefinition(name, keys));
+      if (!r.ok) {
+        toast(r.error.message, 'bad');
+        return null;
+      }
+      toast(`App „${name}“ angelegt`);
+      return r.value;
+    });
+    if (res) await go({ kind: 'app', appId: res.appId, mode: res.mode });
+  }
+
   async function renderSidebar(): Promise<void> {
     const apps = await api.listApps();
     const { lastBackupAt } = await api.settings();
@@ -242,36 +259,43 @@ async function boot(): Promise<void> {
       if (a.hasDraft) b.title = 'Unveröffentlichter Entwurf vorhanden';
       list.append(b);
     }
-    list.append(
-      button('+ Neue App', 'nav-item add', async () => {
-        // Stufe E3: leere App oder aus einer Vorlage (eingebaut, gespeichert, Datei)
-        const res = await openNewAppDialog(api, async (name) => {
-          const keys = new Set(apps.map((a) => a.key));
-          const r = await api.createNewApp(newAppDefinition(name, keys));
-          if (!r.ok) {
-            toast(r.error.message, 'bad');
-            return null;
-          }
-          toast(`App „${name}“ angelegt`);
-          return r.value;
-        });
-        if (res) await go({ kind: 'app', appId: res.appId, mode: res.mode });
-      }),
-    );
+    list.append(button('+ Neue App', 'nav-item add', () => newApp()));
     const bottom = el('div', 'side-bottom');
     const pill = el('span', `status ${age.warn ? 'warn' : 'ok'}`, age.text);
     pill.dataset.role = 'backup-status';
     const settingsBtn = button('Daten & Sicherung', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }));
     settingsBtn.dataset.role = 'settings-link';
-    bottom.append(settingsBtn, pill);
+    const healthBtn = button('Systemzustand', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }));
+    healthBtn.dataset.role = 'health-link';
+    bottom.append(healthBtn, settingsBtn, pill);
     side.replaceChildren(brand, list, bottom);
   }
 
   async function render(): Promise<void> {
     await renderSidebar();
     if (route.kind === 'nexus') {
-      const { lastBackupAt } = await api.settings();
-      await startNexus(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }), lastBackupAt);
+      const { lastBackupAt, onboardingDismissed } = await api.settings();
+      await startNexus(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }), {
+        info,
+        selfTestFailures: checks.filter((c) => c.status === 'bad').map((c) => c.name),
+        onboardingDismissed,
+        lastBackupAt,
+        openHealth: () => void go({ kind: 'health' }),
+        newApp: () => void newApp(),
+        refresh: render,
+      });
+      return;
+    }
+    if (route.kind === 'health') {
+      await renderHealthPage(content, api, info, checks.filter((c) => c.status === 'bad').map((c) => c.name), {
+        openStudio: (appId) => void go({ kind: 'app', appId, mode: 'studio' }),
+        openSettings: () => void go({ kind: 'settings' }),
+      });
+      const again = button('„Erste Schritte“ wieder einblenden', 'ghost small', async () => {
+        await api.setOnboardingDismissed(false);
+        await go({ kind: 'nexus' });
+      });
+      content.append(again);
       return;
     }
     if (route.kind === 'settings') {

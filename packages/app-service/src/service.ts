@@ -12,6 +12,11 @@ import {
   applyMigration,
   buildAppModel,
   computeWidget,
+  missingSearchIndexes,
+  platformVersion,
+  PLATFORM_SCHEMA_VERSION,
+  rebuildSearchIndexes,
+  recordAndTrashStats,
   deleteTemplate,
   insertTemplate,
   listRecordsForExport,
@@ -78,6 +83,7 @@ import {
 } from '@forge/data-engine';
 import { createBackup, toCsv, verifyBackup, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
+import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
 export interface ServiceOptions {
@@ -620,9 +626,9 @@ export class SessionService {
 
   // ================= Backup, Einstellungen, Integrität =================
 
-  async settings(): Promise<{ lastBackupAt: string | null }> {
+  async settings(): Promise<{ lastBackupAt: string | null; onboardingDismissed: boolean }> {
     const s = await getWorkspaceSettings(this.ws);
-    return { lastBackupAt: typeof s.lastBackupAt === 'string' ? s.lastBackupAt : null };
+    return { lastBackupAt: typeof s.lastBackupAt === 'string' ? s.lastBackupAt : null, onboardingDismissed: s.onboardingDismissed === true };
   }
 
   async createBackup(): Promise<CreatedBackup> {
@@ -693,6 +699,57 @@ export class SessionService {
       await temp.close();
     }
     return this.restoreVerified(bytes);
+  }
+
+  // ================= Systemzustand (Stufe E4) =================
+
+  /** Bewerteter Systemzustand; Browser-Fakten liefert die Oberfläche. */
+  async systemHealth(browser: BrowserFacts): Promise<{ items: HealthItem[]; overall: 'ok' | 'warn' | 'bad'; checkedAt: string }> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    const integrity = await this.checkIntegrity();
+    const info = await this.storageInfo();
+    const { lastBackupAt } = await this.settings();
+    const snaps = await this.listSnapshots();
+    const latest = snaps.map((x) => x.createdAt).sort().pop() ?? null;
+    const facts = await this.ws.storage.transaction(async (tx) => {
+      let missing = 0;
+      for (const m of models) missing += await missingSearchIndexes(tx, m);
+      return { version: await platformVersion(tx), missing, stats: await recordAndTrashStats(tx, models) };
+    }, 'read');
+    const items = assessHealth(
+      {
+        integrity,
+        platformVersion: facts.version,
+        platformLatest: PLATFORM_SCHEMA_VERSION,
+        journalEntries: info.journalEntries,
+        dbBytes: info.sizeBytes,
+        lastBackupAt,
+        snapshots: { count: snaps.length, latestAt: latest },
+        drafts: apps.filter((a) => a.hasDraft).map((a) => ({ appId: a.id, name: a.name })),
+        missingSearchIndexes: facts.missing,
+        trash: { count: facts.stats.trash, oldestAt: facts.stats.oldestTrashAt },
+        records: facts.stats.records,
+      },
+      browser,
+      this.ws.clock.nowMs(),
+    );
+    return { items, overall: overallHealth(items), checkedAt: this.ws.nowIso() };
+  }
+
+  /** Reparatur: Suchindex aller Apps neu aufbauen (abgeleitete Daten, kein Journal). */
+  async rebuildSearch(): Promise<number> {
+    let n = 0;
+    for (const a of await this.listApps()) {
+      const m = await this.svc.model(a.id);
+      n += await this.ws.storage.transaction((tx) => rebuildSearchIndexes(tx, m), 'write');
+    }
+    return n;
+  }
+
+  /** Einrichtungshilfe ausgeblendet? (Arbeitsbereichs-Einstellung, Teil des Backups) */
+  async setOnboardingDismissed(dismissed: boolean): Promise<void> {
+    await updateWorkspaceSettings(this.ws, { onboardingDismissed: dismissed });
   }
 
   async checkIntegrity(): Promise<IntegrityReport> {
