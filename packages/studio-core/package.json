@@ -3,14 +3,15 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Reine Operationen zum Bearbeiten von App-Definitionsentw\u00fcrfen (ohne DOM). Grundlage von FORGE Studio.",
+  "description": "Reine Operationen zum Bearbeiten von App-Definitionsentwürfen (ohne DOM). Grundlage von FORGE Studio.",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
     "@forge/foundation": "workspace:*",
     "@forge/field-types": "workspace:*",
-    "@forge/definition": "workspace:*"
+    "@forge/definition": "workspace:*",
+    "@forge/formula": "workspace:*"
   },
   "devDependencies": {
     "@forge/data-engine": "workspace:*",

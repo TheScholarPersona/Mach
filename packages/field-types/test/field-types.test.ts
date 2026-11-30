@@ -39,7 +39,7 @@ describe('Registry', () => {
   it('kennt alle Typen; MVP-Umfang wie in docs/architecture/11 §2.1', () => {
     for (const t of FIELD_TYPES) expect(fieldType(t).type).toBe(t);
     expect([...MVP_FIELD_TYPES].sort()).toEqual(
-      ['boolean', 'created_at', 'currency', 'date', 'datetime', 'decimal', 'email', 'integer', 'long_text', 'multi_select', 'percent', 'phone', 'reference', 'single_select', 'text', 'time', 'updated_at', 'url'].sort(),
+      ['boolean', 'created_at', 'currency', 'date', 'datetime', 'decimal', 'email', 'formula', 'integer', 'long_text', 'multi_select', 'percent', 'phone', 'reference', 'single_select', 'text', 'time', 'updated_at', 'url'].sort(),
     );
     expect(parse({ type: 'formula' }, 'x').ok).toBe(false);
     expect(fieldType('formula').sqlColumn({ type: 'formula' })).toBeNull();

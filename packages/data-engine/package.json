@@ -4,12 +4,15 @@
   "private": true,
   "type": "module",
   "description": "Einzige Stelle, an der SQL entsteht: Plattformschema, DDL aus Definitionen, Datensätze mit Journal, Abfragen, Migrationen.",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
     "@forge/foundation": "workspace:*",
     "@forge/ports": "workspace:*",
     "@forge/field-types": "workspace:*",
-    "@forge/definition": "workspace:*"
+    "@forge/definition": "workspace:*",
+    "@forge/formula": "workspace:*"
   },
   "devDependencies": {
     "@forge/adapter-sqlite-wasm": "workspace:*"

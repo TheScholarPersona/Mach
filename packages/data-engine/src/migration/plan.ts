@@ -6,6 +6,7 @@
 import { canonicalJson } from '@forge/foundation';
 import { convertValue, conversionClass, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import { definitionHash, type AppDefinition, type FieldDef, type TableDef } from '@forge/definition';
+import { checkDefinitionFormulas } from '@forge/formula';
 import type { SqlTx, SqlValue } from '@forge/ports';
 import { buildAppModel, type AppModel, type FieldModel, type TableModel } from '../model.ts';
 import { rowToRecord, selectList } from '../records.ts';
@@ -102,6 +103,8 @@ export async function computePlan(tx: SqlTx, from: AppModel, to: AppDefinition):
   if (to.app.revision <= fromDef.app.revision) {
     errors.push({ code: 'migration.revision', message: `Revision ${to.app.revision} muss größer sein als die aktive Revision ${fromDef.app.revision}` });
   }
+
+  for (const i of checkDefinitionFormulas(to)) errors.push({ code: i.code, message: `Formel: ${i.message}` });
 
   const fromTables = new Map(fromDef.tables.map((t) => [t.id, t] as const));
   const toTables = new Map(to.tables.map((t) => [t.id, t] as const));

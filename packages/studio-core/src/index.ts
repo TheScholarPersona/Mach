@@ -6,6 +6,9 @@
 import { err, forgeError, keyFromLabel, newId, ok, type RandomSource, type Result } from '@forge/foundation';
 import { conversionClass, fieldType, MVP_FIELD_TYPES, type Choice, type FieldType } from '@forge/field-types';
 import type { AppDefinition, FieldDef, FieldOptions, Filter, TableDef } from '@forge/definition';
+import { formulaUsages } from './formula.ts';
+
+export * from './formula.ts';
 
 export interface StudioContext {
   random?: RandomSource;
@@ -30,6 +33,7 @@ export const FIELD_TYPE_CATALOG: { type: FieldType; label: string; group: string
   { type: 'single_select', label: 'Einfachauswahl', group: 'Auswahl' },
   { type: 'multi_select', label: 'Mehrfachauswahl', group: 'Auswahl' },
   { type: 'reference', label: 'Verknüpfung', group: 'Beziehung' },
+  { type: 'formula', label: 'Formel', group: 'Berechnet' },
   { type: 'created_at', label: 'Erstellt am', group: 'System' },
   { type: 'updated_at', label: 'Geändert am', group: 'System' },
 ];
@@ -157,6 +161,7 @@ export function addField(def: AppDefinition, tableId: string, input: NewField, c
   if (!label) return fail('name_required', 'Bitte eine Bezeichnung angeben');
   if (!MVP_FIELD_TYPES.includes(input.type)) return fail('type_unsupported', `Feldtyp ${input.type} wird noch nicht unterstützt`);
   if (input.type === 'reference') return fail('use_reference', 'Verknüpfungen bitte über addReferenceField anlegen (Zieltabelle erforderlich)');
+  if (input.type === 'formula') return fail('use_formula', 'Formeln bitte über addFormulaField anlegen (Ausdruck erforderlich)');
   const d = clone(def);
   const t = tableOf(d, tableId);
   if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
@@ -304,6 +309,8 @@ export function removeField(def: AppDefinition, tableId: string, fieldId: string
   const f = t && fieldOf(t, fieldId);
   if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
   if (!f.archived) return fail('archive_first', 'Feld zuerst archivieren und veröffentlichen');
+  const users = formulaUsages(d, fieldId);
+  if (users.length) return fail('formula_in_use', `Wird noch in der Formel „${users.map((u) => u.label).join('“, „')}“ verwendet`);
   t.fields = t.fields.filter((x) => x.id !== fieldId);
   if (t.indexes) t.indexes = t.indexes.filter((i) => !i.fieldIds.includes(fieldId));
   for (const v of d.views ?? []) {

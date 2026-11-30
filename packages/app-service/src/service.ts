@@ -11,6 +11,7 @@ import type { SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/port
 import {
   applyMigration,
   buildAppModel,
+  computeFormulas,
   createApp,
   createRecord,
   deleteDraft,
@@ -253,13 +254,27 @@ export class SessionService {
   // ================= Runtime: Lesen =================
 
   async query(appId: string, spec: QuerySpec): Promise<QueryResult> {
-    const tm = requireTable(await this.svc.model(appId), spec.tableId);
-    return this.ws.storage.transaction((tx) => runQuery(tx, tm, spec), 'read');
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, spec.tableId);
+    return this.ws.storage.transaction(async (tx) => {
+      const r = await runQuery(tx, tm, spec);
+      return { ...r, records: await computeFormulas(tx, model, tm, r.records, this.today()) };
+    }, 'read');
   }
 
   async getRecord(appId: string, tableId: string, recordId: string): Promise<RecordData | null> {
-    const tm = requireTable(await this.svc.model(appId), tableId);
-    return this.ws.storage.transaction((tx) => getRecord(tx, tm, recordId), 'read');
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, tableId);
+    return this.ws.storage.transaction(async (tx) => {
+      const r = await getRecord(tx, tm, recordId);
+      return r ? ((await computeFormulas(tx, model, tm, [r], this.today()))[0] ?? null) : null;
+    }, 'read');
+  }
+
+  /** Heutiges Datum (lokale Zeitzone) für TODAY() – über die injizierte Uhr, damit Tests deterministisch sind. */
+  private today(): string {
+    const d = new Date(this.ws.clock.nowMs());
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
   // ================= Verknüpfungen (Stufe A) =================

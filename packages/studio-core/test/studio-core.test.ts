@@ -170,3 +170,29 @@ describe('Eigenschaft: zufällige Studio-Folgen sind gültig und veröffentlichb
     );
   }, 120_000);
 });
+
+describe('Formeln (Stufe B)', () => {
+  it('legt Formelfelder an, prüft live, druckt nach Umbenennen neu und schützt verwendete Felder', async () => {
+    const { addFormulaField, setFormula, previewFormula, formulaSource, setFieldArchived, removeField, updateField } = await import('../src/index.ts');
+    const { validateDefinition } = await import('@forge/definition');
+    const base = JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+    const T = 'tbl_8k2m4q7x1p';
+    expect(previewFormula(base, T, { source: '[Kaufpreis] * ', resultType: 'currency' }).ok).toBe(false);
+    expect(previewFormula(base, T, { source: '"x" & [Modell]', resultType: 'currency' }).issues[0]?.code).toBe('formula.result_type');
+    const r = addFormulaField(base, T, 'Netto', { source: 'kaufpreis / 1.19', resultType: 'currency' });
+    expect(r.ok).toBe(false); // Feldnamen stehen in [ ]
+    const a = addFormulaField(base, T, 'Netto', { source: '[kaufpreis] / 1.19', resultType: 'currency' });
+    if (!a.ok) throw new Error(a.error.message);
+    expect(validateDefinition(a.value.def).issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(formulaSource(a.value.def, T, a.value.fieldId)).toBe('[Kaufpreis] / 1.19');
+    const renamed = updateField(a.value.def, T, 'fld_7p1x5m8q2c', { label: 'Brutto' });
+    expect(renamed.ok && formulaSource(renamed.value, T, a.value.fieldId)).toBe('[Brutto] / 1.19');
+    // Selbstbezug wird erkannt
+    const self = setFormula(a.value.def, T, a.value.fieldId, { source: '[Netto] + 1', resultType: 'currency' });
+    expect(!self.ok && self.error.message).toMatch(/sich selbst/);
+    // Verwendetes Feld kann nicht entfernt werden
+    const arch = setFieldArchived(a.value.def, T, 'fld_7p1x5m8q2c', true);
+    const rm = arch.ok ? removeField(arch.value, T, 'fld_7p1x5m8q2c') : arch;
+    expect(!rm.ok && rm.error.code).toBe('studio.formula_in_use');
+  });
+});

@@ -343,8 +343,11 @@ function validateFormulas(
         const hit = fieldIndex.get(n.field);
         if (n.via !== undefined) {
           const rel = relationById.get(n.via);
-          if (!rel || rel.from.tableId !== table.id) c.error('formula.via', `${p}/via`, `Beziehung ${n.via} führt nicht von dieser Tabelle weg`);
-          else if (hit && hit.table.id !== rel.to.tableId) c.error('formula.via_field', `${p}/field`, 'Feld gehört nicht zur Zieltabelle der Beziehung');
+          // Vorwärts (n:1, Lookup) oder rückwärts (1:n, nur in Aggregaten – prüft @forge/formula).
+          const forward = rel?.from.tableId === table.id;
+          const backward = rel?.to.tableId === table.id && rel.to.inverseFieldId !== undefined;
+          if (!rel || (!forward && !backward)) c.error('formula.via', `${p}/via`, `Beziehung ${n.via} betrifft diese Tabelle nicht`);
+          else if (hit && hit.table.id !== (forward ? rel.to.tableId : rel.from.tableId)) c.error('formula.via_field', `${p}/field`, 'Feld gehört nicht zur verknüpften Tabelle der Beziehung');
         } else if (hit && hit.table.id !== table.id) c.error('formula.field_table', `${p}/field`, 'Formel verweist auf ein Feld einer anderen Tabelle (Beziehung über „via“ angeben)');
         if (!hit) c.error('formula.field_missing', `${p}/field`, `Feld ${n.field} existiert nicht`);
         else {

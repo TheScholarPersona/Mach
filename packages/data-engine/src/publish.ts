@@ -3,6 +3,7 @@
  * Änderungen bestehender Apps laufen über den Migrationsplaner (Phase 2.5).
  */
 import { forgeError, type Result } from '@forge/foundation';
+import { checkDefinitionFormulas } from '@forge/formula';
 import { canonicalDefinition, definitionHash, loadDefinition, type AppDefinition } from '@forge/definition';
 import type { SqlTx } from '@forge/ports';
 import { createLinkTableStatements, createTableStatements, createViewStatements, listAppViewsQuery } from './ddl.ts';
@@ -37,6 +38,8 @@ export async function createApp(ws: Workspace, input: unknown, opts: { actor: st
   const def: AppDefinition = loaded.definition;
   const external = (def.relations ?? []).filter((r) => r.to.appId && r.to.appId !== def.app.id);
   if (external.length) return { ok: false, error: forgeError('publish.external_relation', 'Beziehungen in andere Apps werden ab FORGE 0.3 unterstützt') };
+  const formulaIssue = checkDefinitionFormulas(def)[0];
+  if (formulaIssue) return { ok: false, error: forgeError('publish.invalid', `Formel: ${formulaIssue.message}`, { path: formulaIssue.path }) };
   const model = buildAppModel(def);
   const hash = definitionHash(def);
 

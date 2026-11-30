@@ -14,7 +14,7 @@ Status: ✅ erreicht · 🟡 teilweise · ⬜ offen · ➖ bewusst anders gelös
 | 4 | CSV-Export | – | ✅ | |
 | 5 | **Verknüpfungen** (n:1, Rückwärtsanzeige, Auswahl im Formular) | A | ✅ | 2026-11-30: n:1 mit Fremdschlüssel, Prüfung auf lebende Ziele, Löschregeln blockieren/leeren/mitlöschen (rückgängig machbar), Rückwärtsanzeige, Anlage im Studio; n:m folgt bei Bedarf |
 | 6 | Beziehungsdesigner (Graph) | A | ✅ | SVG-Übersicht im Studio, Klick öffnet Tabelle; Zoom/Verschieben noch nicht |
-| 7 | **Formeln** (`[Feld]`, Funktionen, Aggregation über Verknüpfungen) | B | ⬜ | Version 0.5; exakte Dezimalarithmetik |
+| 7 | **Formeln** (`[Feld]`, Funktionen, Aggregation über Verknüpfungen) | B | ✅ | 2026-11-30: `@forge/formula` – exakte Dezimalarithmetik (0,1+0,2 = 0,3), 26 Funktionen (deutsche Aliasse WENN, SUMME …), `[Verknüpfung].[Feld]` als Lookup (n:1) und in SUM/COUNT/AVERAGE/MIN/MAX/CONCAT über die Rückwärtsseite, Formel auf Formel, Fehlerwerte statt Abstürze (#DIV/0!, #TYP! …), Schrittlimit, Zyklen- und Typprüfung live im Editor und im Migrationsplaner; Speicherung als AST mit Feld-IDs (Umbenennen bricht nichts). Noch nicht: Sortieren/Filtern nach Formeln, Formeln anderer Tabellen in Lookups |
 | 8 | **Ansichten:** Kanban, Kalender, Galerie, Timeline, Graph; gespeicherte Ansichten | C | 🟡 | Tabelle vorhanden |
 | 9 | Formulardesigner (Abschnitte, Spalten) | C | ⬜ | |
 | 10 | **Dashboards** (Kennzahlen, Diagramme, Filter) | D | ⬜ | Version 0.6 |

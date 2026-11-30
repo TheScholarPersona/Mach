@@ -23,6 +23,8 @@ export interface RecordData {
   values: Record<string, CanonicalValue | null>;
   /** Werte, die sich nicht lesen ließen (z. B. von fremden Werkzeugen beschädigt). */
   issues?: { fieldId: string; message: string }[];
+  /** Formelfelder, deren Berechnung einen Fehlerwert ergab (#DIV/0!, #TYP! …); der Wert ist dann leer. */
+  formulaErrors?: Record<string, { code: string; message: string }>;
 }
 
 const SYSTEM_SELECT = 'id, _created_at, _updated_at, _deleted_at, _version, _hlc';

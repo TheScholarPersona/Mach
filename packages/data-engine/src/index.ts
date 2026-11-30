@@ -13,3 +13,4 @@ export { listRevisions, listRecordsForExport, journalHighWatermark, integrityChe
 export * from './migration/index.ts';
 export { saveDraft, loadDraft, deleteDraft, deleteDraftTx, listApps } from './drafts.ts';
 export { findIncoming, recordLabels, recordOptions, type IncomingReference } from './relations.ts';
+export { computeFormulas, type FormulaFieldError } from './formulas.ts';

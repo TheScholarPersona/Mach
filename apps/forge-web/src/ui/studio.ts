@@ -12,6 +12,14 @@ import {
   FIELD_TYPE_CATALOG,
   addField,
   addReferenceField,
+  addFormulaField,
+  FORMULA_FUNCTIONS,
+  FORMULA_RESULT_TYPES,
+  formulaSource,
+  previewFormula,
+  setFormula,
+  type FormulaInput,
+  type FormulaResultType,
   isInverseField,
   setRelationOnDelete,
   addTable,
@@ -221,7 +229,8 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     if (f.unique) tag('eindeutig');
     if (f.archived) tag('archiviert', 'warn');
     const supported = fieldType(f.type).supported;
-    if (!supported) tag(f.type === 'formula' ? 'bearbeitbar ab 0.5' : 'bearbeitbar ab 0.3');
+    if (!supported) tag('bearbeitbar ab 0.3');
+    if (f.type === 'formula') info.append(el('code', 'formula-src', formulaSource(state.draft, t.id, f.id)));
     const old = activeField(t.id, f.id);
     if (!old) tag('neu', 'new');
     else if (old.type !== f.type || JSON.stringify(old.options ?? {}) !== JSON.stringify(f.options ?? {})) tag('geändert', 'new');
@@ -290,13 +299,19 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     let choiceRows: { id?: string; input: HTMLInputElement }[] = [];
     let scaleInput: HTMLInputElement | null = null;
     let currencyInput: HTMLInputElement | null = null;
+    let formulaRead: (() => FormulaInput) | null = null;
 
     const renderOptions = () => {
       const type = typeSel.value as FieldType;
       uniq.root.hidden = !canBeUnique(type);
-      req.root.hidden = type === 'created_at' || type === 'updated_at';
+      req.root.hidden = type === 'created_at' || type === 'updated_at' || type === 'formula';
       opts.replaceChildren();
       scaleInput = currencyInput = null;
+      formulaRead = null;
+      if (type === 'formula') {
+        formulaRead = formulaEditor(opts, t, f);
+        return;
+      }
       const same = f && f.type === type;
       if (type === 'decimal' || type === 'percent' || type === 'currency') {
         scaleInput = input('number', String(same && typeof f!.options?.scale === 'number' ? f!.options.scale : 2));
@@ -381,6 +396,16 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       if (isSelect) options.choices = choices.map((c) => ({ id: c.id ?? '', label: c.label.trim() }));
 
       const ok = await apply((d): Result<{ def: AppDefinition }> => {
+        if (type === 'formula' && formulaRead) {
+          const fi = formulaRead();
+          if (!f) {
+            const a = addFormulaField(d, t.id, labelInput.value, fi);
+            return a.ok ? { ok: true, value: { def: a.value.def } } : a;
+          }
+          const r1 = updateField(d, t.id, f.id, { label: labelInput.value });
+          const r2 = r1.ok ? setFormula(r1.value, t.id, f.id, fi) : r1;
+          return r2.ok ? { ok: true, value: { def: r2.value } } : r2;
+        }
         if (!f && type === 'reference') {
           const a = addReferenceField(d, t.id, {
             label: labelInput.value,
@@ -414,6 +439,124 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     dialog.replaceChildren(form);
     dialog.showModal();
     labelInput.focus();
+  }
+
+  // ---------- Formeleditor (Stufe B) ----------
+  /** Baut den Editor in `box` und liefert eine Funktion, die die aktuelle Eingabe ausliest. Prüfung live über @forge/studio-core. */
+  function formulaEditor(box: HTMLElement, t: TableDef, f: FieldDef | null): () => FormulaInput {
+    const same = f?.type === 'formula';
+    const src = el('textarea', 'formula-input');
+    src.rows = 3;
+    src.spellcheck = false;
+    src.setAttribute('aria-label', 'Formel');
+    src.placeholder = 'z. B. [Kaufpreis] / [Kilometerstand]';
+    src.value = same ? formulaSource(state.draft, t.id, f!.id) : '';
+
+    const resSel = el('select');
+    resSel.setAttribute('aria-label', 'Ergebnistyp');
+    for (const r of FORMULA_RESULT_TYPES) {
+      const o = el('option', undefined, r.label);
+      o.value = r.type;
+      o.selected = (same ? f!.options?.resultType : 'decimal') === r.type;
+      resSel.append(o);
+    }
+    const scale = input('number', String(same && typeof f!.options?.scale === 'number' ? f!.options.scale : 2));
+    scale.min = '0';
+    scale.max = '6';
+    scale.setAttribute('aria-label', 'Nachkommastellen');
+    const cur = input('text', same ? String(f!.options?.currency ?? 'EUR') : 'EUR');
+    cur.maxLength = 3;
+    cur.setAttribute('aria-label', 'Währung');
+    const scaleRow = labeled('Nachkommastellen', scale);
+    const curRow = labeled('Währung', cur);
+
+    // Einfügehilfen: Felder der Tabelle, Felder verknüpfter Tabellen, Funktionen
+    const insert = (text: string) => {
+      const a = src.selectionStart ?? src.value.length;
+      const b = src.selectionEnd ?? a;
+      src.value = src.value.slice(0, a) + text + src.value.slice(b);
+      src.focus();
+      src.selectionStart = src.selectionEnd = a + text.length;
+      check();
+    };
+    const fieldSel = el('select');
+    fieldSel.setAttribute('aria-label', 'Feld einfügen');
+    const first = el('option', undefined, 'Feld einfügen …');
+    first.value = '';
+    fieldSel.append(first);
+    const addOpt = (parent: HTMLElement, label: string, value: string) => {
+      const o = el('option', undefined, label);
+      o.value = value;
+      parent.append(o);
+    };
+    const own = el('optgroup');
+    own.label = t.name;
+    for (const x of t.fields) if (!x.archived && x.id !== f?.id) addOpt(own, x.label, `[${x.label}]`);
+    fieldSel.append(own);
+    for (const r of state.draft.relations ?? []) {
+      const forward = r.from.tableId === t.id;
+      const backward = r.to.tableId === t.id && r.to.inverseFieldId;
+      if (!forward && !backward) continue;
+      const refField = t.fields.find((x) => x.id === (forward ? r.from.fieldId : r.to.inverseFieldId));
+      const other = state.draft.tables.find((x) => x.id === (forward ? r.to.tableId : r.from.tableId));
+      if (!refField || !other) continue;
+      const g = el('optgroup');
+      g.label = forward ? `${refField.label} → ${other.name}` : `${other.name} (mehrere – mit SUM, COUNT …)`;
+      for (const x of other.fields) {
+        if (x.archived || x.type === 'formula' || x.type === 'reference') continue;
+        const ref = `[${refField.label}].[${x.label}]`;
+        addOpt(g, x.label, forward ? ref : `SUM(${ref})`);
+      }
+      fieldSel.append(g);
+    }
+    fieldSel.addEventListener('change', () => {
+      if (fieldSel.value) insert(fieldSel.value);
+      fieldSel.value = '';
+    });
+    const fnSel = el('select');
+    fnSel.setAttribute('aria-label', 'Funktion einfügen');
+    addOpt(fnSel, 'Funktion einfügen …', '');
+    for (const x of FORMULA_FUNCTIONS) addOpt(fnSel, x.help, `${x.name}(`);
+    fnSel.addEventListener('change', () => {
+      if (fnSel.value) insert(fnSel.value);
+      fnSel.value = '';
+    });
+
+    const status = el('div', 'formula-status');
+    status.setAttribute('role', 'status');
+    const read = (): FormulaInput => {
+      const resultType = resSel.value as FormulaResultType;
+      return {
+        source: src.value,
+        resultType,
+        ...(['decimal', 'currency', 'percent'].includes(resultType) ? { scale: Math.max(0, Math.min(6, Number(scale.value) || 0)) } : {}),
+        ...(resultType === 'currency' ? { currency: cur.value.trim().toUpperCase() || 'EUR' } : {}),
+      };
+    };
+    const check = () => {
+      const rt = resSel.value;
+      scaleRow.hidden = !['decimal', 'currency', 'percent'].includes(rt);
+      curRow.hidden = rt !== 'currency';
+      if (!src.value.trim()) {
+        status.className = 'formula-status';
+        status.textContent = 'Felder in [eckigen Klammern], Texte in "Anführungszeichen", Argumente mit ; trennen.';
+        return;
+      }
+      const r = previewFormula(state.draft, t.id, read(), f?.id);
+      status.className = `formula-status ${r.ok ? 'ok' : 'bad'}`;
+      status.textContent = r.ok ? `✓ Formel gültig: ${r.normalized}` : r.issues.map((i) => i.message).join(' · ');
+    };
+    src.addEventListener('input', check);
+    resSel.addEventListener('change', check);
+    const tools = el('div', 'formula-tools');
+    tools.append(fieldSel, fnSel);
+    const row = el('div', 'formula-row');
+    row.append(labeled('Ergebnistyp', resSel), scaleRow, curRow);
+    const wrap = el('div', 'formula-editor');
+    wrap.append(labeled('Formel', src), tools, status, row);
+    box.append(wrap);
+    check();
+    return read;
   }
 
   // ---------- Veröffentlichen ----------

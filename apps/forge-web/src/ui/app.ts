@@ -74,13 +74,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     }, 150);
   });
 
+  const NUMERIC = ['integer', 'decimal', 'currency', 'percent'];
+  const isNumeric = (f: FieldDef) => NUMERIC.includes(f.type) || (f.type === 'formula' && NUMERIC.includes(f.options?.resultType ?? ''));
   const table = (): TableDef => def.tables.find((t) => t.id === state.tableId)!;
 
   function columns(t: TableDef): FieldDef[] {
     const view = def.views?.find((v) => v.tableId === t.id && v.type === 'table');
     const byId = new Map(t.fields.map((f) => [f.id, f] as const));
     const fromView = view?.config?.columns?.filter((c) => !c.hidden).map((c) => byId.get(c.fieldId)).filter((f): f is FieldDef => !!f) ?? [];
-    const base = fromView.length ? fromView : t.fields.filter((f) => isEditable(f, def)).slice(0, 6);
+    const base = fromView.length ? fromView : t.fields.filter((f) => isEditable(f, def) || f.type === 'formula').slice(0, 7);
     return base.filter((f) => fieldType(f.type).supported && !f.archived && !isInverse(f, def));
   }
 
@@ -142,12 +144,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       const th = el('th');
       const sorted = state.sort?.fieldId === f.id ? state.sort.dir : null;
       th.setAttribute('aria-sort', sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none');
-      const b = button(`${f.label}${sorted === 'asc' ? ' ▲' : sorted === 'desc' ? ' ▼' : ''}`, 'th-btn', async () => {
-        state.sort = !sorted ? { fieldId: f.id, dir: 'asc' } : sorted === 'asc' ? { fieldId: f.id, dir: 'desc' } : null;
-        await refresh();
-      });
-      if (['integer', 'decimal', 'currency', 'percent'].includes(f.type)) th.classList.add('num');
-      th.append(b);
+      if (isNumeric(f)) th.classList.add('num');
+      if (f.type === 'formula') {
+        // Formeln werden beim Lesen berechnet – Sortieren/Filtern in SQL ist (noch) nicht möglich.
+        const s = el('span', 'th-static', `ƒ ${f.label}`);
+        s.title = 'Berechnet – nicht sortierbar';
+        th.append(s);
+      } else {
+        th.append(
+          button(`${f.label}${sorted === 'asc' ? ' ▲' : sorted === 'desc' ? ' ▼' : ''}`, 'th-btn', async () => {
+            state.sort = !sorted ? { fieldId: f.id, dir: 'asc' } : sorted === 'asc' ? { fieldId: f.id, dir: 'desc' } : null;
+            await refresh();
+          }),
+        );
+      }
       hr.append(th);
     }
     if (state.scope === 'trash') hr.append(el('th'));
@@ -159,8 +169,14 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       for (const f of cols) {
         const v = r.values[f.id] ?? null;
         const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
-        if (['integer', 'decimal', 'currency', 'percent'].includes(f.type)) td.classList.add('num');
-        if (f.type === 'boolean') td.textContent = v === null ? '' : v ? '✓' : '—';
+        if (isNumeric(f)) td.classList.add('num');
+        if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
+        const fe = r.formulaErrors?.[f.id];
+        if (fe) {
+          td.textContent = fe.code;
+          td.title = fe.message;
+          td.classList.add('formula-error');
+        }
         tr.append(td);
       }
       if (state.scope === 'trash') {
@@ -236,6 +252,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       const ed = createEditor(f, value, extras);
       editors.set(f.id, ed);
       grid.append(ed.root);
+    }
+    // Berechnete Felder (Formeln) nur lesend
+    if (record) {
+      for (const f of t.fields.filter((x) => x.type === 'formula' && !x.archived)) {
+        const box = el('div', 'field computed');
+        box.append(el('span', 'field-label', `ƒ ${f.label}`));
+        const fe = record.formulaErrors?.[f.id];
+        const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, fe ? `${fe.code} – ${fe.message}` : fieldType(f.type).format(record.values[f.id] ?? null, specOf(f), { locale: LOCALE }) || '—');
+        out.dataset.fieldId = f.id;
+        box.append(out);
+        grid.append(box);
+      }
     }
     // Rückwärtsseiten: verknüpfte Datensätze anzeigen (nur lesend)
     if (record) {

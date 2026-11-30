@@ -203,6 +203,32 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '[data-role="snapshot"]:has-text("Revision 5")'), `${tag} Schnappschuss vor Revision 5 fehlt`);
   check((await page.$$('[data-role="snapshot"]')).length >= 2, `${tag} zu wenige Schnappschüsse`);
 
+  // ---------- Studio: Formel mit Live-Prüfung → veröffentlichen → in Liste und Formular ----------
+  await toData();
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Halter")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Anzahl Fahrzeuge');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'formula');
+  await page.fill('dialog textarea.formula-input', '[Fahrzeuge].[Kennzeichen]');
+  check(await appears(page, 'dialog .formula-status.bad:has-text("mehrere Werte")'), `${tag} Formel-Live-Prüfung meldet Liste ohne Aggregat nicht`);
+  await page.fill('dialog textarea.formula-input', 'count([Fahrzeuge].[Kennzeichen])');
+  await page.selectOption('dialog select[aria-label="Ergebnistyp"]', 'integer');
+  check(await appears(page, 'dialog .formula-status.ok:has-text("COUNT([Fahrzeuge].[Kennzeichen])")'), `${tag} gültige Formel nicht bestätigt`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Anzahl Fahrzeuge") code.formula-src'), `${tag} Formel nicht in der Feldliste`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 6 veröffentlicht")'), `${tag} Formel nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Halter")');
+  check(await appears(page, '.grid th:has-text("ƒ Anzahl Fahrzeuge")'), `${tag} Formelspalte fehlt`);
+  check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann") td.num:text-is("1")'), `${tag} Formelwert in der Liste falsch`);
+  await page.click('.grid tbody tr:has-text("Erika Mustermann")');
+  check(await appears(page, 'dialog .computed-value:text-is("1")'), `${tag} Formelwert im Formular fehlt`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

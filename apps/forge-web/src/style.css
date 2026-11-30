@@ -80,7 +80,7 @@ button.ghost { background: transparent; }
 button.ghost.active { background: var(--panel-2); border-color: var(--accent); }
 button.danger { background: transparent; color: var(--bad); border-color: var(--bad-bg); }
 button.small { min-height: 32px; padding: 4px 10px; font-size: 0.85rem; }
-input[type='text'], input[type='search'], input[type='email'], input[type='tel'], input[type='url'], input[type='date'], input[type='time'], input[type='datetime-local'], select, textarea {
+input[type='text'], input[type='number'], input[type='search'], input[type='email'], input[type='tel'], input[type='url'], input[type='date'], input[type='time'], input[type='datetime-local'], select, textarea {
   width: 100%;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -256,3 +256,20 @@ button.danger.solid { background: var(--bad); color: #fff; border-color: var(--b
 .rel-edge { fill: none; stroke: var(--accent); stroke-width: 1.6; opacity: 0.85; }
 .rel-edge.cascade { stroke-dasharray: 5 4; }
 .rel-arrow-head { fill: var(--accent); }
+
+/* Formeln (Stufe B) */
+.th-static { display: block; padding: 10px 12px; color: var(--muted); font-weight: 600; font-size: 0.85rem; cursor: default; }
+.grid th.num .th-static { text-align: right; }
+.formula-error { color: var(--bad, #c0392b); font-family: ui-monospace, monospace; }
+.computed-value { margin: 2px 0 0; padding: 8px 10px; background: var(--panel-2); border-radius: 8px; color: var(--text); }
+.formula-input { width: 100%; font-family: ui-monospace, monospace; font-size: 0.9rem; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); resize: vertical; }
+.formula-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.formula-tools select { flex: 1 1 160px; min-width: 0; }
+.formula-status { font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.formula-status.ok { color: var(--ok); }
+.formula-status.bad { color: var(--bad, #c0392b); }
+.formula-src { display: block; margin-top: 4px; font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+.formula-editor { grid-column: 1 / -1; display: grid; gap: 10px; }
+.formula-editor .formula-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+@media (max-width: 640px) { .formula-editor .formula-row { grid-template-columns: 1fr; } }

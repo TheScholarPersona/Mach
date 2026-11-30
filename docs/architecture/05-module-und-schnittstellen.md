@@ -13,7 +13,7 @@ forge/
 │  ├─ foundation/                Result, IDs, UUIDv7, HLC, kanonisches JSON + SHA-256, exakte Dezimalzahlen – keine Abhängigkeiten außer @noble/hashes
 │  ├─ definition/                Typen, JSON-Schema (vorkompilierter Validator, ADR-0022), Validierung (3 Stufen), Upgrader, Diff, ID-Remapping, Kanonisierung
 │  ├─ field-types/               Registry der Feldtypen: Codec (UI ↔ kanonisch ↔ SQL), Validierung, Formatierung, Konvertierungsmatrix
-│  ├─ formula/                   (0.5) Lexer, Pratt-Parser, Typprüfung, Interpreter, Funktionsbibliothek, Abhängigkeitsgraph
+│  ├─ formula/                   Lexer, Pratt-Parser, Druck (AST → Text), Typprüfung, Interpreter ohne eval, Funktionsbibliothek; abhängig nur von foundation, field-types, definition (Stufe B)
 │  ├─ data-engine/               Query-AST → SQL, DDL-Generator, Migrationsplaner und -ausführung, Integritätsprüfung, Journal
 │  ├─ app-service/               Anwendungsfälle: Commands, Queries, Publish, Undo, Events; Rechteprüfung Studio/Runtime
 │  ├─ vault/                     Blob-Store-Logik, Backup-Paket, Export/Import (JSON/CSV/Markdown), Prüfsummen
@@ -49,6 +49,7 @@ Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
 | data-engine | ✓ | ✓ | ✓ | ✓ | | | | | | |
 | vault | ✓ | ✓ | ✓ | | ✓ (nur Lesefunktionen für Export; SQL bleibt in data-engine) | | | | | |
 | app-service | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ | | | |
+| studio-core | | ✓ | ✓ | ✓ (Parser, Druck, Prüfung) | | | | | | |
 | adapter-* | ✓ | | | | ✓ (nur Typen) | | | | | |
 | runtime-ui / studio-ui | | ✓ | ✓ | ✓ (nur Anzeige/Parser) | | | | ✓ | ✓ | |
 | forge-web | alle | | | | | | | | | ✓ |
