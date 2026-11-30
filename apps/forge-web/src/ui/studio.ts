@@ -13,6 +13,7 @@ import {
   addField,
   addReferenceField,
   addDashboard,
+  setFileLimits,
   addFormulaField,
   FORMULA_FUNCTIONS,
   FORMULA_RESULT_TYPES,
@@ -376,6 +377,8 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     let scaleInput: HTMLInputElement | null = null;
     let currencyInput: HTMLInputElement | null = null;
     let formulaRead: (() => FormulaInput) | null = null;
+    let maxFilesInput: HTMLInputElement | null = null;
+    let maxSizeInput: HTMLInputElement | null = null;
 
     const renderOptions = () => {
       const type = typeSel.value as FieldType;
@@ -384,6 +387,17 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       opts.replaceChildren();
       scaleInput = currencyInput = null;
       formulaRead = null;
+      maxFilesInput = maxSizeInput = null;
+      if (type === 'file' || type === 'image') {
+        maxFilesInput = input('number', String(f?.type === type && typeof f!.options?.maxFiles === 'number' ? f!.options.maxFiles : 10));
+        maxFilesInput.min = '1';
+        maxFilesInput.max = '50';
+        maxSizeInput = input('number', String(f?.type === type && typeof f!.options?.maxSizeMB === 'number' ? f!.options.maxSizeMB : 25));
+        maxSizeInput.min = '1';
+        maxSizeInput.max = '100';
+        opts.append(labeled(type === 'image' ? 'Höchstens Bilder je Eintrag' : 'Höchstens Dateien je Eintrag', maxFilesInput), labeled('Höchstgröße je Datei (MB)', maxSizeInput));
+        if (type === 'image') opts.append(el('p', 'meta', 'Erlaubt: PNG, JPEG, GIF, WebP, AVIF. Auf iPhone/iPad sind Kamera und Fotomediathek wählbar.'));
+      }
       if (type === 'formula') {
         formulaRead = formulaEditor(opts, t, f);
         return;
@@ -470,6 +484,8 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       const choices = choiceRows.map((c) => ({ ...(c.id ? { id: c.id } : {}), label: c.input.value })).filter((c) => c.label.trim());
       const isSelect = type === 'single_select' || type === 'multi_select';
       if (isSelect) options.choices = choices.map((c) => ({ id: c.id ?? '', label: c.label.trim() }));
+      const limits = maxFilesInput && maxSizeInput ? { maxFiles: Math.round(Number(maxFilesInput.value) || 10), maxSizeMB: Number(maxSizeInput.value) || 25 } : null;
+      if (limits && !f) Object.assign(options, limits);
 
       const ok = await apply((d): Result<{ def: AppDefinition }> => {
         if (type === 'formula' && formulaRead) {
@@ -506,6 +522,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
           if (!r.ok) return r;
         }
         if (isSelect) r = setChoices(r.value, t.id, f.id, choices);
+        if (r.ok && limits) r = setFileLimits(r.value, t.id, f.id, limits);
         if (r.ok && relOf && ruleSel) r = setRelationOnDelete(r.value, relOf.id, ruleSel.value as 'restrict' | 'set_null' | 'cascade');
         return r.ok ? { ok: true as const, value: { def: r.value } } : r;
       }, (v) => v.def);

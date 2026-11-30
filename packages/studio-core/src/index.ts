@@ -35,6 +35,8 @@ export const FIELD_TYPE_CATALOG: { type: FieldType; label: string; group: string
   { type: 'single_select', label: 'Einfachauswahl', group: 'Auswahl' },
   { type: 'multi_select', label: 'Mehrfachauswahl', group: 'Auswahl' },
   { type: 'reference', label: 'Verknüpfung', group: 'Beziehung' },
+  { type: 'image', label: 'Bild', group: 'Datei' },
+  { type: 'file', label: 'Datei', group: 'Datei' },
   { type: 'formula', label: 'Formel', group: 'Berechnet' },
   { type: 'created_at', label: 'Erstellt am', group: 'System' },
   { type: 'updated_at', label: 'Geändert am', group: 'System' },
@@ -275,6 +277,25 @@ export function changeFieldType(def: AppDefinition, tableId: string, fieldId: st
  * Setzt die Auswahloptionen. Bestehende Optionen werden über ihre ID erkannt (Bezeichnung änderbar, Werte bleiben);
  * neue erhalten eine ID; nicht mehr aufgeführte werden ARCHIVIERT statt entfernt (Werte bleiben gültig).
  */
+/** Grenzen eines Datei-/Bildfelds (Stufe F1b). Ändert keine gespeicherten Werte – gilt für künftige Eingaben. */
+export function setFileLimits(def: AppDefinition, tableId: string, fieldId: string, limits: { maxFiles?: number; maxSizeMB?: number }): Result<AppDefinition> {
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  const f = t && fieldOf(t, fieldId);
+  if (!t || !f || (f.type !== 'file' && f.type !== 'image')) return fail('field_missing', 'Datei- oder Bildfeld nicht gefunden');
+  const o: FieldOptions = { ...(f.options ?? {}) };
+  if (limits.maxFiles !== undefined) {
+    if (!Number.isInteger(limits.maxFiles) || limits.maxFiles < 1 || limits.maxFiles > 50) return fail('file_limits', 'Anzahl: 1 bis 50 Dateien');
+    o.maxFiles = limits.maxFiles;
+  }
+  if (limits.maxSizeMB !== undefined) {
+    if (!(limits.maxSizeMB > 0 && limits.maxSizeMB <= 100)) return fail('file_limits', 'Größe: bis 100 MB je Datei');
+    o.maxSizeMB = limits.maxSizeMB;
+  }
+  f.options = o;
+  return ok(d);
+}
+
 export function setChoices(def: AppDefinition, tableId: string, fieldId: string, choices: { id?: string; label: string; color?: string }[], ctx: StudioContext = {}): Result<AppDefinition> {
   const d = clone(def);
   const t = tableOf(d, tableId);

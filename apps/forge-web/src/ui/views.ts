@@ -16,6 +16,8 @@ export interface ViewContext {
   text(f: FieldDef, r: RecordData): string;
   open(r: RecordData): void;
   create(prefill: Record<string, unknown>): void;
+  /** Titelbild einer Karte (erstes Bild), falls vorhanden (Stufe F1b). */
+  cover?(r: RecordData): HTMLElement | null;
 }
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -36,6 +38,8 @@ function activate(node: HTMLElement, fn: () => void): void {
 function card(ctx: ViewContext, r: RecordData, max = 4): HTMLElement {
   const c = el('article', 'card');
   c.dataset.recordId = r.id;
+  const cover = ctx.cover?.(r);
+  if (cover) c.append(cover);
   c.append(el('h3', 'card-title', ctx.text(ctx.primary, r) || '(ohne Namen)'));
   const dl = el('dl', 'card-fields');
   for (const f of ctx.fields.slice(0, max)) {

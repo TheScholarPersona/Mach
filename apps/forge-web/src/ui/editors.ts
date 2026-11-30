@@ -2,10 +2,11 @@
  * Eingabefelder je Feldtyp. Eingaben werden mit den Codecs aus @forge/field-types gelesen (dieselben Regeln
  * wie Import und Kern), z. B. „1.234,56 €“ → 123456n.
  */
-import { fieldType, type CanonicalValue, type FieldSpec } from '@forge/field-types';
+import { decodeFileRef, DEFAULT_MAX_FILE_MB, DEFAULT_MAX_FILES, fieldType, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import type { AppDefinition, FieldDef } from '@forge/definition';
-import type { Result } from '@forge/foundation';
-import { el } from './dom.ts';
+import { forgeError, type Result } from '@forge/foundation';
+import { button, el } from './dom.ts';
+import { formatBytes, thumb, type FileApi } from './filestore.ts';
 
 export const LOCALE = 'de-DE';
 
@@ -31,6 +32,8 @@ export interface EditorExtras {
   options?: { id: string; label: string }[];
   /** Anzeigename des aktuellen Werts, falls nicht in `options`. */
   currentLabel?: string;
+  /** Datei-/Bildfelder (Stufe F1b): Hochladen, Vorschau, Herunterladen. */
+  files?: FileApi;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -156,6 +159,86 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       root.append(label, i);
       // datetime-local hat keine Zeitzone → als lokale Zeit des Geräts lesen, in UTC speichern.
       read = () => (i.value ? m.parse(new Date(i.value), spec, { locale: LOCALE }) : { ok: true, value: null });
+      break;
+    }
+    case 'file':
+    case 'image': {
+      const files = extras.files;
+      let refs: string[] = Array.isArray(value) ? [...(value as readonly string[])] : [];
+      let busy = 0;
+      const list = el('ul', 'file-list');
+      const status = el('div', 'file-status');
+      status.setAttribute('aria-live', 'polite');
+      const render = () => {
+        list.replaceChildren(
+          ...refs.map((s, idx) => {
+            const ref = decodeFileRef(s);
+            const li = el('li', 'file-item');
+            if (!ref) return li;
+            if (files) li.append(thumb(files, ref));
+            const meta = el('span', 'file-meta');
+            meta.append(el('span', 'file-name', ref.name), el('span', 'file-size', formatBytes(ref.size)));
+            li.append(meta);
+            if (files) li.append(button('↓', 'ghost small', async () => void ((await files.download(ref)) || setErr('Datei fehlt oder ist beschädigt')), `„${ref.name}“ herunterladen`));
+            li.append(
+              button('✕', 'ghost small', () => {
+                refs = refs.filter((_, k) => k !== idx);
+                render();
+              }, `„${ref.name}“ entfernen`),
+            );
+            return li;
+          }),
+        );
+      };
+      const setErr = (msg: string) => {
+        error.textContent = msg;
+        root.classList.add('invalid');
+      };
+      const input = el('input');
+      input.type = 'file';
+      input.id = id;
+      input.className = 'visually-hidden';
+      if (f.type === 'image') input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/avif';
+      const maxFiles = typeof f.options?.maxFiles === 'number' ? f.options.maxFiles : DEFAULT_MAX_FILES;
+      const maxBytes = (typeof f.options?.maxSizeMB === 'number' ? f.options.maxSizeMB : DEFAULT_MAX_FILE_MB) * 1024 * 1024;
+      input.multiple = maxFiles > 1;
+      const pick = el('label', 'button ghost file-pick', f.type === 'image' ? '+ Foto hinzufügen' : '+ Datei hinzufügen');
+      pick.htmlFor = id;
+      pick.tabIndex = 0;
+      pick.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          input.click();
+        }
+      });
+      input.addEventListener('change', async () => {
+        if (!files) return setErr('Dateiablage nicht verfügbar');
+        const chosen = [...(input.files ?? [])];
+        input.value = '';
+        error.textContent = '';
+        root.classList.remove('invalid');
+        for (const file of chosen) {
+          if (refs.length >= maxFiles) {
+            setErr(`Höchstens ${maxFiles} ${maxFiles === 1 ? 'Datei' : 'Dateien'}`);
+            break;
+          }
+          if (file.size > maxBytes) {
+            setErr(`„${file.name}“ ist größer als ${Math.round(maxBytes / 1024 / 1024)} MB`);
+            continue;
+          }
+          busy++;
+          status.textContent = `Lade „${file.name}“ …`;
+          const r = await files.put(file);
+          busy--;
+          status.textContent = busy ? status.textContent : '';
+          if (!r.ok) setErr(r.error.message);
+          else if (!refs.includes(r.value)) refs.push(r.value);
+          render();
+        }
+      });
+      root.append(label, list, pick, input, status);
+      render();
+      read = () => (busy ? { ok: false, error: forgeError('file.busy', 'Bitte warten, bis das Hochladen fertig ist') } : m.parse(refs, spec, { locale: LOCALE }));
       break;
     }
     case 'integer':

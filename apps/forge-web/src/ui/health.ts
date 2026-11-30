@@ -66,6 +66,11 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
       case 'reindex':
         toast(`Suchindex für ${await api.rebuildSearch()} Tabellen neu aufgebaut`);
         break;
+      case 'gc': {
+        const r = await api.collectGarbage();
+        toast(r.ok ? `${r.value.files} ungenutzte Dateien entfernt (${(r.value.bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB)` : r.error.message, r.ok ? 'ok' : 'bad');
+        break;
+      }
       case 'open_studio':
         if (i.target) nav.openStudio(i.target);
         return;
@@ -75,7 +80,7 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
     }
     await load();
   };
-  const ACTION_LABEL: Record<string, string> = { backup: 'Backup jetzt erstellen', persist: 'Speicher schützen', reindex: 'Suchindex neu aufbauen', open_studio: 'Im Studio öffnen', restore_hint: 'Zu „Daten & Sicherung“' };
+  const ACTION_LABEL: Record<string, string> = { backup: 'Backup jetzt erstellen', persist: 'Speicher schützen', reindex: 'Suchindex neu aufbauen', gc: 'Ungenutzte Dateien entfernen', open_studio: 'Im Studio öffnen', restore_hint: 'Zu „Daten & Sicherung“' };
 
   const load = async () => {
     refresh.disabled = true;

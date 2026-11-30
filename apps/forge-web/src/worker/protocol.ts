@@ -51,6 +51,10 @@ export interface ForgeApi {
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** Stufe F1: Dateien ablegen (liefert kodierten Verweis), lesen (Hash geprüft), aufräumen (Designer). */
+  putFile(bytes: Uint8Array, mime: string, name: string): Promise<Result<string>>;
+  getFile(sha256: string): Promise<Uint8Array | null>;
+  collectGarbage(graceDays?: number): Promise<Result<{ files: number; bytes: number }>>;
   /** Stufe E3: Vorlagen (exportieren, speichern, auflisten, laden, löschen, installieren). */
   exportTemplate(appId: string, meta: { name: string; description?: string; withData?: boolean }): Promise<Result<AppTemplate>>;
   saveTemplate(template: unknown): Promise<Result<{ id: string }>>;

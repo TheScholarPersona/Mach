@@ -7,6 +7,7 @@ import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/
 import { addDays, isoDay, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
 import { renderCalendar, renderGallery, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { renderDashboard } from './dashboard.ts';
+import { createFileApi, refsOf, thumb } from './filestore.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, newOpId, toast } from './dom.ts';
@@ -59,6 +60,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     total: 0,
     labels: {},
   };
+  const files = createFileApi(api);
   const viewsOf = (tableId: string): ViewDef[] => (def.views ?? []).filter((v) => v.tableId === tableId);
   const currentView = (): ViewDef | undefined => viewsOf(state.tableId).find((v) => v.id === state.viewId);
   const selectDefaultView = () => {
@@ -287,9 +289,14 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       const primary = t.fields.find((f) => f.id === t.primaryFieldId)!;
       const ctx: ViewContext = {
         records: state.records,
-        fields: cols.filter((f) => f.id !== primary.id && !(r.kind === 'kanban' && f.id === r.group.id)),
+        fields: cols.filter((f) => f.id !== primary.id && f.type !== 'image' && !(r.kind === 'kanban' && f.id === r.group.id)),
         primary,
         text: cellText,
+        cover: (rec) => {
+          const imgField = (r.kind === 'gallery' || r.kind === 'kanban' ? [...cols, ...t.fields] : []).find((f) => f.type === 'image' && !f.archived);
+          const ref = imgField ? refsOf(rec.values[imgField.id])[0] : undefined;
+          return ref ? thumb(files, ref, 'card-cover') : null;
+        },
         open: (rec) => void openForm(rec),
         create: (prefill) => void openForm(null, prefill as Record<string, CanonicalValue | null>),
       };
@@ -344,7 +351,14 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       tr.tabIndex = 0;
       for (const f of cols) {
         const v = r.values[f.id] ?? null;
-        const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        if (f.type === 'image') {
+          // Vorschauen (höchstens 3) statt Dateinamen
+          const refs = refsOf(v);
+          td.classList.add('thumbs');
+          for (const ref of refs.slice(0, 3)) td.append(thumb(files, ref, 'thumb small'));
+          if (refs.length > 3) td.append(el('span', 'more', `+${refs.length - 3}`));
+        }
         if (isNumeric(f)) td.classList.add('num');
         if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
         const fe = r.formulaErrors?.[f.id];
@@ -464,6 +478,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
           extras = { options, ...(currentLabel ? { currentLabel } : {}) };
         }
+        if (f.type === 'file' || f.type === 'image') extras = { files };
         const ed = createEditor(f, value, extras);
         editors.set(f.id, ed);
         node = ed.root;

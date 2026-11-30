@@ -431,6 +431,32 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('button:has-text("„Erste Schritte“ wieder einblenden")');
   check(await appears(page, '.nexus'), `${tag} zurück zu Nexus fehlgeschlagen`);
 
+  // ---------- Stufe F1b: Fotos (Blob-Store im OPFS) ----------
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  await toData();
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.view-tab:has-text("Alle Fahrzeuge")');
+  await page.click('.grid tbody tr:has-text("M-AB 1234")');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'auto.png', mimeType: 'image/png', buffer: PNG });
+  check(await appears(page, 'dialog .file-item .thumb img'), `${tag} Vorschau nach dem Hochladen fehlt`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} Foto nicht gespeichert`);
+  await page.click('.view-tab:has-text("Galerie")');
+  await page.waitForSelector('.gallery .card:has-text("M-AB 1234") .card-cover img');
+  const w = await page.$eval('.gallery .card:has-text("M-AB 1234") .card-cover img', (img) => new Promise((res) => (img.complete ? res(img.naturalWidth) : img.addEventListener('load', () => res(img.naturalWidth)))));
+  check(w === 1, `${tag} Titelbild nicht gerendert (Breite ${w})`);
+  await page.click('.gallery .card:has-text("M-AB 1234")');
+  const [dlImg] = await Promise.all([page.waitForEvent('download'), page.click('dialog .file-item button[aria-label^="„auto.png“ herunterladen"]')]);
+  check(dlImg.suggestedFilename() === 'auto.png', `${tag} Download-Name falsch: ${dlImg.suggestedFilename()}`);
+  // Kein Bild im Bildfeld → abgelehnt
+  await page.setInputFiles('dialog input[type="file"]', { name: 'notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('hallo') });
+  await page.waitForSelector('dialog .file-item:has-text("notiz.txt")');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, 'dialog .field-error:has-text("kein unterstütztes Bild")'), `${tag} Textdatei im Bildfeld nicht abgelehnt`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="health-link"]');
+  check(await appears(page, '.health-item[data-health-id="files"].s-ok, .health-item[data-health-id="files"].s-info'), `${tag} Dateien im Systemzustand nicht in Ordnung`);
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');
