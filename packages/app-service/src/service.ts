@@ -10,6 +10,7 @@ import { cleanFileName, encodeFileRef, isSha256, MAX_FILE_BYTES } from '@forge/f
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
+import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
 import {
   applyMigration,
@@ -505,6 +506,15 @@ export class SessionService {
     const model = await this.svc.model(appId);
     const tm = requireTable(model, tableId);
     return this.ws.storage.transaction((tx) => buildRecordHistory(tx, model, tm, recordId), 'read');
+  }
+
+  // ================= Wissensgraph (Stufe G3, ADR-0032) =================
+
+  /** Einträge und ihre Verbindungen (Wiki-Verweise, Verknüpfungen) mit fertigem Layout. */
+  async mindGraph(q: MindQuery = {}): Promise<MindGraph> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    return this.ws.storage.transaction((tx) => buildMindGraph(tx, models, q), 'read');
   }
 
   /** Volltextsuche über alle Apps (Treffer mit App-ID, nach Rang). */

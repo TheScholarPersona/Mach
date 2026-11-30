@@ -616,6 +616,24 @@ for (const colorScheme of ['light', 'dark']) {
   check(await page.waitForFunction(() => document.querySelector('dialog[open] .form-body input')?.value === 'Ideen für 2027', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Zeitstrahl öffnet den Eintrag nicht`);
   await page.click('dialog button:has-text("Abbrechen")');
 
+  // ---------- Stufe G3: Wissensgraph „Mind“ ----------
+  await page.click('[data-role="mind-link"]');
+  check(await appears(page, '.mind-svg .mind-node[aria-label^="Startseite"]'), `${tag} Wiki-Seite fehlt im Graph`);
+  check(await appears(page, '.mind-svg .mind-edge.wiki') && await appears(page, '.mind-svg .mind-edge.ref'), `${tag} Graph ohne Verweis- oder Verknüpfungskante`);
+  await page.focus('.mind-node[aria-label^="Gartenhaus 2027"]');
+  await page.keyboard.press('Enter');
+  check(await appears(page, '[data-role="mind-panel"] h2:text-is("Gartenhaus 2027")'), `${tag} Auswahl im Graph zeigt keine Details`);
+  check(await appears(page, '[data-role="mind-panel"] .mind-conns button:text-is("Startseite")'), `${tag} Verbindungen im Graph fehlen`);
+  await page.click('[data-role="mind-panel"] button:has-text("Umgebung zeigen")');
+  check(await appears(page, '[data-role="mind-focus"]:has-text("Umgebung von „Gartenhaus 2027“")'), `${tag} Umgebung im Graph nicht gezeigt`);
+  check(!(await page.$('.mind-node[aria-label^="M-AB 1234"]')), `${tag} Umgebung enthält fremde Einträge`);
+  await page.click('[data-role="mind-list-mode"]');
+  await page.click('.mind-list-item button:text-is("Einkaufsliste Baumarkt")');
+  check(await page.waitForFunction(() => document.querySelector('dialog[open] .form-body input')?.value === 'Einkaufsliste Baumarkt', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Listenansicht öffnet den Eintrag nicht`);
+  await page.click('dialog [data-role="record-mind"]');
+  check(await appears(page, '[data-role="mind-focus"]:has-text("Umgebung von „Einkaufsliste Baumarkt“")'), `${tag} „Im Graph“ öffnet die Umgebung nicht`);
+  check(!(await page.$('dialog[open]')), `${tag} Formular bleibt nach „Im Graph“ offen`);
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

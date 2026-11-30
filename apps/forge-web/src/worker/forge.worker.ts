@@ -87,6 +87,7 @@ const api: ForgeApi = {
   lookupLabels: (appId, tableId, ids) => rt().lookupLabels(appId, tableId, ids),
   recordOptions: (appId, tableId, search) => rt().recordOptions(appId, tableId, search),
   related: (appId, relationId, recordId) => rt().related(appId, relationId, recordId),
+  mindGraph: (q) => rt().mindGraph(q),
   timeline: (q) => rt().timeline(q),
   recordHistory: (appId, tableId, recordId) => rt().recordHistory(appId, tableId, recordId),
   wikiResolve: (appId, tableId, titles) => rt().wikiResolve(appId, tableId, titles),

@@ -10,6 +10,7 @@ import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
 import { openRecordHistory } from './timeline.ts';
+import { MIND_EVENT, type MindFocus } from './mind.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast } from './dom.ts';
@@ -581,8 +582,11 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (record) {
       const hist = button('Verlauf …', 'ghost', () => openRecordHistory(api, state.appId, t.id, record.id));
       hist.dataset.role = 'record-history';
+      const mind = button('Im Graph', 'ghost', () => document.dispatchEvent(new CustomEvent<MindFocus>(MIND_EVENT, { detail: { appId: state.appId, tableId: t.id, recordId: record.id } })));
+      mind.dataset.role = 'record-mind';
       actions.append(
         hist,
+        mind,
         button('In den Papierkorb', 'danger', async () => {
           const res = await api.remove(state.appId, state.tableId, record.id, opId);
           if (!res.ok) return void (formError.textContent = res.error.message);

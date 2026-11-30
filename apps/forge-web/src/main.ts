@@ -9,6 +9,7 @@ import { startNexus, type NexusTarget } from './ui/nexus.ts';
 import { openNewAppDialog } from './ui/templates.ts';
 import { renderHealthPage } from './ui/health.ts';
 import { renderTimelinePage } from './ui/timeline.ts';
+import { MIND_EVENT, renderMindPage, type MindFocus } from './ui/mind.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
@@ -177,7 +178,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
 
 const EXAMPLE_APP = 'app_4f8k2m9q1x';
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -246,6 +247,12 @@ async function boot(): Promise<void> {
     route = r;
     await render();
   };
+  // „Im Graph zeigen“ aus einem Eintrag (Stufe G3): Formular schließen, Umgebung im Wissensgraph öffnen
+  document.addEventListener(MIND_EVENT, (e) => {
+    const f = (e as CustomEvent<MindFocus>).detail;
+    for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+    void go({ kind: 'mind', focus: f });
+  });
 
   /** „+ Neue App“ (Stufe E3): leere App oder aus einer Vorlage (eingebaut, gespeichert, Datei). */
   async function newApp(): Promise<void> {
@@ -275,7 +282,9 @@ async function boot(): Promise<void> {
     nexusBtn.dataset.role = 'nexus-link';
     const timelineBtn = button('Zeitstrahl', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }));
     timelineBtn.dataset.role = 'timeline-link';
-    list.append(nexusBtn, timelineBtn, el('div', 'side-label', 'Anwendungen'));
+    const mindBtn = button('Mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }));
+    mindBtn.dataset.role = 'mind-link';
+    list.append(nexusBtn, timelineBtn, mindBtn, el('div', 'side-label', 'Anwendungen'));
     for (const a of apps) {
       const b = button(a.name + (a.hasDraft ? ' •' : ''), `nav-item${route.kind === 'app' && route.appId === a.id ? ' active' : ''}`, () => go({ kind: 'app', appId: a.id, mode: route.kind === 'app' ? route.mode : 'data' }));
       b.dataset.role = 'app-link';
@@ -306,6 +315,14 @@ async function boot(): Promise<void> {
         openHealth: () => void go({ kind: 'health' }),
         newApp: () => void newApp(),
         refresh: render,
+      });
+      return;
+    }
+    if (route.kind === 'mind') {
+      await renderMindPage(content, api, {
+        open: (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }),
+        ...(route.focus ? { focus: route.focus } : {}),
+        setFocus: (f) => void go(f ? { kind: 'mind', focus: f } : { kind: 'mind' }),
       });
       return;
     }
