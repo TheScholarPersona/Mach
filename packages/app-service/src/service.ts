@@ -10,6 +10,7 @@ import { cleanFileName, encodeFileRef, isSha256, MAX_FILE_BYTES } from '@forge/f
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
+import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
 import {
   applyMigration,
   buildAppModel,
@@ -488,6 +489,22 @@ export class SessionService {
       }
       return { apps: overview, recent: await recentRecords(tx, models, recentLimit) };
     }, 'read');
+  }
+
+  // ================= Zeitstrahl (Stufe G2, ADR-0031) =================
+
+  /** Was wurde wann angelegt, geändert, gelöscht, veröffentlicht – über alle Apps oder eine App, neueste zuerst. */
+  async timeline(q: TimelineQuery = {}): Promise<{ items: TimelineItem[]; next: number | null }> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    return this.ws.storage.transaction((tx) => buildTimeline(tx, models, q), 'read');
+  }
+
+  /** Verlauf eines Eintrags mit Werten vorher/nachher (auch im Papierkorb). */
+  async recordHistory(appId: string, tableId: string, recordId: string): Promise<RecordHistory> {
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, tableId);
+    return this.ws.storage.transaction((tx) => buildRecordHistory(tx, model, tm, recordId), 'read');
   }
 
   /** Volltextsuche über alle Apps (Treffer mit App-ID, nach Rang). */

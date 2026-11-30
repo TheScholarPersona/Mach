@@ -8,6 +8,7 @@ import { fahrzeugverwaltungTemplate } from './templates/fahrzeugverwaltung.ts';
 import { startNexus, type NexusTarget } from './ui/nexus.ts';
 import { openNewAppDialog } from './ui/templates.ts';
 import { renderHealthPage } from './ui/health.ts';
+import { renderTimelinePage } from './ui/timeline.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
@@ -176,7 +177,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
 
 const EXAMPLE_APP = 'app_4f8k2m9q1x';
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -272,7 +273,9 @@ async function boot(): Promise<void> {
     list.setAttribute('aria-label', 'Anwendungen');
     const nexusBtn = button('Nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }));
     nexusBtn.dataset.role = 'nexus-link';
-    list.append(nexusBtn, el('div', 'side-label', 'Anwendungen'));
+    const timelineBtn = button('Zeitstrahl', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }));
+    timelineBtn.dataset.role = 'timeline-link';
+    list.append(nexusBtn, timelineBtn, el('div', 'side-label', 'Anwendungen'));
     for (const a of apps) {
       const b = button(a.name + (a.hasDraft ? ' •' : ''), `nav-item${route.kind === 'app' && route.appId === a.id ? ' active' : ''}`, () => go({ kind: 'app', appId: a.id, mode: route.kind === 'app' ? route.mode : 'data' }));
       b.dataset.role = 'app-link';
@@ -304,6 +307,10 @@ async function boot(): Promise<void> {
         newApp: () => void newApp(),
         refresh: render,
       });
+      return;
+    }
+    if (route.kind === 'timeline') {
+      await renderTimelinePage(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }), (appId) => void go({ kind: 'app', appId, mode: 'studio' }));
       return;
     }
     if (route.kind === 'health') {

@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, BackupProtectionSetting, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, BackupProtectionSetting, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -55,6 +55,9 @@ export interface ForgeApi {
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** Zeitstrahl und Verlauf (Stufe G2). */
+  timeline(q: TimelineQuery): Promise<{ items: TimelineItem[]; next: number | null }>;
+  recordHistory(appId: string, tableId: string, recordId: string): Promise<RecordHistory>;
   /** Wiki (Stufe G1): Titel auflösen, Rückverweise, Verweise beim Umbenennen mitändern. */
   wikiResolve(appId: string, tableId: string, titles: string[]): Promise<Record<string, { id: string; label: string }>>;
   wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]>;

@@ -21,3 +21,4 @@ export { recentRecords, tableStats, lastChangeAt, recordAndTrashStats, type Rece
 export { insertTemplate, listTemplates, loadTemplatePayload, deleteTemplate, type StoredTemplate } from './templates.ts';
 export { registerBlob, listBlobMeta, deleteBlobMeta, referencedBlobs, unusedBlobs, type BlobMeta } from './blobs.ts';
 export { fieldHistory, type FieldVersion } from './history.ts';
+export { journalEvents, recordChanges, recordStates, TIMELINE_KINDS, type JournalEvent, type RecordChange, type TimelineKind } from './timeline.ts';

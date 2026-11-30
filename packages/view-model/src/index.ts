@@ -258,3 +258,4 @@ export function timelineMonths(from: string, to: string): { label: string; left:
 export * from './charts.ts';
 export * from './onboarding.ts';
 export * from './markdown.ts';
+export * from './timeline.ts';

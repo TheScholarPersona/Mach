@@ -597,6 +597,25 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.grid tbody tr:has-text("Gartenhaus 2027")'), `${tag} Suche im Wiki-Inhalt findet nichts`);
   await page.fill('.toolbar input.search', '');
 
+  // ---------- Stufe G2: Verlauf eines Eintrags und Zeitstrahl ----------
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.click('dialog [data-role="record-history"]');
+  check(await appears(page, 'dialog.history .history-entry[data-kind="record.update"] tr:has(td.before:text-is("Projekt Gartenhaus")):has(td.after:text-is("Gartenhaus 2027"))'), `${tag} Verlauf zeigt Umbenennung nicht mit vorher/nachher`);
+  check(await appears(page, 'dialog.history .history-entry[data-kind="record.insert"]'), `${tag} Verlauf ohne Anlegen`);
+  await page.click('dialog.history button:has-text("Schließen")');
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="timeline-link"]');
+  check(await appears(page, '.timeline-day .timeline-date:text-is("Heute")'), `${tag} Zeitstrahl ohne „Heute“`);
+  check(await appears(page, '.timeline-item[data-kind="record.update"]:has-text("Gartenhaus 2027")'), `${tag} Änderung fehlt im Zeitstrahl`);
+  check(await appears(page, '.timeline-item[data-kind="definition.publish"]'), `${tag} Veröffentlichung fehlt im Zeitstrahl`);
+  await page.selectOption('[data-role="timeline-kind"]', { label: 'Angelegt' });
+  await page.waitForFunction(() => document.querySelectorAll('.timeline-item').length > 0 && [...document.querySelectorAll('.timeline-item')].every((x) => x.getAttribute('data-kind') === 'record.insert'), null, { timeout: 5000 }).catch(() => check(false, `${tag} Filter „Angelegt“ wirkt nicht`));
+  await page.selectOption('[data-role="timeline-app"]', { label: 'Wissen' });
+  await page.click('.timeline-item[data-kind="record.insert"] button:has-text("Ideen für 2027")');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Wissen")'), `${tag} Zeitstrahl öffnet die App nicht`);
+  check(await page.waitForFunction(() => document.querySelector('dialog[open] .form-body input')?.value === 'Ideen für 2027', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Zeitstrahl öffnet den Eintrag nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

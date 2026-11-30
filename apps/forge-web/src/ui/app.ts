@@ -9,6 +9,7 @@ import { renderCalendar, renderGallery, renderKanban, renderTimeline, type ViewC
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
+import { openRecordHistory } from './timeline.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast } from './dom.ts';
@@ -578,7 +579,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     save.type = 'submit';
     const cancel = button('Abbrechen', 'ghost', () => dialog.close());
     if (record) {
+      const hist = button('Verlauf …', 'ghost', () => openRecordHistory(api, state.appId, t.id, record.id));
+      hist.dataset.role = 'record-history';
       actions.append(
+        hist,
         button('In den Papierkorb', 'danger', async () => {
           const res = await api.remove(state.appId, state.tableId, record.id, opId);
           if (!res.ok) return void (formError.textContent = res.error.message);
