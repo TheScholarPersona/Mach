@@ -8,7 +8,7 @@ import type { CanonicalValue, JsonCell } from '@forge/field-types';
 import type { SqlTx, SqlValue } from '@forge/ports';
 import { writeJournal, type WriteContext } from './journal.ts';
 import type { FieldModel, TableModel } from './model.ts';
-import { q } from './sql.ts';
+import { q, tableName } from './sql.ts';
 import { fail } from './write.ts';
 
 export type FieldValues = Readonly<Record<string, CanonicalValue | null>>;
@@ -95,8 +95,18 @@ function prepare(tm: TableModel, values: FieldValues): { m: FieldModel; sql: Sql
 
 const sameSql = (a: SqlValue, b: SqlValue) => (typeof a === 'bigint' || typeof b === 'bigint' ? a !== null && b !== null && BigInt(a as never) === BigInt(b as never) : a === b);
 
+/** Verknüpfte Datensätze müssen existieren und dürfen nicht im Papierkorb liegen (der Fremdschlüssel prüft nur die Existenz). */
+async function checkReferences(tx: SqlTx, cells: { m: FieldModel; sql: SqlValue }[]): Promise<void> {
+  for (const c of cells) {
+    if (c.m.field.type !== 'reference' || c.sql === null || !c.m.relation) continue;
+    const [r] = await tx.all<{ n: number }>(`SELECT count(*) AS n FROM ${q(tableName(c.m.relation.to.tableId))} WHERE id = ? AND _deleted_at IS NULL`, [c.sql]);
+    if (!Number(r?.n)) fail(forgeError('record.reference_missing', `„${c.m.field.label}“: verknüpfter Datensatz existiert nicht oder liegt im Papierkorb`, { details: { fieldId: c.m.field.id } }));
+  }
+}
+
 export async function createRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel, values: FieldValues, opts: { id?: string } = {}): Promise<RecordData> {
   const cells = prepare(tm, values);
+  await checkReferences(tx, cells);
   const id = opts.id ?? ctx.ws.uuid.next();
   const now = ctx.ws.nowIso();
   const hlc = ctx.ws.hlc.now();
@@ -117,6 +127,7 @@ export async function updateRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel,
   }
   const changed = cells.filter((c) => !sameSql(c.sql, c.m.module.toSql(current.values[c.m.field.id] ?? null, c.m.spec)));
   if (!changed.length) return current;
+  await checkReferences(tx, changed);
 
   const hlc = ctx.ws.hlc.now();
   const sets = changed.map((c) => `${q((c.m.storage as { column: string }).column)} = ?`);

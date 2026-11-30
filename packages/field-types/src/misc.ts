@@ -123,3 +123,25 @@ export function notYetSupported(type: FieldType, column: ReturnType<FieldTypeMod
     operators: ['is_empty', 'is_not_empty'],
   });
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Verknüpfung (n:1 bzw. 1:1): kanonischer Wert = ID des Zieldatensatzes (UUID).
+ * Ob der Zieldatensatz existiert und lebt, prüft die Data Engine; die Anzeige (Primärfeld des Ziels) löst die UI auf.
+ */
+export const reference = defineType({
+  type: 'reference',
+  sqlColumn: () => ({ sqlType: 'TEXT' }),
+  validateOptions: (spec) => (typeof spec.options?.relationId === 'string' ? [] : [{ code: 'options.relation', message: 'Beziehung fehlt' }]),
+  parse(input) {
+    if (isBlank(input)) return ok(null);
+    if (typeof input !== 'string' || !UUID.test(input.trim().toLowerCase())) return invalid('reference', 'Verknüpfter Datensatz ungültig');
+    return ok(input.trim().toLowerCase());
+  },
+  toSql: (v) => (v === null ? null : (v as string)),
+  fromSql: (v) => nullable(v, (x) => (typeof x === 'string' ? ok(x) : invalid('sql', 'Datensatz-ID erwartet'))),
+  format: (v) => (v === null ? '' : (v as string)),
+  compare: (a, b) => binaryCompare(a as string, b as string),
+  operators: ['eq', 'neq', 'in', 'nin', 'is_empty', 'is_not_empty'],
+});

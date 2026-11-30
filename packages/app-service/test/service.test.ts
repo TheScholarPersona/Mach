@@ -196,3 +196,65 @@ describe('Schnappschüsse (D11)', () => {
     expect(seen).toEqual([[1, 2, 1]]);
   });
 });
+
+describe('Verknüpfungen (Stufe A)', () => {
+  const H = 'tbl_1z3x5c7v9b';
+  const HALTER_NAME = 'fld_7c9v1b3n5m';
+  const REF = 'fld_2a4s6d8f0g';
+  async function withRule(onDelete: 'restrict' | 'set_null' | 'cascade') {
+    const ws = unwrap(await openWorkspace(await createMemoryStorage()));
+    const svc = new ForgeService(ws, { forgeVersion: '0.0.0', openTempStorage: () => createMemoryStorage('wsp_tmp0000000') });
+    const designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
+    const user = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
+    const def = example();
+    def.relations![0]!.onDelete = onDelete;
+    unwrap(await designer.installApp(def));
+    const h = await user.execute({ type: 'record.create', appId: APP, tableId: H, values: { [HALTER_NAME]: 'Erika' } });
+    const hid = h.ok ? h.record!.id : '';
+    const v = await create(user, { [F.kz]: 'M-AB 11', [F.hersteller]: 'VW', [REF]: hid });
+    return { user, hid, vid: v.ok ? v.record!.id : '', v };
+  }
+
+  it('speichert, löst Anzeigenamen auf und zeigt die Rückwärtsseite', async () => {
+    const { user, hid, vid, v } = await withRule('restrict');
+    expect(v.ok).toBe(true);
+    expect(await user.lookupLabels(APP, H, [hid])).toEqual({ [hid]: 'Erika' });
+    expect((await user.recordOptions(APP, H, 'eri')).map((o) => o.label)).toEqual(['Erika']);
+    expect(await user.related(APP, 'rel_5g7h9j1k3l', hid)).toEqual({ tableId: T, records: [{ id: vid, label: 'M-AB 11' }] });
+    const bad = await create(user, { [F.kz]: 'M-AB 12', [F.hersteller]: 'VW', [REF]: '01890000-0000-7000-8000-000000000000' });
+    expect(!bad.ok && bad.error.code).toBe('record.reference_missing');
+  });
+
+  it('restrict blockiert das Löschen mit verständlicher Meldung', async () => {
+    const { user, hid } = await withRule('restrict');
+    const r = await user.execute({ type: 'record.delete', appId: APP, tableId: H, recordId: hid });
+    expect(!r.ok && r.error.code).toBe('record.referenced');
+    expect(!r.ok && r.error.message).toMatch(/1 Eintrag in „Fahrzeuge“/);
+  });
+
+  it('set_null leert Verweise, cascade löscht mit – beides per Rückgängig vollständig umkehrbar', async () => {
+    const a = await withRule('set_null');
+    const d1 = await a.user.execute({ type: 'record.delete', appId: APP, tableId: H, recordId: a.hid });
+    expect(d1.ok).toBe(true);
+    expect((await a.user.getRecord(APP, T, a.vid))?.values[REF]).toBeNull();
+    unwrap(await a.user.undo(d1.ok ? d1.txId : ''));
+    expect((await a.user.getRecord(APP, T, a.vid))?.values[REF]).toBe(a.hid);
+
+    const b = await withRule('cascade');
+    const d2 = await b.user.execute({ type: 'record.delete', appId: APP, tableId: H, recordId: b.hid });
+    expect(d2.ok).toBe(true);
+    expect(await b.user.getRecord(APP, T, b.vid)).toBeNull();
+    unwrap(await b.user.undo(d2.ok ? d2.txId : ''));
+    expect((await b.user.getRecord(APP, T, b.vid))?.values[REF]).toBe(b.hid);
+    expect(await b.user.getRecord(APP, H, b.hid)).not.toBeNull();
+  });
+
+  it('Verweis auf Datensatz im Papierkorb wird abgelehnt', async () => {
+    const { user } = await withRule('restrict');
+    const h2 = await user.execute({ type: 'record.create', appId: APP, tableId: H, values: { [HALTER_NAME]: 'Max' } });
+    const id2 = h2.ok ? h2.record!.id : '';
+    await user.execute({ type: 'record.delete', appId: APP, tableId: H, recordId: id2 });
+    const r = await create(user, { [F.kz]: 'M-AB 13', [F.hersteller]: 'VW', [REF]: id2 });
+    expect(!r.ok && r.fieldIssues?.[0]?.fieldId).toBe(REF);
+  });
+});

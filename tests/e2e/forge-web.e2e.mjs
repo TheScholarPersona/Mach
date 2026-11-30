@@ -146,8 +146,27 @@ for (const colorScheme of ['light', 'dark']) {
   await chooser2.setFiles(junk);
   check(await appears(page, '.toast:has-text("Backup abgelehnt")'), `${tag} ungültige Datei nicht abgelehnt`);
 
-  // ---------- Studio: Feld anlegen → veröffentlichen → im Formular nutzen ----------
+  // ---------- Verknüpfungen: Halter anlegen, Fahrzeug verknüpfen, Rückwärtsanzeige, Löschen blockiert ----------
   await toData();
+  await page.click('.tabs button:has-text("Halter")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Erika Mustermann');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Erika Mustermann")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.grid tbody tr:has-text("M-AB 1234")');
+  await page.selectOption('dialog >> label:has-text("Halter") >> xpath=following-sibling::select', { label: 'Erika Mustermann' });
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} Verknüpfung nicht gespeichert`);
+  await page.click('.tabs button:has-text("Halter")');
+  await page.click('.grid tbody tr:has-text("Erika Mustermann")');
+  check(await appears(page, 'dialog .related-list:has-text("M-AB 1234")'), `${tag} Rückwärtsanzeige fehlt`);
+  await page.click('dialog button:has-text("In den Papierkorb")');
+  check(await appears(page, 'dialog .form-error:has-text("Wird noch von 1 Eintrag in „Fahrzeuge“")'), `${tag} Löschen trotz Verknüpfung nicht blockiert`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Studio: Feld anlegen → veröffentlichen → im Formular nutzen ----------
   await page.click('[data-role="mode-studio"]');
   await page.click('button:has-text("+ Feld hinzufügen")');
   await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Farbe');
@@ -192,6 +211,36 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.studio-table:has-text("Einträge")'), `${tag} neue App nicht im Studio geöffnet`);
   await page.click('[data-role="mode-data"]');
   check(await appears(page, 'text=Noch keine Einträge.'), `${tag} neue App ohne Datenansicht`);
+
+  // ---------- Studio: Verknüpfung über die Oberfläche anlegen und nutzen ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("+ Tabelle")');
+  await page.fill('dialog input', 'Kategorien');
+  await page.click('dialog button:has-text("OK")');
+  await page.click('.studio-table:has-text("Einträge")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Kategorie');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'reference');
+  await page.selectOption('dialog >> label:has-text("Verknüpft mit Tabelle") >> xpath=following-sibling::select', { label: 'Kategorien' });
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 2 veröffentlicht")'), `${tag} Verknüpfung im Studio nicht veröffentlicht`);
+  await page.click('[data-role="relations"]');
+  check(await appears(page, 'svg.rel-graph .rel-edge'), `${tag} Beziehungsdesigner zeigt keine Verknüpfung`);
+  check((await page.$$('svg.rel-graph .rel-card')).length === 2, `${tag} Beziehungsdesigner: falsche Anzahl Tabellen`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Kategorien")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Lebensmittel');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Lebensmittel")');
+  await page.click('.tabs button:has-text("Einträge")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Wocheneinkauf');
+  await page.selectOption('dialog >> label:has-text("Kategorie") >> xpath=following-sibling::select', { label: 'Lebensmittel' });
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("Wocheneinkauf"):has-text("Lebensmittel")'), `${tag} Verknüpfung in neuer App nicht angezeigt`);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   check(!overflow, `${tag} horizontales Scrollen bei 390 px`);

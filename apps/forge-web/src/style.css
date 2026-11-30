@@ -237,3 +237,22 @@ button.danger.solid { background: var(--bad); color: #fff; border-color: var(--b
   .studio-table { width: auto; white-space: nowrap; }
   .type-options { grid-template-columns: 1fr; }
 }
+.field.related { grid-column: 1 / -1; }
+.related-list { margin: 2px 0 0; padding: 8px 10px; background: var(--panel-2); border-radius: 8px; color: var(--text); }
+
+/* Beziehungsdesigner */
+.rel-graph-wrap { width: 100%; overflow: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.rel-graph { display: block; max-width: none; font-family: inherit; }
+.rel-box { fill: var(--panel); stroke: var(--line); }
+.rel-head { fill: var(--panel-2); }
+.rel-card { cursor: pointer; }
+.rel-card:hover .rel-box, .rel-card:focus-visible .rel-box, .rel-card.selected .rel-box { stroke: var(--accent); stroke-width: 2; }
+.rel-card:focus { outline: none; }
+.rel-title { fill: var(--text); font-weight: 700; font-size: 14px; }
+.rel-field { fill: var(--text); font-size: 12.5px; }
+.rel-field.primary { font-weight: 700; }
+.rel-field.ref { fill: var(--accent); }
+.rel-type, .rel-more { fill: var(--muted); font-size: 11px; }
+.rel-edge { fill: none; stroke: var(--accent); stroke-width: 1.6; opacity: 0.85; }
+.rel-edge.cascade { stroke-dasharray: 5 4; }
+.rel-arrow-head { fill: var(--accent); }

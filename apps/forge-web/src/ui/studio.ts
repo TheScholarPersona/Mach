@@ -11,6 +11,9 @@ import type { Result } from '@forge/foundation';
 import {
   FIELD_TYPE_CATALOG,
   addField,
+  addReferenceField,
+  isInverseField,
+  setRelationOnDelete,
   addTable,
   canBeUnique,
   changeFieldType,
@@ -28,6 +31,7 @@ import {
 } from '@forge/studio-core';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
+import { relationGraph } from './graph.ts';
 
 interface StudioState {
   appId: string;
@@ -36,6 +40,8 @@ interface StudioState {
   isDraft: boolean;
   tableId: string;
   errors: string[];
+  /** Feldliste einer Tabelle oder Beziehungsübersicht. */
+  panel: 'table' | 'graph';
 }
 
 const SEVERITY_LABEL = { safe: 'sicher', lossy: 'verlustbehaftet', destructive: 'destruktiv' } as const;
@@ -50,6 +56,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     isDraft,
     tableId: definition.tables.find((t) => !t.archived)?.id ?? definition.tables[0]!.id,
     errors: [],
+    panel: 'table',
   };
 
   const bar = el('div', 'studio-bar');
@@ -89,7 +96,16 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
   function render(): void {
     renderBar();
     renderTables();
-    renderTable();
+    if (state.panel === 'graph') {
+      main.replaceChildren(
+        el('h2', undefined, 'Beziehungen'),
+        relationGraph(state.draft, (id) => {
+          state.tableId = id;
+          state.panel = 'table';
+          render();
+        }, state.tableId),
+      );
+    } else renderTable();
   }
 
   function renderBar(): void {
@@ -131,14 +147,21 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
 
   function renderTables(): void {
     const items = state.draft.tables.map((t) => {
-      const b = button(`${t.name}${t.archived ? ' (archiviert)' : ''}`, `studio-table${t.id === state.tableId ? ' active' : ''}${t.archived ? ' archived' : ''}`, () => {
+      const b = button(`${t.name}${t.archived ? ' (archiviert)' : ''}`, `studio-table${t.id === state.tableId && state.panel === 'table' ? ' active' : ''}${t.archived ? ' archived' : ''}`, () => {
         state.tableId = t.id;
+        state.panel = 'table';
         render();
       });
       if (!activeTable(t.id)) b.append(el('span', 'tag', 'neu'));
       return b;
     });
+    const graphBtn = button('Beziehungen', `studio-table${state.panel === 'graph' ? ' active' : ''}`, () => {
+      state.panel = 'graph';
+      render();
+    });
+    graphBtn.dataset.role = 'relations';
     tablesNav.replaceChildren(
+      graphBtn,
       el('div', 'side-label', 'Tabellen'),
       ...items,
       button('+ Tabelle', 'ghost small', () =>
@@ -260,6 +283,10 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
 
     const opts = el('div', 'type-options');
     grid.append(opts);
+    let targetSel: HTMLSelectElement | null = null;
+    let inverseInput: HTMLInputElement | null = null;
+    let ruleSel: HTMLSelectElement | null = null;
+    const relOf = f ? (state.draft.relations ?? []).find((r) => r.from.fieldId === f.id) : undefined;
     let choiceRows: { id?: string; input: HTMLInputElement }[] = [];
     let scaleInput: HTMLInputElement | null = null;
     let currencyInput: HTMLInputElement | null = null;
@@ -281,6 +308,30 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
           currencyInput.maxLength = 3;
           opts.append(labeled('Währung (ISO, z. B. EUR)', currencyInput));
         }
+      }
+      if (type === 'reference' && !(f && isInverseField(state.draft, f.id))) {
+        if (!f) {
+          targetSel = el('select');
+          for (const x of state.draft.tables.filter((y) => !y.archived)) {
+            const o = el('option', undefined, x.name);
+            o.value = x.id;
+            targetSel.append(o);
+          }
+          opts.append(labeled('Verknüpft mit Tabelle', targetSel));
+          inverseInput = input('text', t.name);
+          opts.append(labeled('Rückwärtsfeld in der Zieltabelle (leer = keins)', inverseInput));
+        } else {
+          const target = state.draft.tables.find((x) => x.id === relOf?.to.tableId);
+          opts.append(el('p', 'meta', `Verknüpft mit „${target?.name ?? '?'}“`));
+        }
+        ruleSel = el('select');
+        for (const [v, l] of [['restrict', 'Löschen blockieren, solange verknüpft'], ['set_null', 'Verknüpfung leeren'], ['cascade', 'Mitlöschen (Papierkorb)']] as const) {
+          const o = el('option', undefined, l);
+          o.value = v;
+          o.selected = (relOf?.onDelete ?? 'restrict') === v;
+          ruleSel.append(o);
+        }
+        opts.append(labeled('Wenn der verknüpfte Eintrag gelöscht wird', ruleSel));
       }
       if (type === 'single_select' || type === 'multi_select') {
         const box = el('div', 'choices');
@@ -330,6 +381,16 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       if (isSelect) options.choices = choices.map((c) => ({ id: c.id ?? '', label: c.label.trim() }));
 
       const ok = await apply((d): Result<{ def: AppDefinition }> => {
+        if (!f && type === 'reference') {
+          const a = addReferenceField(d, t.id, {
+            label: labelInput.value,
+            targetTableId: targetSel!.value,
+            required: req.box.checked,
+            inverseLabel: inverseInput!.value.trim() || null,
+            onDelete: ruleSel!.value as 'restrict' | 'set_null' | 'cascade',
+          });
+          return a.ok ? { ok: true, value: { def: a.value.def } } : a;
+        }
         if (!f) {
           const a = addField(d, t.id, { label: labelInput.value, type, required: req.box.checked, unique: uniq.box.checked, ...(Object.keys(options).length ? { options } : {}) });
           return a.ok ? { ok: true, value: { def: a.value.def } } : a;
@@ -344,6 +405,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
           if (!r.ok) return r;
         }
         if (isSelect) r = setChoices(r.value, t.id, f.id, choices);
+        if (r.ok && relOf && ruleSel) r = setRelationOnDelete(r.value, relOf.id, ruleSel.value as 'restrict' | 'set_null' | 'cascade');
         return r.ok ? { ok: true as const, value: { def: r.value } } : r;
       }, (v) => v.def);
       if (ok) dialog.close();

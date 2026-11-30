@@ -22,7 +22,8 @@ describe('Beispiel Fahrzeugverwaltung', () => {
     expect(r.issues.filter((i) => i.severity === 'error')).toEqual([]);
     expect(r.valid).toBe(true);
     expect(r.hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(r.issues.map((i) => i.code).sort()).toEqual(['field.unsupported_in_runtime', 'field.unsupported_in_runtime', 'field.unsupported_in_runtime', 'view.unsupported_in_runtime']);
+    // Verknüpfungen sind seit Stufe A unterstützt; offen bleiben Formel (0.5) und Kanban-Ansicht.
+    expect(r.issues.map((i) => i.code).sort()).toEqual(['field.unsupported_in_runtime', 'view.unsupported_in_runtime']);
   });
 
   it('Hash ist unabhängig von Formatierung, Schlüsselreihenfolge und $schema', () => {

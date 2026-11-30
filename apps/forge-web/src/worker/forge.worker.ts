@@ -81,6 +81,9 @@ const api: ForgeApi = {
   remove: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.delete', appId, tableId, recordId, clientOpId }),
   restore: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.restore', appId, tableId, recordId, clientOpId }),
   undo: (txId) => rt().undo(txId),
+  lookupLabels: (appId, tableId, ids) => rt().lookupLabels(appId, tableId, ids),
+  recordOptions: (appId, tableId, search) => rt().recordOptions(appId, tableId, search),
+  related: (appId, relationId, recordId) => rt().related(appId, relationId, recordId),
   storageInfo: () => rt().storageInfo(),
   settings: () => rt().settings(),
   async createBackup() {

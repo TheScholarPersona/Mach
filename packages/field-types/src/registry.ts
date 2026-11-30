@@ -2,7 +2,7 @@ import { currency, decimal, integer, percent } from './numeric.ts';
 import { date, datetime, time } from './temporal.ts';
 import { longText, text } from './text.ts';
 import { multiSelect, singleSelect } from './choice.ts';
-import { boolean, createdAt, email, notYetSupported, phone, updatedAt, url } from './misc.ts';
+import { boolean, createdAt, email, notYetSupported, phone, reference, updatedAt, url } from './misc.ts';
 import type { FieldType, FieldTypeModule } from './types.ts';
 import { FIELD_TYPES } from './types.ts';
 
@@ -31,7 +31,7 @@ const modules: Record<FieldType, FieldTypeModule> = {
   file: notYetSupported('file', jsonText, '0.2'),
   image: notYetSupported('image', jsonText, '0.2'),
   // n:1 und 1:1: Fremdschlüsselspalte; n:m nutzt eine Verknüpfungstabelle (wird vom DDL-Generator entschieden).
-  reference: notYetSupported('reference', { sqlType: 'TEXT' }, '0.3'),
+  reference,
   formula: notYetSupported('formula', null, '0.5'),
   rollup: notYetSupported('rollup', null, '0.5'),
   autonumber: notYetSupported('autonumber', { sqlType: 'INTEGER' }, 'später'),

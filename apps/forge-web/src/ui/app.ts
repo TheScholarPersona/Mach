@@ -8,7 +8,7 @@ import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, newOpId, toast } from './dom.ts';
 import { deliver } from './files.ts';
-import { LOCALE, createEditor, isEditable, specOf, type Editor } from './editors.ts';
+import { LOCALE, createEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
 
 interface State {
   appId: string;
@@ -19,6 +19,8 @@ interface State {
   scope: 'alive' | 'trash';
   records: RecordData[];
   total: number;
+  /** Anzeigenamen verknüpfter Datensätze: fieldId → recordId → Name. */
+  labels: Record<string, Record<string, string>>;
 }
 
 const PAGE = 500;
@@ -26,7 +28,7 @@ const PAGE = 500;
 export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = []): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
-  const state: State = { appId, def, tableId: firstTable.id, search: '', sort: null, scope: 'alive', records: [], total: 0 };
+  const state: State = { appId, def, tableId: firstTable.id, search: '', sort: null, scope: 'alive', records: [], total: 0, labels: {} };
 
   const header = el('header', 'topbar');
   const title = el('div', 'title');
@@ -78,8 +80,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const view = def.views?.find((v) => v.tableId === t.id && v.type === 'table');
     const byId = new Map(t.fields.map((f) => [f.id, f] as const));
     const fromView = view?.config?.columns?.filter((c) => !c.hidden).map((c) => byId.get(c.fieldId)).filter((f): f is FieldDef => !!f) ?? [];
-    const base = fromView.length ? fromView : t.fields.filter(isEditable).slice(0, 6);
-    return base.filter((f) => fieldType(f.type).supported && !f.archived);
+    const base = fromView.length ? fromView : t.fields.filter((f) => isEditable(f, def)).slice(0, 6);
+    return base.filter((f) => fieldType(f.type).supported && !f.archived && !isInverse(f, def));
   }
 
   function renderTabs(): void {
@@ -112,6 +114,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const res = await api.query(state.appId, spec);
     state.records = res.records;
     state.total = res.total;
+    state.labels = {};
+    for (const f of columns(table()).filter((x) => x.type === 'reference')) {
+      const target = targetOf(f);
+      const ids = [...new Set(res.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
+      if (target && ids.length) state.labels[f.id] = await api.lookupLabels(state.appId, target, ids);
+    }
     renderList();
   }
 
@@ -150,7 +158,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       tr.tabIndex = 0;
       for (const f of cols) {
         const v = r.values[f.id] ?? null;
-        const td = el('td', undefined, fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
         if (['integer', 'decimal', 'currency', 'percent'].includes(f.type)) td.classList.add('num');
         if (f.type === 'boolean') td.textContent = v === null ? '' : v ? '✓' : '—';
         tr.append(td);
@@ -187,7 +195,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const byId = new Map(t.fields.map((f) => [f.id, f] as const));
     const ordered = form ? form.layout.sections.flatMap((s) => s.items.map((i) => byId.get(i.fieldId))).filter((f): f is FieldDef => !!f) : [];
     const rest = t.fields.filter((f) => !ordered.includes(f));
-    return [...ordered, ...rest].filter(isEditable);
+    return [...ordered, ...rest].filter((f) => isEditable(f, def));
+  }
+
+  /** Zieltabelle eines Verknüpfungsfelds (Ausgangsseite). */
+  function targetOf(f: FieldDef): string | undefined {
+    return (def.relations ?? []).find((r) => r.from.fieldId === f.id)?.to.tableId;
   }
 
   /** „Rückgängig“ über das Journal (app-service): dauerhaft, mit Konfliktprüfung. */
@@ -202,7 +215,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     };
   }
 
-  function openForm(record: RecordData | null): void {
+  async function openForm(record: RecordData | null): Promise<void> {
     const t = table();
     // Ein Schlüssel je geöffnetem Formular: Doppelklick oder verlorene Antwort erzeugt keinen zweiten Datensatz.
     const opId = newOpId();
@@ -212,9 +225,29 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const h = el("h2", undefined, `${t.name} · ${record ? "Eintrag bearbeiten" : "Neuer Eintrag"}`);
     const grid = el('div', 'form-grid');
     for (const f of formFields(t)) {
-      const ed = createEditor(f, record ? (record.values[f.id] ?? null) : null);
+      const value = record ? (record.values[f.id] ?? null) : null;
+      let extras = {};
+      if (f.type === 'reference') {
+        const target = targetOf(f);
+        const options = target ? await api.recordOptions(state.appId, target) : [];
+        const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
+        extras = { options, ...(currentLabel ? { currentLabel } : {}) };
+      }
+      const ed = createEditor(f, value, extras);
       editors.set(f.id, ed);
       grid.append(ed.root);
+    }
+    // Rückwärtsseiten: verknüpfte Datensätze anzeigen (nur lesend)
+    if (record) {
+      for (const f of t.fields.filter((x) => isInverse(x, def) && !x.archived)) {
+        const rel = (def.relations ?? []).find((r) => r.to.inverseFieldId === f.id);
+        if (!rel) continue;
+        const rel2 = await api.related(state.appId, rel.id, record.id);
+        const box = el('div', 'field related');
+        box.append(el('span', 'field-label', f.label));
+        box.append(el('p', 'related-list', rel2.records.length ? rel2.records.map((x) => x.label).join(', ') : '—'));
+        grid.append(box);
+      }
     }
     const meta = el('p', 'meta');
     if (record) meta.textContent = `Angelegt ${new Date(record.createdAt).toLocaleString(LOCALE)} · geändert ${new Date(record.updatedAt).toLocaleString(LOCALE)} · Version ${record.version}`;

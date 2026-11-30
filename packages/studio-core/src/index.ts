@@ -29,6 +29,7 @@ export const FIELD_TYPE_CATALOG: { type: FieldType; label: string; group: string
   { type: 'boolean', label: 'Ja / Nein', group: 'Auswahl' },
   { type: 'single_select', label: 'Einfachauswahl', group: 'Auswahl' },
   { type: 'multi_select', label: 'Mehrfachauswahl', group: 'Auswahl' },
+  { type: 'reference', label: 'Verknüpfung', group: 'Beziehung' },
   { type: 'created_at', label: 'Erstellt am', group: 'System' },
   { type: 'updated_at', label: 'Geändert am', group: 'System' },
 ];
@@ -155,6 +156,7 @@ export function addField(def: AppDefinition, tableId: string, input: NewField, c
   const label = input.label.trim();
   if (!label) return fail('name_required', 'Bitte eine Bezeichnung angeben');
   if (!MVP_FIELD_TYPES.includes(input.type)) return fail('type_unsupported', `Feldtyp ${input.type} wird noch nicht unterstützt`);
+  if (input.type === 'reference') return fail('use_reference', 'Verknüpfungen bitte über addReferenceField anlegen (Zieltabelle erforderlich)');
   const d = clone(def);
   const t = tableOf(d, tableId);
   if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
@@ -208,15 +210,25 @@ export function updateField(def: AppDefinition, tableId: string, fieldId: string
     if (!patch.label.trim()) return fail('name_required', 'Bitte eine Bezeichnung angeben');
     f.label = patch.label.trim();
   }
-  const system = fieldType(f.type).system;
-  if (patch.required !== undefined) setFlag(f, 'required', patch.required && !system);
-  if (patch.unique !== undefined) setFlag(f, 'unique', patch.unique && canBeUnique(f.type) && !f.archived);
+  // Rückwärtsfelder einer Verknüpfung werden abgefragt, nicht gespeichert: keine Pflicht/Eindeutigkeit.
+  const system = fieldType(f.type).system || isInverseField(d, f.id);
+  if (patch.required !== undefined) {
+    setFlag(f, 'required', patch.required && !system);
+    // Beziehung mit „Leeren“ verträgt kein Pflichtfeld → auf „Blockieren“ umstellen.
+    if (f.required) for (const r of d.relations ?? []) if (r.from.fieldId === f.id && r.onDelete === 'set_null') r.onDelete = 'restrict';
+  }
+  if (patch.unique !== undefined) setFlag(f, 'unique', patch.unique && canBeUnique(f.type) && !f.archived && !system);
   if (patch.description !== undefined) {
     if (patch.description) f.description = patch.description;
     else delete f.description;
   }
   if (patch.options) f.options = { ...(f.options ?? {}), ...patch.options };
   return ok(d);
+}
+
+/** Ist das Feld die Rückwärtsseite einer Verknüpfung? */
+export function isInverseField(def: AppDefinition, fieldId: string): boolean {
+  return (def.relations ?? []).some((r) => r.to.inverseFieldId === fieldId);
 }
 
 function setFlag(f: FieldDef, k: 'required' | 'unique', v: boolean): void {
@@ -355,5 +367,74 @@ export function renameApp(def: AppDefinition, name: string): Result<AppDefinitio
   if (!name.trim()) return fail('name_required', 'Bitte einen Namen angeben');
   const d = clone(def);
   d.app.name = name.trim();
+  return ok(d);
+}
+
+export interface NewReference {
+  label: string;
+  targetTableId: string;
+  required?: boolean;
+  /** Bezeichnung des Rückwärtsfelds in der Zieltabelle; null = kein Rückwärtsfeld. */
+  inverseLabel?: string | null;
+  onDelete?: 'restrict' | 'set_null' | 'cascade';
+}
+
+/**
+ * Legt eine Verknüpfung n:1 an: Referenzfeld in `tableId`, Beziehung, optional Rückwärtsfeld in der Zieltabelle.
+ * „Leeren“ (set_null) ist bei Pflichtfeldern nicht möglich und wird dann auf „restrict“ gesetzt.
+ */
+export function addReferenceField(def: AppDefinition, tableId: string, input: NewReference, ctx: StudioContext = {}): Result<{ def: AppDefinition; fieldId: string; relationId: string }> {
+  const label = input.label.trim();
+  if (!label) return fail('name_required', 'Bitte eine Bezeichnung angeben');
+  const d = clone(def);
+  const t = tableOf(d, tableId);
+  const target = tableOf(d, input.targetTableId);
+  if (!t || !target) return fail('table_missing', 'Tabelle nicht gefunden');
+  if (target.archived) return fail('target_archived', 'Die Zieltabelle ist archiviert');
+  const relationId = newId('rel', ctx.random);
+  const fieldId = newId('fld', ctx.random);
+  const onDelete = input.onDelete === 'set_null' && input.required ? 'restrict' : (input.onDelete ?? 'restrict');
+  t.fields.push({
+    id: fieldId,
+    key: keyFromLabel(label, new Set(t.fields.map((x) => x.key))),
+    label,
+    type: 'reference',
+    ...(input.required ? { required: true } : {}),
+    options: { relationId },
+    createdInRevision: d.app.revision,
+  });
+  let inverseFieldId: string | undefined;
+  const invLabel = input.inverseLabel?.trim();
+  if (invLabel) {
+    inverseFieldId = newId('fld', ctx.random);
+    // Bei Selbstbezug liegt das Rückwärtsfeld in derselben Tabelle → Keys gemeinsam prüfen.
+    target.fields.push({
+      id: inverseFieldId,
+      key: keyFromLabel(invLabel, new Set(target.fields.map((x) => x.key))),
+      label: invLabel,
+      type: 'reference',
+      options: { relationId },
+      createdInRevision: d.app.revision,
+    });
+  }
+  (d.relations ??= []).push({
+    id: relationId,
+    kind: 'many_to_one',
+    from: { tableId, fieldId },
+    to: { tableId: target.id, ...(inverseFieldId ? { inverseFieldId } : {}) },
+    onDelete,
+  });
+  appendToForms(d, tableId, fieldId);
+  return ok({ def: d, fieldId, relationId });
+}
+
+/** Ändert die Löschregel einer Beziehung (reine Definition, keine Datenänderung). */
+export function setRelationOnDelete(def: AppDefinition, relationId: string, onDelete: 'restrict' | 'set_null' | 'cascade'): Result<AppDefinition> {
+  const d = clone(def);
+  const r = (d.relations ?? []).find((x) => x.id === relationId);
+  if (!r) return fail('relation_missing', 'Beziehung nicht gefunden');
+  const from = tableOf(d, r.from.tableId)?.fields.find((f) => f.id === r.from.fieldId);
+  if (onDelete === 'set_null' && from?.required) return fail('set_null_required', '„Leeren“ ist bei einem Pflichtfeld nicht möglich');
+  r.onDelete = onDelete;
   return ok(d);
 }

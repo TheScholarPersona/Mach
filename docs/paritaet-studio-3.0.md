@@ -1,0 +1,35 @@
+# Funktionsparität mit „FORGE Studio 3.0“
+
+**Ziel [FEST]** (Anwender, 2026-11-30): FORGE soll die Funktionen von Studio 3.0 erreichen, auf dem Kern dieses Repositorys (Begründung: [Vergleich](vergleich/forge-studio-3.0.md)).
+
+**Vorgehen:** Ausbaustufen in Reihenfolge der Abhängigkeiten. Jede Stufe endet mit grüner Prüfkette (`pnpm run verify`), Commit und neuer `release/forge.html`. Diese Liste wird bei jeder Stufe aktualisiert.
+
+Status: ✅ erreicht · 🟡 teilweise · ⬜ offen · ➖ bewusst anders gelöst
+
+| # | Funktion in 3.0 | Stufe | Status | Anmerkung |
+|---|---|---|---|---|
+| 1 | Apps, Tabellen, Felder im Studio anlegen/ändern | – | ✅ | mit Migrationsplan, Vorschau, Bestätigung, Schnappschüssen (in 3.0 ohne Vorschau) |
+| 2 | Datensätze erfassen, Papierkorb, Rückgängig | – | ✅ | Rückgängig über Journal (dauerhaft) |
+| 3 | Backup/Import (JSON, SQLite) | – | ✅ | Backup-Paket mit Prüfsummen und Prüfung vor Wiederherstellung |
+| 4 | CSV-Export | – | ✅ | |
+| 5 | **Verknüpfungen** (n:1, Rückwärtsanzeige, Auswahl im Formular) | A | ✅ | 2026-11-30: n:1 mit Fremdschlüssel, Prüfung auf lebende Ziele, Löschregeln blockieren/leeren/mitlöschen (rückgängig machbar), Rückwärtsanzeige, Anlage im Studio; n:m folgt bei Bedarf |
+| 6 | Beziehungsdesigner (Graph) | A | ✅ | SVG-Übersicht im Studio, Klick öffnet Tabelle; Zoom/Verschieben noch nicht |
+| 7 | **Formeln** (`[Feld]`, Funktionen, Aggregation über Verknüpfungen) | B | ⬜ | Version 0.5; exakte Dezimalarithmetik |
+| 8 | **Ansichten:** Kanban, Kalender, Galerie, Timeline, Graph; gespeicherte Ansichten | C | 🟡 | Tabelle vorhanden |
+| 9 | Formulardesigner (Abschnitte, Spalten) | C | ⬜ | |
+| 10 | **Dashboards** (Kennzahlen, Diagramme, Filter) | D | ⬜ | Version 0.6 |
+| 11 | Nexus-Startseite, universelle Suche | E | ⬜ | FTS5 |
+| 12 | Vorlagen / Marktplatz (lokal) | E | ⬜ | |
+| 13 | Onboarding, System Health | E | 🟡 | Integritätsprüfung, Diagnose vorhanden |
+| 14 | Dokumententresor, Datei-/Bildfelder | F | ⬜ | Blob-Store (ADR-0016) |
+| 15 | Verschlüsselte Backups (AES-GCM, PBKDF2) | F | ⬜ | Spike S4 / Schuld D2 |
+| 16 | Personal Wiki, Knowledge Timeline | G | ⬜ | |
+| 17 | Wissensgraph („Mind“) | G | ⬜ | |
+| 18 | Server (LAN, Anmeldung, TLS), Geräte-Sync, Konflikte | H | ⬜ | ADR-0013; Op-Log statt Schnappschuss-Merge |
+| 19 | Node-RED-Anbindung, Beispielflows, Ereignisse | H | 🟡 | Ereignisse im Kern vorhanden (ADR-0020) |
+| 20 | Lokale KI (Ollama), RAG, semantische Suche | I | ⬜ | ADR-0018 |
+| 21 | Agenten mit Freigaben, Tool Registry | I | ⬜ | |
+| 22 | Application Factory (KI-gestützte App-Erzeugung) | I | ⬜ | |
+| 23 | Project Leadership OS (Fachmodul) | J | ⬜ | als App-Definition/Vorlage statt eingebetteter Fremdanwendung |
+| 24 | Apple-Hülle (WKWebView, Keychain, Face ID) | – | ➖ | nur falls Spike S2 es erfordert (ADR-0012) |
+| 25 | Arbeitsbereich-Tresor (lokale Verschlüsselung) | F | ⬜ | |

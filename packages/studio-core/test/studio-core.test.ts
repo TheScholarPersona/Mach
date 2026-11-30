@@ -8,6 +8,7 @@ import { applyMigration, createApp, openWorkspace, planMigration } from '@forge/
 import {
   FIELD_TYPE_CATALOG,
   addField,
+  addReferenceField,
   addTable,
   changeFieldType,
   moveField,
@@ -97,7 +98,8 @@ describe('Eigenschaft: zufällige Studio-Folgen sind gültig und veröffentlichb
     | { k: 'remove'; i: number }
     | { k: 'choices'; i: number; n: number }
     | { k: 'move'; i: number; up: boolean }
-    | { k: 'archiveTable'; i: number };
+    | { k: 'archiveTable'; i: number }
+    | { k: 'addRef'; target: number; req: boolean; inverse: boolean; rule: 'restrict' | 'set_null' | 'cascade' };
   const opArb: fc.Arbitrary<Op> = fc.oneof(
     fc.record({ k: fc.constant('addField' as const), type: fc.constantFrom(...types), req: fc.boolean(), uniq: fc.boolean() }),
     fc.record({ k: fc.constant('addTable' as const) }),
@@ -109,6 +111,7 @@ describe('Eigenschaft: zufällige Studio-Folgen sind gültig und veröffentlichb
     fc.record({ k: fc.constant('choices' as const), i: fc.nat(), n: fc.integer({ min: 0, max: 4 }) }),
     fc.record({ k: fc.constant('move' as const), i: fc.nat(), up: fc.boolean() }),
     fc.record({ k: fc.constant('archiveTable' as const), i: fc.nat() }),
+    fc.record({ k: fc.constant('addRef' as const), target: fc.nat(), req: fc.boolean(), inverse: fc.boolean(), rule: fc.constantFrom('restrict' as const, 'set_null' as const, 'cascade' as const) }),
   );
 
   function step(d: AppDefinition, op: Op, n: number): AppDefinition {
@@ -116,7 +119,10 @@ describe('Eigenschaft: zufällige Studio-Folgen sind gültig und veröffentlichb
     const pick = (i: number) => t.fields[i % t.fields.length]!;
     const r = (() => {
       switch (op.k) {
+        case 'addRef':
+          return addReferenceField(d, t.id, { label: `Verweis ${n}`, targetTableId: d.tables[op.target % d.tables.length]!.id, required: op.req, inverseLabel: op.inverse ? `Rückwärts ${n}` : null, onDelete: op.rule });
         case 'addField':
+          if (op.type === 'reference') return addField(d, t.id, { label: `Feld ${n}`, type: 'text' });
           return addField(d, t.id, { label: `Feld ${n}`, type: op.type, required: op.req, unique: op.uniq, ...(op.type.endsWith('select') ? { options: { choices: [{ id: '', label: 'Eins' }, { id: '', label: 'Zwei' }] } } : {}) });
         case 'addTable':
           return addTable(d, `Tabelle ${n}`);

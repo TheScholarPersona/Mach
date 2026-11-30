@@ -44,6 +44,9 @@ export interface ForgeApi {
   verifyBackup(bytes: Uint8Array): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite'> }>;
   restoreBackup(token: string): Promise<{ preRestore: FileOut; info: InitInfo }>;
   exportCsv(appId: string, tableId: string): Promise<FileOut>;
+  lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
+  recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
+  related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
 
   // ---------- Studio (Rolle designer) ----------
   /** Entwurf, falls vorhanden, sonst aktive Definition. */

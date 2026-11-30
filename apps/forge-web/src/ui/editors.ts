@@ -3,7 +3,7 @@
  * wie Import und Kern), z. B. „1.234,56 €“ → 123456n.
  */
 import { fieldType, type CanonicalValue, type FieldSpec } from '@forge/field-types';
-import type { FieldDef } from '@forge/definition';
+import type { AppDefinition, FieldDef } from '@forge/definition';
 import type { Result } from '@forge/foundation';
 import { el } from './dom.ts';
 
@@ -17,10 +17,20 @@ export interface Editor {
 
 export const specOf = (f: FieldDef): FieldSpec => ({ type: f.type, options: f.options as FieldSpec['options'], validation: f.validation });
 
-/** Im MVP bearbeitbar? (Referenzen ab 0.3, Formeln ab 0.5; Systemfelder nie.) */
-export function isEditable(f: FieldDef): boolean {
+/** Rückwärtsseite einer Verknüpfung (wird abgefragt, nicht gespeichert). */
+export const isInverse = (f: FieldDef, def: AppDefinition): boolean => (def.relations ?? []).some((r) => r.to.inverseFieldId === f.id);
+
+/** Bearbeitbar? (Formeln ab 0.5; Systemfelder und Rückwärtsseiten nie.) */
+export function isEditable(f: FieldDef, def?: AppDefinition): boolean {
   const m = fieldType(f.type);
-  return m.supported && !m.system && !f.archived;
+  return m.supported && !m.system && !f.archived && !(def && isInverse(f, def));
+}
+
+export interface EditorExtras {
+  /** Auswahlliste für Verknüpfungsfelder. */
+  options?: { id: string; label: string }[];
+  /** Anzeigename des aktuellen Werts, falls nicht in `options`. */
+  currentLabel?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -31,7 +41,7 @@ function isoToLocalInput(iso: string): string {
 
 let uid = 0;
 
-export function createEditor(f: FieldDef, value: CanonicalValue | null): Editor {
+export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: EditorExtras = {}): Editor {
   const spec = specOf(f);
   const m = fieldType(f.type);
   const id = `f${++uid}`;
@@ -73,6 +83,29 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null): Editor 
       wrap.append(c, label);
       root.append(wrap);
       read = () => ({ ok: true, value: c.checked });
+      break;
+    }
+    case 'reference': {
+      const s = el('select');
+      s.id = id;
+      const none = el('option', undefined, '—');
+      none.value = '';
+      s.append(none);
+      const opts = extras.options ?? [];
+      if (value !== null && !opts.some((o) => o.id === value)) {
+        const cur = el('option', undefined, extras.currentLabel ?? '(aktueller Eintrag)');
+        cur.value = String(value);
+        cur.selected = true;
+        s.append(cur);
+      }
+      for (const o of opts) {
+        const opt = el('option', undefined, o.label || '(ohne Namen)');
+        opt.value = o.id;
+        opt.selected = o.id === value;
+        s.append(opt);
+      }
+      root.append(label, s);
+      read = () => m.parse(s.value, spec, { locale: LOCALE });
       break;
     }
     case 'single_select': {

@@ -7,7 +7,7 @@
  */
 import { err, forgeError, ok, type ForgeError, type Result } from '@forge/foundation';
 import { loadDefinition, validateDefinition, type AppDefinition, type ValidationReport } from '@forge/definition';
-import type { SnapshotInfo, SnapshotPort, StoragePort } from '@forge/ports';
+import type { SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import {
   applyMigration,
   buildAppModel,
@@ -16,6 +16,9 @@ import {
   deleteDraft,
   deleteDraftTx,
   deleteRecord,
+  findIncoming,
+  recordLabels,
+  recordOptions,
   fail,
   getRecord,
   getWorkspaceSettings,
@@ -49,6 +52,7 @@ import {
   type SchemaReport,
   type TableModel,
   type Workspace,
+  type WriteContext,
 } from '@forge/data-engine';
 import { createBackup, toCsv, verifyBackup, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
@@ -258,6 +262,34 @@ export class SessionService {
     return this.ws.storage.transaction((tx) => getRecord(tx, tm, recordId), 'read');
   }
 
+  // ================= Verknüpfungen (Stufe A) =================
+
+  /** Anzeigenamen (Primärfeld) für Datensatz-IDs einer Tabelle. */
+  async lookupLabels(appId: string, tableId: string, ids: readonly string[]): Promise<Record<string, string>> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => recordLabels(tx, tm, ids), 'read');
+  }
+
+  /** Auswahlliste für ein Verknüpfungsfeld (lebende Datensätze der Zieltabelle). */
+  async recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
+  }
+
+  /** Datensätze, die über eine Beziehung auf `recordId` verweisen (Rückwärtsanzeige). */
+  async related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }> {
+    const model = await this.svc.model(appId);
+    const rel = model.relations.get(relationId);
+    if (!rel) return { tableId: '', records: [] };
+    const from = requireTable(model, rel.from.tableId);
+    const res = await this.ws.storage.transaction(async (tx) => {
+      const r = await runQuery(tx, from, { tableId: from.table.id, where: { op: 'eq', field: rel.from.fieldId, value: recordId }, limit: 1000, orderBy: [{ fieldId: from.table.primaryFieldId, dir: 'asc' }] });
+      const labels = await recordLabels(tx, from, r.records.map((x) => x.id));
+      return r.records.map((x) => ({ id: x.id, label: labels[x.id] ?? '' }));
+    }, 'read');
+    return { tableId: from.table.id, records: res };
+  }
+
   // ================= Runtime: Schreiben =================
 
   async execute(cmd: Command): Promise<CommandResult> {
@@ -296,8 +328,11 @@ export class SessionService {
             return createRecord(tx, ctx, tm, values!);
           case 'record.update':
             return updateRecord(tx, ctx, tm, cmd.recordId, cmd.patch, cmd.expectedVersion);
-          case 'record.delete':
-            return deleteRecord(tx, ctx, tm, cmd.recordId);
+          case 'record.delete': {
+            const model = await this.svc.model(cmd.appId);
+            await deleteWithReferences(tx, ctx, model, tm, cmd.recordId, new Set());
+            return getRecord(tx, tm, cmd.recordId, { includeDeleted: true });
+          }
           case 'record.restore':
             return restoreRecord(tx, ctx, tm, cmd.recordId);
           case 'record.purge':
@@ -494,6 +529,32 @@ export class SessionService {
 }
 
 // ---------- fachliche Prüfung ----------
+
+/**
+ * Löschen (Papierkorb) unter Beachtung der Beziehungsregel `onDelete` – in DERSELBEN Transaktion:
+ * restrict → blockiert, set_null → Verweise leeren, cascade → abhängige Datensätze ebenfalls in den Papierkorb.
+ */
+async function deleteWithReferences(tx: SqlTx, ctx: WriteContext, model: AppModel, tm: TableModel, recordId: string, visited: Set<string>): Promise<void> {
+  const key = `${tm.table.id}:${recordId}`;
+  if (visited.has(key)) return;
+  visited.add(key);
+  for (const inc of await findIncoming(tx, model, tm.table.id, recordId)) {
+    if (inc.onDelete === 'restrict') {
+      fail(
+        forgeError('record.referenced', `Wird noch von ${inc.ids.length} ${inc.ids.length === 1 ? 'Eintrag' : 'Einträgen'} in „${inc.tm.table.name}“ (Feld „${inc.field.field.label}“) verwendet`, {
+          details: { tableId: inc.tm.table.id, fieldId: inc.field.field.id, count: inc.ids.length },
+        }),
+      );
+    }
+    for (const id of inc.ids) {
+      if (inc.onDelete === 'set_null') {
+        const cur = await getRecord(tx, inc.tm, id);
+        if (cur) await updateRecord(tx, ctx, inc.tm, id, { [inc.field.field.id]: null } as FieldValues, cur.version);
+      } else await deleteWithReferences(tx, ctx, model, inc.tm, id, visited);
+    }
+  }
+  await deleteRecord(tx, ctx, tm, recordId);
+}
 
 const invalid = (fieldIssues: FieldIssue[]): CommandResult => ({ ok: false, error: forgeError('record.invalid', 'Bitte Eingaben prüfen'), fieldIssues });
 
