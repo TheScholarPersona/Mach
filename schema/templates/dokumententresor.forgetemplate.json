@@ -1,0 +1,328 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Dokumententresor",
+    "description": "Dokumente mit Versionen, Kategorien, Fristen-Kalender und Überblick.",
+    "createdAt": "2026-11-30T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_dokumente001",
+      "key": "dokumente",
+      "name": "Dokumententresor",
+      "description": "Verträge, Rechnungen, Ausweise und Versicherungen mit Versionen und Fristen.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_dokumente001",
+        "key": "dokumente",
+        "name": "Dokumente",
+        "primaryFieldId": "fld_doktitel0001",
+        "fields": [
+          {
+            "id": "fld_doktitel0001",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_dokdatei0001",
+            "key": "datei",
+            "label": "Datei",
+            "type": "file",
+            "description": "Eine Datei je Dokument. Beim Ersetzen bleiben frühere Fassungen unter „Versionen“ erhalten.",
+            "options": {
+              "maxFiles": 1,
+              "maxSizeMB": 50
+            }
+          },
+          {
+            "id": "fld_dokkategor01",
+            "key": "kategorie",
+            "label": "Kategorie",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_dokvertrag01",
+                  "label": "Vertrag",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_dokrechnung1",
+                  "label": "Rechnung",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_dokversich01",
+                  "label": "Versicherung",
+                  "color": "teal"
+                },
+                {
+                  "id": "opt_dokausweis01",
+                  "label": "Ausweis",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_doksteuer001",
+                  "label": "Steuer",
+                  "color": "red"
+                },
+                {
+                  "id": "opt_dokgesundh01",
+                  "label": "Gesundheit",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_doksonstig01",
+                  "label": "Sonstiges",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_dokausgest01",
+            "key": "ausgestellt",
+            "label": "Ausgestellt am",
+            "type": "date"
+          },
+          {
+            "id": "fld_dokgueltig01",
+            "key": "gueltig_bis",
+            "label": "Gültig bis",
+            "type": "date"
+          },
+          {
+            "id": "fld_dokausstel01",
+            "key": "aussteller",
+            "label": "Aussteller",
+            "type": "text"
+          },
+          {
+            "id": "fld_doknotiz0001",
+            "key": "notiz",
+            "label": "Notiz",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_dokerstellt1",
+            "key": "erfasst",
+            "label": "Erfasst am",
+            "type": "created_at"
+          }
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "viw_dokalle00001",
+        "tableId": "tbl_dokumente001",
+        "name": "Alle Dokumente",
+        "type": "table",
+        "config": {
+          "sort": [
+            {
+              "fieldId": "fld_dokausgest01",
+              "dir": "desc"
+            }
+          ],
+          "columns": [
+            {
+              "fieldId": "fld_doktitel0001"
+            },
+            {
+              "fieldId": "fld_dokkategor01"
+            },
+            {
+              "fieldId": "fld_dokdatei0001"
+            },
+            {
+              "fieldId": "fld_dokausgest01"
+            },
+            {
+              "fieldId": "fld_dokgueltig01"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_dokkategor01",
+        "tableId": "tbl_dokumente001",
+        "name": "Nach Kategorie",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_dokkategor01"
+        }
+      },
+      {
+        "id": "viw_dokfristen01",
+        "tableId": "tbl_dokumente001",
+        "name": "Fristen",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_dokgueltig01"
+        }
+      },
+      {
+        "id": "viw_dokohnedat01",
+        "tableId": "tbl_dokumente001",
+        "name": "Ohne Datei",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "is_empty",
+            "field": "fld_dokdatei0001"
+          }
+        }
+      }
+    ],
+    "forms": [
+      {
+        "id": "frm_dokument0001",
+        "tableId": "tbl_dokumente001",
+        "name": "Dokument",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_dokhaupt0001",
+              "title": "Dokument",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_doktitel0001",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_dokdatei0001",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_dokkategor01"
+                },
+                {
+                  "fieldId": "fld_dokausstel01"
+                }
+              ]
+            },
+            {
+              "id": "sec_dokdaten0001",
+              "title": "Daten",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_dokausgest01"
+                },
+                {
+                  "fieldId": "fld_dokgueltig01"
+                },
+                {
+                  "fieldId": "fld_doknotiz0001",
+                  "span": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "dashboards": [
+      {
+        "id": "dsh_dokueberb001",
+        "name": "Überblick",
+        "filters": [
+          {
+            "id": "flt_dokkategor01",
+            "kind": "choice",
+            "label": "Kategorie",
+            "tableId": "tbl_dokumente001",
+            "fieldId": "fld_dokkategor01"
+          }
+        ],
+        "widgets": [
+          {
+            "id": "wdg_dokanzahl001",
+            "type": "kpi",
+            "title": "Dokumente",
+            "source": {
+              "tableId": "tbl_dokumente001"
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_dokohne00001",
+            "type": "kpi",
+            "title": "Ohne Datei",
+            "source": {
+              "tableId": "tbl_dokumente001",
+              "filter": {
+                "op": "is_empty",
+                "field": "fld_dokdatei0001"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_dokkat000001",
+            "type": "bar",
+            "title": "Je Kategorie",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_dokumente001"
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_dokkategor01"
+            }
+          },
+          {
+            "id": "wdg_dokfrist0001",
+            "type": "table",
+            "title": "Fristen je Monat",
+            "width": 4,
+            "source": {
+              "tableId": "tbl_dokumente001",
+              "filter": {
+                "op": "is_not_empty",
+                "field": "fld_dokgueltig01"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_dokgueltig01",
+              "bucket": "month"
+            },
+            "sort": "label",
+            "limit": 24
+          }
+        ]
+      }
+    ],
+    "navigation": {
+      "items": [
+        {
+          "id": "nav_dokalle00001",
+          "label": "Dokumente",
+          "target": {
+            "type": "view",
+            "id": "viw_dokalle00001"
+          }
+        }
+      ]
+    }
+  }
+}

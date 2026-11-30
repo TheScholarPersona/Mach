@@ -4,7 +4,7 @@
  */
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
-import type { DashboardSelections, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
+import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
 import type { AppSummary, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupVerification } from '@forge/vault';
@@ -54,6 +54,8 @@ export interface ForgeApi {
   /** Stufe F1: Dateien ablegen (liefert kodierten Verweis), lesen (Hash geprüft), aufräumen (Designer). */
   putFile(bytes: Uint8Array, mime: string, name: string): Promise<Result<string>>;
   getFile(sha256: string): Promise<Uint8Array | null>;
+  /** Stufe F2: Versionen eines Datei-/Bildfelds (aus dem Journal). */
+  fileHistory(appId: string, tableId: string, recordId: string, fieldId: string): Promise<FieldVersion[]>;
   collectGarbage(graceDays?: number): Promise<Result<{ files: number; bytes: number }>>;
   /** Stufe E3: Vorlagen (exportieren, speichern, auflisten, laden, löschen, installieren). */
   exportTemplate(appId: string, meta: { name: string; description?: string; withData?: boolean }): Promise<Result<AppTemplate>>;

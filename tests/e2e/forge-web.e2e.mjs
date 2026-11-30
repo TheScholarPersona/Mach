@@ -458,6 +458,39 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('[data-role="health-link"]');
   check(await appears(page, '.health-item[data-health-id="files"].s-ok, .health-item[data-health-id="files"].s-info'), `${tag} Dateien im Systemzustand nicht in Ordnung`);
 
+  // ---------- Stufe F2: Dokumententresor (Vorschau, Versionen, Suche über Dateinamen) ----------
+  await page.click('button:has-text("+ Neue App")');
+  await page.fill('#new-app-name', 'Tresor');
+  await page.click('dialog .template-card[data-template="Dokumententresor"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Tresor")'), `${tag} Dokumententresor nicht angelegt`);
+  await page.click('.tabs button:has-text("Dokumente")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Mietvertrag');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'mv-scan-2026.txt', mimeType: 'text/plain', buffer: Buffer.from('Fassung 1') });
+  await page.waitForSelector('dialog .file-item:has-text("mv-scan-2026.txt")');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Mietvertrag")');
+  await page.click('.grid tbody tr:has-text("Mietvertrag")');
+  await page.click('dialog .file-item button:has-text("Ansehen")');
+  check(await appears(page, 'dialog.viewer .viewer-text:has-text("Fassung 1")'), `${tag} Textvorschau fehlt`);
+  await page.click('dialog.viewer button:has-text("Schließen")');
+  await page.click('dialog .file-item button[aria-label^="„mv-scan-2026.txt“ entfernen"]');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'mv-scan-2026-v2.txt', mimeType: 'text/plain', buffer: Buffer.from('Fassung 2') });
+  await page.waitForSelector('dialog .file-item:has-text("mv-scan-2026-v2.txt")');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} neue Fassung nicht gespeichert`);
+  await page.click('.grid tbody tr:has-text("Mietvertrag")');
+  await page.click('dialog button:has-text("Versionen …")');
+  await page.waitForSelector('dialog .version-list .version >> nth=1');
+  check((await page.$$('dialog .version-list .version')).length === 2, `${tag} falsche Anzahl Versionen`);
+  await page.click('dialog .version:has-text("mv-scan-2026.txt") button:has-text("Diese Version übernehmen")');
+  check(await appears(page, 'dialog .file-item:has-text("mv-scan-2026.txt")'), `${tag} alte Fassung nicht ins Formular übernommen`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} alte Fassung nicht gespeichert`);
+  await page.fill('.toolbar input.search', 'scan');
+  check(await appears(page, '.grid tbody tr:has-text("Mietvertrag")'), `${tag} Suche über Dateinamen findet nichts`);
+  await page.fill('.toolbar input.search', '');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

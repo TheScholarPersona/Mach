@@ -13,6 +13,8 @@ import {
   applyMigration,
   buildAppModel,
   computeWidget,
+  fieldHistory,
+  type FieldVersion,
   deleteBlobMeta,
   listBlobMeta,
   referencedBlobs,
@@ -344,6 +346,12 @@ export class SessionService {
     const { sha256, size } = await store.put(bytes);
     await this.ws.storage.transaction((tx) => registerBlob(tx, { sha256, size, mime: m, createdAt: this.ws.nowIso() }), 'write');
     return ok(encodeFileRef({ sha256, size, mime: m, name: cleanFileName(name) }));
+  }
+
+  /** Versionen eines Datei-/Bildfelds (neueste zuerst), aus dem Journal. */
+  async fileHistory(appId: string, tableId: string, recordId: string, fieldId: string): Promise<FieldVersion[]> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => fieldHistory(tx, tm, recordId, fieldId), 'read');
   }
 
   /** Bytes einer Datei (Hash geprüft); null, wenn sie fehlt oder beschädigt ist. */

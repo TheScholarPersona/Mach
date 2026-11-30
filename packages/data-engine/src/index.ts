@@ -20,3 +20,4 @@ export { syncSearchIndexes, rebuildSearchIndexes, missingSearchIndexes, searchAp
 export { recentRecords, tableStats, lastChangeAt, recordAndTrashStats, type RecentRecord, type TableStat } from './nexus.ts';
 export { insertTemplate, listTemplates, loadTemplatePayload, deleteTemplate, type StoredTemplate } from './templates.ts';
 export { registerBlob, listBlobMeta, deleteBlobMeta, referencedBlobs, unusedBlobs, type BlobMeta } from './blobs.ts';
+export { fieldHistory, type FieldVersion } from './history.ts';

@@ -8,6 +8,7 @@ import { addDays, isoDay, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_T
 import { renderCalendar, renderGallery, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
+import { openVersions } from './viewer.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, newOpId, toast } from './dom.ts';
@@ -478,7 +479,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
           extras = { options, ...(currentLabel ? { currentLabel } : {}) };
         }
-        if (f.type === 'file' || f.type === 'image') extras = { files };
+        if (f.type === 'file' || f.type === 'image') {
+          extras = {
+            files,
+            // Versionen nur für bestehende Einträge (Stufe F2)
+            ...(record
+              ? {
+                  versions: (current: readonly string[], apply: (refs: string[]) => void) =>
+                    void api.fileHistory(state.appId, t.id, record.id, f.id).then((h) => openVersions(api, files, f.label, h, current, apply)),
+                }
+              : {}),
+          };
+        }
         const ed = createEditor(f, value, extras);
         editors.set(f.id, ed);
         node = ed.root;

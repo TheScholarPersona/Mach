@@ -21,13 +21,19 @@ function sqlString(s: string): string {
 
 /** Felder, die in den Suchindex eingehen. */
 export function searchFields(tm: TableModel): FieldModel[] {
-  return tm.ordered.filter((m) => m.storage.kind === 'column' && !m.field.archived && (TEXT_TYPES.has(m.field.type) || m.field.type === 'single_select'));
+  return tm.ordered.filter((m) => m.storage.kind === 'column' && !m.field.archived && (TEXT_TYPES.has(m.field.type) || m.field.type === 'single_select' || m.field.type === 'file' || m.field.type === 'image'));
 }
 
 /** Ausdruck für die Spalte `body` (alias = 'NEW' in Triggern bzw. Tabellenname beim Neuaufbau). */
 function bodyExpr(tm: TableModel, alias: string): string | null {
   const parts = searchFields(tm).map((m) => {
     const col = `${alias}.${q((m.storage as { column: string }).column)}`;
+    if (m.field.type === 'file' || m.field.type === 'image') {
+      // Dateinamen aus den Verweisen „sha256:größe:mime:name“ (Stufe F2): alles nach dem dritten Doppelpunkt
+      const r1 = 'substr(j.value, 66)';
+      const r2 = `substr(${r1}, instr(${r1}, ':') + 1)`;
+      return `coalesce((SELECT group_concat(substr(${r2}, instr(${r2}, ':') + 1), ' ') FROM json_each(${col}) AS j), '')`;
+    }
     if (m.field.type !== 'single_select') return `coalesce(${col}, '')`;
     const choices = m.spec.options?.choices ?? [];
     if (!choices.length) return "''";

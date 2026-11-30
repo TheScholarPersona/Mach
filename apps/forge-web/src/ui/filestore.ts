@@ -12,6 +12,8 @@ export interface FileApi {
   /** Objekt-URL für die Anzeige (zwischengespeichert); null, wenn die Datei fehlt oder beschädigt ist. */
   url(ref: FileRef): Promise<string | null>;
   download(ref: FileRef): Promise<boolean>;
+  /** Betrachter öffnen (Stufe F2). */
+  view(ref: FileRef): void;
 }
 
 const MAX_CACHED = 150;
@@ -49,6 +51,9 @@ export function createFileApi(api: ForgeApi): FileApi {
         });
       pending.set(ref.sha256, p);
       return p;
+    },
+    view(ref) {
+      void import('./viewer.ts').then((m) => m.openViewer(api, this, ref));
     },
     async download(ref) {
       const bytes = await api.getFile(ref.sha256);

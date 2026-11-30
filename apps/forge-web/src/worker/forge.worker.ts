@@ -91,6 +91,7 @@ const api: ForgeApi = {
   nexus: (limit) => rt().nexus(limit),
   putFile: (bytes, mime, name) => rt().putFile(bytes, mime, name),
   getFile: (sha) => rt().getFile(sha),
+  fileHistory: (appId, tableId, recordId, fieldId) => rt().fileHistory(appId, tableId, recordId, fieldId),
   collectGarbage: (days) => ds().collectGarbage(days),
   exportTemplate: (appId, meta) => ds().exportTemplate(appId, meta),
   saveTemplate: (t) => ds().saveTemplate(t),

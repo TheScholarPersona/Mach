@@ -34,6 +34,8 @@ export interface EditorExtras {
   currentLabel?: string;
   /** Datei-/Bildfelder (Stufe F1b): Hochladen, Vorschau, Herunterladen. */
   files?: FileApi;
+  /** Versionen öffnen (Stufe F2); ruft `apply` mit der gewählten Fassung auf. */
+  versions?: (current: readonly string[], apply: (refs: string[]) => void) => void;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -179,13 +181,18 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
             const meta = el('span', 'file-meta');
             meta.append(el('span', 'file-name', ref.name), el('span', 'file-size', formatBytes(ref.size)));
             li.append(meta);
-            if (files) li.append(button('↓', 'ghost small', async () => void ((await files.download(ref)) || setErr('Datei fehlt oder ist beschädigt')), `„${ref.name}“ herunterladen`));
-            li.append(
+            const acts = el('span', 'file-actions');
+            if (files) {
+              acts.append(button('Ansehen', 'ghost small', () => files.view(ref), `„${ref.name}“ ansehen`));
+              acts.append(button('↓', 'ghost small', async () => void ((await files.download(ref)) || setErr('Datei fehlt oder ist beschädigt')), `„${ref.name}“ herunterladen`));
+            }
+            acts.append(
               button('✕', 'ghost small', () => {
                 refs = refs.filter((_, k) => k !== idx);
                 render();
               }, `„${ref.name}“ entfernen`),
             );
+            li.append(acts);
             return li;
           }),
         );
@@ -236,7 +243,16 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
           render();
         }
       });
-      root.append(label, list, pick, input, status);
+      const tools = el('div', 'file-tools');
+      tools.append(pick);
+      if (extras.versions) {
+        const openVersions = extras.versions;
+        tools.append(button('Versionen …', 'ghost small', () => openVersions(refs, (next) => {
+          refs = next;
+          render();
+        })));
+      }
+      root.append(label, list, tools, input, status);
       render();
       read = () => (busy ? { ok: false, error: forgeError('file.busy', 'Bitte warten, bis das Hochladen fertig ist') } : m.parse(refs, spec, { locale: LOCALE }));
       break;

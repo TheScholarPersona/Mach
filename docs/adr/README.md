@@ -31,3 +31,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0025](0025-volltextsuche-fts5.md) | Volltextsuche mit FTS5, ein Index je Tabelle, Trigger mit Signatur, Wortanfang-Suche | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0026](0026-app-vorlagen.md) | App-Vorlagen als offenes JSON-Format, Neuvergabe aller IDs, geprüfte Beispieldaten | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0027](0027-datei-und-bildfelder.md) | Datei- und Bildfelder: kodierte Verweise im Feld, Bytes im Blob-Store, Aufräumen nach Karenzzeit, Dateien im Backup | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0028](0028-dokumententresor.md) | Dokumententresor: Versionen aus dem Journal, Vorschau nur Bild/Text (keine CSP-Lockerung für PDF), Dateinamen im Suchindex | Akzeptiert | [EMPFEHLUNG] | gering |
