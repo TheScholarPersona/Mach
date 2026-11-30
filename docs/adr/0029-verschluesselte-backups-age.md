@@ -1,13 +1,13 @@
 # ADR-0029: Verschlüsselte Backups im Format age; keine lokale Datenbankverschlüsselung
 
-- **Status:** Vorgeschlagen (wartet auf Entscheidung des Anwenders und Gerätetest S4b)
+- **Status:** Akzeptiert (Anwender, 2026-11-30: Passwort **und** Schlüssel anbieten; F4 verzichten). Gerätetest S4b steht aus – bei Speicherproblemen scrypt 2¹⁷ (Punkt „Folgen“).
 - **Kategorie:** [EMPFEHLUNG]
 - **Datum:** 2026-11-30
 - **Konkretisiert:** [ADR-0017](0017-backup-format.md) (Backup-Format, Verschlüsselung „vorläufig bis Spike S4“), Dokument 07 §3
 - **Grundlage:** [Spike S4](../spikes/S4-verschluesselung.md)
 - **Umkehrkosten:** mittel (verschlüsselte Backups in Umlauf; Format ist aber offener Standard)
 
-## Entscheidung (Vorschlag)
+## Entscheidung
 
 1. Ein verschlüsseltes Backup ist das unveränderte Backup-Paket (`.forgebackup`), verschlüsselt im Format **age** (v1): Endung `.forgebackup.age`.
    Entschlüsseln ohne FORGE mit jedem age-Werkzeug (`age -d`, `rage -d`, pyrage), danach wie ein normales Backup lesbar.

@@ -50,5 +50,5 @@ Weitere Ergebnisse (alle Umgebungen): Rundweg exakt, **falsches Passwort abgeleh
 ## 5. Offene Punkte
 
 - **S4b (Anwender):** `release/spikes/s4-geraetetest.html` auf iPhone/iPad (und Mac Safari) öffnen, Test starten, Ergebnis kopieren und zurückmelden. Entscheidend: läuft „age mit Passwort“ durch oder bricht der Tab ab (Speicher)?
-- Entscheidungen des Anwenders: Schutzarten (Passwort, Schlüssel, beides), F4 verzichten oder bauen, zusätzliche ≈ 145 KB in `forge.html`.
+- ~~Entscheidungen des Anwenders~~ – getroffen 2026-11-30: **Passwort und Schlüssel** anbieten; **F4 verzichten** (ADR-0029 akzeptiert).
 - [OFFEN] Ende-zu-Ende-Verschlüsselung für den späteren Sync (Stufe H) – kann dieselbe age-Grundlage (Schlüssel) nutzen.
