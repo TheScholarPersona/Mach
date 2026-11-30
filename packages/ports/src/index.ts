@@ -37,7 +37,7 @@ export interface StoragePort {
 
 // ---------- Binärdateien (ab 0.2) ----------
 export interface BlobPort {
-  put(bytes: Uint8Array, mime: string): Promise<{ sha256: string; size: number }>;
+  put(bytes: Uint8Array): Promise<{ sha256: string; size: number }>;
   get(sha256: string): Promise<Uint8Array | null>;
   has(sha256: string): Promise<boolean>;
   list(): AsyncIterable<{ sha256: string; size: number }>;

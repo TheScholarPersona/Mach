@@ -1,6 +1,6 @@
 /**
  * Backup-Format `forge.backup` v1 (docs/architecture/09 §3, ADR-0017). ZIP-Container:
- *   manifest.json · workspace.sqlite · export/workspace.json · export/apps/<appKey>/definition.json
+ *   manifest.json · workspace.sqlite · blobs/<sha256> (Dateien, ab Stufe F1) · export/workspace.json · export/apps/<appKey>/definition.json
  *   export/apps/<appKey>/revisions/<n>.json · export/apps/<appKey>/data/<tableKey>.ndjson · README.txt
  * SQLite und JSON sind absichtlich redundant: Fällt ein Format aus, bleibt das andere.
  * Lesefähigkeit für alle früheren Formatversionen bleibt erhalten (Projektregel 8).
@@ -12,6 +12,8 @@ export const BACKUP_EXTENSION = '.forgebackup';
 export const MAX_BACKUP_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024;
 
 export interface BackupManifest {
+  /** Registrierte Dateien, die beim Erstellen im Blob-Store fehlten (Stufe F1). */
+  missingBlobs?: string[];
   format: typeof BACKUP_FORMAT;
   formatVersion: number;
   createdAt: string;

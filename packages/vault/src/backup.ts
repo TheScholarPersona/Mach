@@ -3,6 +3,7 @@ import {
   PLATFORM_SCHEMA_VERSION,
   buildAppModel,
   journalHighWatermark,
+  listBlobMeta,
   listRecordsForExport,
   listRevisions,
   type RecordData,
@@ -10,6 +11,7 @@ import {
   type Workspace,
 } from '@forge/data-engine';
 import type { AppDefinition } from '@forge/definition';
+import type { BlobPort } from '@forge/ports';
 import { BACKUP_EXTENSION, BACKUP_FORMAT, BACKUP_FORMAT_VERSION, README_TEXT, type BackupManifest } from './format.ts';
 import { sha256Bytes, text, zip } from './zip.ts';
 
@@ -45,7 +47,8 @@ async function collect(ws: Workspace) {
   }, 'read');
 }
 
-export async function createBackup(ws: Workspace, opts: { forgeVersion: string }): Promise<CreatedBackup> {
+/** `blobs`: Blob-Store – registrierte Dateien kommen als `blobs/<sha256>` ins Paket (ADR-0017). */
+export async function createBackup(ws: Workspace, opts: { forgeVersion: string; blobs?: BlobPort }): Promise<CreatedBackup> {
   // JSON-Export und SQLite-Schnappschuss müssen denselben Stand zeigen. Ändert sich das Journal zwischen
   // beiden (gleichzeitiger Schreibvorgang), wird neu gesammelt.
   let collected = await collect(ws);
@@ -63,6 +66,14 @@ export async function createBackup(ws: Workspace, opts: { forgeVersion: string }
     'README.txt': text(README_TEXT),
     'export/workspace.json': text(JSON.stringify({ id: ws.id, name: ws.name, apps: collected.apps.map((a) => ({ id: a.def.app.id, key: a.def.app.key, name: a.def.app.name })) }, null, 2)),
   };
+  const missingBlobs: string[] = [];
+  if (opts.blobs) {
+    for (const b of await ws.storage.transaction(listBlobMeta, 'read')) {
+      const bytes = await opts.blobs.get(b.sha256);
+      if (bytes) files[`blobs/${b.sha256}`] = bytes;
+      else missingBlobs.push(b.sha256);
+    }
+  }
   for (const rev of collected.revisions) files[`export/apps/${rev.appKey}/revisions/${rev.revision}.json`] = text(JSON.stringify(JSON.parse(rev.definition), null, 2));
   for (const a of collected.apps) {
     files[`export/apps/${a.def.app.key}/definition.json`] = text(JSON.stringify(a.def, null, 2));
@@ -83,6 +94,7 @@ export async function createBackup(ws: Workspace, opts: { forgeVersion: string }
     deviceId: ws.deviceId,
     journalHighWatermark: collected.watermark,
     encryption: null,
+    ...(missingBlobs.length ? { missingBlobs } : {}),
     apps: collected.apps.map((a) => ({
       id: a.def.app.id,
       key: a.def.app.key,

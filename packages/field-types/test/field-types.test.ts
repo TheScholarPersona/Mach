@@ -39,7 +39,7 @@ describe('Registry', () => {
   it('kennt alle Typen; MVP-Umfang wie in docs/architecture/11 §2.1', () => {
     for (const t of FIELD_TYPES) expect(fieldType(t).type).toBe(t);
     expect([...MVP_FIELD_TYPES].sort()).toEqual(
-      ['boolean', 'created_at', 'currency', 'date', 'datetime', 'decimal', 'email', 'formula', 'integer', 'long_text', 'multi_select', 'percent', 'phone', 'reference', 'single_select', 'text', 'time', 'updated_at', 'url'].sort(),
+      ['boolean', 'created_at', 'currency', 'date', 'datetime', 'decimal', 'email', 'file', 'formula', 'image', 'integer', 'long_text', 'multi_select', 'percent', 'phone', 'reference', 'single_select', 'text', 'time', 'updated_at', 'url'].sort(),
     );
     expect(parse({ type: 'formula' }, 'x').ok).toBe(false);
     expect(fieldType('formula').sqlColumn({ type: 'formula' })).toBeNull();
@@ -265,5 +265,35 @@ describe('Textvergleich wie SQLite (UTF-8-Bytes)', () => {
       return Math.sign(x.length - y.length);
     };
     fc.assert(fc.property(fc.string({ unit: 'grapheme' }), fc.string({ unit: 'grapheme' }), (a, b) => binaryCompare(a, b) === bytes(a, b)));
+  });
+});
+
+describe('Datei- und Bildfelder (Stufe F1)', () => {
+  const sha = 'a'.repeat(64);
+  const ref = (name: string, mime = 'application/pdf', size = 1000) => ({ sha256: sha, size, mime, name });
+  it('kodiert Verweise robust (Doppelpunkte im Namen, Pfadteile, Steuerzeichen)', async () => {
+    const { encodeFileRef, decodeFileRef, cleanFileName } = await import('../src/index.ts');
+    const s = encodeFileRef(ref('Vertrag: 2026.pdf'));
+    expect(decodeFileRef(s)).toEqual(ref('Vertrag: 2026.pdf'));
+    expect(cleanFileName('C:\\Users\\x\\..\\geheim.txt')).toBe('geheim.txt');
+    expect(cleanFileName('a\u0000b\nc.png')).toBe('abc.png');
+    expect(decodeFileRef('kein-verweis')).toBeNull();
+    expect(decodeFileRef(`${sha}:1:text/html<script>:x`)).toBeNull();
+  });
+  it('Prüfung: Anzahl, Größe, Bildformat (kein SVG); SQL- und JSON-Rundweg', async () => {
+    const { encodeFileRef } = await import('../src/index.ts');
+    const img = fieldType('image');
+    const spec: FieldSpec = { type: 'image', options: { maxFiles: 2, maxSizeMB: 1 } };
+    const v = val(spec, [ref('a.png', 'image/png'), ref('b.svg', 'image/svg+xml'), ref('c.jpg', 'image/jpeg', 2 * 1024 * 1024)]);
+    expect(img.validate(v as never, spec).map((i) => i.code).sort()).toEqual(['value.file_size', 'value.image_type', 'value.max_files']);
+    const one = val(spec, [ref('a.png', 'image/png')])!;
+    expect(img.fromSql(img.toSql(one, spec), spec)).toEqual({ ok: true, value: one });
+    expect(img.fromJson(img.toJson(one, spec), spec)).toEqual({ ok: true, value: one });
+    expect(img.format(one, spec, de)).toBe('a.png');
+    expect(parse({ type: 'file' }, [])).toEqual({ ok: true, value: null });
+    expect(parse({ type: 'file' }, [{ evil: 1 }]).ok).toBe(false);
+    expect(fieldType('file').fromSql('[1,2]', { type: 'file' }).ok).toBe(false);
+    expect(fieldType('file').validateOptions({ type: 'file', options: { maxFiles: 0 } })[0]?.code).toBe('options.max_files');
+    void encodeFileRef;
   });
 });

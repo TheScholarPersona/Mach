@@ -40,3 +40,8 @@ export function sha256Hex(text: string): string {
 export function canonicalHash(value: unknown): string {
   return sha256Hex(canonicalJson(value));
 }
+
+/** SHA-256 über Bytes (Blob-Store, ADR-0016). */
+export function sha256HexBytes(bytes: Uint8Array): string {
+  return bytesToHex(sha256(bytes));
+}

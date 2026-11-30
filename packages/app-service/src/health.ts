@@ -5,7 +5,7 @@
 import type { IntegrityReport } from './service.ts';
 
 export type HealthStatus = 'ok' | 'warn' | 'bad' | 'info';
-export type HealthAction = 'backup' | 'persist' | 'reindex' | 'open_studio' | 'open_trash' | 'restore_hint' | null;
+export type HealthAction = 'backup' | 'persist' | 'reindex' | 'open_studio' | 'open_trash' | 'restore_hint' | 'gc' | null;
 
 export interface HealthItem {
   id: string;
@@ -44,6 +44,8 @@ export interface CoreFacts {
   missingSearchIndexes: number;
   trash: { count: number; oldestAt: string | null };
   records: number;
+  /** Dateien (Stufe F1): fehlend/beschädigt trotz Verweis, aufräumbar, insgesamt. */
+  files?: { missing: number; unused: number; unusedBytes: number; total: number };
 }
 
 const DAY = 86_400_000;
@@ -88,6 +90,14 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
   add(core.missingSearchIndexes
     ? { id: 'search', title: 'Suchindex', status: 'warn', detail: `${core.missingSearchIndexes} ${core.missingSearchIndexes === 1 ? 'Tabelle hat' : 'Tabellen haben'} keinen aktuellen Suchindex – die Suche ist dort langsamer. Neu aufbauen?`, action: 'reindex' }
     : { id: 'search', title: 'Suchindex', status: 'ok', detail: 'Alle Tabellen sind durchsuchbar.', action: null });
+
+  // Dateien (Stufe F1)
+  if (core.files && (core.files.total || core.files.missing)) {
+    const f = core.files;
+    if (f.missing) add({ id: 'files', title: 'Dateien', status: 'bad', detail: `${f.missing} ${f.missing === 1 ? 'Datei fehlt' : 'Dateien fehlen'} im Speicher, obwohl Einträge darauf verweisen. Aus einem Backup wiederherstellen.`, action: 'restore_hint' });
+    else if (f.unused) add({ id: 'files', title: 'Dateien', status: 'info', detail: `${f.total} Dateien gespeichert, davon ${f.unused} ungenutzt (${mb(f.unusedBytes)}) – können aufgeräumt werden.`, action: 'gc' });
+    else add({ id: 'files', title: 'Dateien', status: 'ok', detail: `${f.total} Dateien gespeichert, alle vorhanden und unversehrt.`, action: null });
+  }
 
   // Schnappschüsse
   add({ id: 'snapshots', title: 'Schnappschüsse', status: 'info', detail: core.snapshots.count ? `${core.snapshots.count} vorhanden, zuletzt vor ${days(core.snapshots.latestAt!, now)} Tagen (werden vor Veröffentlichungen und Plattform-Updates angelegt).` : 'Noch keine – sie entstehen automatisch vor Veröffentlichungen und Plattform-Updates.', action: null });

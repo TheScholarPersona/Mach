@@ -6,7 +6,7 @@
  */
 import { gunzipSync } from 'fflate';
 import { unwrap } from '@forge/foundation';
-import { MemorySnapshotStore, OpfsSnapshotStore, SqliteWasmStorage, loadSqlite, openOpfsStorage } from '@forge/adapter-sqlite-wasm';
+import { MemoryBlobStore, MemorySnapshotStore, OpfsBlobStore, OpfsSnapshotStore, SqliteWasmStorage, loadSqlite, openOpfsStorage } from '@forge/adapter-sqlite-wasm';
 import { openWorkspace } from '@forge/data-engine';
 import { ForgeService, type SessionService } from '@forge/app-service';
 import type { ForgeApi, InitInfo, RpcRequest, RpcResponse } from './protocol.ts';
@@ -15,7 +15,7 @@ let svc: ForgeService | null = null;
 let runtime: SessionService | null = null;
 let designer: SessionService | null = null;
 let info: InitInfo | null = null;
-const verified = new Map<string, Uint8Array>();
+const verified = new Map<string, { sqlite: Uint8Array; blobs: Record<string, Uint8Array> }>();
 const MIME_BACKUP = 'application/zip';
 
 const rt = () => {
@@ -45,6 +45,8 @@ const api: ForgeApi = {
     const wasm = await gunzip(wasmGz);
     const opened = await openOpfsStorage('forge-workspace', { wasmBinary: wasm });
     const snapshots = opened.persistent ? new OpfsSnapshotStore(5) : new MemorySnapshotStore(5);
+    // Dateien (Stufe F1): im OPFS neben der Datenbank; ohne OPFS nur im Arbeitsspeicher
+    const blobs = opened.persistent ? new OpfsBlobStore() : new MemoryBlobStore();
     const ws = unwrap(
       await openWorkspace(opened.storage, {
         beforePlatformMigration: async (bytes, from, to) => void (await snapshots.put(bytes, { reason: `Vor Plattform-Update ${from} → ${to}`, createdAt: new Date().toISOString() })),
@@ -52,6 +54,7 @@ const api: ForgeApi = {
     );
     svc = new ForgeService(ws, {
       snapshots,
+      blobs,
       forgeVersion: __FORGE_VERSION__,
       openTempStorage: async () => {
         const temp = new SqliteWasmStorage(await loadSqlite());
@@ -105,17 +108,17 @@ const api: ForgeApi = {
     return { bytes: b.bytes, fileName: b.fileName, mime: MIME_BACKUP };
   },
   async verifyBackup(bytes) {
-    const { sqlite, ...report } = await rt().verifyBackup(bytes);
+    const { sqlite, blobs, ...report } = await rt().verifyBackup(bytes);
     if (!report.ok || !sqlite) return { token: null, report };
     const token = svc!.workspace.uuid.next();
     verified.clear();
-    verified.set(token, sqlite);
+    verified.set(token, { sqlite, blobs: blobs ?? {} });
     return { token, report };
   },
   async restoreBackup(token) {
-    const sqlite = verified.get(token);
-    if (!sqlite) throw new Error('Backup wurde nicht geprüft oder ist abgelaufen');
-    const r = unwrap(await ds().restoreVerified(sqlite));
+    const v = verified.get(token);
+    if (!v) throw new Error('Backup wurde nicht geprüft oder ist abgelaufen');
+    const r = unwrap(await ds().restoreVerified(v.sqlite, v.blobs));
     verified.clear();
     const ws = svc!.workspace;
     info = { ...info!, workspaceId: ws.id, deviceId: ws.deviceId };

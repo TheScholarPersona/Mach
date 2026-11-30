@@ -220,3 +220,4 @@ export async function createMemoryStorage(workspaceId = 'wsp_test000000'): Promi
   return s;
 }
 export { MemorySnapshotStore, OpfsSnapshotStore } from './snapshots.ts';
+export { MemoryBlobStore, OpfsBlobStore } from './blobs.ts';

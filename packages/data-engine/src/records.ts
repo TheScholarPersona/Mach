@@ -4,7 +4,7 @@
  * Diese Ebene prüft Typen und Schreibbarkeit; Pflichtfelder und Regeln prüft die Anwendungsschicht.
  */
 import { forgeError } from '@forge/foundation';
-import type { CanonicalValue, JsonCell } from '@forge/field-types';
+import { blobsOf, type CanonicalValue, type JsonCell } from '@forge/field-types';
 import type { SqlTx, SqlValue } from '@forge/ports';
 import { writeJournal, type WriteContext } from './journal.ts';
 import type { FieldModel, TableModel } from './model.ts';
@@ -103,6 +103,14 @@ async function checkReferences(tx: SqlTx, cells: { m: FieldModel; sql: SqlValue 
     if (c.m.field.type !== 'reference' || c.sql === null || !c.m.relation) continue;
     const [r] = await tx.all<{ n: number }>(`SELECT count(*) AS n FROM ${q(tableName(c.m.relation.to.tableId))} WHERE id = ? AND _deleted_at IS NULL`, [c.sql]);
     if (!Number(r?.n)) fail(forgeError('record.reference_missing', `„${c.m.field.label}“: verknüpfter Datensatz existiert nicht oder liegt im Papierkorb`, { details: { fieldId: c.m.field.id } }));
+  }
+  // Datei-/Bildfelder: jeder Verweis muss auf eine registrierte Datei zeigen (Stufe F1, ADR-0027)
+  for (const c of cells) {
+    if ((c.m.field.type !== 'file' && c.m.field.type !== 'image') || c.sql === null) continue;
+    const shas = blobsOf(JSON.parse(String(c.sql)));
+    if (!shas.length) continue;
+    const found = await tx.all<{ sha256: string }>(`SELECT sha256 FROM _forge_blob WHERE sha256 IN (${shas.map(() => '?').join(', ')})`, shas);
+    if (found.length < new Set(shas).size) fail(forgeError('record.blob_missing', `„${c.m.field.label}“: Datei fehlt im Speicher – bitte erneut hochladen`, { details: { fieldId: c.m.field.id } }));
   }
 }
 

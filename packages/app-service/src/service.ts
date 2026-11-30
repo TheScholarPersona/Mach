@@ -6,12 +6,18 @@
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
 import { err, forgeError, newId, ok, type ForgeError, type Result } from '@forge/foundation';
+import { cleanFileName, encodeFileRef, isSha256, MAX_FILE_BYTES } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
-import type { SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
+import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import {
   applyMigration,
   buildAppModel,
   computeWidget,
+  deleteBlobMeta,
+  listBlobMeta,
+  referencedBlobs,
+  registerBlob,
+  unusedBlobs,
   missingSearchIndexes,
   platformVersion,
   PLATFORM_SCHEMA_VERSION,
@@ -92,6 +98,8 @@ export interface ServiceOptions {
   openTempStorage: () => Promise<StoragePort>;
   /** Ablage der Schnappschüsse vor Strukturmigrationen (Schuld D11). Ohne Ablage wird nichts aufbewahrt. */
   snapshots?: SnapshotPort;
+  /** Blob-Store für Datei- und Bildfelder (Stufe F1). Ohne Store sind Uploads nicht möglich. */
+  blobs?: BlobPort;
 }
 
 export interface AppSummary {
@@ -321,6 +329,58 @@ export class SessionService {
     return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
   }
 
+  // ================= Dateien (Stufe F1) =================
+
+  /**
+   * Legt eine Datei im Blob-Store ab und registriert sie. Liefert den kodierten Verweis für ein Datei-/Bildfeld.
+   * Grenzen und Bildformate prüft der Feldtyp beim Speichern des Eintrags; hier nur die absolute Obergrenze.
+   */
+  async putFile(bytes: Uint8Array, mime: string, name: string): Promise<Result<string>> {
+    const store = this.svc.options.blobs;
+    if (!store) return err(forgeError('file.unavailable', 'Dateiablage ist in dieser Umgebung nicht verfügbar'));
+    if (!bytes.byteLength) return err(forgeError('file.empty', 'Die Datei ist leer'));
+    if (bytes.byteLength > MAX_FILE_BYTES) return err(forgeError('file.too_large', 'Datei größer als 100 MB'));
+    const m = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/.test(mime.toLowerCase()) ? mime.toLowerCase() : 'application/octet-stream';
+    const { sha256, size } = await store.put(bytes);
+    await this.ws.storage.transaction((tx) => registerBlob(tx, { sha256, size, mime: m, createdAt: this.ws.nowIso() }), 'write');
+    return ok(encodeFileRef({ sha256, size, mime: m, name: cleanFileName(name) }));
+  }
+
+  /** Bytes einer Datei (Hash geprüft); null, wenn sie fehlt oder beschädigt ist. */
+  async getFile(sha256: string): Promise<Uint8Array | null> {
+    if (!isSha256(sha256) || !this.svc.options.blobs) return null;
+    return this.svc.options.blobs.get(sha256);
+  }
+
+  /** Unbenutzte Dateien entfernen (nicht referenziert, nicht im Journal, älter als `graceDays`). */
+  async collectGarbage(graceDays = 7): Promise<Result<{ files: number; bytes: number }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const store = this.svc.options.blobs;
+    if (!store) return ok({ files: 0, bytes: 0 });
+    const models = await Promise.all((await this.listApps()).map((a) => this.svc.model(a.id)));
+    const cutoff = new Date(this.ws.clock.nowMs() - graceDays * 86_400_000).toISOString();
+    const unused = await this.ws.storage.transaction((tx) => unusedBlobs(tx, models, cutoff), 'read');
+    let bytes = 0;
+    for (const b of unused) {
+      await this.ws.storage.transaction((tx) => deleteBlobMeta(tx, b.sha256), 'write');
+      await store.delete(b.sha256);
+      bytes += b.size;
+    }
+    return ok({ files: unused.length, bytes });
+  }
+
+  /** Für den Systemzustand: verwiesene, aber fehlende/beschädigte Dateien; aufräumbare Dateien. */
+  private async fileFacts(models: AppModel[]): Promise<{ missing: number; unused: number; unusedBytes: number; total: number }> {
+    const store = this.svc.options.blobs;
+    if (!store) return { missing: 0, unused: 0, unusedBytes: 0, total: 0 };
+    const cutoff = new Date(this.ws.clock.nowMs() - 7 * 86_400_000).toISOString();
+    const { used, unused, total } = await this.ws.storage.transaction(async (tx) => ({ used: await referencedBlobs(tx, models), unused: await unusedBlobs(tx, models, cutoff), total: (await listBlobMeta(tx)).length }), 'read');
+    let missing = 0;
+    for (const sha of used) if (!(await store.has(sha))) missing++;
+    return { missing, unused: unused.length, unusedBytes: unused.reduce((n, b) => n + b.size, 0), total };
+  }
+
   // ================= Vorlagen (Stufe E3) =================
 
   /** Vorlage aus der aktiven Revision einer App; optional mit den aktuellen Einträgen als Beispieldaten. */
@@ -340,6 +400,7 @@ export class SessionService {
             const values: Record<string, JsonCell> = {};
             for (const m of tm.ordered) {
               if (!m.writable || r.values[m.field.id] === undefined || r.values[m.field.id] === null) continue;
+              if (m.field.type === 'file' || m.field.type === 'image') continue; // Dateien stecken nicht in der Vorlage
               values[m.field.id] = m.module.toJson(r.values[m.field.id]!, m.spec) as JsonCell;
             }
             rows.push({ id: r.id, values });
@@ -632,7 +693,7 @@ export class SessionService {
   }
 
   async createBackup(): Promise<CreatedBackup> {
-    const b = await createBackup(this.ws, { forgeVersion: this.svc.options.forgeVersion });
+    const b = await createBackup(this.ws, { forgeVersion: this.svc.options.forgeVersion, ...(this.svc.options.blobs ? { blobs: this.svc.options.blobs } : {}) });
     await updateWorkspaceSettings(this.ws, { lastBackupAt: b.manifest.createdAt });
     return b;
   }
@@ -645,10 +706,17 @@ export class SessionService {
    * Ersetzt den Workspace durch eine GEPRÜFTE SQLite-Datei (aus verifyBackup). Vorher wird der aktuelle Stand
    * als Backup erzeugt und zurückgegeben. Nur für `designer` (ersetzt alles inkl. Struktur).
    */
-  async restoreVerified(sqlite: Uint8Array): Promise<Result<{ preRestore: CreatedBackup }>> {
+  async restoreVerified(sqlite: Uint8Array, blobs: Record<string, Uint8Array> = {}): Promise<Result<{ preRestore: CreatedBackup }>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
     const preRestore = await this.createBackup();
+    // Dateien zuerst ablegen (unveränderlich, inhaltsadressiert – schadet nie), dann die Datenbank ersetzen.
+    if (this.svc.options.blobs) {
+      for (const [sha, bytes] of Object.entries(blobs)) {
+        const r = await this.svc.options.blobs.put(bytes);
+        if (r.sha256 !== sha) return err(forgeError('backup.blob', `Datei im Backup beschädigt: ${sha}`));
+      }
+    }
     await this.ws.storage.restore(sqlite);
     await this.svc.reopen(this.ws.storage);
     const hlc = this.ws.hlc.now();
@@ -717,6 +785,7 @@ export class SessionService {
       for (const m of models) missing += await missingSearchIndexes(tx, m);
       return { version: await platformVersion(tx), missing, stats: await recordAndTrashStats(tx, models) };
     }, 'read');
+    const files = await this.fileFacts(models);
     const items = assessHealth(
       {
         integrity,
@@ -730,6 +799,7 @@ export class SessionService {
         missingSearchIndexes: facts.missing,
         trash: { count: facts.stats.trash, oldestAt: facts.stats.oldestTrashAt },
         records: facts.stats.records,
+        files,
       },
       browser,
       this.ws.clock.nowMs(),

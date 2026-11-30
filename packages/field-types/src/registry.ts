@@ -3,6 +3,7 @@ import { currency, decimal, integer, percent } from './numeric.ts';
 import { date, datetime, time } from './temporal.ts';
 import { longText, text } from './text.ts';
 import { multiSelect, singleSelect } from './choice.ts';
+import { file, image } from './files.ts';
 import { boolean, createdAt, email, notYetSupported, phone, reference, updatedAt, url } from './misc.ts';
 import type { FieldSpec, FieldType, FieldTypeModule } from './types.ts';
 import { defineType, invalid } from './base.ts';
@@ -30,8 +31,8 @@ const modules: Record<FieldType, FieldTypeModule> = {
   updated_at: updatedAt,
   address: notYetSupported('address', jsonText, '0.4'),
   geo: notYetSupported('geo', jsonText, '0.4'),
-  file: notYetSupported('file', jsonText, '0.2'),
-  image: notYetSupported('image', jsonText, '0.2'),
+  file,
+  image,
   // n:1 und 1:1: Fremdschlüsselspalte; n:m nutzt eine Verknüpfungstabelle (wird vom DDL-Generator entschieden).
   reference,
   formula: undefined as unknown as FieldTypeModule, // unten gesetzt (delegiert an den Ergebnistyp)

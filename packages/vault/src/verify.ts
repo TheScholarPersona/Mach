@@ -3,7 +3,8 @@
  * ZIP lesbar → Manifest → Prüfsummen → Versionen → SQLite in temporärer Datenbank: integrity_check,
  * foreign_key_check, Definitionen, Anzahl Datensätze je Tabelle = Zeilen im JSON-Export.
  */
-import { PLATFORM_SCHEMA_VERSION, buildAppModel, integrityCheck, listRecordsForExport, listRevisions, migratePlatform } from '@forge/data-engine';
+import { PLATFORM_SCHEMA_VERSION, buildAppModel, integrityCheck,
+  listBlobMeta, listRecordsForExport, listRevisions, migratePlatform } from '@forge/data-engine';
 import { loadDefinition } from '@forge/definition';
 import type { StoragePort } from '@forge/ports';
 import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, MAX_BACKUP_UNCOMPRESSED_BYTES, type BackupManifest } from './format.ts';
@@ -16,6 +17,8 @@ export interface BackupVerification {
   manifest?: BackupManifest;
   /** Geprüfte SQLite-Datei (nur bei ok). */
   sqlite?: Uint8Array;
+  /** Geprüfte Dateien (Name = SHA-256 des Inhalts), nur bei ok. */
+  blobs?: Record<string, Uint8Array>;
   summary?: { createdAt: string; workspaceName: string; apps: { name: string; tables: { name: string; records: number }[] }[]; sizeBytes: number };
 }
 
@@ -53,6 +56,14 @@ export async function verifyBackup(bytes: Uint8Array, opts: VerifyOptions): Prom
     if (!f) errors.push(`Datei fehlt: ${path}`);
     else if (f.byteLength !== meta.size || sha256Bytes(f) !== meta.sha256) errors.push(`Prüfsumme falsch (beschädigt oder verändert): ${path}`);
   }
+  const blobs: Record<string, Uint8Array> = {};
+  for (const [path, meta] of Object.entries(manifest.files ?? {})) {
+    if (!path.startsWith('blobs/')) continue;
+    const name = path.slice(6);
+    if (!/^[0-9a-f]{64}$/.test(name) || name !== meta.sha256) errors.push(`Dateiname passt nicht zum Inhalt: ${path}`);
+    else if (files[path]) blobs[name] = files[path]!;
+  }
+  if (manifest.missingBlobs?.length) warnings.push(`${manifest.missingBlobs.length} Dateien fehlten schon beim Erstellen des Backups`);
   for (const path of Object.keys(files)) if (path !== 'manifest.json' && !(path in (manifest.files ?? {}))) warnings.push(`Unbekannte Zusatzdatei ignoriert: ${path}`);
   const sqlite = files['workspace.sqlite'];
   if (!sqlite) errors.push('workspace.sqlite fehlt');
@@ -66,6 +77,9 @@ export async function verifyBackup(bytes: Uint8Array, opts: VerifyOptions): Prom
     if (!migrated.ok) return fail(migrated.error.message);
     if (migrated.value.from < migrated.value.to) warnings.push(`Backup wird beim Wiederherstellen von Plattformschema ${migrated.value.from} auf ${migrated.value.to} aktualisiert`);
     const result = await temp.transaction(async (tx) => {
+      const registered = await listBlobMeta(tx);
+      const absent = registered.filter((b) => !blobs[b.sha256] && !manifest.missingBlobs?.includes(b.sha256)).length;
+      if (absent) warnings.push(`${absent} registrierte Dateien sind nicht im Backup enthalten (Backup ohne Dateien erstellt?)`);
       const ic = await integrityCheck(tx);
       if (ic.integrity.join() !== 'ok') errors.push(`SQLite-Integritätsprüfung: ${ic.integrity.slice(0, 3).join('; ')}`);
       if (ic.foreignKeys) errors.push(`${ic.foreignKeys} verwaiste Verweise (foreign_key_check)`);
@@ -91,7 +105,7 @@ export async function verifyBackup(bytes: Uint8Array, opts: VerifyOptions): Prom
       return apps;
     }, 'read');
     if (errors.length) return { ok: false, errors, warnings, manifest };
-    return { ok: true, errors, warnings, manifest, sqlite, summary: { createdAt: manifest.createdAt, workspaceName: manifest.workspaceName, apps: result, sizeBytes: sqlite.byteLength } };
+    return { ok: true, errors, warnings, manifest, sqlite, blobs, summary: { createdAt: manifest.createdAt, workspaceName: manifest.workspaceName, apps: result, sizeBytes: sqlite.byteLength } };
   } catch (e) {
     return fail(`SQLite-Datei nicht lesbar: ${(e as Error).message}`);
   } finally {
