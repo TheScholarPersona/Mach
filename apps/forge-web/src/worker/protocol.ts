@@ -55,6 +55,11 @@ export interface ForgeApi {
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** Wiki (Stufe G1): Titel auflösen, Rückverweise, Verweise beim Umbenennen mitändern. */
+  wikiResolve(appId: string, tableId: string, titles: string[]): Promise<Record<string, { id: string; label: string }>>;
+  wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]>;
+  wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number>;
+  wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }>;
   /** Stufe F1: Dateien ablegen (liefert kodierten Verweis), lesen (Hash geprüft), aufräumen (Designer). */
   putFile(bytes: Uint8Array, mime: string, name: string): Promise<Result<string>>;
   getFile(sha256: string): Promise<Uint8Array | null>;

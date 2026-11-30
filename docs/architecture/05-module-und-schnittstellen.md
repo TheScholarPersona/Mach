@@ -56,6 +56,8 @@ Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
 | runtime-ui / studio-ui | | ✓ | ✓ | ✓ (nur Anzeige/Parser) | | | | ✓ | ✓ | |
 | forge-web | alle | | | | | | | | | ✓ |
 
+Zusätzlich darf `app-service` das reine Paket `view-model` importieren (Markdown und Wiki-Verweise, Stufe G1, [ADR-0030](../adr/0030-wiki-markdown.md)); `view-model` selbst bleibt ohne Abhängigkeit zu `app-service` (kein Zyklus).
+
 Wichtig: Die UI importiert `app-service` **nicht direkt**, sondern spricht über `rpc` mit ihm. Dadurch ist es ohne Codeänderung möglich, `app-service` im Worker, in einer nativen Hülle oder auf einem Server laufen zu lassen.
 
 ## 3. Zentrale Schnittstellen

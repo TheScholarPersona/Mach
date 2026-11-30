@@ -7,6 +7,7 @@ import type { AppDefinition, FieldDef } from '@forge/definition';
 import { forgeError, type Result } from '@forge/foundation';
 import { button, el } from './dom.ts';
 import { formatBytes, thumb, type FileApi } from './filestore.ts';
+import { renderMarkdown, wikiTargets, type WikiHit } from './markdown.ts';
 
 export const LOCALE = 'de-DE';
 
@@ -36,6 +37,8 @@ export interface EditorExtras {
   files?: FileApi;
   /** Versionen öffnen (Stufe F2); ruft `apply` mit der gewählten Fassung auf. */
   versions?: (current: readonly string[], apply: (refs: string[]) => void) => void;
+  /** Markdown-Felder (Stufe G1): Wiki-Verweise auflösen und öffnen. */
+  wiki?: { resolve: (titles: string[]) => Promise<Record<string, WikiHit>>; open: (target: string, hit: WikiHit | null) => void };
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -71,6 +74,10 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
 
   switch (f.type) {
     case 'long_text': {
+      if (f.options?.format === 'markdown') {
+        read = markdownEditor(root, label, id, value === null ? '' : String(value), extras.wiki, (s) => m.parse(s, spec, { locale: LOCALE }));
+        break;
+      }
       const t = el('textarea');
       t.id = id;
       t.rows = 4;
@@ -284,4 +291,52 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       root.classList.toggle('invalid', !!message);
     },
   };
+}
+
+/**
+ * Markdown-Feld (Stufe G1): Umschalten zwischen Ansicht (gerendert, Wiki-Verweise anklickbar) und Bearbeiten.
+ * Bestehender Inhalt startet in der Ansicht, leerer im Bearbeiten.
+ */
+function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, initial: string, wiki: EditorExtras['wiki'], parse: (s: string) => Result<CanonicalValue | null>): () => Result<CanonicalValue | null> {
+  root.classList.add('md-field');
+  const ta = el('textarea', 'md-input');
+  ta.id = id;
+  ta.rows = 12;
+  ta.value = initial;
+  ta.spellcheck = true;
+  const view = el('div', 'md-view');
+  view.tabIndex = -1;
+  const help = el('p', 'field-help', 'Markdown: **fett**, *kursiv*, # Überschrift, - Liste, - [ ] Aufgabe, [[Seite]] verweist auf eine Seite.');
+  const toggle = el('div', 'md-toggle');
+  toggle.setAttribute('role', 'group');
+  toggle.setAttribute('aria-label', `${label.textContent ?? ''}: Darstellung`);
+  const bView = button('Ansicht', 'ghost small', () => show('view'));
+  const bEdit = button('Bearbeiten', 'ghost small', () => show('edit'));
+  bView.dataset.role = 'md-view';
+  bEdit.dataset.role = 'md-edit';
+  toggle.append(bView, bEdit);
+  const head = el('div', 'md-head');
+  head.append(label, toggle);
+  let seq = 0;
+  async function draw() {
+    const text = ta.value;
+    const my = ++seq;
+    const targets = wikiTargets(text);
+    const resolved = wiki && targets.length ? await wiki.resolve(targets) : {};
+    if (my !== seq) return; // veraltet
+    view.replaceChildren(text.trim() ? renderMarkdown(text, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', 'Noch kein Inhalt.'));
+  }
+  function show(mode: 'view' | 'edit') {
+    root.dataset.mode = mode;
+    bView.setAttribute('aria-pressed', String(mode === 'view'));
+    bEdit.setAttribute('aria-pressed', String(mode === 'edit'));
+    ta.hidden = mode !== 'edit';
+    help.hidden = mode !== 'edit';
+    view.hidden = mode !== 'view';
+    if (mode === 'view') void draw();
+    else ta.focus();
+  }
+  root.append(head, view, ta, help);
+  show(initial.trim() ? 'view' : 'edit');
+  return () => parse(ta.value);
 }

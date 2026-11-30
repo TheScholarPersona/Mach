@@ -9,6 +9,7 @@ import { err, forgeError, newId, ok, type ForgeError, type Result } from '@forge
 import { cleanFileName, encodeFileRef, isSha256, MAX_FILE_BYTES } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
+import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import {
   applyMigration,
   buildAppModel,
@@ -545,6 +546,91 @@ export class SessionService {
       return r.records.map((x) => ({ id: x.id, label: labels[x.id] ?? '' }));
     }, 'read');
     return { tableId: from.table.id, records: res };
+  }
+
+  // ================= Wiki (Stufe G1, ADR-0030) =================
+
+  /** Markdown-Felder einer Tabelle (Langtext mit Format „markdown“). Verweise [[Titel]] zielen auf das Hauptfeld derselben Tabelle. */
+  private wikiFields(tm: TableModel): string[] {
+    return tm.table.fields.filter((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived).map((f) => f.id);
+  }
+
+  /** Löst Seitentitel auf (Vergleich ohne Groß/klein und Leerraum). Ergebnis je Vergleichsform; fehlende Titel fehlen. */
+  async wikiResolve(appId: string, tableId: string, titles: readonly string[]): Promise<Record<string, { id: string; label: string }>> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    const wanted = [...new Set(titles.map(normalizeTitle).filter(Boolean))].slice(0, 500);
+    const out: Record<string, { id: string; label: string }> = {};
+    if (!wanted.length) return out;
+    await this.ws.storage.transaction(async (tx) => {
+      for (const key of wanted) {
+        let ids: string[];
+        try {
+          ids = (await runQuery(tx, tm, { tableId, where: { op: 'contains', field: tm.table.primaryFieldId, value: key }, limit: 50 })).records.map((r) => r.id);
+        } catch {
+          return; // Hauptfeld ohne Textsuche (z. B. Zahl) → keine Auflösung
+        }
+        const labels = await recordLabels(tx, tm, ids);
+        // Bei gleichen Titeln gewinnt der älteste Eintrag (stabile Reihenfolge der IDs, UUIDv7)
+        const hit = ids.filter((id) => normalizeTitle(labels[id] ?? '') === key).sort()[0];
+        if (hit) out[key] = { id: hit, label: labels[hit]! };
+      }
+    }, 'read');
+    return out;
+  }
+
+  /** Einträge derselben Tabelle, deren Markdown-Felder auf `title` verweisen. */
+  private async wikiReferrers(tm: TableModel, title: string): Promise<RecordData[]> {
+    const fields = this.wikiFields(tm);
+    const key = normalizeTitle(title);
+    if (!fields.length || !key) return [];
+    const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: title.trim() }));
+    // LIKE vergleicht nur ASCII ohne Groß/klein; die genaue Prüfung folgt über den Parser
+    const r = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId: tm.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 2000 }), 'read');
+    return r.records.filter((rec) => fields.some((f) => typeof rec.values[f] === 'string' && extractWikiLinks(rec.values[f] as string).some((t) => normalizeTitle(t) === key)));
+  }
+
+  /** Rückverweise: Seiten, die auf diesen Eintrag verweisen (über seinen aktuellen Titel). */
+  async wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    const label = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [recordId]), 'read'))[recordId];
+    if (!label) return [];
+    const refs = (await this.wikiReferrers(tm, label)).filter((r) => r.id !== recordId);
+    const labels = await this.ws.storage.transaction((tx) => recordLabels(tx, tm, refs.map((r) => r.id)), 'read');
+    return refs.map((r) => ({ id: r.id, label: labels[r.id] ?? '' })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
+  }
+
+  /** Wie viele Einträge verweisen auf `title`? (Vorschau vor dem Mitändern beim Umbenennen.) */
+  async wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number> {
+    return (await this.wikiReferrers(requireTable(await this.svc.model(appId), tableId), title)).length;
+  }
+
+  /**
+   * Verweise nach dem Umbenennen einer Seite mitändern. Jede Seite wird über einen eigenen Command geändert
+   * (Journal, Rückgängig je Seite); Versionskonflikte werden gezählt, nicht überschrieben.
+   */
+  async wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    const fields = this.wikiFields(tm);
+    let updated = 0;
+    let conflicts = 0;
+    const txIds: string[] = [];
+    if (normalizeTitle(oldTitle) === normalizeTitle(newTitle) && oldTitle.trim() === newTitle.trim()) return { updated, conflicts, txIds };
+    for (const rec of await this.wikiReferrers(tm, oldTitle)) {
+      const patch: Record<string, string> = {};
+      for (const f of fields) {
+        const v = rec.values[f];
+        if (typeof v !== 'string') continue;
+        const r = renameWikiLinks(v, oldTitle, newTitle);
+        if (r.count) patch[f] = r.text;
+      }
+      if (!Object.keys(patch).length) continue;
+      const res = await this.execute({ type: 'record.update', appId, tableId, recordId: rec.id, patch, expectedVersion: rec.version });
+      if (res.ok) {
+        updated++;
+        txIds.push(res.txId);
+      } else conflicts++;
+    }
+    return { updated, conflicts, txIds };
   }
 
   // ================= Runtime: Schreiben =================

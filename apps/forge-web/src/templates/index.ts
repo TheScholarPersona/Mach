@@ -6,6 +6,7 @@ import type { AppTemplate } from '@forge/definition';
 import aufgaben from '../../../../schema/templates/aufgaben.forgetemplate.json';
 import haushaltsbuch from '../../../../schema/templates/haushaltsbuch.forgetemplate.json';
 import dokumententresor from '../../../../schema/templates/dokumententresor.forgetemplate.json';
+import wiki from '../../../../schema/templates/wiki.forgetemplate.json';
 import { fahrzeugverwaltungTemplate } from './fahrzeugverwaltung.ts';
 
 export function builtinTemplates(): AppTemplate[] {
@@ -19,5 +20,6 @@ export function builtinTemplates(): AppTemplate[] {
     aufgaben as unknown as AppTemplate,
     haushaltsbuch as unknown as AppTemplate,
     dokumententresor as unknown as AppTemplate,
+    wiki as unknown as AppTemplate,
   ];
 }

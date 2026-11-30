@@ -4,14 +4,14 @@
  */
 import { fieldType, type CanonicalValue } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
-import { addDays, isoDay, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
+import { addDays, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
 import { renderCalendar, renderGallery, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
-import { button, el, newOpId, toast } from './dom.ts';
+import { button, confirmBox, el, newOpId, toast } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
 
@@ -268,6 +268,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const v = r.values[f.id] ?? null;
     if (f.type === 'reference') return v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…');
     if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
+    if (f.type === 'long_text' && f.options?.format === 'markdown') return typeof v === 'string' ? markdownPlainText(v, 160) : '';
     return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
   }
 
@@ -429,6 +430,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const editors = new Map<string, Editor>();
     const form = el('form', 'form');
     form.noValidate = true;
+    // Wiki (Stufe G1): Markdown-Felder mit Verweisen [[Titel]] auf das Hauptfeld derselben Tabelle
+    const isWiki = t.fields.some((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived);
+    let dirty = false;
+    form.addEventListener('input', () => (dirty = true));
+    const wikiOpen = async (target: string, hit: { id: string; label: string } | null) => {
+      if (dirty && !(await confirmBox('Ungespeicherte Änderungen verwerfen?', 'Diese Seite wurde geändert. Beim Wechsel gehen die Änderungen verloren.', 'Verwerfen'))) return;
+      if (hit) {
+        const rec = await api.getRecord(state.appId, t.id, hit.id);
+        if (rec) return void (await openForm(rec));
+        return void toast('Seite nicht mehr vorhanden (gelöscht oder im Papierkorb)', 'bad');
+      }
+      if (await confirmBox(`Seite „${target}“ anlegen?`, 'Diese Seite gibt es noch nicht.', 'Anlegen')) await openForm(null, { [t.primaryFieldId]: target });
+    };
+    const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) } };
     const h = el("h2", undefined, `${t.name} · ${record ? "Eintrag bearbeiten" : "Neuer Eintrag"}`);
     const body = el('div', 'form-body');
     /** Abschnitt mit eigener Spaltenzahl (auf schmalen Bildschirmen immer einspaltig). */
@@ -473,6 +488,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         };
         const value = record ? (record.values[f.id] ?? null) : f.id in prefill ? ((prefill[f.id] as CanonicalValue | null) ?? null) : fallback();
         let extras = {};
+        if (f.type === 'long_text' && f.options?.format === 'markdown') extras = wikiExtras;
         if (f.type === 'reference') {
           const target = targetOf(f);
           const options = target ? await api.recordOptions(state.appId, target) : [];
@@ -540,6 +556,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         box.append(el('p', 'related-list', rel2.records.length ? rel2.records.map((x) => x.label).join(', ') : '—'));
         grid.append(box);
       }
+      if (isWiki) {
+        const box = el('div', 'field related wiki-backlinks');
+        box.dataset.role = 'backlinks';
+        box.append(el('span', 'field-label', 'Rückverweise'));
+        const list = el('p', 'related-list', '…');
+        box.append(list);
+        grid.append(box);
+        void api.wikiBacklinks(state.appId, t.id, record.id).then((bl) => {
+          if (!bl.length) return void (list.textContent = 'Keine Seite verweist hierher.');
+          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.label || '(ohne Titel)', 'link-button', () => wikiOpen(b.label, b))]));
+        });
+      }
     }
     const meta = el('p', 'meta');
     if (record) meta.textContent = `Angelegt ${new Date(record.createdAt).toLocaleString(LOCALE)} · geändert ${new Date(record.updatedAt).toLocaleString(LOCALE)} · Version ${record.version}`;
@@ -591,6 +619,17 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       dialog.close();
       toast(record ? 'Gespeichert' : 'Angelegt', 'ok', undoAction(res.txId));
       await refresh();
+      // Wiki: Seite umbenannt → Verweise anderer Seiten mitändern (eigene Commands, je Seite rückgängig machbar)
+      const oldT = record?.values[t.primaryFieldId];
+      const newT = res.record?.values[t.primaryFieldId];
+      if (isWiki && typeof oldT === 'string' && typeof newT === 'string' && oldT !== newT) {
+        const n = await api.wikiReferrerCount(state.appId, t.id, oldT);
+        if (n && (await confirmBox('Verweise mitändern?', `${n} ${n === 1 ? 'Seite verweist' : 'Seiten verweisen'} noch auf „${oldT}“. Auf „${newT}“ ändern?`, 'Verweise ändern'))) {
+          const r = await api.wikiRelink(state.appId, t.id, oldT, newT);
+          toast(`${r.updated} ${r.updated === 1 ? 'Seite' : 'Seiten'} angepasst${r.conflicts ? `, ${r.conflicts} wegen gleichzeitiger Änderung nicht` : ''}`, r.conflicts ? 'bad' : 'ok');
+          await refresh();
+        }
+      }
     });
     form.append(h, body, meta, formError, actions);
     dialog.replaceChildren(form);

@@ -120,6 +120,9 @@ importers:
       '@forge/vault':
         specifier: workspace:*
         version: link:../vault
+      '@forge/view-model':
+        specifier: workspace:*
+        version: link:../view-model
     devDependencies:
       '@forge/adapter-sqlite-wasm':
         specifier: workspace:*

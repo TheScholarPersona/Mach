@@ -1,0 +1,186 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Wiki",
+    "description": "Persönliches Wiki mit Markdown, Seitenverweisen [[…]] und Rückverweisen.",
+    "createdAt": "2026-11-30T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_wikiwissen01",
+      "key": "wiki",
+      "name": "Wiki",
+      "description": "Notizen und Wissen als verknüpfte Seiten.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_wikiseiten01",
+        "key": "seiten",
+        "name": "Seiten",
+        "primaryFieldId": "fld_wikititel001",
+        "fields": [
+          {
+            "id": "fld_wikititel001",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "id": "fld_wikibereich1",
+            "key": "bereich",
+            "label": "Bereich",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_wikinotiz001",
+                  "label": "Notiz",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_wikiprojekt1",
+                  "label": "Projekt",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_wikiwissen01",
+                  "label": "Wissen",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_wikiperson01",
+                  "label": "Person",
+                  "color": "amber"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_wikiinhalt01",
+            "key": "inhalt",
+            "label": "Inhalt",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          }
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "viw_wikialle0001",
+        "tableId": "tbl_wikiseiten01",
+        "name": "Alle Seiten",
+        "type": "table",
+        "config": {
+          "sort": [
+            {
+              "fieldId": "fld_wikititel001",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "fieldId": "fld_wikititel001"
+            },
+            {
+              "fieldId": "fld_wikibereich1"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_wikibereich1",
+        "tableId": "tbl_wikiseiten01",
+        "name": "Nach Bereich",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_wikibereich1"
+        }
+      }
+    ],
+    "forms": [
+      {
+        "id": "frm_wikiseite001",
+        "tableId": "tbl_wikiseiten01",
+        "name": "Seite",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_wikiseite001",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_wikititel001"
+                },
+                {
+                  "fieldId": "fld_wikibereich1"
+                },
+                {
+                  "fieldId": "fld_wikiinhalt01",
+                  "span": 2
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "navigation": {
+      "items": [
+        {
+          "id": "nav_wikialle0001",
+          "label": "Seiten",
+          "target": {
+            "type": "view",
+            "id": "viw_wikialle0001"
+          }
+        }
+      ]
+    }
+  },
+  "sampleData": {
+    "tbl_wikiseiten01": [
+      {
+        "id": "w1",
+        "values": {
+          "fld_wikititel001": "Startseite",
+          "fld_wikibereich1": "opt_wikinotiz001",
+          "fld_wikiinhalt01": "Willkommen in Ihrem **Wiki**. Jede Seite ist ein Eintrag; Verweise schreiben Sie mit doppelten eckigen Klammern.\n\n## So geht's\n- Verweis auf eine Seite: `[[Projekt Gartenhaus]]` → [[Projekt Gartenhaus]]\n- Mit eigenem Text: `[[Rezepte|meine Rezepte]]` → [[Rezepte|meine Rezepte]]\n- Fehlt eine Seite, kann sie per Klick angelegt werden: [[Ideen für 2027]]\n- Unten auf jeder Seite stehen die **Rückverweise** – welche Seiten hierher zeigen.\n\n## Formatierung\n**fett**, *kursiv*, ~~durchgestrichen~~, `Code`, Links wie https://example.org\n\n- [x] Wiki angelegt\n- [ ] Erste eigene Seite schreiben\n\n> Tipp: Benennen Sie eine Seite um, bietet FORGE an, alle Verweise mitzuändern."
+        }
+      },
+      {
+        "id": "w2",
+        "values": {
+          "fld_wikititel001": "Projekt Gartenhaus",
+          "fld_wikibereich1": "opt_wikiprojekt1",
+          "fld_wikiinhalt01": "Ziel: Gartenhaus bis zum Frühjahr aufbauen.\n\n## Schritte\n1. Fundament gießen\n2. Bausatz bestellen – siehe [[Einkaufsliste Baumarkt]]\n3. Aufbau mit Hilfe von Nachbarn\n\nZurück zur [[Startseite]]."
+        }
+      },
+      {
+        "id": "w3",
+        "values": {
+          "fld_wikititel001": "Rezepte",
+          "fld_wikibereich1": "opt_wikiwissen01",
+          "fld_wikiinhalt01": "## Lieblingsrezepte\n- Kürbissuppe\n- Apfelkuchen nach Omas Art\n\nMehr Ideen: [[Ideen für 2027]]"
+        }
+      },
+      {
+        "id": "w4",
+        "values": {
+          "fld_wikititel001": "Einkaufsliste Baumarkt",
+          "fld_wikibereich1": "opt_wikiprojekt1",
+          "fld_wikiinhalt01": "- [ ] Schrauben 5×60\n- [ ] Holzlasur\n- [x] Wasserwaage\n\nGehört zu [[Projekt Gartenhaus]]."
+        }
+      }
+    ]
+  }
+}

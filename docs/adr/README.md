@@ -33,3 +33,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0027](0027-datei-und-bildfelder.md) | Datei- und Bildfelder: kodierte Verweise im Feld, Bytes im Blob-Store, Aufräumen nach Karenzzeit, Dateien im Backup | Akzeptiert | [EMPFEHLUNG] | mittel |
 | [0028](0028-dokumententresor.md) | Dokumententresor: Versionen aus dem Journal, Vorschau nur Bild/Text (keine CSP-Lockerung für PDF), Dateinamen im Suchindex | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0029](0029-verschluesselte-backups-age.md) | Verschlüsselte Backups im Format age (Passwort oder Schlüssel), keine lokale Datenbankverschlüsselung | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0030](0030-wiki-markdown.md) | Wiki: Markdown-Teilmenge als Syntaxbaum (kein innerHTML), Verweise [[Titel]] auf das Hauptfeld, Mitändern beim Umbenennen | Akzeptiert | [EMPFEHLUNG] | gering |

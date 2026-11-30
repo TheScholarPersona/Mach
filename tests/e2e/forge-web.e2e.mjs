@@ -555,6 +555,48 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('[data-role="backup-protection"] button:has-text("Verschlüsselung ausschalten")');
   check(await appears(page, '[data-role="backup-protection"][data-mode="none"]'), `${tag} Verschlüsselung nicht ausgeschaltet`);
 
+  // ---------- Stufe G1: Wiki (Markdown, Verweise [[…]], Rückverweise, Umbenennen) ----------
+  const titleIs = (v) => page.waitForFunction((x) => document.querySelector('dialog[open] .form-body input')?.value === x, v, { timeout: 5000 }).then(() => true, () => false);
+  await page.click('button:has-text("+ Neue App")');
+  await page.fill('#new-app-name', 'Wissen');
+  await page.click('dialog .template-card[data-template="Wiki"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Wissen")'), `${tag} Wiki nicht angelegt`);
+  await page.click('.grid tbody tr:has-text("Startseite")');
+  check(await appears(page, 'dialog .md-view .md h4:has-text("So geht")'), `${tag} Markdown-Überschrift nicht gerendert`);
+  check(await appears(page, 'dialog .md-view .md li.task input[type="checkbox"]:checked'), `${tag} Aufgabenliste nicht gerendert`);
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Projekt Gartenhaus")'), `${tag} Wiki-Verweis nicht aufgelöst`);
+  check(await appears(page, 'dialog .md a.wiki-link.missing:has-text("Ideen für 2027")'), `${tag} fehlende Seite nicht markiert`);
+  await page.click('dialog .md a.wiki-link:has-text("Projekt Gartenhaus")');
+  check(await titleIs('Projekt Gartenhaus'), `${tag} Wiki-Verweis öffnet die Seite nicht`);
+  check(await appears(page, 'dialog [data-role="backlinks"] button:has-text("Startseite")'), `${tag} Rückverweis fehlt`);
+  check(await appears(page, 'dialog [data-role="backlinks"] button:has-text("Einkaufsliste Baumarkt")'), `${tag} zweiter Rückverweis fehlt`);
+  await page.click('dialog [data-role="backlinks"] button:has-text("Startseite")');
+  check(await titleIs('Startseite'), `${tag} Rückverweis öffnet die Seite nicht`);
+  // Fehlende Seite per Klick anlegen; Inhalt mit Schadcode-Versuch bleibt Text
+  await page.click('dialog .md a.wiki-link.missing:has-text("Ideen für 2027")');
+  await page.click('dialog button:has-text("Anlegen")');
+  check(await titleIs('Ideen für 2027'), `${tag} neue Seite nicht mit Titel vorbelegt`);
+  await page.fill('dialog textarea.md-input', 'Zurück zur [[Startseite]]\n\n<img src=x onerror="globalThis.__xss=1"> [klick](javascript:globalThis.__xss=2)');
+  await page.click('dialog [data-role="md-view"]');
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Startseite")'), `${tag} Vorschau löst Verweis nicht auf`);
+  check(!(await page.$('dialog .md img')) && !(await page.$('dialog .md a[href^="javascript"]')), `${tag} HTML oder javascript:-Link im Markdown wirksam`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Angelegt")'), `${tag} neue Wiki-Seite nicht angelegt`);
+  check((await page.evaluate(() => globalThis.__xss)) === undefined, `${tag} Schadcode ausgeführt`);
+  // Umbenennen: Verweise mitändern
+  await page.click('.grid tbody tr:has-text("Projekt Gartenhaus")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Gartenhaus 2027');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, 'dialog:has-text("Verweise mitändern?"):has-text("2 Seiten")'), `${tag} Umbenennen bietet Mitändern nicht an`);
+  await page.click('dialog button:has-text("Verweise ändern")');
+  check(await appears(page, '.toast:has-text("2 Seiten angepasst")'), `${tag} Verweise nicht angepasst`);
+  await page.click('.grid tbody tr:has-text("Einkaufsliste Baumarkt")');
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Gartenhaus 2027")'), `${tag} umbenannter Verweis nicht aufgelöst`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.fill('.toolbar input.search', 'Fundament');
+  check(await appears(page, '.grid tbody tr:has-text("Gartenhaus 2027")'), `${tag} Suche im Wiki-Inhalt findet nichts`);
+  await page.fill('.toolbar input.search', '');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');
