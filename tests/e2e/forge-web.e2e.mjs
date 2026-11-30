@@ -346,6 +346,16 @@ for (const colorScheme of ['light', 'dark']) {
   check(!(await page.$('.dashboard .widget-error')), `${tag} neues Widget zeigt einen Fehler`);
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
+  // ---------- Stufe E1: Volltextsuche (FTS5) im Browser ----------
+  await toData();
+  await page.click('.tabs button:has-text("Halter")');
+  await page.fill('.toolbar input.search', 'MUSTERM');
+  check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann")'), `${tag} Volltextsuche findet Wortanfang nicht`);
+  await page.fill('.toolbar input.search', 'xyzzy');
+  check(await appears(page, '.empty:has-text("Keine Treffer")'), `${tag} Suche ohne Treffer zeigt keinen Hinweis`);
+  await page.fill('.toolbar input.search', '');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');

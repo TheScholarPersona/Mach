@@ -12,6 +12,9 @@ import {
   applyMigration,
   buildAppModel,
   computeWidget,
+  searchApp,
+  syncSearchIndexes,
+  type SearchHit,
   applyDashboardFilters,
   localToday,
   type DashboardSelections,
@@ -121,6 +124,9 @@ export class ForgeService {
     if (cached) return cached;
     const m = await loadActiveApp(this.ws, appId);
     if (!m.ok) throw new Error(m.error.message);
+    // Suchindex herstellen (ADR-0025): bestehende Arbeitsbereiche und Wiederherstellungen erhalten ihn beim ersten Laden.
+    // Abgeleitete Daten – kein Journal-Eintrag, keine fachliche Änderung.
+    await this.ws.storage.transaction((tx) => syncSearchIndexes(tx, m.value), 'write');
     this.models.set(appId, m.value);
     return m.value;
   }
@@ -296,6 +302,14 @@ export class SessionService {
   async recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]> {
     const tm = requireTable(await this.svc.model(appId), tableId);
     return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
+  }
+
+  // ================= Suche (Stufe E1) =================
+
+  /** App-weite Volltextsuche mit Rangfolge und Auszug (ADR-0025). */
+  async search(appId: string, text: string, limitPerTable = 10): Promise<SearchHit[]> {
+    const model = await this.svc.model(appId);
+    return this.ws.storage.transaction((tx) => searchApp(tx, model, text, limitPerTable), 'read');
   }
 
   // ================= Dashboards (Stufe D) =================

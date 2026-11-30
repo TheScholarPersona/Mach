@@ -15,6 +15,7 @@ import { columnDefinition, createTableStatements, indexStatements, linkTableStat
 import { writeJournal } from '../journal.ts';
 import { buildAppModel, type AppModel, type FieldModel, type TableModel } from '../model.ts';
 import { loadActiveApp, rebuildViews, type RevisionSource } from '../publish.ts';
+import { dropSearchIndex, dropSearchTriggers, syncSearchIndexes } from '../search.ts';
 import { q, shadowColumnName } from '../sql.ts';
 import { fail, inWriteTransaction } from '../write.ts';
 import type { Workspace } from '../workspace.ts';
@@ -89,6 +90,8 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
       fail(forgeError('migration.unconfirmed', `Nicht bestätigt: ${missing.map((s) => s.description).join('; ')}`, { details: { steps: missing.map((s) => s.id) } }));
     }
 
+    // 0. Such-Trigger entfernen – sie verweisen auf Spalten und blockieren DROP COLUMN (ADR-0025).
+    for (const id of from.tables.keys()) await dropSearchTriggers(tx, id);
     // 1. Views entfernen (alter und ggf. neuer App-Key) – Views blockieren DROP COLUMN/DROP TABLE.
     for (const key of new Set([active.key, draft.app.key])) {
       const lv = listAppViewsQuery(key);
@@ -117,13 +120,17 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
       for (const c of await columnsOf(tx, tm.sqlName)) if (c.startsWith(`${m.storage.column}__r`)) await tx.run(`ALTER TABLE ${q(tm.sqlName)} DROP COLUMN ${q(c)}`);
       await tx.run(`ALTER TABLE ${q(tm.sqlName)} DROP COLUMN ${q(m.storage.column)}`);
     }
-    for (const s of plan.steps) if (s.op === 'purge_table') await tx.run(`DROP TABLE ${q(from.tables.get(s.tableId)!.sqlName)}`);
+    for (const s of plan.steps) if (s.op === 'purge_table') {
+      await dropSearchIndex(tx, s.tableId);
+      await tx.run(`DROP TABLE ${q(from.tables.get(s.tableId)!.sqlName)}`);
+    }
 
     // 3. Indizes deklarativ abgleichen (Soll aus der Definition, Ist aus sqlite_schema).
     for (const tm of toModel.tables.values()) await syncIndexes(tx, tm);
 
     // 4. Views, Revision, Protokoll, Journal.
     await rebuildViews(tx, toModel);
+    await syncSearchIndexes(tx, toModel);
     const now = ws.nowIso();
     await tx.run("UPDATE _forge_app_revision SET status = 'superseded' WHERE app_id = ? AND status = 'published'", [appId]);
     await tx.run(

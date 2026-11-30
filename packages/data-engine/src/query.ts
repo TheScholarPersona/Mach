@@ -8,12 +8,13 @@ import type { SqlTx, SqlValue } from '@forge/ports';
 import type { FieldModel, TableModel } from './model.ts';
 import { readableFields, rowToRecord, selectList, type RecordData } from './records.ts';
 import { likeEscape, placeholders, q } from './sql.ts';
+import { ftsCondition, ftsQuery, hasSearchIndex } from './search.ts';
 import { fail } from './write.ts';
 
 export interface QuerySpec {
   tableId: string;
   where?: Filter;
-  /** Volltextsuche über Textfelder (ASCII-Groß/Klein egal; FTS5 ab 0.4). */
+  /** Volltextsuche: Wortanfänge über Text- und Auswahlfelder (FTS5, ADR-0025); ohne Index Teilstringsuche. */
   search?: string;
   orderBy?: { fieldId: string; dir: 'asc' | 'desc' }[];
   limit?: number;
@@ -129,14 +130,17 @@ export function fieldColumnExpr(tm: TableModel, fieldId: string): { m: FieldMode
   return fieldExpr(tm, fieldId);
 }
 
-export function compileQuery(tm: TableModel, spec: QuerySpec): CompiledQuery {
+/** `fts`: die Tabelle hat einen aktuellen Suchindex (ADR-0025) – sonst Teilstringsuche. */
+export function compileQuery(tm: TableModel, spec: QuerySpec, opts: { fts?: boolean } = {}): CompiledQuery {
   const where: string[] = [];
   const params: SqlValue[] = [];
   const scope = spec.scope ?? 'alive';
   if (scope === 'alive') where.push('_deleted_at IS NULL');
   if (scope === 'trash') where.push("_deleted_at IS NOT NULL AND json_extract(_field_hlc, '$._purged') IS NULL");
   if (spec.where) where.push(compileFilter(tm, spec.where, params));
-  if (spec.search?.trim()) {
+  const match = spec.search?.trim() && opts.fts ? ftsQuery(spec.search) : null;
+  if (match) where.push(ftsCondition(tm, match, params));
+  else if (spec.search?.trim()) {
     const cols = readableFields(tm).filter((m) => m.storage.kind === 'column' && SEARCHABLE.has(m.field.type));
     if (cols.length) {
       const term = `%${likeEscape(spec.search.trim())}%`;
@@ -171,7 +175,7 @@ export interface QueryResult {
 }
 
 export async function runQuery(tx: SqlTx, tm: TableModel, spec: QuerySpec): Promise<QueryResult> {
-  const c = compileQuery(tm, spec);
+  const c = compileQuery(tm, spec, { fts: spec.search?.trim() ? await hasSearchIndex(tx, tm) : false });
   const rows = await tx.all<Record<string, SqlValue>>(c.sql, c.params);
   const [count] = await tx.all<{ n: number }>(c.countSql, c.countParams);
   return { records: rows.map((r) => rowToRecord(tm, r)), total: Number(count?.n ?? 0) };

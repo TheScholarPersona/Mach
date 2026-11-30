@@ -10,6 +10,7 @@ import { createLinkTableStatements, createTableStatements, createViewStatements,
 import { writeJournal } from './journal.ts';
 import { buildAppModel, type AppModel } from './model.ts';
 import { q } from './sql.ts';
+import { syncSearchIndexes } from './search.ts';
 import { fail, inWriteTransaction } from './write.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -55,6 +56,7 @@ export async function createApp(ws: Workspace, input: unknown, opts: { actor: st
     for (const tm of model.tables.values()) for (const s of createTableStatements(tm, model)) await tx.run(s);
     for (const s of createLinkTableStatements(model)) await tx.run(s);
     await rebuildViews(tx, model);
+    await syncSearchIndexes(tx, model);
     await writeJournal(tx, ctx, { kind: 'definition.publish', appId: def.app.id, payload: { revision: def.app.revision, parentRevision: null, sha256: hash } });
     return { model, revision: def.app.revision, hash };
   });
