@@ -19,9 +19,13 @@ export interface FormulaFieldError {
 interface Usage {
   rel: RelationDef;
   direction: 'lookup' | 'aggregate';
+  /** Verwendete Felder der verknüpften Tabelle. */
+  fields: Set<string>;
 }
 
 const CHUNK = 500;
+/** Formeln verknüpfter Tabellen werden rekursiv berechnet (Zyklen verhindert die Definitionsprüfung); Tiefe begrenzt. */
+export const MAX_FORMULA_DEPTH = 4;
 
 function formulaFields(tm: TableModel): FieldModel[] {
   return tm.ordered.filter((m) => m.field.type === 'formula' && !m.field.archived && m.field.options?.expression);
@@ -31,11 +35,13 @@ function usages(model: AppModel, tm: TableModel, fields: FieldModel[]): Map<stri
   const out = new Map<string, Usage>();
   const walk = (n: FormulaNode): void => {
     if ('field' in n) {
-      if (!n.via || out.has(n.via)) return;
+      if (!n.via) return;
+      const have = out.get(n.via);
+      if (have) return void have.fields.add(n.field);
       const rel = model.relations.get(n.via);
       if (!rel) return;
-      if (rel.from.tableId === tm.table.id) out.set(n.via, { rel, direction: 'lookup' });
-      else if (rel.to.tableId === tm.table.id) out.set(n.via, { rel, direction: 'aggregate' });
+      if (rel.from.tableId === tm.table.id) out.set(n.via, { rel, direction: 'lookup', fields: new Set([n.field]) });
+      else if (rel.to.tableId === tm.table.id) out.set(n.via, { rel, direction: 'aggregate', fields: new Set([n.field]) });
     } else if ('args' in n) n.args.forEach(walk);
   };
   for (const m of fields) walk(m.field.options!.expression!.ast);
@@ -57,10 +63,14 @@ async function loadByColumn(tx: SqlTx, tm: TableModel, column: string, ids: read
 }
 
 /** Ergänzt `values` um berechnete Formelwerte; Fehler landen in `formulaErrors` (Wert dann leer). */
-export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel, records: RecordData[], today: string): Promise<RecordData[]> {
+export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel, records: RecordData[], today: string, depth = 0): Promise<RecordData[]> {
   const fields = formulaFields(tm);
   if (!fields.length || !records.length) return records;
   const use = usages(model, tm, fields);
+
+  // Formelfelder der verknüpften Tabelle, die verwendet werden → dort zuerst berechnen (Stufe J+)
+  const withFormulas = async (t: TableModel, u: Usage, rows: RecordData[]): Promise<RecordData[]> =>
+    depth < MAX_FORMULA_DEPTH && [...u.fields].some((f) => t.fields.get(f)?.field.type === 'formula') ? computeFormulas(tx, model, t, rows, today, depth + 1) : rows;
 
   // Gebündeltes Laden verknüpfter Datensätze
   const lookups = new Map<string, { tm: TableModel; byId: Map<string, RecordData> }>();
@@ -72,14 +82,16 @@ export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel
       if (!target || !fk) continue;
       const ids = records.map((r) => r.values[fk.field.id]).filter((v): v is string => typeof v === 'string');
       const rows = await loadByColumn(tx, target, 'id', ids);
-      lookups.set(relId, { tm: target, byId: new Map(rows.map((x) => [x.key, x.rec])) });
+      const recs = await withFormulas(target, u, rows.map((x) => x.rec));
+      lookups.set(relId, { tm: target, byId: new Map(recs.map((r) => [r.id, r])) });
     } else {
       const child = model.tables.get(u.rel.from.tableId);
       const fk = child?.fields.get(u.rel.from.fieldId);
       if (!child || !fk || fk.storage.kind !== 'column') continue;
       const rows = await loadByColumn(tx, child, fk.storage.column, records.map((r) => r.id), ' ORDER BY id');
+      const recs = await withFormulas(child, u, rows.map((x) => x.rec));
       const byParent = new Map<string, RecordData[]>();
-      for (const x of rows) byParent.set(x.key, [...(byParent.get(x.key) ?? []), x.rec]);
+      rows.forEach((x, i) => byParent.set(x.key, [...(byParent.get(x.key) ?? []), recs[i]!]));
       aggregates.set(relId, { tm: child, byParent });
     }
   }
@@ -87,7 +99,8 @@ export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel
   const fval = (t: TableModel, rec: RecordData | undefined, fieldId: string): FVal => {
     const m = t.fields.get(fieldId);
     if (!m || !rec) return null;
-    return fromFieldValue(rec.values[fieldId] ?? null, m.spec);
+    // Formelfelder verknüpfter Tabellen: Wert liegt im Ergebnistyp vor (Stufe J+)
+    return fromFieldValue(rec.values[fieldId] ?? null, m.field.type === 'formula' ? resultSpec(m.field.options) : m.spec);
   };
 
   return records.map((rec) => {

@@ -21,6 +21,7 @@ import {
   truthy,
   type FVal,
 } from './values.ts';
+import { criterion } from './criteria.ts';
 
 export interface FormulaEnv {
   /** Wert eines Feldes der eigenen Tabelle (inkl. anderer Formeln). */
@@ -41,6 +42,7 @@ type Fn = (args: FormulaNode[], ev: (n: FormulaNode) => FVal) => FVal;
 
 const flat = (vals: FVal[]): FVal[] => vals.flatMap((v) => (v && v.k === 'list' ? v.items : [v]));
 const nums = (vals: FVal[]) => flat(vals).filter((v): v is Exclude<FVal, null> => v !== null);
+const items = (v: FVal): FVal[] => (v && v.k === 'list' ? v.items : [v]);
 const need = (args: FormulaNode[], min: number, max: number, name: string) => {
   if (args.length < min || args.length > max) throw new FormulaError('#WERT!', `${name}: ${min === max ? min : `${min}–${max}`} Argument(e) erwartet`);
 };
@@ -64,6 +66,25 @@ export const FUNCTIONS: Record<string, { fn: Fn; help: string }> = {
       const xs = nums(a.map(ev));
       if (!xs.length) return null;
       return div(xs.reduce<FVal>((s, v) => add(s, v, 1n), num(0n, 0)), num(BigInt(xs.length), 0));
+    },
+  },
+  COUNTIF: {
+    help: 'COUNTIF([Verknüpfung].[Feld]; Kriterium) – zählt passende Einträge, z. B. "<>Geschlossen" oder ">=6"',
+    fn: (a, ev) => {
+      need(a, 2, 2, 'COUNTIF');
+      const match = criterion(ev(a[1]!));
+      return num(BigInt(items(ev(a[0]!)).filter(match).length), 0);
+    },
+  },
+  SUMIF: {
+    help: 'SUMIF([Verknüpfung].[Prüffeld]; Kriterium; [Verknüpfung].[Summenfeld]) – summiert, wo das Kriterium passt',
+    fn: (a, ev) => {
+      need(a, 2, 3, 'SUMIF');
+      const test = items(ev(a[0]!));
+      const match = criterion(ev(a[1]!));
+      const sum = a[2] ? items(ev(a[2])) : test;
+      if (sum.length !== test.length) throw new FormulaError('#WERT!', 'SUMIF: Prüf- und Summenliste müssen aus derselben Verknüpfung stammen');
+      return sum.filter((v, i) => v !== null && match(test[i] ?? null)).reduce<FVal>((s, v) => add(s, v, 1n), num(0n, 0));
     },
   },
   MIN: { help: 'MIN(Werte)', fn: (a, ev) => nums(a.map(ev)).reduce<FVal>((m, v) => (m === null || compare(v, m) < 0 ? v : m), null) },
@@ -129,7 +150,7 @@ function dateOrNull(v: FVal, f: (d: string) => FVal): FVal {
 }
 
 /** Aggregatfunktionen dürfen Listen (Rückwärtsseite) aufnehmen; anderswo ist eine Liste ein Typfehler. */
-export const AGGREGATES = new Set(['SUM', 'COUNT', 'AVERAGE', 'MIN', 'MAX', 'CONCAT']);
+export const AGGREGATES = new Set(['SUM', 'COUNT', 'COUNTIF', 'SUMIF', 'AVERAGE', 'MIN', 'MAX', 'CONCAT']);
 
 export function evaluateFormula(ast: FormulaNode, env: FormulaEnv): { ok: true; value: FVal } | { ok: false; code: string; message: string } {
   let steps = 0;
@@ -146,7 +167,7 @@ export function evaluateFormula(ast: FormulaNode, env: FormulaEnv): { ok: true; 
       const dir = env.direction(n.via);
       if (dir === 'lookup') return env.lookup(n.via, n.field);
       if (dir === 'aggregate') {
-        if (!inAggregate) throw new FormulaError('#TYP!', 'Mehrere verknüpfte Werte: bitte SUM, COUNT, AVERAGE, MIN, MAX oder CONCAT verwenden');
+        if (!inAggregate) throw new FormulaError('#TYP!', 'Mehrere verknüpfte Werte: bitte SUM, COUNT, COUNTIF, SUMIF, AVERAGE, MIN, MAX oder CONCAT verwenden');
         return { k: 'list', items: env.aggregate(n.via, n.field) };
       }
       throw new FormulaError('#BEZUG!', 'Verknüpfung nicht gefunden');

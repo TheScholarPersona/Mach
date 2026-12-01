@@ -37,3 +37,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0031](0031-zeitstrahl-aus-journal.md) | Zeitstrahl und Verlauf als Lesefunktionen über das Journal, Zusammenfassen kurz aufeinander folgender Änderungen | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0032](0032-wissensgraph-mind.md) | Wissensgraph „Mind“: berechnet aus Verknüpfungen und Wiki-Verweisen, deterministisches Layout im Worker, SVG mit Listenansicht | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0033](0033-project-leadership-os-als-vorlage.md) | Project Leadership OS als Vorlage auf Plattform-Bausteinen (11 Tabellen, Cockpit, RAID, Formeln) statt eingebetteter Anwendung | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0034](0034-formeln-ueber-tabellen-zaehlenwenn-relative-daten.md) | Formeln über Formelfelder verknüpfter Tabellen, COUNTIF/SUMIF mit Excel-Kriterien, relative Datumsfilter „heute ± Tage“ | Akzeptiert | [EMPFEHLUNG] | gering |

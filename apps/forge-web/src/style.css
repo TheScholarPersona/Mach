@@ -670,3 +670,9 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
   .mind-stage { grid-template-columns: minmax(0, 1fr); }
   .mind-svg { height: 60vh; }
 }
+
+/* Relatives Datum im Filter-Baukasten (ADR-0034): Art, Tage und Klartext in einer Zeile */
+.cond-value { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.cond-value > select, .cond-value > input:not([data-role="rel-days"]) { flex: 1 1 9em; min-width: 0; }
+.cond-value > [data-role="rel-days"] { flex: 0 0 5.5em; width: 5.5em; }
+.cond-value > .meta { flex: 1 1 100%; margin: 0; }

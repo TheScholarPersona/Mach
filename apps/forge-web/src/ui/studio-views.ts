@@ -4,6 +4,7 @@
  */
 import { fieldType } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef, ViewType } from '@forge/definition';
+import { isRelativeDate, relativeDateLabel, RELATIVE_DATE_OPS } from '@forge/definition';
 import type { Result } from '@forge/foundation';
 import {
   OPERATOR_LABELS,
@@ -251,6 +252,48 @@ export function filterBuilder(fields: FieldDef[], filter: Filter | undefined, on
           const s = select(opts, init === undefined ? undefined : String(init), 'Wert');
           valWrap.append(s);
           readVal = () => ({ ok: true, value: f.type === 'boolean' ? s.value === 'true' : s.value });
+          return;
+        }
+        if (f.type === 'date' && RELATIVE_DATE_OPS.includes(opSel.value)) {
+          // Datum: fester Tag oder relativ zu heute (ADR-0034) – „überfällig“ bleibt so jeden Tag richtig
+          const mode = select([{ value: 'fixed', label: 'am Datum' }, { value: 'rel', label: 'heute ± Tage' }], isRelativeDate(init) ? 'rel' : 'fixed', 'Art des Datums');
+          mode.dataset.role = 'date-mode';
+          const day = input('date', typeof init === 'string' ? init : '');
+          day.setAttribute('aria-label', 'Wert');
+          const days = input('number', isRelativeDate(init) ? String(init.days ?? 0) : '0');
+          days.step = '1';
+          days.setAttribute('aria-label', 'Tage ab heute (negativ = Vergangenheit)');
+          days.dataset.role = 'rel-days';
+          const hint = el('span', 'meta');
+          const sync = () => {
+            day.hidden = mode.value !== 'fixed';
+            days.hidden = mode.value !== 'rel';
+            const n = Number.parseInt(days.value || '0', 10);
+            hint.textContent = mode.value === 'rel' && Number.isFinite(n) ? relativeDateLabel({ rel: 'today', days: n }) : '';
+          };
+          mode.addEventListener('change', sync);
+          days.addEventListener('input', sync);
+          sync();
+          valWrap.append(mode, day, days, hint);
+          readVal = () => {
+            if (mode.value === 'rel') {
+              const n = Number(days.value || '0');
+              const v = { rel: 'today' as const, ...(n ? { days: n } : {}) };
+              if (!isRelativeDate(v)) {
+                days.classList.add('invalid');
+                return { ok: false };
+              }
+              days.classList.remove('invalid');
+              return { ok: true, value: v };
+            }
+            const p = m.parse(day.value, spec, { locale: LOCALE });
+            if (!p.ok || p.value === null) {
+              day.classList.add('invalid');
+              return { ok: false };
+            }
+            day.classList.remove('invalid');
+            return { ok: true, value: m.toJson(p.value, spec) };
+          };
           return;
         }
         const i = input(f.type === 'date' ? 'date' : 'text', init === undefined || init === null ? '' : String(init).replace('.', f.type === 'currency' || f.type === 'decimal' ? ',' : '.'));

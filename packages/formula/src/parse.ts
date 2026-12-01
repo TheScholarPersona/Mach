@@ -46,7 +46,7 @@ function tokenize(src: string): Result<Tok[]> {
 }
 
 const BINARY: Record<string, number> = { '=': 1, '<>': 1, '<': 1, '<=': 1, '>': 1, '>=': 1, '&': 2, '+': 3, '-': 3, '*': 4, '/': 4 };
-const ALIASES: Record<string, string> = { WAHR: 'TRUE', FALSCH: 'FALSE', WENN: 'IF', SUMME: 'SUM', MITTELWERT: 'AVERAGE', ANZAHL: 'COUNT', RUNDEN: 'ROUND', UND: 'AND', ODER: 'OR', NICHT: 'NOT', HEUTE: 'TODAY', LEER: 'BLANK', ISTLEER: 'ISBLANK', VERKETTEN: 'CONCAT', LÄNGE: 'LEN' };
+const ALIASES: Record<string, string> = { WAHR: 'TRUE', FALSCH: 'FALSE', WENN: 'IF', SUMME: 'SUM', MITTELWERT: 'AVERAGE', ANZAHL: 'COUNT', RUNDEN: 'ROUND', UND: 'AND', ODER: 'OR', NICHT: 'NOT', HEUTE: 'TODAY', LEER: 'BLANK', ISTLEER: 'ISBLANK', VERKETTEN: 'CONCAT', LÄNGE: 'LEN', ZÄHLENWENN: 'COUNTIF', SUMMEWENN: 'SUMIF' };
 
 export function parseFormula(source: string, schema: FormulaSchema): Result<FormulaNode> {
   if (!source.trim()) return fail('Formel ist leer');

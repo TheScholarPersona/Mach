@@ -6,6 +6,7 @@ import { KEY_PATTERN } from '@forge/foundation';
 import { fieldType, type FieldSpec, type FieldType } from '@forge/field-types';
 import type { DefinitionIssue, Severity } from './issues.ts';
 import { filterProblems, widgetProblems } from './dashboards.ts';
+import { isRelativeDate, RELATIVE_DATE_OPS } from './relative-dates.ts';
 import type { AppDefinition, FieldDef, Filter, FormulaNode, RelationDef, TableDef } from './types.ts';
 
 /** Grenzen gegen fehlerhafte oder böswillige Definitionen (Sicherheitskonzept T4). */
@@ -357,6 +358,12 @@ function validateFilter(c: Collector, root: Filter, t: TableDef, rootPath: strin
       else leaf.value.forEach((x, i) => check(x, `${path}/value/${i}`));
     } else if (leaf.value === undefined) {
       c.error('filter.value_missing', `${path}/value`, 'Wert fehlt');
+    } else if (isRelativeDate(leaf.value)) {
+      // „heute ± Tage“ nur bei Datumsfeldern und Vergleichen (ADR-0034)
+      if (field.type !== 'date') c.error('filter.relative_type', `${path}/value`, `Relatives Datum nur bei Datumsfeldern (nicht ${field.type})`);
+      else if (!RELATIVE_DATE_OPS.includes(leaf.op)) c.error('filter.relative_op', `${path}/op`, `Relatives Datum passt nicht zu „${leaf.op}“`);
+    } else if (typeof leaf.value === 'object' && leaf.value !== null && 'rel' in leaf.value) {
+      c.error('filter.relative', `${path}/value`, 'Relatives Datum ungültig (erwartet { "rel": "today", "days": ganze Zahl })');
     } else check(leaf.value, `${path}/value`);
   };
   walk(root, rootPath, 0);

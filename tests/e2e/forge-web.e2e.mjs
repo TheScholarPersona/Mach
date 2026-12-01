@@ -648,6 +648,23 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.view-tab:has-text("Mein Tag – Top 3")');
   await page.waitForSelector('.gallery .card');
   check((await page.$$('.gallery .card')).length === 3, `${tag} „Mein Tag – Top 3“ zeigt nicht drei Aufgaben`);
+  // Lücken aus J: Formeln über Formeln anderer Tabellen, COUNTIF, relative Datumsfilter (zeitunabhängig geprüft)
+  await page.click('.tabs button:has-text("Projekte")');
+  await page.click('.view-tab:has-text("Alle Projekte")');
+  check(await appears(page, '.grid th:has-text("ƒ Höchster Risikowert")'), `${tag} Spalte „Höchster Risikowert“ fehlt`);
+  check(await appears(page, '.grid tbody tr:has-text("Standortkonsolidierung Nord"):has(td.num:text-is("9"))'), `${tag} MAX über Formel der RAID-Tabelle falsch`);
+  await page.click('.tabs [data-dashboard-id]:has-text("Executive Cockpit")');
+  check(await appears(page, '.widget:has(h3:text-is("Überfällige Aufgaben")) .kpi-value'), `${tag} Kennzahl mit relativem Datumsfilter fehlt`);
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Aufgaben")');
+  await page.click('[data-sub="views"]');
+  await page.click('.field-row[data-view-id]:has-text("Überfällig") button:has-text("Bearbeiten")');
+  check(await appears(page, 'dialog .cond-row [data-role="rel-days"]'), `${tag} Baukasten zeigt relatives Datum nicht`);
+  check((await page.$eval('dialog .cond-row select[data-role="date-mode"]', (e) => e.value)) === 'rel', `${tag} relatives Datum nicht als „heute ± Tage“ erkannt`);
+  await page.fill('dialog .cond-row [data-role="rel-days"]', '-3');
+  check(await appears(page, 'dialog .cond-row .meta:text-is("heute − 3 Tage")'), `${tag} Anzeige „heute − 3 Tage“ fehlt`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="mode-data"]');
 
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');

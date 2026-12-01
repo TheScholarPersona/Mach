@@ -84,6 +84,8 @@ const TABLES: TableIn[] = [
       { k: 'anzahl', label: 'Anzahl Projekte', type: 'formula', formula: 'COUNT([Projekte].[Projektname])', options: { resultType: 'integer' } },
       { k: 'budget', label: 'Budget gesamt', type: 'formula', formula: 'SUM([Projekte].[Budget])', options: { resultType: 'currency', currency: 'EUR', scale: 2 } },
       { k: 'forecast', label: 'Forecast gesamt', type: 'formula', formula: 'SUM([Projekte].[Forecast])', options: { resultType: 'currency', currency: 'EUR', scale: 2 } },
+      { k: 'abwges', label: 'Budgetabweichung gesamt', type: 'formula', formula: 'SUM([Projekte].[Budgetabweichung])', options: { resultType: 'currency', currency: 'EUR', scale: 2 } },
+      { k: 'rot', label: 'Projekte auf Rot', type: 'formula', formula: 'COUNTIF([Projekte].[Status]; "Rot")', options: { resultType: 'integer' } },
     ],
   },
   {
@@ -112,6 +114,10 @@ const TABLES: TableIn[] = [
       { k: 'nmeil', label: 'Meilensteine (Anzahl)', type: 'formula', formula: 'COUNT([Meilensteine].[Titel])', options: { resultType: 'integer' } },
       { k: 'naufg', label: 'Aufgaben (Anzahl)', type: 'formula', formula: 'COUNT([Aufgaben].[Titel])', options: { resultType: 'integer' } },
       { k: 'nraid', label: 'RAID-Einträge (Anzahl)', type: 'formula', formula: 'COUNT([RAID].[Titel])', options: { resultType: 'integer' } },
+      { k: 'offenaufg', label: 'Offene Aufgaben', type: 'formula', formula: 'COUNTIF([Aufgaben].[Status]; "<>Erledigt")', options: { resultType: 'integer' } },
+      { k: 'ueberfaufg', label: 'Überfällige Aufgaben', type: 'formula', formula: 'COUNTIF([Aufgaben].[Überfällig]; TRUE)', options: { resultType: 'integer' } },
+      { k: 'offenraid', label: 'Offene RAID-Einträge', type: 'formula', formula: 'COUNTIF([RAID].[Status]; "<>Geschlossen")', options: { resultType: 'integer' } },
+      { k: 'maxrisk', label: 'Höchster Risikowert', type: 'formula', formula: 'MAX([RAID].[Risikowert])', options: { resultType: 'integer' } },
     ],
   },
   {
@@ -313,13 +319,18 @@ const O = opt;
 const eq = (field: string, value: unknown): Filter => ({ op: 'eq', field, value });
 const neq = (field: string, value: unknown): Filter => ({ op: 'neq', field, value });
 const and = (...args: Filter[]): Filter => ({ op: 'and', args });
+const lt = (field: string, value: unknown): Filter => ({ op: 'lt', field, value });
+const lte = (field: string, value: unknown): Filter => ({ op: 'lte', field, value });
+const gte = (field: string, value: unknown): Filter => ({ op: 'gte', field, value });
+/** Relatives Datum (ADR-0034): heute ± Tage – bleibt jeden Tag richtig. */
+const today = (days: number) => (days ? { rel: 'today', days } : { rel: 'today' });
 const view = (code: string, k: string, name: string, type: ViewDef['type'], config: ViewDef['config']): ViewDef => ({ id: id('viw', `${code}${k}`), tableId: tableId(code), name, type, ...(config ? { config } : {}) });
 const cols = (code: string, ...ks: string[]) => ks.map((k) => ({ fieldId: F(code, k) }));
 
 function views(): ViewDef[] {
   return [
-    view('pf', 'alle', 'Alle Portfolios', 'table', { columns: cols('pf', 'name', 'verantw', 'anzahl', 'budget', 'forecast') }),
-    view('pj', 'alle', 'Alle Projekte', 'table', { columns: cols('pj', 'name', 'portfolio', 'ampel', 'phase', 'prio', 'ziel', 'verzug', 'budgetabw', 'nraid'), sort: [{ fieldId: F('pj', 'name'), dir: 'asc' }] }),
+    view('pf', 'alle', 'Alle Portfolios', 'table', { columns: cols('pf', 'name', 'verantw', 'anzahl', 'rot', 'budget', 'forecast', 'abwges') }),
+    view('pj', 'alle', 'Alle Projekte', 'table', { columns: cols('pj', 'name', 'portfolio', 'ampel', 'phase', 'ziel', 'verzug', 'budgetabw', 'offenaufg', 'ueberfaufg', 'maxrisk'), sort: [{ fieldId: F('pj', 'name'), dir: 'asc' }] }),
     view('pj', 'ampel', 'Nach Status', 'kanban', { groupFieldId: F('pj', 'ampel'), columns: cols('pj', 'name', 'portfolio', 'phase', 'ziel') }),
     view('pj', 'phase', 'Nach Phase', 'kanban', { groupFieldId: F('pj', 'phase'), columns: cols('pj', 'name', 'ampel', 'ziel') }),
     view('pj', 'roadmap', 'Roadmap', 'timeline', { dateFieldId: F('pj', 'start'), endDateFieldId: F('pj', 'ziel'), columns: cols('pj', 'name', 'ampel') }),
@@ -327,7 +338,9 @@ function views(): ViewDef[] {
     view('pj', 'baseline', 'Plan und Abweichungen', 'table', { columns: cols('pj', 'name', 'baseziel', 'ziel', 'verzug', 'basebudget', 'forecast', 'budgetabw', 'istkosten') }),
     view('ms', 'alle', 'Alle Meilensteine', 'table', { columns: cols('ms', 'titel', 'projekt', 'faellig', 'status', 'verantw'), sort: [{ fieldId: F('ms', 'faellig'), dir: 'asc' }] }),
     view('ms', 'kalender', 'Kalender', 'calendar', { dateFieldId: F('ms', 'faellig') }),
+    view('ms', 'naechste', 'Nächste 30 Tage', 'table', { filter: and(gte(F('ms', 'faellig'), today(0)), lte(F('ms', 'faellig'), today(30))), columns: cols('ms', 'titel', 'projekt', 'faellig', 'status'), sort: [{ fieldId: F('ms', 'faellig'), dir: 'asc' }] }),
     view('tk', 'offen', 'Offene Aufgaben', 'table', { filter: neq(F('tk', 'status'), O(TASKST, 'Erledigt')), columns: cols('tk', 'titel', 'projekt', 'verantw', 'faellig', 'prio', 'status', 'ueberf'), sort: [{ fieldId: F('tk', 'faellig'), dir: 'asc' }] }),
+    view('tk', 'ueberf', 'Überfällig', 'table', { filter: and(lt(F('tk', 'faellig'), today(0)), neq(F('tk', 'status'), O(TASKST, 'Erledigt'))), columns: cols('tk', 'titel', 'projekt', 'verantw', 'faellig', 'prio', 'status'), sort: [{ fieldId: F('tk', 'faellig'), dir: 'asc' }] }),
     view('tk', 'board', 'Board', 'kanban', { groupFieldId: F('tk', 'status'), columns: cols('tk', 'titel', 'projekt', 'faellig', 'prio') }),
     view('tk', 'top3', 'Mein Tag – Top 3', 'cards', { filter: and(eq(F('tk', 'top3'), true), neq(F('tk', 'status'), O(TASKST, 'Erledigt'))), columns: cols('tk', 'titel', 'projekt', 'faellig', 'status') }),
     view('tk', 'kalender', 'Kalender', 'calendar', { dateFieldId: F('tk', 'faellig') }),
@@ -336,10 +349,12 @@ function views(): ViewDef[] {
     view('rd', 'register', 'Register', 'table', { columns: cols('rd', 'titel', 'typ', 'projekt', 'wsk', 'ausw', 'wert', 'stufe', 'status', 'review'), sort: [{ fieldId: F('rd', 'review'), dir: 'asc' }] }),
     view('rd', 'typ', 'Nach Typ', 'kanban', { groupFieldId: F('rd', 'typ'), columns: cols('rd', 'titel', 'projekt', 'stufe', 'status') }),
     view('rd', 'offenrisk', 'Offene Risiken', 'table', { filter: and(eq(F('rd', 'typ'), O(RAIDTYP, 'Risiko')), neq(F('rd', 'status'), O(RAIDST, 'Geschlossen'))), columns: cols('rd', 'titel', 'projekt', 'wert', 'stufe', 'verantw', 'review') }),
+    view('rd', 'review', 'Review fällig', 'table', { filter: and(lte(F('rd', 'review'), today(0)), neq(F('rd', 'status'), O(RAIDST, 'Geschlossen'))), columns: cols('rd', 'titel', 'typ', 'projekt', 'stufe', 'verantw', 'review'), sort: [{ fieldId: F('rd', 'review'), dir: 'asc' }] }),
     view('dc', 'log', 'Decision Log', 'table', { columns: cols('dc', 'titel', 'projekt', 'status', 'verantw', 'faellig', 'datum'), sort: [{ fieldId: F('dc', 'faellig'), dir: 'asc' }] }),
     view('dc', 'status', 'Nach Status', 'kanban', { groupFieldId: F('dc', 'status'), columns: cols('dc', 'titel', 'projekt', 'faellig') }),
     view('sh', 'alle', 'Alle Stakeholder', 'table', { columns: cols('sh', 'name', 'projekt', 'rolle', 'einfluss', 'interesse', 'strategie', 'haltung', 'naechster') }),
     view('sh', 'einfluss', 'Nach Einfluss', 'kanban', { groupFieldId: F('sh', 'einfluss'), columns: cols('sh', 'name', 'interesse', 'strategie', 'haltung') }),
+    view('sh', 'kontakt', 'Kontakt fällig', 'table', { filter: lte(F('sh', 'naechster'), today(7)), columns: cols('sh', 'name', 'projekt', 'rolle', 'strategie', 'letzter', 'naechster'), sort: [{ fieldId: F('sh', 'naechster'), dir: 'asc' }] }),
     view('sh', 'haltung', 'Nach Haltung', 'kanban', { groupFieldId: F('sh', 'haltung'), columns: cols('sh', 'name', 'rolle', 'strategie') }),
     view('at', 'queue', 'Attention Queue', 'table', { filter: neq(F('at', 'status'), O(ATTST, 'Erledigt')), columns: cols('at', 'titel', 'projekt', 'prio', 'entscheider', 'faellig', 'status'), sort: [{ fieldId: F('at', 'faellig'), dir: 'asc' }] }),
     view('at', 'board', 'Board', 'kanban', { groupFieldId: F('at', 'status'), columns: cols('at', 'titel', 'projekt', 'prio', 'faellig') }),
@@ -400,6 +415,8 @@ function dashboards(): DashboardDef[] {
       widgets: [
         W('kpiprojekte', { type: 'kpi', title: 'Aktive Projekte', source: { tableId: pj, filter: neq(F('pj', 'phase'), O(PHASE, 'Abgeschlossen')) }, measure: { fn: 'count' } }),
         W('kpirot', { type: 'kpi', title: 'Projekte auf Rot', source: { tableId: pj, filter: eq(F('pj', 'ampel'), O(AMPEL, 'Rot')) }, measure: { fn: 'count' } }),
+        W('kpiueberf', { type: 'kpi', title: 'Überfällige Aufgaben', source: { tableId: tk, filter: and(lt(F('tk', 'faellig'), today(0)), neq(F('tk', 'status'), O(TASKST, 'Erledigt'))) }, measure: { fn: 'count' } }),
+        W('kpimeilen', { type: 'kpi', title: 'Meilensteine in 30 Tagen', source: { tableId: tableId('ms'), filter: and(gte(F('ms', 'faellig'), today(0)), lte(F('ms', 'faellig'), today(30))) }, measure: { fn: 'count' } }),
         W('kpiattention', { type: 'kpi', title: 'Offene Management-Themen', source: { tableId: at, filter: neq(F('at', 'status'), O(ATTST, 'Erledigt')) }, measure: { fn: 'count' } }),
         W('kpientsch', { type: 'kpi', title: 'Offene Entscheidungen', source: { tableId: dc, filter: neq(F('dc', 'status'), O(DECST, 'Entschieden')) }, measure: { fn: 'count' } }),
         W('ampel', { type: 'donut', title: 'Projekte nach Status', width: 2, source: { tableId: pj }, measure: { fn: 'count' }, groupBy: { fieldId: F('pj', 'ampel') } }),

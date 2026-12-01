@@ -118,6 +118,55 @@
             }
           },
           {
+            "id": "fld_lopfabwges",
+            "key": "budgetabweichung_gesamt",
+            "label": "Budgetabweichung gesamt",
+            "type": "formula",
+            "options": {
+              "resultType": "currency",
+              "currency": "EUR",
+              "scale": 2,
+              "expression": {
+                "languageVersion": 1,
+                "source": "SUM([Projekte].[Budgetabweichung])",
+                "ast": {
+                  "fn": "SUM",
+                  "args": [
+                    {
+                      "field": "fld_lopjbudgetabw",
+                      "via": "rel_lopjportfolio"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopfrot000",
+            "key": "projekte_auf_rot",
+            "label": "Projekte auf Rot",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNTIF([Projekte].[Status]; \"Rot\")",
+                "ast": {
+                  "fn": "COUNTIF",
+                  "args": [
+                    {
+                      "field": "fld_lopjampel0",
+                      "via": "rel_lopjportfolio"
+                    },
+                    {
+                      "lit": "Rot"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
             "id": "fld_lopfinvpjportfolio",
             "key": "projekte",
             "label": "Projekte",
@@ -516,6 +565,103 @@
                   "args": [
                     {
                       "field": "fld_lordtitel0",
+                      "via": "rel_lordprojekt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjoffenaufg",
+            "key": "offene_aufgaben",
+            "label": "Offene Aufgaben",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNTIF([Aufgaben].[Status]; \"<>Erledigt\")",
+                "ast": {
+                  "fn": "COUNTIF",
+                  "args": [
+                    {
+                      "field": "fld_lotkstatus",
+                      "via": "rel_lotkprojekt"
+                    },
+                    {
+                      "lit": "<>Erledigt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjueberfaufg",
+            "key": "ueberfaellige_aufgaben",
+            "label": "Überfällige Aufgaben",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNTIF([Aufgaben].[Überfällig]; TRUE)",
+                "ast": {
+                  "fn": "COUNTIF",
+                  "args": [
+                    {
+                      "field": "fld_lotkueberf",
+                      "via": "rel_lotkprojekt"
+                    },
+                    {
+                      "lit": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjoffenraid",
+            "key": "offene_raid_eintraege",
+            "label": "Offene RAID-Einträge",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNTIF([RAID].[Status]; \"<>Geschlossen\")",
+                "ast": {
+                  "fn": "COUNTIF",
+                  "args": [
+                    {
+                      "field": "fld_lordstatus",
+                      "via": "rel_lordprojekt"
+                    },
+                    {
+                      "lit": "<>Geschlossen"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjmaxrisk",
+            "key": "hoechster_risikowert",
+            "label": "Höchster Risikowert",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "MAX([RAID].[Risikowert])",
+                "ast": {
+                  "fn": "MAX",
+                  "args": [
+                    {
+                      "field": "fld_lordwert00",
                       "via": "rel_lordprojekt"
                     }
                   ]
@@ -2219,10 +2365,16 @@
               "fieldId": "fld_lopfanzahl"
             },
             {
+              "fieldId": "fld_lopfrot000"
+            },
+            {
               "fieldId": "fld_lopfbudget"
             },
             {
               "fieldId": "fld_lopfforecast"
+            },
+            {
+              "fieldId": "fld_lopfabwges"
             }
           ]
         }
@@ -2247,9 +2399,6 @@
               "fieldId": "fld_lopjphase0"
             },
             {
-              "fieldId": "fld_lopjprio00"
-            },
-            {
               "fieldId": "fld_lopjziel00"
             },
             {
@@ -2259,7 +2408,13 @@
               "fieldId": "fld_lopjbudgetabw"
             },
             {
-              "fieldId": "fld_lopjnraid0"
+              "fieldId": "fld_lopjoffenaufg"
+            },
+            {
+              "fieldId": "fld_lopjueberfaufg"
+            },
+            {
+              "fieldId": "fld_lopjmaxrisk"
             }
           ],
           "sort": [
@@ -2433,6 +2588,54 @@
         }
       },
       {
+        "id": "viw_lomsnaechste",
+        "tableId": "tbl_loms000000",
+        "name": "Nächste 30 Tage",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "gte",
+                "field": "fld_lomsfaellig",
+                "value": {
+                  "rel": "today"
+                }
+              },
+              {
+                "op": "lte",
+                "field": "fld_lomsfaellig",
+                "value": {
+                  "rel": "today",
+                  "days": 30
+                }
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lomstitel0"
+            },
+            {
+              "fieldId": "fld_lomsprojekt"
+            },
+            {
+              "fieldId": "fld_lomsfaellig"
+            },
+            {
+              "fieldId": "fld_lomsstatus"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lomsfaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
         "id": "viw_lotkoffen0",
         "tableId": "tbl_lotk000000",
         "name": "Offene Aufgaben",
@@ -2464,6 +2667,57 @@
             },
             {
               "fieldId": "fld_lotkueberf"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lotkfaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lotkueberf",
+        "tableId": "tbl_lotk000000",
+        "name": "Überfällig",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "lt",
+                "field": "fld_lotkfaellig",
+                "value": {
+                  "rel": "today"
+                }
+              },
+              {
+                "op": "neq",
+                "field": "fld_lotkstatus",
+                "value": "opt_lotaskerledigt"
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lotktitel0"
+            },
+            {
+              "fieldId": "fld_lotkprojekt"
+            },
+            {
+              "fieldId": "fld_lotkverantw"
+            },
+            {
+              "fieldId": "fld_lotkfaellig"
+            },
+            {
+              "fieldId": "fld_lotkprio00"
+            },
+            {
+              "fieldId": "fld_lotkstatus"
             }
           ],
           "sort": [
@@ -2690,6 +2944,57 @@
         }
       },
       {
+        "id": "viw_lordreview",
+        "tableId": "tbl_lord000000",
+        "name": "Review fällig",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "lte",
+                "field": "fld_lordreview",
+                "value": {
+                  "rel": "today"
+                }
+              },
+              {
+                "op": "neq",
+                "field": "fld_lordstatus",
+                "value": "opt_loraidstgeschl"
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lordtitel0"
+            },
+            {
+              "fieldId": "fld_lordtyp000"
+            },
+            {
+              "fieldId": "fld_lordprojekt"
+            },
+            {
+              "fieldId": "fld_lordstufe0"
+            },
+            {
+              "fieldId": "fld_lordverantw"
+            },
+            {
+              "fieldId": "fld_lordreview"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lordreview",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
         "id": "viw_lodclog000",
         "tableId": "tbl_lodc000000",
         "name": "Decision Log",
@@ -2796,6 +3101,48 @@
             },
             {
               "fieldId": "fld_loshhaltung"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_loshkontakt",
+        "tableId": "tbl_losh000000",
+        "name": "Kontakt fällig",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "lte",
+            "field": "fld_loshnaechster",
+            "value": {
+              "rel": "today",
+              "days": 7
+            }
+          },
+          "columns": [
+            {
+              "fieldId": "fld_loshname00"
+            },
+            {
+              "fieldId": "fld_loshprojekt"
+            },
+            {
+              "fieldId": "fld_loshrolle0"
+            },
+            {
+              "fieldId": "fld_loshstrategie"
+            },
+            {
+              "fieldId": "fld_loshletzter"
+            },
+            {
+              "fieldId": "fld_loshnaechster"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_loshnaechster",
+              "dir": "asc"
             }
           ]
         }
@@ -3361,6 +3708,65 @@
                 "op": "eq",
                 "field": "fld_lopjampel0",
                 "value": "opt_lopjampelrot"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lokpiueberf",
+            "type": "kpi",
+            "title": "Überfällige Aufgaben",
+            "source": {
+              "tableId": "tbl_lotk000000",
+              "filter": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "lt",
+                    "field": "fld_lotkfaellig",
+                    "value": {
+                      "rel": "today"
+                    }
+                  },
+                  {
+                    "op": "neq",
+                    "field": "fld_lotkstatus",
+                    "value": "opt_lotaskerledigt"
+                  }
+                ]
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lokpimeilen",
+            "type": "kpi",
+            "title": "Meilensteine in 30 Tagen",
+            "source": {
+              "tableId": "tbl_loms000000",
+              "filter": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "gte",
+                    "field": "fld_lomsfaellig",
+                    "value": {
+                      "rel": "today"
+                    }
+                  },
+                  {
+                    "op": "lte",
+                    "field": "fld_lomsfaellig",
+                    "value": {
+                      "rel": "today",
+                      "days": 30
+                    }
+                  }
+                ]
               }
             },
             "measure": {

@@ -30,7 +30,7 @@ const resultTy = (r: string | undefined): Ty => (!r ? 'any' : NUM_FIELDS.has(r) 
 
 const FN_TY: Record<string, Ty> = {
   AND: 'bool', OR: 'bool', NOT: 'bool', ISBLANK: 'bool',
-  SUM: 'num', COUNT: 'num', AVERAGE: 'num', ROUND: 'num', ABS: 'num', LEN: 'num', YEAR: 'num', MONTH: 'num', DAY: 'num', DAYS: 'num',
+  SUM: 'num', COUNT: 'num', COUNTIF: 'num', SUMIF: 'num', AVERAGE: 'num', ROUND: 'num', ABS: 'num', LEN: 'num', YEAR: 'num', MONTH: 'num', DAY: 'num', DAYS: 'num',
   CONCAT: 'text', UPPER: 'text', LOWER: 'text', TRIM: 'text', LEFT: 'text', RIGHT: 'text',
   TODAY: 'date', DATEADD: 'date',
 };
@@ -46,8 +46,7 @@ export function checkFormula(ast: FormulaNode, def: AppDefinition, table: TableD
         const dir = directionOf(def, table, n.via);
         if (!dir) issues.push({ code: 'formula.via', message: 'Verknüpfung passt nicht zu dieser Tabelle', path });
         else {
-          if (dir.direction === 'aggregate' && !inAgg) issues.push({ code: 'formula.list', message: `„${hit.field.label}“ liefert mehrere Werte – bitte SUM, COUNT, AVERAGE, MIN, MAX oder CONCAT verwenden`, path });
-          if (hit.field.type === 'formula') issues.push({ code: 'formula.via_formula', message: 'Formelfelder anderer Tabellen können (noch) nicht verwendet werden', path });
+          if (dir.direction === 'aggregate' && !inAgg) issues.push({ code: 'formula.list', message: `„${hit.field.label}“ liefert mehrere Werte – bitte SUM, COUNT, COUNTIF, SUMIF, AVERAGE, MIN, MAX oder CONCAT verwenden`, path });
         }
       }
       return fieldTy(hit.field);
@@ -61,6 +60,13 @@ export function checkFormula(ast: FormulaNode, def: AppDefinition, table: TableD
         return a === 'any' ? b : a;
       }
       if (n.fn === 'MIN' || n.fn === 'MAX') return types[0] ?? 'any';
+      if (n.fn === 'SUMIF' && n.args.length === 3) {
+        // Prüf- und Summenliste müssen dieselbe Verknüpfung nutzen (sonst passen die Einträge nicht zueinander)
+        const via = (x: FormulaNode | undefined) => (x && 'field' in x ? (x.via ?? '') : null);
+        const [a0, , a2] = n.args;
+        if (via(a0) !== via(a2)) issues.push({ code: 'formula.sumif_lists', message: 'SUMIF: Prüf- und Summenfeld müssen über dieselbe Verknüpfung kommen', path });
+        if (types[2] && types[2] !== 'num' && types[2] !== 'any') issues.push({ code: 'formula.type', message: 'SUMIF: Summenfeld muss eine Zahl sein', path: `${path}/args/2` });
+      }
       return FN_TY[n.fn] ?? 'any';
     }
     const t = n.args.map((a, i) => walk(a, `${path}/args/${i}`, false));

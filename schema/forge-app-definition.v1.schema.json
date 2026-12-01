@@ -248,7 +248,7 @@
           "properties": {
             "op": { "enum": ["eq", "neq", "lt", "lte", "gt", "gte", "in", "nin", "contains", "starts_with", "is_empty", "is_not_empty", "has_any", "has_all"] },
             "field": { "$ref": "#/$defs/fieldId" },
-            "value": {}
+            "value": { "description": "Wert in kanonischer JSON-Darstellung des Feldtyps (Liste bei in/nin/has_any/has_all). Bei Datumsfeldern mit eq/neq/lt/lte/gt/gte auch relativ zu heute: { \"rel\": \"today\", \"days\": ganze Zahl } (ADR-0034); wird vor der Abfrage aufgelöst." }
           }
         }
       ]

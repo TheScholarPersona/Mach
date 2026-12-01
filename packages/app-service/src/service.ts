@@ -7,7 +7,7 @@
  */
 import { err, forgeError, newId, ok, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, encodeFileRef, isSha256, MAX_FILE_BYTES } from '@forge/field-types';
-import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
+import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
@@ -299,8 +299,10 @@ export class SessionService {
   async query(appId: string, spec: QuerySpec): Promise<QueryResult> {
     const model = await this.svc.model(appId);
     const tm = requireTable(model, spec.tableId);
+    // Relative Datumswerte („heute − 7 Tage“, ADR-0034) gegen heute auflösen
+    const resolved: QuerySpec = spec.where ? { ...spec, where: resolveRelativeDates(spec.where, this.today()) } : spec;
     return this.ws.storage.transaction(async (tx) => {
-      const r = await runQuery(tx, tm, spec);
+      const r = await runQuery(tx, tm, resolved);
       return { ...r, records: await computeFormulas(tx, model, tm, r.records, this.today()) };
     }, 'read');
   }
@@ -547,7 +549,7 @@ export class SessionService {
     const widgets = await this.ws.storage.transaction(async (tx) => {
       const out: WidgetOutcome[] = [];
       for (const w of d.widgets) {
-        const filtered = applyDashboardFilters(model, d, w, opts.selections ?? {}, today, opts.zoneOffsetMinutes ?? 0);
+        const filtered = withResolvedDates(applyDashboardFilters(model, d, w, opts.selections ?? {}, today, opts.zoneOffsetMinutes ?? 0), today);
         out.push(await outcome(w.id, () => computeWidget(tx, model, filtered, opts)));
       }
       return out;
@@ -558,7 +560,8 @@ export class SessionService {
   /** Vorschau eines (noch nicht veröffentlichten) Widgets gegen die Daten der aktiven Revision – für den Designer. */
   async widgetPreview(appId: string, widget: WidgetDef, opts: WidgetOptions = {}): Promise<WidgetOutcome> {
     const model = await this.svc.model(appId);
-    return this.ws.storage.transaction((tx) => outcome(widget.id, () => computeWidget(tx, model, widget, opts)), 'read');
+    const today = localToday(this.ws.clock.nowMs(), opts.zoneOffsetMinutes ?? 0);
+    return this.ws.storage.transaction((tx) => outcome(widget.id, () => computeWidget(tx, model, withResolvedDates(widget, today), opts)), 'read');
   }
 
   /** Datensätze, die über eine Beziehung auf `recordId` verweisen (Rückwärtsanzeige). */
@@ -1026,6 +1029,11 @@ export type BackupProtectionSetting = { kind: 'none' } | { kind: 'passphrase' } 
 export interface NexusOverview {
   apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];
   recent: RecentRecord[];
+}
+
+/** Widget mit aufgelösten relativen Datumswerten in seinem Quellfilter (ADR-0034). */
+function withResolvedDates(w: WidgetDef, today: string): WidgetDef {
+  return w.source.filter ? { ...w, source: { ...w.source, filter: resolveRelativeDates(w.source.filter, today) } } : w;
 }
 
 export type WidgetOutcome = { widgetId: string; ok: true; data: WidgetData } | { widgetId: string; ok: false; error: ForgeError };

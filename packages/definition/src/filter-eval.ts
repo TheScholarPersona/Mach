@@ -7,10 +7,13 @@
  */
 import { fieldType, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import type { Filter } from './types.ts';
+import { isRelativeDate, resolveRelativeDate } from './relative-dates.ts';
 
 export interface FilterContext {
   valueOf(fieldId: string): CanonicalValue | null;
   specOf(fieldId: string): FieldSpec | undefined;
+  /** Heute (JJJJ-MM-TT) für relative Datumswerte (ADR-0034); ohne Angabe sind sie ungültig. */
+  today?: string;
 }
 
 const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -30,7 +33,7 @@ export function evaluateFilter(filter: Filter, ctx: FilterContext): boolean {
   const m = fieldType(spec.type);
   const v = ctx.valueOf(leaf.field);
   const parse = (x: unknown): CanonicalValue => {
-    const r = m.fromJson(x, spec);
+    const r = m.fromJson(isRelativeDate(x) && ctx.today ? resolveRelativeDate(x, ctx.today) : x, spec);
     if (!r.ok || r.value === null) throw new Error(`Filter: ungültiger Wert für ${leaf.field}`);
     return r.value;
   };
