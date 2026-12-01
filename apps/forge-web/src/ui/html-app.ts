@@ -113,6 +113,23 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     // Zielherkunft '*': der Runner hat eine opake Herkunft („null“); gesendet wird nur an das eigene Iframe-Fenster
     frame.contentWindow.postMessage({ type: 'forge:load', html: app.html, state: app.state }, '*');
   };
+  /** Beschreibung der laufenden Seite vom Runner holen (Formulare, Tabellen); null, wenn er nicht antwortet. */
+  const inspect = (): Promise<unknown> =>
+    new Promise((resolve) => {
+      const win = frame?.contentWindow;
+      if (!win) return resolve(null);
+      const done = (v: unknown) => {
+        window.removeEventListener('message', onStructure);
+        clearTimeout(t);
+        resolve(v);
+      };
+      const onStructure = (e: MessageEvent) => {
+        if (e.source === win && (e.data as { type?: string } | null)?.type === 'forge:structure') done((e.data as { structure: unknown }).structure);
+      };
+      const t = setTimeout(() => done(null), 3000);
+      window.addEventListener('message', onStructure);
+      win.postMessage({ type: 'forge:inspect' }, '*');
+    });
   const mount = () => {
     if (location.protocol === 'file:') {
       frameBox.replaceChildren(el('p', 'notice-text', 'HTML-Apps brauchen eine http(s)- oder localhost-Adresse (nicht file://), damit sie sicher isoliert laufen.'));
@@ -128,7 +145,7 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   window.addEventListener('message', onMessage);
 
   if (!info.archived) {
-    const conv = button('In FORGE-App umwandeln …', 'primary small', () => openConversion(api, id, nav));
+    const conv = button('In FORGE-App umwandeln …', 'primary small', async () => openConversion(api, id, nav, await inspect()));
     conv.dataset.role = 'html-convert';
     actions.append(conv);
   }
@@ -166,10 +183,12 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
 }
 
 /** Umwandeln und ablösen (Stufe K1b): Vorschau, Name, Daten übernehmen, danach HTML-App archivieren. */
-async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav): Promise<void> {
-  const p = await api.htmlConversionPreview(id);
+async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav, structure: unknown): Promise<void> {
+  const p = await api.htmlConversionPreview(id, structure);
   if (!p.ok) return void toast(p.error.message, 'bad');
   const rep = p.value.report;
+  const generic = p.value.kind === 'generic';
+  const picks = new Map<string, HTMLInputElement>();
   const d = el('dialog', 'sheet');
   d.dataset.role = 'html-convert-dialog';
   document.body.append(d);
@@ -178,7 +197,13 @@ async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav): Promi
   form.noValidate = true;
   form.append(
     el('h2', undefined, 'In FORGE-App umwandeln'),
-    el('p', 'meta', 'Erkannt: Modul aus Studio 3.0. Die Register werden zu Tabellen mit Feldern, Auswahllisten und Verknüpfungen; gespeicherte Daten werden geprüft übernommen. Programmlogik der HTML-Datei (Berechnungen, Abläufe) wird nicht übernommen.'),
+    el(
+      'p',
+      'meta',
+      generic
+        ? 'Erkannt aus der laufenden Seite und den gespeicherten Daten. Bitte wählen, welche Kandidaten zu Tabellen werden; Feldtypen sind aus Eingabeart und Werten abgeleitet und lassen sich danach im Studio ändern. Programmlogik wird nicht übernommen.'
+        : 'Erkannt: Modul aus Studio 3.0. Die Register werden zu Tabellen mit Feldern, Auswahllisten und Verknüpfungen; gespeicherte Daten werden geprüft übernommen. Programmlogik der HTML-Datei (Berechnungen, Abläufe) wird nicht übernommen.',
+    ),
   );
   const nameIn = el('input');
   nameIn.id = 'convert-name';
@@ -188,7 +213,27 @@ async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav): Promi
   const nw = el('div', 'field');
   nw.append(nl, nameIn);
   form.append(nw);
+  if (generic) {
+    // Kandidaten zur Auswahl (Formulare, Tabellen, gespeicherte Datenlisten)
+    const list = el('ul', 'convert-candidates');
+    list.dataset.role = 'convert-candidates';
+    for (const c of p.value.candidates) {
+      const li = el('li', 'convert-candidate');
+      li.dataset.candidate = c.id;
+      const lab = el('label', 'check');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = c.suggested;
+      picks.set(c.id, cb);
+      lab.append(cb, el('span', 'field-label', `${c.name} – ${c.origin}${c.records ? `, ${c.records} Einträge` : ''}`));
+      const TYPE: Record<string, string> = { text: 'Text', long_text: 'Langtext', integer: 'Zahl', decimal: 'Dezimal', currency: '€', date: 'Datum', datetime: 'Datum/Zeit', time: 'Zeit', boolean: 'Ja/Nein', single_select: 'Auswahl', multi_select: 'Mehrfach', email: 'E-Mail', phone: 'Telefon', url: 'Link' };
+      li.append(lab, el('p', 'meta', c.fields.slice(0, 12).map((f) => `${f.label} (${TYPE[f.type] ?? f.type})`).join(', ') + (c.fields.length > 12 ? ` … +${c.fields.length - 12}` : '')));
+      list.append(li);
+    }
+    form.append(list);
+  }
   const tbl = el('table', 'history-changes convert-preview');
+  tbl.hidden = generic;
   const hr = el('tr');
   hr.append(el('th', undefined, 'Tabelle'), el('th', undefined, 'Felder'), el('th', undefined, 'Einträge'));
   const thead = el('thead');
@@ -200,7 +245,8 @@ async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav): Promi
     tb.append(tr);
   }
   tbl.append(thead, tb);
-  form.append(tbl, el('p', 'meta', `${rep.tables.length} Tabellen, ${rep.relations} Verknüpfungen, ${rep.records} Einträge.`));
+  form.append(tbl);
+  if (!generic) form.append(el('p', 'meta', `${rep.tables.length} Tabellen, ${rep.relations} Verknüpfungen, ${rep.records} Einträge.`));
   const issues = [...rep.skipped, ...(rep.droppedValues ? [`${rep.droppedValues} ungültige oder verwaiste Werte werden ausgelassen (z. B. Verweise auf gelöschte Einträge, ungültige Daten).`] : [])];
   if (issues.length) {
     const box = el('details', 'notice-box');
@@ -210,9 +256,10 @@ async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav): Promi
   const dataBox = el('label', 'check');
   const dataCb = el('input');
   dataCb.type = 'checkbox';
-  dataCb.checked = rep.records > 0;
-  dataCb.disabled = rep.records === 0;
-  dataBox.append(dataCb, el('span', 'field-label', rep.records ? `Daten übernehmen (${rep.records} Einträge)` : 'Keine gespeicherten Daten gefunden'));
+  const anyData = generic ? p.value.candidates.some((c) => c.records > 0) : rep.records > 0;
+  dataCb.checked = anyData;
+  dataCb.disabled = !anyData;
+  dataBox.append(dataCb, el('span', 'field-label', !anyData ? 'Keine gespeicherten Daten gefunden' : generic ? 'Daten der gewählten Tabellen übernehmen' : `Daten übernehmen (${rep.records} Einträge)`));
   form.append(dataBox, el('p', 'meta', 'Danach wird die HTML-App als „abgelöst“ archiviert: Sie bleibt zum Nachsehen erhalten, speichert aber nichts mehr. Wieder aktivieren ist möglich.'));
   const err = el('div', 'form-error');
   err.setAttribute('role', 'alert');
@@ -224,7 +271,12 @@ async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav): Promi
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     ok.disabled = true;
-    const r = await api.convertHtmlApp(id, { name: nameIn.value, withData: dataCb.checked, archive: true });
+    const include = generic ? [...picks].filter(([, cb]) => cb.checked).map(([cid]) => cid) : undefined;
+    if (include && !include.length) {
+      ok.disabled = false;
+      return void (err.textContent = 'Bitte mindestens eine Tabelle auswählen');
+    }
+    const r = await api.convertHtmlApp(id, { name: nameIn.value, withData: dataCb.checked, archive: true, ...(generic ? { structure, include } : {}) });
     ok.disabled = false;
     if (!r.ok) return void (err.textContent = r.error.message);
     d.close();

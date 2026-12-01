@@ -12,6 +12,7 @@ import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
+import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
 import {
   addHtmlVersion,
@@ -593,14 +594,27 @@ export class SessionService {
   }
 
   /** Kann die HTML-App in eine FORGE-App umgewandelt werden? Vorschau mit Tabellen, Einträgen und Hinweisen (Stufe K1b). */
-  async htmlConversionPreview(id: string): Promise<Result<{ kind: 'studio3'; name: string; report: ConversionReport }>> {
+  /**
+   * Vorschau der Umwandlung: Studio-3.0-Module über ihre Register (K1b), sonst allgemein über Formulare/Tabellen der laufenden
+   * Seite (`structure`, vom Runner – unvertraut, wird geprüft) und gespeicherte JSON-Listen (K1c).
+   */
+  async htmlConversionPreview(id: string, structure?: unknown): Promise<Result<ConversionPreview>> {
     const app = await this.openHtmlApp(id);
     if (!app) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
     const parsed = parseStudio3Schemas(app.html);
-    if (!parsed) return err(forgeError('html.not_convertible', 'Für diese Datei gibt es noch keine Umwandlung (erkannt werden Module aus Studio 3.0 mit deklarierten Registern).'));
-    if ('error' in parsed) return err(forgeError('html.not_convertible', `Register nicht lesbar: ${parsed.error}`));
-    const { report } = studio3Template(parsed.schemas, app.name, studio3Data(app.state, parsed.schemas));
-    return ok({ kind: 'studio3', name: app.name, report });
+    if (parsed && !('error' in parsed)) {
+      const { report } = studio3Template(parsed.schemas, app.name, studio3Data(app.state, parsed.schemas));
+      return ok({ kind: 'studio3', name: app.name, report, candidates: [] });
+    }
+    const cands = findCandidates(parseStructure(structure), app.state);
+    if (!cands.length) return err(forgeError('html.not_convertible', 'Keine Formulare, Tabellen oder gespeicherten Datenlisten gefunden, aus denen sich Tabellen ableiten lassen.'));
+    const { report } = genericTemplate(cands.filter((c) => c.suggested), app.name, true);
+    return ok({
+      kind: 'generic',
+      name: app.name,
+      report,
+      candidates: cands.map((c) => ({ id: c.id, name: c.name, origin: c.origin, suggested: c.suggested, records: c.rows.length, fields: c.fields.map((f) => ({ label: f.label, type: f.type })) })),
+    });
   }
 
   /**
@@ -608,15 +622,22 @@ export class SessionService {
    * (geprüft, in einer Transaktion), danach die HTML-App als abgelöst markieren. Schlägt die Datenübernahme fehl,
    * bleibt die HTML-App aktiv und die neue App leer.
    */
-  async convertHtmlApp(id: string, opts: { name?: string; withData?: boolean; archive?: boolean } = {}): Promise<Result<{ appId: string; records: number; report: ConversionReport; dataError?: string; archived: boolean }>> {
+  async convertHtmlApp(id: string, opts: { name?: string; withData?: boolean; archive?: boolean; structure?: unknown; include?: string[] } = {}): Promise<Result<{ appId: string; records: number; report: ConversionReport; dataError?: string; archived: boolean }>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
     const app = await this.openHtmlApp(id);
     if (!app) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
-    const parsed = parseStudio3Schemas(app.html);
-    if (!parsed || 'error' in parsed) return err(forgeError('html.not_convertible', 'Diese HTML-App kann nicht umgewandelt werden'));
     const name = (opts.name?.trim() || app.name).slice(0, 120);
-    const { template, report } = studio3Template(parsed.schemas, name, opts.withData === false ? null : studio3Data(app.state, parsed.schemas));
+    const parsed = parseStudio3Schemas(app.html);
+    let built: { template: AppTemplate; report: ConversionReport };
+    if (parsed && !('error' in parsed)) built = studio3Template(parsed.schemas, name, opts.withData === false ? null : studio3Data(app.state, parsed.schemas));
+    else {
+      const cands = findCandidates(parseStructure(opts.structure), app.state);
+      const chosen = opts.include ? cands.filter((c) => opts.include!.includes(c.id)) : cands.filter((c) => c.suggested);
+      if (!chosen.length) return err(forgeError('html.not_convertible', 'Bitte mindestens eine Tabelle auswählen'));
+      built = genericTemplate(chosen, name, opts.withData !== false);
+    }
+    const { template, report } = built;
     if (report.records > MAX_CONVERTED_RECORDS) return err(forgeError('html.too_many', `Mehr als ${MAX_CONVERTED_RECORDS} Einträge – bitte melden`));
     const apps = await this.listApps();
     const inst = instantiateTemplate(template, { name, takenKeys: new Set(apps.map((a) => a.key)), takenNames: new Set(apps.map((a) => a.name)), random: this.ws.random, nowIso: this.ws.nowIso() });
@@ -1203,6 +1224,14 @@ export type BackupProtectionSetting = { kind: 'none' } | { kind: 'passphrase' } 
 export interface NexusOverview {
   apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];
   recent: RecentRecord[];
+}
+
+export interface ConversionPreview {
+  kind: 'studio3' | 'generic';
+  name: string;
+  report: ConversionReport;
+  /** Allgemeine Umwandlung: erkannte Tabellen-Kandidaten zur Auswahl. */
+  candidates: { id: string; name: string; origin: string; suggested: boolean; records: number; fields: { label: string; type: string }[] }[];
 }
 
 /** Obergrenze für Einträge bei der Umwandlung einer HTML-App (Stufe K1b). */

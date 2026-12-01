@@ -739,6 +739,39 @@ document.getElementById('seed').onclick=()=>parent.ForgeLeadership.write({versio
   check(await appears(page, '[data-role="html-archived"]:has-text("Mini OS")'), `${tag} Hinweis „abgelöst“ fehlt`);
   check(!(await page.$('[data-role="html-convert"]')), `${tag} abgelöste HTML-App bietet erneut Umwandlung an`);
 
+  // Stufe K1c: allgemeine HTML-Datei (Formular + Liste im localStorage) umwandeln
+  const TODO = `<!doctype html><title>Meine Todos</title><h2>Neue Aufgabe</h2>
+<form id="f"><label>Titel <input name="titel" required></label><label for="d">Fällig am</label><input id="d" type="date">
+<label>Priorität <select id="p"><option value="">Bitte wählen</option><option>Hoch</option><option>Niedrig</option></select></label>
+<label><input type="checkbox" id="e"> Erledigt</label><button>Speichern</button></form>
+<script>
+const items = JSON.parse(localStorage.getItem('todos') || '[]');
+document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefault();
+  items.push({ titel: document.querySelector('[name=titel]').value, faellig: document.getElementById('d').value, prioritaet: document.getElementById('p').value, erledigt: document.getElementById('e').checked });
+  localStorage.setItem('todos', JSON.stringify(items)); });
+</script>`;
+  const [chooserTodo] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserTodo.setFiles({ name: 'todos.html', mimeType: 'text/html', buffer: Buffer.from(TODO) });
+  const todo = page.frameLocator('iframe.html-frame');
+  for (const [t, d, pr] of [['Steuer', '2026-12-20', 'Hoch'], ['Reifen', '2026-12-05', 'Niedrig']]) {
+    await todo.locator('[name=titel]').fill(t);
+    await todo.locator('#d').fill(d);
+    await todo.locator('#p').selectOption(pr);
+    await todo.locator('button:has-text("Speichern")').click();
+  }
+  await page.waitForTimeout(600);
+  await page.click('[data-role="html-convert"]');
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("Neue Aufgabe – Formular – entspricht wohl „Todos“")'), `${tag} Formular nicht erkannt oder Doppel nicht erkannt`);
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("Todos – gespeicherte Daten: todos (2)")'), `${tag} gespeicherte Liste nicht erkannt`);
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("Fällig am (Datum)"):has-text("Priorität (Auswahl)"):has-text("Erledigt (Ja/Nein)")'), `${tag} Feldtypen des Formulars falsch`);
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("gespeicherte Daten"):has-text("Priorität (Auswahl)")'), `${tag} gespeicherte Liste übernimmt Typ des Formularfelds nicht`);
+  check(!(await page.isChecked('[data-role="convert-candidates"] li:has-text("Neue Aufgabe – Formular") input')), `${tag} Formular-Doppel der gespeicherten Liste vorausgewählt`);
+  await page.fill('#convert-name', 'Todos FORGE');
+  await page.click('[data-role="html-convert-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Todos FORGE")'), `${tag} allgemeine Umwandlung: App nicht angelegt`);
+  check(await appears(page, '.grid tbody tr:has-text("Steuer"):has-text("20.12.2026")'), `${tag} allgemeine Umwandlung: Daten fehlen oder Datum falsch`);
+  check((await page.$$('.tabs button')).length === 1, `${tag} abgewählter Kandidat wurde trotzdem angelegt`);
+
   // Angriffsprobe: fremde Herkunft bettet forge.html#forge-runner OHNE Sandbox ein → kein Runner-Modus, kein fremder Code
   const evil = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

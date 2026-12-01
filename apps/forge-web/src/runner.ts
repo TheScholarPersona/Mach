@@ -93,6 +93,82 @@ function installStudio3Compat(local: Storage, realParent: Window): void {
   Object.defineProperty(window, 'parent', { configurable: true, get: () => fake });
 }
 
+// ---------------- Seite beschreiben (Stufe K1c): Formulare und Tabellen für die Umwandlung ----------------
+
+const clean = (s: string | null | undefined, max = 200) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const SKIP = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'file', 'password', 'search', 'color']);
+
+function labelFor(el: HTMLElement): string {
+  if (el.id) {
+    const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    if (l) return clean(l.textContent).replace(/\s*\*$/, '');
+  }
+  const wrap = el.closest('label');
+  if (wrap) {
+    const c = wrap.cloneNode(true) as Element;
+    c.querySelectorAll('input, select, textarea, option').forEach((n) => n.remove());
+    const t = clean(c.textContent).replace(/\s*\*$/, '');
+    if (t) return t;
+  }
+  const by = el.getAttribute('aria-labelledby');
+  const byText = by ? clean(by.split(/\s+/).map((i) => document.getElementById(i)?.textContent ?? '').join(' ')) : '';
+  return clean(el.getAttribute('aria-label')) || byText || clean((el as HTMLInputElement).placeholder) || clean(el.getAttribute('title')) || clean(el.getAttribute('name')) || clean(el.id);
+}
+
+function titleOf(container: Element): string {
+  const own = container.querySelector('legend, caption, h1, h2, h3, h4');
+  if (own && clean(own.textContent)) return clean(own.textContent);
+  const aria = clean(container.getAttribute('aria-label'));
+  if (aria) return aria;
+  // Überschrift davor (vor technischen Namen wie id="f")
+  let n: Element | null = container;
+  for (let d = 0; d < 3 && n; d++) {
+    for (let p = n.previousElementSibling; p; p = p.previousElementSibling) if (/^H[1-4]$/.test(p.tagName) && clean(p.textContent)) return clean(p.textContent);
+    n = n.parentElement;
+  }
+  const named = clean(container.getAttribute('name')) || clean(container.id);
+  return named.length >= 3 ? named : '';
+}
+
+/** Beschreibung der gerenderten Seite: Formulare (auch in Dialogen), lose Eingaben je Abschnitt, Tabellen mit Kopfzeile. */
+export function inspectPage(): { title: string; forms: { title: string; fields: { label: string; kind: string; options?: string[]; required?: boolean; step?: string }[] }[]; tables: { title: string; columns: string[]; rows: string[][] }[] } {
+  const groups = new Map<Element, HTMLElement[]>();
+  for (const el of document.querySelectorAll<HTMLElement>('input, select, textarea')) {
+    const kind = el.tagName === 'SELECT' ? ((el as HTMLSelectElement).multiple ? 'select-multiple' : 'select') : el.tagName === 'TEXTAREA' ? 'textarea' : (el as HTMLInputElement).type;
+    if (SKIP.has(kind)) continue;
+    const container = el.closest('form') ?? el.closest('dialog, fieldset, section, article') ?? document.body;
+    groups.set(container, [...(groups.get(container) ?? []), el]);
+  }
+  const forms = [...groups].slice(0, 50).map(([container, els]) => {
+    const fields: { label: string; kind: string; options?: string[]; required?: boolean; step?: string }[] = [];
+    const radios = new Set<string>();
+    for (const el of els) {
+      const input = el as HTMLInputElement;
+      const kind = el.tagName === 'SELECT' ? ((el as HTMLSelectElement).multiple ? 'select-multiple' : 'select') : el.tagName === 'TEXTAREA' ? 'textarea' : input.type;
+      if (kind === 'radio') {
+        if (!input.name || radios.has(input.name)) continue;
+        radios.add(input.name);
+        const group = els.filter((x) => (x as HTMLInputElement).type === 'radio' && (x as HTMLInputElement).name === input.name);
+        const fs = el.closest('fieldset');
+        fields.push({ label: clean(fs?.querySelector('legend')?.textContent) || clean(input.name), kind, options: group.map((g) => labelFor(g) || (g as HTMLInputElement).value).filter(Boolean) });
+        continue;
+      }
+      const label = labelFor(el);
+      if (!label) continue;
+      const options = el.tagName === 'SELECT' ? [...(el as HTMLSelectElement).options].filter((o) => o.value !== '' || clean(o.textContent) !== '').map((o) => clean(o.textContent) || o.value).filter((o) => !/^(bitte|—|-+|auswählen)/i.test(o)) : undefined;
+      fields.push({ label, kind, ...(options ? { options } : {}), ...(input.required ? { required: true } : {}), ...(input.step ? { step: input.step } : {}) });
+    }
+    return { title: titleOf(container), fields: fields.slice(0, 100) };
+  });
+  const tables = [...document.querySelectorAll('table')].slice(0, 20).map((t) => {
+    const head = t.tHead?.rows[0] ?? (t.rows[0] && [...t.rows[0].cells].every((c) => c.tagName === 'TH') ? t.rows[0] : null);
+    const columns = head ? [...head.cells].map((c) => clean(c.textContent)) : [];
+    const rows = [...t.rows].filter((r) => r !== head && r.parentElement?.tagName !== 'THEAD').slice(0, 2000).map((r) => [...r.cells].map((c) => clean(c.textContent, 2000)));
+    return { title: clean(t.caption?.textContent) || titleOf(t), columns, rows };
+  }).filter((t) => t.columns.length);
+  return { title: clean(document.title), forms, tables };
+}
+
 export function startRunner(): void {
   document.body.textContent = 'HTML-App wird geladen …';
   const realParent = window.parent;
@@ -126,12 +202,18 @@ export function startRunner(): void {
     Object.defineProperty(window, 'localStorage', { configurable: true, get: () => local });
     Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => session });
     if (/\bparent\.ForgeLeadership\b/.test(html)) installStudio3Compat(local, realParent);
-    window.addEventListener('pagehide', flush);
     document.open();
     // Einzige erlaubte Stelle (ADR-0035): fremdes HTML nur im Runner – opake Sandbox, eigene CSP ohne Netzwerk, kein Zugriff auf FORGE-Daten.
     // eslint-disable-next-line no-restricted-syntax -- Zweck des Runners, Isolation siehe oben und tools/check-singlefile.mjs
     document.write(html);
     document.close();
+    // document.open() entfernt alle Listener am Fenster – deshalb erst jetzt registrieren
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== realParent || (ev.data as { type?: string } | null)?.type !== 'forge:inspect') return;
+      flush();
+      realParent.postMessage({ type: 'forge:structure', structure: inspectPage() }, '*');
+    });
   };
   window.addEventListener('message', onMessage);
   realParent.postMessage({ type: 'forge:ready' }, '*');

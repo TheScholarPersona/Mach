@@ -40,3 +40,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0034](0034-formeln-ueber-tabellen-zaehlenwenn-relative-daten.md) | Formeln über Formelfelder verknüpfter Tabellen, COUNTIF/SUMIF mit Excel-Kriterien, relative Datumsfilter „heute ± Tage“ | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0035](0035-html-apps-isolierter-runner.md) | Interaktive HTML-Dateien als HTML-Apps: Runner in opaker Sandbox mit eigener CSP (per Boot-Skript), Zustand in FORGE, kein Netzwerk | Akzeptiert | [FEST] | mittel |
 | [0036](0036-html-app-in-forge-app-umwandeln.md) | Studio-3.0-Module (HTML-Apps) per Literal-Parser in FORGE-Apps umwandeln, Daten geprüft übernehmen, HTML-App ablösen | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0037](0037-allgemeine-html-umwandlung.md) | Allgemeine HTML-Umwandlung: Runner beschreibt gerenderte Formulare/Tabellen, gespeicherte JSON-Listen als Datenquelle, Kandidaten zur Auswahl | Akzeptiert | [EMPFEHLUNG] | gering |
