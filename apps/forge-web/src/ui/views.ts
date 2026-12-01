@@ -4,7 +4,7 @@
  */
 import type { FieldDef } from '@forge/definition';
 import type { RecordData } from '@forge/data-engine';
-import { calendarMonth, kanbanColumns, neighbourColumn, timelineLayout, timelineMonths, type KanbanColumn } from '@forge/view-model';
+import { calendarMonth, canDrag, daysBetween, kanbanColumns, neighbourColumn, recordGraph, timelineLayout, timelineMonths, type KanbanColumn } from '@forge/view-model';
 import { button, el } from './dom.ts';
 
 export interface ViewContext {
@@ -18,15 +18,78 @@ export interface ViewContext {
   create(prefill: Record<string, unknown>): void;
   /** Titelbild einer Karte (erstes Bild), falls vorhanden (Stufe F1b). */
   cover?(r: RecordData): HTMLElement | null;
+  /** Datum per Ziehen ändern (Stufe V1): Beginn und Ende um ganze Tage verschieben. */
+  moveDates?(r: RecordData, startDays: number, endDays: number): void;
+}
+
+/**
+ * Ziehen mit Zeiger (Maus, Stift, Finger) – ab 6 px Bewegung; ein Klick bleibt ein Klick.
+ * `onMove` erhält die Verschiebung in Pixeln, `onDrop` das Element unter dem Zeiger.
+ */
+function pointerDrag(node: HTMLElement, h: { onMove?(dx: number, dy: number): void; onDrop(dx: number, dy: number, target: Element | null): void; onCancel?(): void }): void {
+  node.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let dragging = false;
+    // Zeiger sofort binden: schmale Ziele (Balken ab 6 px) verliert er sonst vor Beginn des Ziehens
+    node.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0;
+      const dy = ev.clientY - y0;
+      if (!dragging && Math.hypot(dx, dy) < 6) return;
+      if (!dragging) {
+        dragging = true;
+        node.classList.add('dragging');
+      }
+      h.onMove?.(dx, dy);
+    };
+    const up = (ev: PointerEvent) => {
+      node.removeEventListener('pointermove', move);
+      node.removeEventListener('pointerup', up);
+      node.removeEventListener('pointercancel', cancel);
+      if (!dragging) return;
+      node.classList.remove('dragging');
+      dragEndedAt = Date.now();
+      h.onDrop(ev.clientX - x0, ev.clientY - y0, document.elementFromPoint(ev.clientX, ev.clientY));
+    };
+    const cancel = () => {
+      node.removeEventListener('pointermove', move);
+      node.removeEventListener('pointerup', up);
+      node.removeEventListener('pointercancel', cancel);
+      node.classList.remove('dragging');
+      h.onCancel?.();
+    };
+    node.addEventListener('pointermove', move);
+    node.addEventListener('pointerup', up);
+    node.addEventListener('pointercancel', cancel);
+  });
+}
+
+/** Tastatur: Alt + Pfeil verschiebt um Tage (← → ein Tag, ↑ ↓ eine Woche). */
+function keyShift(node: HTMLElement, run: (days: number) => void): void {
+  node.addEventListener('keydown', (e) => {
+    if (!e.altKey) return;
+    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    if (d === undefined) return;
+    e.preventDefault();
+    run(d);
+  });
 }
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const monthLabel = (y: number, m: number) => `${MONTHS[m - 1]} ${y}`;
 
+/** Zeitpunkt des letzten Ziehens: der Klick direkt danach öffnet nichts (der Browser schickt ihn an einen gemeinsamen Vorfahren). */
+let dragEndedAt = 0;
+
 function activate(node: HTMLElement, fn: () => void): void {
   node.tabIndex = 0;
-  node.addEventListener('click', fn);
+  node.addEventListener('click', () => {
+    if (Date.now() - dragEndedAt < 400) return;
+    fn();
+  });
   node.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -150,6 +213,19 @@ export function renderCalendar(ctx: ViewContext, start: FieldDef, end: FieldDef 
         const chip = el('div', 'cal-entry', ctx.text(ctx.primary, r) || '(ohne Namen)');
         chip.dataset.recordId = r.id;
         activate(chip, () => ctx.open(r));
+        // Ziehen auf einen anderen Tag verschiebt den Eintrag (Beginn und Ende gleich weit)
+        if (ctx.moveDates && canDrag(start, end, r)) {
+          const moveDates = ctx.moveDates;
+          chip.classList.add('draggable');
+          chip.title = 'Ziehen oder Alt + Pfeiltasten zum Verschieben';
+          pointerDrag(chip, {
+            onDrop: (_dx, _dy, target) => {
+              const to = target?.closest<HTMLElement>('.cal-day')?.dataset.day;
+              if (to && to !== day.day) moveDates(r, daysBetween(day.day, to), daysBetween(day.day, to));
+            },
+          });
+          keyShift(chip, (d) => moveDates(r, d, d));
+        }
         cell.append(chip);
       }
       if (day.records.length > 4) cell.append(el('div', 'cal-more', `+${day.records.length - 4} weitere`));
@@ -202,9 +278,126 @@ export function renderTimeline(ctx: ViewContext, start: FieldDef, end: FieldDef 
     track.append(b);
     row.append(label, track);
     activate(row, () => ctx.open(r));
+    // Balken ziehen verschiebt den Eintrag, der Griff am Ende ändert nur das Ende (Stufe V1)
+    if (ctx.moveDates && canDrag(start, end, r)) {
+      const moveDates = ctx.moveDates;
+      const days = (dx: number) => Math.round((dx / Math.max(1, track.getBoundingClientRect().width)) * span);
+      b.classList.add('draggable');
+      b.title += ' · ziehen zum Verschieben';
+      pointerDrag(b, {
+        onMove: (dx) => {
+          b.style.transform = `translateX(${dx}px)`;
+        },
+        onDrop: (dx) => {
+          b.style.transform = '';
+          const d = days(dx);
+          if (d) moveDates(r, d, d);
+        },
+        onCancel: () => {
+          b.style.transform = '';
+        },
+      });
+      if (end && typeof r.values[end.id] === 'string' && !it.clippedEnd) {
+        const grip = el('span', 'tl-grip');
+        grip.title = 'Ziehen ändert das Ende';
+        grip.addEventListener('pointerdown', (e) => e.stopPropagation());
+        const w0 = () => b.getBoundingClientRect().width;
+        let base = 0;
+        grip.addEventListener('pointerdown', () => {
+          base = w0();
+        });
+        pointerDrag(grip, {
+          onMove: (dx) => {
+            b.style.width = `${Math.max(6, base + dx)}px`;
+          },
+          onDrop: (dx) => {
+            const d = days(dx);
+            if (d) moveDates(r, 0, d);
+            else b.style.width = `max(${it.width}%, 6px)`;
+          },
+          onCancel: () => {
+            b.style.width = `max(${it.width}%, 6px)`;
+          },
+        });
+        b.append(grip);
+      }
+      keyShift(row, (d) => moveDates(r, d, d));
+    }
     rows.append(row);
   }
   if (!items.length) rows.append(el('p', 'empty', 'Keine Einträge in diesem Zeitraum.'));
   wrap.append(bar, scale, rows);
+  return wrap;
+}
+
+// ---------------- Graph (Stufe V1) ----------------
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, text?: string): SVGElementTagNameMap[K] {
+  const e = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+export interface GraphReference {
+  field: FieldDef;
+  targetTableId: string;
+}
+
+/** Graph einer Tabelle: Einträge und ihre Verknüpfungen; Einträge der Tabelle öffnen per Klick oder Enter. */
+export function renderGraph(ctx: ViewContext, references: GraphReference[], ownTableId: string, labels: Record<string, Record<string, string>>, tableName: (id: string) => string): HTMLElement {
+  const SIZE = 1000;
+  const g = recordGraph({ records: ctx.records, primary: ctx.primary, references, ownTableId, labels, title: (r) => ctx.text(ctx.primary, r as RecordData), size: SIZE });
+  const wrap = el('div', 'record-graph');
+  if (!g.nodes.length) {
+    wrap.append(el('p', 'empty', 'Keine Einträge.'));
+    return wrap;
+  }
+  if (!references.length) wrap.append(el('p', 'meta', 'Diese Tabelle hat keine Verknüpfungsfelder – es werden nur die Einträge gezeigt.'));
+  // Rahmen eng um die Knoten legen
+  const pad = 70;
+  const xs = g.points.map((p) => p.x);
+  const ys = g.points.map((p) => p.y);
+  const minX = Math.min(...xs) - pad;
+  const minY = Math.min(...ys) - pad;
+  const w = Math.max(...xs) - minX + pad;
+  const h = Math.max(...ys) - minY + pad;
+  const root = svg('svg', { viewBox: `${minX} ${minY} ${w} ${h}`, class: 'rg-svg', role: 'img', 'aria-label': `Graph mit ${g.nodes.length} Knoten und ${g.edges.length} Verbindungen` });
+  const byId = new Map(ctx.records.map((r) => [r.id, r] as const));
+  const lines = svg('g', { class: 'rg-edges' });
+  for (const e of g.edges) {
+    const a = g.points[e.from]!;
+    const b = g.points[e.to]!;
+    const line = svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: 'rg-edge' });
+    line.append(svg('title', {}, `${g.nodes[e.from]!.label} → ${g.nodes[e.to]!.label} (${e.label})`));
+    lines.append(line);
+  }
+  const nodes = svg('g', { class: 'rg-nodes' });
+  g.nodes.forEach((n, i) => {
+    const p = g.points[i]!;
+    const node = svg('g', { class: `rg-node${n.own ? ' own' : ' other'}`, transform: `translate(${p.x} ${p.y})` });
+    node.dataset.recordId = n.id;
+    node.append(svg('circle', { r: n.own ? 12 : 9 }), svg('text', { y: 30, 'text-anchor': 'middle' }, n.label.length > 28 ? `${n.label.slice(0, 27)}…` : n.label));
+    node.append(svg('title', {}, n.own ? n.label : `${n.label} · ${tableName(n.tableId ?? '')}`));
+    const r = n.own ? byId.get(n.id) : undefined;
+    if (r) {
+      node.setAttribute('tabindex', '0');
+      node.setAttribute('role', 'button');
+      node.setAttribute('aria-label', `${n.label} öffnen`);
+      node.addEventListener('click', () => ctx.open(r));
+      node.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          ctx.open(r);
+        }
+      });
+    }
+    nodes.append(node);
+  });
+  root.append(lines, nodes);
+  const legend = el('p', 'rg-legend');
+  legend.append(el('span', 'rg-dot own'), document.createTextNode(' Einträge dieser Tabelle  '), el('span', 'rg-dot other'), document.createTextNode(' verknüpfte Einträge anderer Tabellen'));
+  wrap.append(root, legend);
   return wrap;
 }

@@ -284,6 +284,17 @@ for (const colorScheme of ['light', 'dark']) {
   await page.fill('dialog .cond-row input[aria-label="Wert"]', '1234');
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.field-row:has-text("Galerie 1234") .tag:has-text("gefiltert")'), `${tag} Filter nicht gespeichert`);
+  // Stufe V1: Graph-Ansicht und Zeitleiste zum Ziehen
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Netz');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'graph');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Netz") .tag:has-text("Graph")'), `${tag} Graph-Ansicht nicht angelegt`);
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Kaufzeitleiste');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'timeline');
+  await page.selectOption('dialog select[aria-label="Datum (Beginn)"]', { label: 'Kaufdatum' });
+  await page.click('dialog button[type="submit"]');
   await page.click('.studio-table:has-text("Halter")');
   await page.click('[data-sub="form"]');
   await page.click('button:has-text("Formular gestalten")');
@@ -309,6 +320,43 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.cal-day.today .cal-num');
   const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
   check((await page.inputValue('dialog >> label:has-text("Kaufdatum") >> xpath=following-sibling::input')) === today, `${tag} Kalender belegt das Datum nicht vor`);
+  // Stufe V1: Eintrag im Kalender auf den nächsten Tag ziehen, per Tastatur zurück
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'K-AL 77');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Opel');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.cal-day.today .cal-entry:has-text("K-AL 77")');
+  const dragTo = async (from, to) => {
+    const a = await page.locator(from).boundingBox();
+    const b = await page.locator(to).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  const tomorrow = await page.evaluate((t) => new Date(Date.parse(`${t}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), today);
+  await dragTo('.cal-day.today .cal-entry:has-text("K-AL 77")', `.cal-day[data-day="${tomorrow}"]`);
+  check(await appears(page, '.toast:has-text("Verschoben um 1 Tag später")'), `${tag} Ziehen im Kalender ohne Wirkung`);
+  check(await appears(page, `.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`), `${tag} gezogener Eintrag nicht am neuen Tag`);
+  await page.focus(`.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`);
+  await page.keyboard.press('Alt+ArrowLeft');
+  check(await appears(page, '.cal-day.today .cal-entry:has-text("K-AL 77")'), `${tag} Verschieben per Tastatur im Kalender wirkungslos`);
+  // Zeitleiste: Balken eine Woche nach rechts ziehen
+  await page.click('.view-tab:has-text("Kaufzeitleiste")');
+  const tlBar = page.locator('.tl-row:has-text("K-AL 77") .tl-bar');
+  await tlBar.waitFor();
+  const bb = await tlBar.boundingBox();
+  const tw = (await page.locator('.tl-row:has-text("K-AL 77") .tl-track').boundingBox()).width;
+  await page.mouse.move(bb.x + 3, bb.y + bb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bb.x + 3 + (tw / 91) * 7, bb.y + bb.height / 2, { steps: 8 });
+  await page.mouse.up();
+  check(await appears(page, '.toast:has-text("Verschoben um 7 Tage später")'), `${tag} Ziehen in der Zeitleiste ohne Wirkung`);
+  // Graph-Ansicht: Einträge und verknüpfte Halter, Klick öffnet den Eintrag
+  await page.click('.view-tab:has-text("Netz")');
+  check(await appears(page, '.record-graph .rg-node.own[data-record-id]'), `${tag} Graph-Ansicht ohne Einträge`);
+  check((await appears(page, '.record-graph .rg-node.other')) && (await page.$$('.record-graph .rg-edge')).length >= 1, `${tag} Graph-Ansicht ohne Verknüpfung`);
+  await page.click('.record-graph .rg-node.own >> nth=0');
+  check(await appears(page, 'dialog[open] .form-body'), `${tag} Graph-Knoten öffnet den Eintrag nicht`);
   await page.click('dialog button:has-text("Abbrechen")');
   await page.click('.tabs button:has-text("Halter")');
   await page.click('.grid tbody tr:has-text("Erika Mustermann")');

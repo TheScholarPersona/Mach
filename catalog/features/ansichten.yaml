@@ -182,7 +182,7 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: Kalender belegt das Datum nicht vor
         covers: [bedienung]
-    comparisons: { studio-3.0: teilweise }
+    comparisons: { studio-3.0: vorhanden }
 
   - id: ansichten.galerie-zeitleiste
     title: Galerie und Zeitleiste
@@ -213,7 +213,7 @@ features:
         file: packages/view-model/test/view-model.test.ts
         test: Balken in Prozent, abgeschnitten am Rand, sortiert
         covers: [zeitleiste]
-    comparisons: { studio-3.0: teilweise }
+    comparisons: { studio-3.0: vorhanden }
 
   - id: ansichten.designer
     title: Ansichten und Formulare gestalten
@@ -252,4 +252,115 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: ausgeblendetes Feld erscheint im Formular
         covers: [formular]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.ziehen
+    title: Ziehen in Kalender und Zeitleiste
+    group: ansichten.typen
+    summary: Einträge lassen sich im Kalender auf einen anderen Tag und in der Zeitleiste zeitlich verschieben (Maus, Stift, Finger); der Griff am Balkenende ändert nur das Ende. Alt + Pfeiltasten verschieben per Tastatur. Jede Änderung ist ein normaler Command mit Journal und „Rückgängig“.
+    usage:
+      - channel: oberflaeche
+        text: Kalender – Eintrag auf einen Tag ziehen; Zeitleiste – Balken ziehen bzw. Griff am Ende ziehen; Tastatur – Eintrag fokussieren, Alt + ← → (Tag) bzw. Alt + ↑ ↓ (Woche).
+    rules:
+      - Beginn und Ende verschieben sich gleich weit, die Dauer bleibt; beim Ziehen des Endes fällt es nie vor den Beginn.
+      - Zeitpunkte behalten ihre Uhrzeit; Systemfelder (angelegt, geändert) sind nicht ziehbar.
+    dependsOn: [ansichten.kalender, ansichten.galerie-zeitleiste]
+    technical:
+      components: [packages/view-model/src/drag-graph.ts, apps/forge-web/src/ui/views.ts, apps/forge-web/src/ui/app.ts]
+      api: [update]
+      notes: [ADR-0040]
+    acceptance:
+      - id: rechnen
+        kind: effekt
+        text: Datum und Zeitpunkt verschieben sich um ganze Tage über Monats- und Jahresgrenzen; Verschieben und Zurückverschieben ergibt den Ausgangswert, die Dauer bleibt.
+      - id: kalender
+        kind: effekt
+        text: Ein Eintrag lässt sich im Kalender auf den nächsten Tag ziehen und per Tastatur zurückschieben; eine Meldung mit „Rückgängig“ bestätigt es.
+      - id: zeitleiste
+        kind: effekt
+        text: Ein Balken lässt sich in der Zeitleiste um eine Woche verschieben.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/drag-graph.test.ts
+        test: verschiebt Datum und Zeitpunkt um ganze Tage – über Monats- und Jahresgrenzen, Uhrzeit bleibt
+        covers: [rechnen]
+      - kind: unit
+        file: packages/view-model/test/drag-graph.test.ts
+        test: 'ganzer Eintrag: Beginn und Ende gleich weit; nur Ende: nie vor den Beginn; Systemfelder und leere Werte nicht ziehbar'
+        covers: [rechnen]
+      - kind: property
+        file: packages/view-model/test/drag-graph.test.ts
+        test: 'Eigenschaft: Verschieben um d und zurück um −d ergibt den Ausgangswert; die Dauer bleibt gleich'
+        covers: [rechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Ziehen im Kalender ohne Wirkung
+        covers: [kalender]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gezogener Eintrag nicht am neuen Tag
+        covers: [kalender]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verschieben per Tastatur im Kalender wirkungslos
+        covers: [kalender]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Ziehen in der Zeitleiste ohne Wirkung
+        covers: [zeitleiste]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.graph
+    title: Graph-Ansicht einer Tabelle
+    group: ansichten.typen
+    summary: Die Einträge einer Tabelle als Knoten, ihre n:1-Verknüpfungen als Linien; Ziele in anderen Tabellen erscheinen als eigene Knoten, Verknüpfungen innerhalb der Tabelle verbinden die Einträge direkt. Klick oder Enter öffnet den Eintrag.
+    usage:
+      - channel: studio
+        text: Studio → „Ansichten“ → „+ Ansicht“ → Typ „Graph“ (ohne weitere Angaben).
+      - channel: oberflaeche
+        text: Ansicht „Graph“ wählen; Knoten anklicken öffnet den Eintrag.
+    rules:
+      - Es gelten Filter und Sortierung der Ansicht; gezeigt werden die geladenen Einträge.
+    technical:
+      components: [packages/view-model/src/drag-graph.ts, packages/studio-core/src/views.ts, apps/forge-web/src/ui/views.ts]
+      notes: [ADR-0040; Layout wie der Wissensgraph (deterministisch, ohne Bibliothek).]
+    acceptance:
+      - id: aufbau
+        kind: effekt
+        text: Jeder Eintrag ist genau ein Knoten, fremde Ziele erscheinen je einmal, jede Kante verbindet zwei verschiedene vorhandene Knoten.
+      - id: studio
+        kind: effekt
+        text: Die Graph-Ansicht lässt sich im Studio ohne Zusatzangaben anlegen und ist gültig, ohne Hinweis „als Tabelle angezeigt“.
+      - id: anzeige
+        kind: effekt
+        text: Die Ansicht zeigt Einträge und verknüpfte Halter mit Linien; ein Knoten öffnet den Eintrag.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/drag-graph.test.ts
+        test: Einträge, Ziele anderer Tabellen je einmal, Verbindungen innerhalb der Tabelle direkt
+        covers: [aufbau]
+      - kind: property
+        file: packages/view-model/test/drag-graph.test.ts
+        test: 'Eigenschaft: jede Kante verbindet zwei vorhandene, verschiedene Knoten; jeder Eintrag ist genau ein Knoten'
+        covers: [aufbau]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: 'Graph-Ansicht (Stufe V1): ohne Zusatzangaben anlegbar, gültig und ohne Hinweis „als Tabelle angezeigt“'
+        covers: [studio]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Ansicht nicht angelegt
+        covers: [studio]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Ansicht ohne Einträge
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Ansicht ohne Verknüpfung
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Knoten öffnet den Eintrag nicht
+        covers: [anzeige]
     comparisons: { studio-3.0: vorhanden }

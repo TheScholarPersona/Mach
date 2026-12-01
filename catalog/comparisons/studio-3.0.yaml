@@ -37,7 +37,3 @@ gaps:
     title: Arbeitsbereich-Tresor (lokale Verschlüsselung)
     summary: Verschlüsselung der lokalen Datenbank. Entscheidung des Anwenders nach Spike S4 – Geräteverschlüsselung des Betriebssystems plus verschlüsselte Sicherungen (age, ADR-0029).
     status: bewusst-anders
-  - id: graph-ansicht
-    title: Graph-Ansicht und Ziehen in Kalender/Zeitleiste
-    area: ansichten
-    summary: Graph als Ansichtsart einer Tabelle; Einträge im Kalender und in der Zeitleiste per Ziehen verschieben. Tabellenübergreifend gibt es den Wissensgraph „Mind“.

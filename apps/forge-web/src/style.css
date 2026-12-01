@@ -769,3 +769,21 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .convert-candidate { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--panel); }
 .convert-candidate .check { margin-top: 0; min-height: 32px; }
 .convert-candidate .meta { margin: 0 0 2px 28px; overflow-wrap: anywhere; }
+
+/* Ziehen in Kalender und Zeitleiste, Graph-Ansicht (Stufe V1) */
+.cal-entry.draggable, .tl-bar.draggable { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cal-entry.dragging, .tl-bar.dragging { cursor: grabbing; opacity: 0.75; box-shadow: var(--shadow); position: relative; z-index: 2; }
+.tl-grip { position: absolute; right: 0; top: 0; bottom: 0; width: 10px; cursor: ew-resize; touch-action: none; border-radius: 0 4px 4px 0; background: color-mix(in srgb, var(--accent-text) 35%, transparent); }
+.record-graph { display: grid; gap: 8px; padding: 8px; }
+.rg-svg { width: 100%; height: min(70vh, 640px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.rg-edge { stroke: var(--accent); stroke-width: 2; opacity: 0.55; }
+.rg-node circle { fill: var(--accent-strong); stroke: var(--panel); stroke-width: 3; }
+.rg-node.other circle { fill: var(--panel-2); stroke: var(--accent); stroke-width: 2; }
+.rg-node text { fill: var(--text); font-size: 20px; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.rg-node.own { cursor: pointer; }
+.rg-node.own:hover circle, .rg-node.own:focus-visible circle { stroke: var(--accent); stroke-width: 4; }
+.rg-node:focus { outline: none; }
+.rg-legend { margin: 0; font-size: 0.82rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-strong); }
+.rg-dot.other { background: var(--panel-2); border: 2px solid var(--accent); }
+.list-wrap.view-graph { background: none; border: 0; }

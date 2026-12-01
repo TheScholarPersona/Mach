@@ -4,8 +4,8 @@
  */
 import { fieldType, type CanonicalValue } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
-import { addDays, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
-import { renderCalendar, renderGallery, renderKanban, renderTimeline, type ViewContext } from './views.ts';
+import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
+import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
@@ -183,7 +183,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   /** Darstellung der aktuellen Ansicht; im Papierkorb immer Tabelle. Fehlt ein Konfigurationsfeld, ebenfalls Tabelle. */
-  function renderer(): { kind: 'table' } | { kind: 'gallery' } | { kind: 'kanban'; group: FieldDef } | { kind: 'calendar' | 'timeline'; start: FieldDef; end?: FieldDef } {
+  function renderer(): { kind: 'table' } | { kind: 'gallery' } | { kind: 'graph' } | { kind: 'kanban'; group: FieldDef } | { kind: 'calendar' | 'timeline'; start: FieldDef; end?: FieldDef } {
     const v = currentView();
     if (!v || state.scope === 'trash') return { kind: 'table' };
     const t = table();
@@ -198,7 +198,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       const en = f(v.config?.endDateFieldId);
       return st ? { kind, start: st, ...(en ? { end: en } : {}) } : { kind: 'table' };
     }
-    return kind === 'gallery' ? { kind } : { kind: 'table' };
+    return kind === 'gallery' || kind === 'graph' ? { kind } : { kind: 'table' };
   }
 
   function visibleRange(): { from: string; to: string } | null {
@@ -254,7 +254,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     state.records = res.records;
     state.total = res.total;
     state.labels = {};
-    for (const f of [...columns(table()), table().fields.find((x) => x.id === table().primaryFieldId)!].filter((x) => x.type === 'reference')) {
+    // Graph-Ansicht braucht die Namen aller Verknüpfungsziele, sonst nur die der angezeigten Spalten
+    const labelFields = r.kind === 'graph' ? table().fields.filter((x) => !x.archived) : [...columns(table()), table().fields.find((x) => x.id === table().primaryFieldId)!];
+    for (const f of labelFields.filter((x) => x.type === 'reference')) {
       const target = targetOf(f);
       const ids = [...new Set(res.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
       if (target && ids.length) state.labels[f.id] = await api.lookupLabels(state.appId, target, ids);
@@ -271,6 +273,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
     if (f.type === 'long_text' && f.options?.format === 'markdown') return typeof v === 'string' ? markdownPlainText(v, 160) : '';
     return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
+  }
+
+  /** Ziehen in Kalender und Zeitleiste (Stufe V1): Datum um Tage verschieben, mit Rückgängig. */
+  async function moveDates(r: RecordData, start: FieldDef, end: FieldDef | undefined, startDays: number, endDays: number): Promise<void> {
+    const patch = datePatch(r, start, end, startDays, endDays);
+    if (!patch) return;
+    const res = await api.update(state.appId, state.tableId, r.id, patch as FieldValues, r.version, newOpId());
+    const days = startDays || endDays;
+    const what = startDays ? 'Verschoben' : 'Ende verschoben';
+    if (res.ok) toast(`${what} um ${Math.abs(days)} ${Math.abs(days) === 1 ? 'Tag' : 'Tage'} ${days > 0 ? 'später' : 'früher'}`, 'ok', undoAction(res.txId));
+    else toast(res.error.code === 'record.invalid' ? (res.fieldIssues?.[0]?.message ?? res.error.message) : res.error.message, 'bad');
+    await refresh();
   }
 
   async function moveTo(r: RecordData, fieldId: string, key: string | null, label: string): Promise<void> {
@@ -302,6 +316,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         },
         open: (rec) => void openForm(rec),
         create: (prefill) => void openForm(null, prefill as Record<string, CanonicalValue | null>),
+        ...(r.kind === 'calendar' || r.kind === 'timeline' ? { moveDates: (rec: RecordData, sd: number, ed: number) => void moveDates(rec, r.start, r.end, sd, ed) } : {}),
       };
       const shift = (delta: -1 | 0 | 1) => {
         if (r.kind === 'calendar') {
@@ -315,7 +330,13 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       };
       if (r.kind === 'gallery') listWrap.replaceChildren(state.records.length ? renderGallery(ctx) : emptyNode(t));
       else if (r.kind === 'kanban') listWrap.replaceChildren(renderKanban(ctx, r.group, (rec, col) => void moveTo(rec, r.group.id, col.key, col.label)));
-      else if (r.kind === 'calendar') listWrap.replaceChildren(renderCalendar(ctx, r.start, r.end, state.month.y, state.month.m, todayIso(), shift));
+      else if (r.kind === 'graph') {
+        const refs = t.fields.filter((f) => f.type === 'reference' && !f.archived).flatMap((f) => {
+          const target = targetOf(f);
+          return target ? [{ field: f, targetTableId: target }] : [];
+        });
+        listWrap.replaceChildren(renderGraph(ctx, refs, t.id, state.labels, (id) => def.tables.find((x) => x.id === id)?.name ?? ''));
+      } else if (r.kind === 'calendar') listWrap.replaceChildren(renderCalendar(ctx, r.start, r.end, state.month.y, state.month.m, todayIso(), shift));
       else listWrap.replaceChildren(renderTimeline(ctx, r.start, r.end, range!.from, range!.to, todayIso(), shift));
       return;
     }

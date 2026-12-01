@@ -16,6 +16,7 @@ export const STUDIO_VIEW_TYPES: { type: ViewType; label: string; needs?: 'group'
   { type: 'kanban', label: 'Kanban', needs: 'group' },
   { type: 'calendar', label: 'Kalender', needs: 'date' },
   { type: 'timeline', label: 'Zeitleiste', needs: 'date' },
+  { type: 'graph', label: 'Graph' },
 ];
 
 export interface NewView {

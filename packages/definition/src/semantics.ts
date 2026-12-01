@@ -15,7 +15,7 @@ export const LIMITS = { tables: 500, fieldsPerTable: 500, views: 2000, forms: 20
 const NUMERIC: ReadonlySet<FieldType> = new Set(['integer', 'decimal', 'currency', 'percent']);
 const TEXTUAL: ReadonlySet<FieldType> = new Set(['text', 'long_text', 'email', 'phone', 'url']);
 /** Ansichtstypen, die die Runtime darstellt (Stufe C, siehe @forge/view-model). */
-const RUNTIME_VIEWS: ReadonlySet<string> = new Set(['table', 'list', 'cards', 'gallery', 'kanban', 'calendar', 'timeline', 'gantt']);
+const RUNTIME_VIEWS: ReadonlySet<string> = new Set(['table', 'list', 'cards', 'gallery', 'kanban', 'calendar', 'timeline', 'gantt', 'graph']);
 /** Felder ohne eigenen schreibbaren Wert. */
 const COMPUTED: ReadonlySet<FieldType> = new Set(['formula', 'rollup', 'autonumber', 'created_at', 'updated_at']);
 const UNINDEXABLE: ReadonlySet<FieldType> = new Set(['formula', 'rollup', 'multi_select', 'long_text', 'file', 'image', 'address', 'geo']);

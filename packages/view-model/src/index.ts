@@ -1,12 +1,12 @@
 /**
  * Ansichtslogik der Runtime (Stufe C). Rein und DOM-frei: die Oberfläche zeichnet nur, was hier berechnet wird.
- * Unterstützte Ansichtstypen: Tabelle, Liste/Karten/Galerie, Kanban, Kalender, Zeitleiste (Gantt wird als Zeitleiste gezeigt).
+ * Unterstützte Ansichtstypen: Tabelle, Liste/Karten/Galerie, Kanban, Kalender, Zeitleiste (Gantt wird als Zeitleiste gezeigt), Graph.
  */
 import type { CanonicalValue } from '@forge/field-types';
 import type { FieldDef, Filter, TableDef, ViewDef, ViewType } from '@forge/definition';
 
 /** Ansichtstypen, die die Runtime darstellt. Andere erscheinen als Tabelle mit Hinweis. */
-export const RUNTIME_VIEW_TYPES: readonly ViewType[] = ['table', 'list', 'cards', 'gallery', 'kanban', 'calendar', 'timeline', 'gantt'];
+export const RUNTIME_VIEW_TYPES: readonly ViewType[] = ['table', 'list', 'cards', 'gallery', 'kanban', 'calendar', 'timeline', 'gantt', 'graph'];
 
 export const VIEW_TYPE_LABELS: Partial<Record<ViewType, string>> = {
   table: 'Tabelle',
@@ -17,10 +17,11 @@ export const VIEW_TYPE_LABELS: Partial<Record<ViewType, string>> = {
   calendar: 'Kalender',
   timeline: 'Zeitleiste',
   gantt: 'Gantt (als Zeitleiste)',
+  graph: 'Graph',
 };
 
 /** Darstellung, mit der ein Ansichtstyp gezeichnet wird. */
-export type Renderer = 'table' | 'gallery' | 'kanban' | 'calendar' | 'timeline';
+export type Renderer = 'table' | 'gallery' | 'kanban' | 'calendar' | 'timeline' | 'graph';
 export function rendererOf(type: ViewType): Renderer {
   switch (type) {
     case 'gallery':
@@ -34,6 +35,8 @@ export function rendererOf(type: ViewType): Renderer {
     case 'timeline':
     case 'gantt':
       return 'timeline';
+    case 'graph':
+      return 'graph';
     default:
       return 'table';
   }
@@ -260,3 +263,4 @@ export * from './onboarding.ts';
 export * from './markdown.ts';
 export * from './timeline.ts';
 export * from './graph-layout.ts';
+export * from './drag-graph.ts';

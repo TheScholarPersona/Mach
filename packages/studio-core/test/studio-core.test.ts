@@ -226,6 +226,16 @@ describe('Ansichten und Formulare (Stufe C)', () => {
     expect(errors(rm)).toEqual([]);
   });
 
+  it('Graph-Ansicht (Stufe V1): ohne Zusatzangaben anlegbar, gültig und ohne Hinweis „als Tabelle angezeigt“', async () => {
+    const m = await import('../src/index.ts');
+    const base: AppDefinition = JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+    expect(m.STUDIO_VIEW_TYPES.map((t) => t.type)).toContain('graph');
+    const g = unwrap(m.addView(base, 'tbl_8k2m4q7x1p', { name: 'Netz', type: 'graph' }));
+    const v = g.def.views!.find((x) => x.id === g.viewId)!;
+    expect([v.type, v.config]).toEqual(['graph', undefined]);
+    expect(validateDefinition(g.def).issues.filter((i) => i.path.startsWith('/views')).map((i) => i.code)).toEqual([]);
+  });
+
   it('Formularlayout: Abschnitte, Spalten, Felder verschieben und ausblenden', async () => {
     const m = await import('../src/index.ts');
     const base: AppDefinition = JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
