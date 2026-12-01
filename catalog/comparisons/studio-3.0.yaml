@@ -1,4 +1,4 @@
-# Vergleich mit „FORGE Studio 3.0“ (docs/vergleich/forge-studio-3.0.md): Funktionen, die Studio 3.0 hat und FORGE (noch) nicht.
+# Vergleich mit „FORGE Studio 3.0“ (docs/vergleich/forge-studio-3.0.md): Funktionen, die Studio 3.0 hat und FORGE (noch) nicht hat (status: fehlt, Standard) oder bewusst anders löst (status: bewusst-anders).
 # Die Einstufung der FORGE-Features steht je Feature unter comparisons.studio-3.0 (vorhanden | besser | teilweise | anders | neu).
 system: studio-3.0
 gaps:
@@ -29,3 +29,15 @@ gaps:
     title: Automation Registry
     summary: Freigegebene Node-RED-Endpunkte im Fachmodul verwalten.
     planned: Stufe H
+  - id: apple-huelle
+    title: Apple-Hülle (WKWebView, Keychain, Face ID)
+    summary: Native iOS/macOS-Hülle um die Web-Oberfläche. FORGE läuft als Einzeldatei im Browser bzw. als Home-Bildschirm-App; eine Hülle nur, falls Spike S2 sie erfordert (ADR-0012).
+    status: bewusst-anders
+  - id: arbeitsbereich-tresor
+    title: Arbeitsbereich-Tresor (lokale Verschlüsselung)
+    summary: Verschlüsselung der lokalen Datenbank. Entscheidung des Anwenders nach Spike S4 – Geräteverschlüsselung des Betriebssystems plus verschlüsselte Sicherungen (age, ADR-0029).
+    status: bewusst-anders
+  - id: graph-ansicht
+    title: Graph-Ansicht und Ziehen in Kalender/Zeitleiste
+    area: ansichten
+    summary: Graph als Ansichtsart einer Tabelle; Einträge im Kalender und in der Zeitleiste per Ziehen verschieben. Tabellenübergreifend gibt es den Wissensgraph „Mind“.

@@ -182,7 +182,7 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: Kalender belegt das Datum nicht vor
         covers: [bedienung]
-    comparisons: { studio-3.0: vorhanden }
+    comparisons: { studio-3.0: teilweise }
 
   - id: ansichten.galerie-zeitleiste
     title: Galerie und Zeitleiste
@@ -213,7 +213,7 @@ features:
         file: packages/view-model/test/view-model.test.ts
         test: Balken in Prozent, abgeschnitten am Rand, sortiert
         covers: [zeitleiste]
-    comparisons: { studio-3.0: vorhanden }
+    comparisons: { studio-3.0: teilweise }
 
   - id: ansichten.designer
     title: Ansichten und Formulare gestalten

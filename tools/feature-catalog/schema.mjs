@@ -7,6 +7,8 @@ export const CHANNELS = ['oberflaeche', 'studio', 'api', 'dateien', 'entwicklung
 export const EVIDENCE_KINDS = ['unit', 'integration', 'property', 'e2e'];
 export const REVIEW_STATES = ['unvollstaendig', 'deaktiviert', 'nicht-nachgewiesen'];
 export const COMPARISON_VALUES = ['vorhanden', 'besser', 'teilweise', 'anders', 'neu'];
+/** Lücken im Vergleich: fehlt (Standard) oder bewusst anders gelöst bzw. nicht übernommen. */
+export const GAP_STATES = ['fehlt', 'bewusst-anders'];
 const ID = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
 
 function check(errors, where, cond, message) {
@@ -94,7 +96,10 @@ export function loadCatalog(dir) {
     if (!existsSync(file)) continue;
     const doc = load(file, errors);
     if (doc && keys(errors, file, doc, ['system', 'gaps'], ['system'])) {
-      for (const [i, g] of (doc.gaps ?? []).entries()) keys(errors, `${file}.gaps[${i}]`, g, ['id', 'title', 'area', 'summary', 'planned'], ['id', 'title', 'summary']);
+      for (const [i, g] of (doc.gaps ?? []).entries()) {
+        keys(errors, `${file}.gaps[${i}]`, g, ['id', 'title', 'area', 'summary', 'planned', 'status'], ['id', 'title', 'summary']);
+        check(errors, `${file}.gaps[${i}].status`, g.status === undefined || GAP_STATES.includes(g.status), `status: ${GAP_STATES.join(' | ')}`);
+      }
       comparisons[c.id] = doc;
     }
   }

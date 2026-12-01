@@ -66,8 +66,9 @@ export function analyze(root, loaded, discovered, results) {
       if (code && !acceptance.some((a) => a.kind === 'regel' && a.code === code)) add('RULE_WITHOUT_ACCEPTANCE', level, where, `Regel mit Code „${code}“ ohne Kriterium der Art „regel“ (N1)`);
     }
     const accIds = new Set(acceptance.map((a) => a.id));
-    // Bezug: Bestandteile und exportierte Namen der Komponenten
-    const related = [...KINDS.flatMap((k) => f.technical?.[k] ?? []), ...(f.technical?.components ?? []).flatMap((c) => exportedNames(root, c))];
+    // Bezug: Bestandteile, Dateinamen und exportierte Namen der Komponenten
+    const components = f.technical?.components ?? [];
+    const related = [...KINDS.flatMap((k) => f.technical?.[k] ?? []), ...components.map((c) => c.split('/').pop()), ...components.flatMap((c) => exportedNames(root, c))];
     const evStatus = evidence.map((e) => {
       const ew = `${where} › ${e.file} › ${e.test}`;
       if (!e.covers?.length || e.covers.some((c) => !accIds.has(c))) add('EVIDENCE_UNLINKED', level, ew, 'Nachweis ohne „covers“ oder mit unbekanntem Kriterium (N2)');

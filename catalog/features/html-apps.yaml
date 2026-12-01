@@ -1,0 +1,285 @@
+# Bereich „HTML-Apps“ (ADR-0035 bis ADR-0037).
+area: html-apps
+features:
+  - id: html-apps.einlesen
+    title: HTML-Apps einlesen und verwalten
+    group: html-apps.ausfuehren
+    summary: Eigene interaktive HTML-Dateien werden eingelesen, analysiert (Titel, externe Adressen, genutzte Funktionen) und mit allen Fassungen gespeichert; Umbenennen, Löschen und Wiederherstellen einer alten Fassung.
+    usage:
+      - channel: oberflaeche
+        text: Nexus → „HTML-Apps“ → „HTML einlesen“; Menü der App → „Neue Fassung“, „Fassungen“, „Umbenennen“, „Löschen“.
+      - channel: dateien
+        text: Beliebige `.html`-Datei.
+      - channel: api
+        text: importHtmlApp, updateHtmlApp, htmlVersions, restoreHtmlVersion, renameHtmlApp, deleteHtmlApp, listHtmlApps
+    rules:
+      - text: Nur Dateien, die wie HTML aussehen, werden angenommen.
+        code: html.invalid
+      - Nur das Studio (Designer) darf einlesen und ändern.
+    technical:
+      components: [packages/app-service/src/html-apps.ts, packages/data-engine/src/html-apps.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [importHtmlApp, updateHtmlApp, htmlVersions, restoreHtmlVersion, renameHtmlApp, deleteHtmlApp, listHtmlApps]
+      routes: [html]
+    acceptance:
+      - id: analyse
+        kind: effekt
+        text: Titel, externe Adressen und genutzte Browser-Funktionen werden erkannt; auf blockierte externe Inhalte wird hingewiesen.
+      - id: fassungen
+        kind: effekt
+        text: Neue Fassungen werden gezählt, eine alte Fassung lässt sich als neue wiederherstellen; nur Designer dürfen einlesen.
+      - id: eingelesen
+        kind: effekt
+        text: Eine eingelesene HTML-App erscheint in der Liste und lässt sich öffnen.
+      - id: kein-html
+        kind: regel
+        text: Eine Datei ohne HTML wird abgelehnt.
+        code: html.invalid
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Analyse: Titel, externe Adressen, genutzte Funktionen'
+        covers: [analyse]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Hinweis auf blockierte externe Inhalte fehlt
+        covers: [analyse]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: Einlesen nur als Designer; keine HTML-Datei wird abgelehnt; Fassungen mit Wiederherstellen
+        covers: [fassungen, kein-html]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App nicht eingelesen
+        covers: [eingelesen]
+    comparisons: { studio-3.0: anders }
+
+  - id: html-apps.ausfuehren
+    title: Isoliert ausführen und Zustand speichern
+    group: html-apps.ausfuehren
+    summary: HTML-Apps laufen in einem isolierten Runner (opake Sandbox, strenge CSP, kein Netz, kein Zugriff auf FORGE); ihr localStorage wird durch einen Ersatz in FORGE gespeichert – über Neuladen und Sicherung hinweg.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App öffnen → bedienen; Daten bleiben erhalten.
+      - channel: api
+        text: openHtmlApp, htmlFile, saveHtmlState
+    rules:
+      - text: Der gespeicherte Zustand ist begrenzt.
+        code: html.quota
+      - Das Journal vermerkt Zustandsänderungen ohne deren Werte.
+      - Netzwerkzugriffe der HTML-App sind immer blockiert; der Runner arbeitet nur in der opaken Sandbox.
+    technical:
+      components: [apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts, tools/build/forge-single-file.ts, packages/app-service/src/html-apps.ts, packages/data-engine/src/html-apps.ts]
+      api: [openHtmlApp, htmlFile, saveHtmlState]
+      notes: [ADR-0035; Runner über forge.html#forge-runner, nur aktiv bei self.origin === 'null'.]
+    acceptance:
+      - id: isoliert
+        kind: effekt
+        text: Die HTML-App läuft mit opaker Herkunft, ohne Zugriff auf die Elternseite und ohne Netz; außerhalb der Sandbox bleibt der Runner untätig.
+      - id: bedienbar
+        kind: effekt
+        text: Die HTML-App reagiert auf Eingaben.
+      - id: zustand
+        kind: effekt
+        text: Der Zustand wird gespeichert, geändert und gelöscht, übersteht Neuladen und ist in der Sicherung enthalten.
+      - id: grenze
+        kind: regel
+        text: Ein zu großer Zustand wird abgelehnt.
+        code: html.quota
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App nicht isoliert
+        covers: [isoliert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Netzwerkprobe der HTML-App fehlt
+        covers: [isoliert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Runner ohne Sandbox aktiv
+        covers: [isoliert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App reagiert nicht
+        covers: [bedienbar]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Zustand (Ersatz-localStorage): speichern, ändern, löschen, Grenze; Journal ohne Werte; im Backup enthalten'
+        covers: [zustand, grenze]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zustand der HTML-App nach Neuladen verloren
+        covers: [zustand]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gespeicherter Zustand nicht angezeigt
+        covers: [zustand]
+    comparisons: { studio-3.0: besser }
+
+  - id: html-apps.studio3
+    title: Studio-3.0-Module umwandeln und ablösen
+    group: html-apps.umwandeln
+    summary: Ein eingelesenes Studio-3.0-Modul wird ohne Ausführung gelesen und samt gespeicherter Daten und Verknüpfungen in eine echte FORGE-App umgewandelt; die HTML-App gilt danach als abgelöst.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App → „In FORGE-App umwandeln“ → Vorschau → „Umwandeln“.
+      - channel: api
+        text: htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp
+    rules:
+      - text: Eine abgelöste HTML-App nimmt keine Zustandsänderungen mehr an, bis sie reaktiviert wird.
+        code: html.archived
+      - text: Nicht umwandelbare Dateien werden mit Begründung abgelehnt.
+        code: html.not_convertible
+      - Nur Designer dürfen umwandeln.
+    dependsOn: [html-apps.ausfuehren, vorlagen.galerie]
+    technical:
+      components: [packages/app-service/src/studio3.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp]
+      notes: [ADR-0036; Literal-Parser, keine Ausführung des Modulcodes.]
+    acceptance:
+      - id: parser
+        kind: effekt
+        text: Die Register werden ohne Ausführung gelesen; fremde Aufrufe werden nicht ausgewertet.
+      - id: umwandeln
+        kind: effekt
+        text: Die Vorschau zählt die gespeicherten Daten; die umgewandelte App enthält Daten und Verknüpfungen (auch innerhalb einer Tabelle) und wird geöffnet.
+      - id: abloesen
+        kind: effekt
+        text: Die HTML-App wird als abgelöst markiert und bietet keine erneute Umwandlung an.
+      - id: archiviert
+        kind: regel
+        text: Eine abgelöste HTML-App lehnt Zustandsänderungen ab, bis sie reaktiviert wird.
+        code: html.archived
+      - id: nicht-umwandelbar
+        kind: regel
+        text: Eine Datei ohne erkennbare Struktur wird nicht umgewandelt.
+        code: html.not_convertible
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/studio3.test.ts
+        test: Parser liest Register ohne Ausführung; fremde Aufrufe werden nicht ausgewertet
+        covers: [parser]
+      - kind: integration
+        file: packages/app-service/test/studio3.test.ts
+        test: Vorschau, Umwandeln mit Daten, Verknüpfungen (auch innerhalb einer Tabelle), Ablösen
+        covers: [umwandeln, abloesen, archiviert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Studio-3.0-Modul: Daten über parent.ForgeLeadership nicht gespeichert'
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umwandlungsvorschau fehlt
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau zählt die gespeicherten Daten nicht
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: umgewandelte App nicht geöffnet
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Daten/Verknüpfung nicht übernommen
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App nicht als abgelöst markiert
+        covers: [abloesen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Hinweis „abgelöst“ fehlt
+        covers: [abloesen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: abgelöste HTML-App bietet erneut Umwandlung an
+        covers: [abloesen]
+      - kind: integration
+        file: packages/app-service/test/studio3.test.ts
+        test: Nicht umwandelbare Datei und Rechte
+        covers: [nicht-umwandelbar]
+    comparisons: { studio-3.0: neu }
+
+  - id: html-apps.allgemein
+    title: Allgemeine Umwandlung beliebiger HTML-Apps
+    group: html-apps.umwandeln
+    summary: Aus beliebigen HTML-Apps erkennt FORGE Formulare, Tabellen und gespeicherte Listen als Kandidaten, leitet Feldtypen ab (deutsche Zahlen und Daten) und legt die ausgewählten als App mit Daten an.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App → „In FORGE-App umwandeln“ → Kandidaten auswählen → „Umwandeln“.
+    rules:
+      - Die Strukturbeschreibung aus der Sandbox wird auf Form und Grenzen geprüft.
+      - Ein Formular, das nur eine gespeicherte Liste befüllt, wird nicht doppelt vorgeschlagen.
+    dependsOn: [html-apps.ausfuehren]
+    technical:
+      components: [packages/app-service/src/html-structure.ts, apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [htmlConversionPreview, convertHtmlApp]
+      notes: [ADR-0037]
+    acceptance:
+      - id: typen
+        kind: effekt
+        text: Zahlen und Daten in deutscher Schreibweise werden erkannt, Feldtypen abgeleitet.
+      - id: pruefung
+        kind: effekt
+        text: Eine fehlerhafte oder zu große Strukturbeschreibung aus der Sandbox wird verworfen.
+      - id: kandidaten
+        kind: effekt
+        text: Formulare, Tabellen und gespeicherte Listen werden als Kandidaten erkannt; das Formular-Doppel einer Liste ist abgewählt, die Liste übernimmt dessen Feldtypen.
+      - id: anlegen
+        kind: effekt
+        text: Die ausgewählten Kandidaten werden mit korrekt typisierten Daten als App angelegt, abgewählte nicht.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Zahlen, Daten, Typableitung
+        covers: [typen]
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Beschreibung aus der Sandbox wird geprüft (Form, Grenzen)
+        covers: [pruefung]
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Kandidaten aus Formular, Tabelle und gespeicherter Liste; Vorlage gültig mit Daten
+        covers: [kandidaten]
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Formular-Doppel einer gespeicherten Liste wird nicht vorgeschlagen; Liste übernimmt Typ des Formularfelds
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formular nicht erkannt oder Doppel nicht erkannt
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gespeicherte Liste nicht erkannt
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Feldtypen des Formulars falsch
+        covers: [typen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gespeicherte Liste übernimmt Typ des Formularfelds nicht
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formular-Doppel der gespeicherten Liste vorausgewählt
+        covers: [kandidaten]
+      - kind: integration
+        file: packages/app-service/test/html-structure.test.ts
+        test: 'Dienst: Vorschau und Umwandeln mit Auswahl; Daten korrekt typisiert'
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'allgemeine Umwandlung: App nicht angelegt'
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'allgemeine Umwandlung: Daten fehlen oder Datum falsch'
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: abgewählter Kandidat wurde trotzdem angelegt
+        covers: [anlegen]
+    comparisons: { studio-3.0: neu }

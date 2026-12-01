@@ -26,6 +26,7 @@ features:
         file: tools/feature-catalog/test/catalog.test.mjs
         test: verlangt mindestens einen Nachweis und ein Effekt-Kriterium
         covers: [verlangt]
+    comparisons: { studio-3.0: neu }
 
   - id: katalog.abgleich
     title: Abgleich mit dem Code
@@ -59,6 +60,7 @@ features:
         file: tools/feature-catalog/test/catalog.test.mjs
         test: legt nie selbst Features an
         covers: [nie-anlegen]
+    comparisons: { studio-3.0: neu }
 
   - id: katalog.nachweise
     title: Nachweise aus dem Testlauf
@@ -117,6 +119,7 @@ features:
         file: tools/feature-catalog/test/catalog.test.mjs
         test: 'liest Vitest- und E2E-Berichte; mehrere Durchläufe: das schlechteste Ergebnis zählt'
         covers: [berichte]
+    comparisons: { studio-3.0: besser }
 
   - id: katalog.ansicht
     title: Interaktive Ansicht
@@ -136,3 +139,4 @@ features:
         file: tools/feature-catalog/test/catalog.test.mjs
         test: erzeugt eine eigenständige Ansicht
         covers: [eigenstaendig]
+    comparisons: { studio-3.0: neu }

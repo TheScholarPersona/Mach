@@ -45,7 +45,7 @@ export function findTest(root, file, test) {
   if (!hit) return { found: false, body: '' };
   if (!hit.e2e) {
     const body = hit.node.getText(sf);
-    return { found: true, body, helpers: helpersOf(sf, body) };
+    return { found: true, body, helpers: helpersOf(sf, body, hit.node) };
   }
   // E2E: Schritte seit der vorigen Prüfung im selben Block
   let stmt = hit.node;
@@ -58,12 +58,14 @@ export function findTest(root, file, test) {
 }
 
 /**
- * Quelltext der Hilfsfunktionen und -konstanten der Testdatei (oberste Ebene), die der Testkörper – direkt oder
- * über andere Helfer – verwendet. Nur für den Bezug zum Feature, nicht für Zusicherungen.
+ * Quelltext der Hilfsfunktionen und -konstanten der Testdatei (oberste Ebene, auch im umgebenden describe), die der
+ * Testkörper – direkt oder über andere Helfer – verwendet. Nur für den Bezug zum Feature, nicht für Zusicherungen.
  */
-function helpersOf(sf, body) {
+function helpersOf(sf, body, testNode) {
   const decls = new Map();
-  for (const st of sf.statements) {
+  const scopes = [sf.statements];
+  for (let n = testNode?.parent; n; n = n.parent) if (ts.isBlock(n)) scopes.push(n.statements);
+  for (const st of scopes.flat()) {
     if (ts.isFunctionDeclaration(st) && st.name) decls.set(st.name.text, st.getText(sf));
     if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name)) decls.set(d.name.text, st.getText(sf));
   }
@@ -72,7 +74,7 @@ function helpersOf(sf, body) {
   while (frontier.length) {
     const next = [];
     for (const text of frontier) for (const [name, src] of decls) {
-      if (!used.has(name) && new RegExp(`\\b${name.replace(/[$]/g, '\\$')}\\s*\\(`).test(text)) { used.add(name); next.push(src); }
+      if (!used.has(name) && new RegExp(`(?<![\\w$.])${name.replace(/[$]/g, '\\$')}(?![\\w$])`).test(text)) { used.add(name); next.push(src); }
     }
     frontier = next;
   }

@@ -38,7 +38,7 @@ export function viewData(r) {
       ['Features', features.length],
       ['nachgewiesen', proven],
       ['im Prüfbestand', review.length],
-      ['Lücken ggü. Studio 3.0', comparisons.reduce((n, c) => n + c.gaps.length, 0)],
+      ['Lücken ggü. Studio 3.0', comparisons.reduce((n, c) => n + c.gaps.filter((g) => g.status !== 'bewusst-anders').length, 0)],
     ],
     areas,
     features,

@@ -198,6 +198,11 @@ features:
     const t = findTest(root, 'packages/notiz/test/helfer.test.ts', 'über Helfer');
     expect(t.helpers).toContain('notizAnlegen(t)');
     expect(t.helpers).not.toContain('notizenLesen');
+    // Konstanten im umgebenden describe und Verweise ohne Aufruf zählen ebenfalls
+    const root2 = fixture({ 'packages/notiz/test/d.test.ts': "const DATEI = 'notiz.ts';\ndescribe('x', () => {\n  const text = notizAnlegen('a');\n  it('liest', () => { expect(text + DATEI).toEqual('anotiz.ts'); });\n});\n" });
+    const t2 = findTest(root2, 'packages/notiz/test/d.test.ts', 'liest');
+    expect(t2.helpers).toContain("notizAnlegen('a')");
+    expect(t2.helpers).toContain("DATEI = 'notiz.ts'");
     const helperFeature = (test) => `area: notizen
 features:
   - id: notizen.anlegen

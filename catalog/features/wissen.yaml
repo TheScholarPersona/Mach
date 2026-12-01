@@ -167,6 +167,7 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: Rückverweis öffnet die Seite nicht
         covers: [oeffnen]
+    comparisons: { studio-3.0: vorhanden }
 
   - id: wissen.umbenennen
     title: Verweise beim Umbenennen mitändern
@@ -212,6 +213,7 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: umbenannter Verweis nicht aufgelöst
         covers: [mitaendern]
+    comparisons: { studio-3.0: anders }
 
   - id: wissen.zeitstrahl
     title: Zeitstrahl über alle Apps
@@ -311,6 +313,7 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: Verlauf ohne Anlegen
         covers: [vorher-nachher]
+    comparisons: { studio-3.0: anders }
 
   - id: wissen.mind
     title: Wissensgraph „Mind“

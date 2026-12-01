@@ -7,7 +7,7 @@ comparisons:
   - id: studio-3.0
     title: FORGE Studio 3.0
     file: comparisons/studio-3.0.yaml
-    complete: false   # wird true, sobald alle Bereiche katalogisiert und eingestuft sind
+    complete: true    # alle Bereiche katalogisiert und eingestuft
 
 areas:
   - id: daten
@@ -104,7 +104,7 @@ areas:
   - id: dokumente
     title: Dokumente und Dateien
     summary: Datei- und Bildfelder, Vorschau, Versionen, Aufräumen ungenutzter Dateien.
-    status: offen
+    status: katalogisiert
     owns:
       api: [putFile, getFile, fileHistory, collectGarbage]
     groups:
@@ -114,7 +114,7 @@ areas:
   - id: vorlagen
     title: Vorlagen
     summary: App-Vorlagen einbauen, speichern, exportieren und installieren – inklusive Fachvorlagen.
-    status: offen
+    status: katalogisiert
     owns:
       api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate]
     groups:
@@ -148,7 +148,7 @@ areas:
   - id: html-apps
     title: HTML-Apps
     summary: Eigene interaktive HTML-Dateien einlesen, isoliert ausführen, Zustand speichern, umwandeln und ablösen.
-    status: offen
+    status: katalogisiert
     owns:
       api: [listHtmlApps, importHtmlApp, updateHtmlApp, restoreHtmlVersion, htmlVersions, openHtmlApp, htmlFile, saveHtmlState, renameHtmlApp, deleteHtmlApp, htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp]
       routes: [html]

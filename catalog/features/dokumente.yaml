@@ -1,0 +1,176 @@
+# Bereich „Dokumente und Dateien“.
+area: dokumente
+features:
+  - id: dokumente.dateien
+    title: Datei- und Bildfelder
+    group: dokumente.dateien
+    summary: Einträge können Dateien und Bilder enthalten – mit Vorschau, Titelbild in der Galerie und Download unter dem Originalnamen. Dateien werden inhaltsadressiert (SHA-256) einmal gespeichert, beim Lesen geprüft und sind Teil der Sicherung.
+    usage:
+      - channel: oberflaeche
+        text: Formular → Datei- bzw. Bildfeld → Datei wählen oder hineinziehen; Klick lädt herunter.
+      - channel: api
+        text: putFile(bytes, mime, name), getFile(sha256)
+    rules:
+      - text: Ein Verweis auf eine unbekannte Datei wird abgelehnt.
+        code: record.blob_missing
+      - text: In Bildfelder dürfen nur Bilder.
+        code: value.image_type
+      - text: Die Höchstzahl an Dateien je Feld wird eingehalten.
+        code: value.max_files
+      - Dateinamen werden bereinigt; leere Dateien werden abgelehnt.
+      - Vorlagen enthalten keine Dateien.
+    technical:
+      components: [packages/data-engine/src/blobs.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/files.ts, apps/forge-web/src/ui/filestore.ts, apps/forge-web/src/ui/viewer.ts]
+      api: [putFile, getFile]
+    acceptance:
+      - id: ablegen
+        kind: effekt
+        text: Dateien werden abgelegt, verwiesen und gelesen; gleiche Inhalte nur einmal; Namen werden bereinigt.
+      - id: anzeige
+        kind: effekt
+        text: Nach dem Hochladen erscheint eine Vorschau, das Foto wird gespeichert und als Titelbild gezeigt; der Download trägt den Originalnamen.
+      - id: sicherung
+        kind: effekt
+        text: Die Sicherung enthält die Dateien; manipulierte oder beschädigte Dateien werden erkannt.
+      - id: unbekannt
+        kind: regel
+        text: Ein Verweis auf eine nicht abgelegte Datei wird abgelehnt.
+        code: record.blob_missing
+      - id: bildtyp
+        kind: regel
+        text: Eine Textdatei im Bildfeld wird abgelehnt.
+        code: value.image_type
+      - id: anzahl
+        kind: regel
+        text: Mehr Dateien als erlaubt werden abgelehnt.
+        code: value.max_files
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: ablegen, verweisen, lesen; Duplikate nur einmal; Name bereinigt
+        covers: [ablegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau nach dem Hochladen fehlt
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Foto nicht gespeichert
+        covers: [anzeige]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: Backup enthält die Dateien; Wiederherstellung in einen leeren Arbeitsbereich
+        covers: [sicherung]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: manipulierte Datei im Backup wird abgelehnt
+        covers: [sicherung]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: beschädigte Datei wird beim Lesen erkannt; Vorlagen enthalten keine Dateien
+        covers: [sicherung]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: 'Prüfung: unbekannte Datei, kein Bild im Bildfeld, zu viele, leer'
+        covers: [unbekannt, bildtyp, anzahl]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Textdatei im Bildfeld nicht abgelehnt
+        covers: [bildtyp]
+    comparisons: { studio-3.0: besser }
+
+  - id: dokumente.aufraeumen
+    title: Ungenutzte Dateien aufräumen
+    group: dokumente.dateien
+    summary: Dateien ohne Verweis werden nach einer Karenzzeit entfernt – nie, solange ein Eintrag oder das Journal (alte Fassungen) sie noch braucht; der Systemzustand zeigt den Stand.
+    usage:
+      - channel: oberflaeche
+        text: Systemzustand → „Dateien“ → „Aufräumen“.
+      - channel: api
+        text: collectGarbage(graceDays)
+    technical:
+      components: [packages/data-engine/src/blobs.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/health.ts]
+      api: [collectGarbage]
+    acceptance:
+      - id: karenz
+        kind: effekt
+        text: Ungenutzte Dateien werden erst nach der Karenzzeit entfernt, verwiesene (auch aus dem Journal) nie.
+      - id: zustand
+        kind: effekt
+        text: Der Systemzustand meldet die Dateien im Normalfall als in Ordnung.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: 'Aufräumen: erst nach Karenzzeit, nie bei Verweis aus Einträgen oder Journal; Systemzustand'
+        covers: [karenz, zustand]
+      - kind: integration
+        file: packages/app-service/test/documents.test.ts
+        test: Versionen aus dem Journal, alte Version wiederherstellen – Datei überlebt das Aufräumen
+        covers: [karenz]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Dateien im Systemzustand nicht in Ordnung
+        covers: [zustand]
+    comparisons: { studio-3.0: besser }
+
+  - id: dokumente.tresor
+    title: Dokumententresor mit Fassungen
+    group: dokumente.tresor
+    summary: Dokumente mit Textvorschau und allen früheren Fassungen aus dem Journal; eine alte Fassung lässt sich ins Formular übernehmen und wieder speichern. Die Suche findet Einträge über Dateinamen.
+    usage:
+      - channel: oberflaeche
+        text: Eintrag → Dateifeld → „Fassungen“ → alte Fassung übernehmen → Speichern.
+      - channel: api
+        text: fileHistory(appId, tableId, recordId, fieldId)
+    dependsOn: [dokumente.dateien]
+    technical:
+      components: [packages/data-engine/src/history.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/files.ts, apps/forge-web/src/ui/viewer.ts]
+      api: [fileHistory]
+    acceptance:
+      - id: fassungen
+        kind: effekt
+        text: Jede gespeicherte Fassung erscheint in der Liste; eine alte Fassung wird ins Formular übernommen und gespeichert.
+      - id: vorschau
+        kind: effekt
+        text: Textdokumente haben eine Vorschau.
+      - id: suche
+        kind: effekt
+        text: Die Suche findet Einträge über Dateinamen, auch mit Doppelpunkt und Umlaut.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/documents.test.ts
+        test: Versionen aus dem Journal, alte Version wiederherstellen – Datei überlebt das Aufräumen
+        covers: [fassungen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Dokumententresor nicht angelegt
+        covers: [fassungen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue Fassung nicht gespeichert
+        covers: [fassungen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: falsche Anzahl Versionen
+        covers: [fassungen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: alte Fassung nicht ins Formular übernommen
+        covers: [fassungen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: alte Fassung nicht gespeichert
+        covers: [fassungen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Textvorschau fehlt
+        covers: [vorschau]
+      - kind: integration
+        file: packages/app-service/test/documents.test.ts
+        test: Suche findet Einträge über Dateinamen (auch mit Doppelpunkt und Umlaut im Namen)
+        covers: [suche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Suche über Dateinamen findet nichts
+        covers: [suche]
+    comparisons: { studio-3.0: vorhanden }

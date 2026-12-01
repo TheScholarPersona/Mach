@@ -714,7 +714,9 @@ function show() { document.getElementById('probe').textContent = out.join(' '); 
   check((await tool.locator('#n').textContent()) === '2', `${tag} HTML-App reagiert nicht`);
   check(await tool.locator('#probe:has-text("net:blockiert")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Netzwerkprobe der HTML-App fehlt`);
   const probe = await tool.locator('#probe').textContent();
-  check(probe.includes('origin:null') && probe.includes('parent:blockiert') && probe.includes('net:blockiert'), `${tag} HTML-App nicht isoliert: ${probe}`);
+  const isolated = probe.includes('origin:null') && probe.includes('parent:blockiert') && probe.includes('net:blockiert');
+  if (!isolated) console.error(`${tag} Isolationsprobe: ${probe}`);
+  check(isolated, `${tag} HTML-App nicht isoliert`);
   await page.waitForTimeout(600); // Zustand wird gebündelt gespeichert
   await page.reload();
   await page.waitForSelector('body[data-ready="true"]');
@@ -802,7 +804,9 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await attacker.goto(`http://127.0.0.1:${evil.address().port}/`);
   await attacker.waitForTimeout(3000);
   const got = await attacker.evaluate(() => globalThis.got);
-  check(!got.includes('forge:ready') && !got.includes('pwned'), `${tag} Runner ohne Sandbox aktiv: ${JSON.stringify(got)}`);
+  const runnerInactive = !got.includes('forge:ready') && !got.includes('pwned');
+  if (!runnerInactive) console.error(`${tag} Angreiferseite erhielt: ${JSON.stringify(got)}`);
+  check(runnerInactive, `${tag} Runner ohne Sandbox aktiv`);
   await attacker.close();
   evil.close();
 

@@ -1,5 +1,7 @@
 # Funktionsparität mit „FORGE Studio 3.0“
 
+> **Abgelöst am 2026-12-01 [FEST]:** Der Vergleich mit Studio 3.0 steht jetzt vollständig im [Feature-Katalog](feature-katalog.md) (ADR-0038): Einstufung je Feature (`comparisons.studio-3.0`) und Lücken in `catalog/comparisons/studio-3.0.yaml`, geprüft bei jedem `pnpm run verify`, Ansicht in `release/feature-katalog.html`, Reiter „Vergleich“. Diese Liste wird nicht mehr gepflegt und bleibt als Verlauf der Ausbaustufen A–K erhalten.
+
 **Ziel [FEST]** (Anwender, 2026-11-30): FORGE soll die Funktionen von Studio 3.0 erreichen, auf dem Kern dieses Repositorys (Begründung: [Vergleich](vergleich/forge-studio-3.0.md)).
 
 **Vorgehen:** Ausbaustufen in Reihenfolge der Abhängigkeiten. Jede Stufe endet mit grüner Prüfkette (`pnpm run verify`), Commit und neuer `release/forge.html`. Diese Liste wird bei jeder Stufe aktualisiert.
