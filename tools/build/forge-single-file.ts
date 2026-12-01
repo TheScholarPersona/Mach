@@ -43,6 +43,26 @@ export function bootScript(strictCsp: string): string {
   return `(function(){var S=${JSON.stringify(strictCsp)},R=${JSON.stringify(RUNNER_CSP)};var r=location.hash==='#forge-runner'&&window.parent!==window&&self.origin==='null';var m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';m.content=r?R:S;document.head.appendChild(m);if(r)document.documentElement.setAttribute('data-forge-runner','');})();`;
 }
 
+/**
+ * Inhalte der <script>- und <style>-Elemente so, wie der HTML-Parser sie liest: Diese Elemente enthalten reinen Text,
+ * der erst beim passenden End-Tag endet. Eine Zeichenkette „<style…>“ in einem Skript ist also kein Style-Element
+ * (sonst stünde ein falscher Hash in der CSP und das Stylesheet würde blockiert).
+ */
+export function rawTextBlocks(html: string): { scripts: string[]; styles: string[] } {
+  const out = { scripts: [] as string[], styles: [] as string[] };
+  const open = /<(script|style)\b[^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = open.exec(html))) {
+    const tag = m[1]!.toLowerCase();
+    const start = m.index + m[0].length;
+    const end = html.toLowerCase().indexOf(`</${tag}`, start);
+    if (end < 0) break;
+    (tag === 'script' ? out.scripts : out.styles).push(html.slice(start, end));
+    open.lastIndex = end + tag.length + 2;
+  }
+  return out;
+}
+
 export function forgeSingleFile(opts: ForgeSingleFileOptions): Plugin {
   let outDir = 'dist';
   return {
@@ -55,8 +75,9 @@ export function forgeSingleFile(opts: ForgeSingleFileOptions): Plugin {
       const src = join(outDir, 'index.html');
       let html = readFileSync(src, 'utf8');
       const hash = (s: string) => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`;
-      const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => hash(m[1]!));
-      const styles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => hash(m[1]!));
+      const blocks = rawTextBlocks(html);
+      const scripts = blocks.scripts.map(hash);
+      const styles = blocks.styles.map(hash);
       const csp = [
         "default-src 'none'",
         `script-src ${scripts.join(' ')} 'wasm-unsafe-eval'`,

@@ -5,6 +5,7 @@ export { assessHealth, overallHealth, type BrowserFacts, type CoreFacts, type He
 export type { TimelineItem, TimelineQuery, RecordHistory, HistoryEntry, FieldChange, RecordState } from './timeline.ts';
 export type { MindGraph, MindNode, MindEdge, MindQuery } from './mind.ts';
 export { analyzeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, type HtmlAnalysis, type StateDiff } from './html-apps.ts';
+export { bundleHtml, decodeHtml, detectCharset, missingResources, type BundleFile, type BundleReport } from './html-bundle.ts';
 export type { HtmlAppSummary, HtmlVersionInfo } from '@forge/data-engine';
 export { parseStudio3Schemas, studio3Template, studio3Data, type ConversionReport, type S3Schema } from './studio3.ts';
 export { findCandidates, genericTemplate, parseStructure, inferType, parseNumber, parseDate, type PageStructure, type Candidate } from './html-structure.ts';

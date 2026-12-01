@@ -169,6 +169,46 @@ export function inspectPage(): { title: string; forms: { title: string; fields: 
   return { title: clean(document.title), forms, tables };
 }
 
+/** Cookies in der Sandbox: Zugriff würde eine Ausnahme auslösen – Ersatz im Arbeitsspeicher (Stufe K2a). */
+function installCookieJar(): void {
+  const jar = new Map<string, string>();
+  Object.defineProperty(document, 'cookie', {
+    configurable: true,
+    get: () => [...jar].map(([k, v]) => `${k}=${v}`).join('; '),
+    set: (raw: string) => {
+      const [pair] = String(raw).split(';');
+      const i = (pair ?? '').indexOf('=');
+      if (i <= 0) return;
+      const k = pair!.slice(0, i).trim();
+      const v = pair!.slice(i + 1).trim();
+      if (/;\s*(?:max-age=0|expires=Thu, 01 Jan 1970)/i.test(String(raw))) jar.delete(k);
+      else jar.set(k, v);
+    },
+  });
+}
+
+/**
+ * Probleme beim Ausführen an FORGE melden (Stufe K2a): Skriptfehler, abgelehnte Promises und von der CSP blockierte
+ * Ladeversuche. Höchstens 50 Meldungen; Text gekürzt. FORGE zeigt sie mit Hinweisen zur Abhilfe.
+ */
+function installDiagnostics(post: (d: { kind: 'error' | 'rejection' | 'blocked'; message: string; source?: string }) => void): void {
+  let n = 0;
+  const send = (d: { kind: 'error' | 'rejection' | 'blocked'; message: string; source?: string }) => {
+    if (n++ < 50) post({ ...d, message: d.message.slice(0, 500), ...(d.source ? { source: d.source.slice(0, 300) } : {}) });
+  };
+  window.addEventListener('error', (e) => {
+    const ev = e as Event;
+    if (ev instanceof ErrorEvent) send({ kind: 'error', message: ev.message || String(ev.error), ...(ev.filename ? { source: `${ev.filename}:${ev.lineno}` } : {}) });
+    else {
+      // Ladefehler einer Ressource (z. B. Bild) – kommt im Einfangen an
+      const t = ev.target as HTMLElement & { src?: string; href?: string };
+      if (t && t !== (window as unknown)) send({ kind: 'blocked', message: `${t.tagName?.toLowerCase() ?? 'Ressource'} nicht geladen`, source: t.src || t.href || '' });
+    }
+  }, true);
+  window.addEventListener('unhandledrejection', (e) => send({ kind: 'rejection', message: e.reason instanceof Error ? `${e.reason.name}: ${e.reason.message}` : String(e.reason) }));
+  document.addEventListener('securitypolicyviolation', (e) => send({ kind: 'blocked', message: e.effectiveDirective, source: e.blockedURI }));
+}
+
 export function startRunner(): void {
   document.body.textContent = 'HTML-App wird geladen …';
   const realParent = window.parent;
@@ -203,6 +243,9 @@ export function startRunner(): void {
     Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => session });
     if (/\bparent\.ForgeLeadership\b/.test(html)) installStudio3Compat(local, realParent);
     document.open();
+    // Nach document.open() (entfernt Listener), vor dem Schreiben: Fehler der App von Anfang an melden
+    installDiagnostics((d) => realParent.postMessage({ type: 'forge:diag', ...d }, '*'));
+    installCookieJar();
     // Einzige erlaubte Stelle (ADR-0035): fremdes HTML nur im Runner – opake Sandbox, eigene CSP ohne Netzwerk, kein Zugriff auf FORGE-Daten.
     // eslint-disable-next-line no-restricted-syntax -- Zweck des Runners, Isolation siehe oben und tools/check-singlefile.mjs
     document.write(html);

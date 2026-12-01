@@ -33,6 +33,24 @@ else {
   if (/https?:|\*|'self'/.test(runner)) errors.push(`Runner-CSP erlaubt Netzwerk/Herkunft: ${runner}`);
   if (!boot.includes("self.origin==='null'") || !boot.includes('window.parent!==window')) errors.push('Boot-Skript prüft die opake Sandbox nicht');
   if (/<meta[^>]+http-equiv="Content-Security-Policy"/i.test(html)) errors.push('zusätzliche statische CSP gefunden – nur das Boot-Skript setzt sie');
+  // Jeder echte <script>/<style>-Block (wie der Parser ihn liest) muss mit seinem Hash in der strikten CSP stehen
+  const hash = (t) => `'sha256-${createHash('sha256').update(t, 'utf8').digest('base64')}'`;
+  const lower = html.toLowerCase();
+  const re = /<(script|style)\b[^>]*>/gi;
+  let m;
+  let first = true;
+  while ((m = re.exec(html))) {
+    const tag = m[1].toLowerCase();
+    const end = lower.indexOf(`</${tag}`, m.index + m[0].length);
+    if (end < 0) break;
+    const body = html.slice(m.index + m[0].length, end);
+    re.lastIndex = end + tag.length + 2;
+    if (tag === 'script' && first) {
+      first = false; // Boot-Skript selbst (setzt die CSP)
+      continue;
+    }
+    if (!strict.includes(hash(body))) errors.push(`${tag}-Block (${body.length} Zeichen) fehlt in der CSP – würde blockiert`);
+  }
 }
 console.log(`${fileName}: ${(size / 1024).toFixed(0)} KB, sha256 ${sha().slice(0, 16)}…`);
 

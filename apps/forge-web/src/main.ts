@@ -20,7 +20,7 @@ import { deliver, pickFile } from './ui/files.ts';
 import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup } from './ui/backup.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import { startRunner } from './runner.ts';
-import { importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
+import { canImportFolder, importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
@@ -320,6 +320,12 @@ async function boot(): Promise<void> {
       const id = await importHtmlFile(api);
       if (id) await go({ kind: 'html', id });
     }, 'html-import'));
+    if (canImportFolder()) {
+      list.append(navItem('Ordner einlesen', 'upload', 'nav-item add', async () => {
+        const id = await importHtmlFile(api, { directory: true });
+        if (id) await go({ kind: 'html', id });
+      }, 'html-import-folder'));
+    }
     const bottom = el('div', 'side-bottom');
     const pill = el('span', `status ${age.warn ? 'warn' : 'ok'}`, age.text);
     pill.dataset.role = 'backup-status';

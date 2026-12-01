@@ -91,6 +91,7 @@ const api: ForgeApi = {
   listHtmlApps: () => rt().listHtmlApps(),
   importHtmlApp: (input) => ds().importHtmlApp(input),
   updateHtmlApp: (id, input) => ds().updateHtmlApp(id, input),
+  addHtmlResources: (id, files) => ds().addHtmlResources(id, files),
   restoreHtmlVersion: (id, version) => ds().restoreHtmlVersion(id, version),
   htmlVersions: (id) => rt().htmlVersions(id),
   openHtmlApp: (id, version) => rt().openHtmlApp(id, version),

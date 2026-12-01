@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document, window, getComputedStyle */
 // E2E: öffnet dist/forge.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
@@ -771,6 +771,26 @@ function show() { document.getElementById('probe').textContent = out.join(' '); 
   await page.click('[data-role="html-link"]:has-text("Zähler-Tool")');
   check(await page.frameLocator('iframe.html-frame').locator('#n:text-is("2")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Zustand der HTML-App nach Neuladen verloren`);
   check(await appears(page, '[data-role="html-meta"]:has-text("gespeicherter Zustand")'), `${tag} gespeicherter Zustand nicht angezeigt`);
+  // Stufe K2a: Probleme beim Ausführen werden angezeigt; fehlende Bibliothek als Datei nachreichen
+  check(await appears(page, '[data-role="html-diag"]:has-text("Externe Datei blockiert: https://cdn.example.org/lib.js")'), `${tag} blockierte externe Datei nicht als Problem angezeigt`);
+  const [chooserLib] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Dateien ergänzen")')]);
+  await chooserLib.setFiles({ name: 'lib.js', mimeType: 'text/javascript', buffer: Buffer.from('window.LIB_OK = true;') });
+  check(await appears(page, '.toast:has-text("1 Datei eingebettet – Fassung 2")'), `${tag} Datei nicht eingebettet`);
+  check(await page.frameLocator('iframe.html-frame').locator('#n:text-is("2")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Zustand nach Einbetten verloren`);
+  check(!(await page.$('[data-role="html-diag"]:has-text("cdn.example.org/lib.js")')), `${tag} eingebettete Datei weiter als blockiert gemeldet`);
+
+  // Stufe K2a: App aus mehreren Dateien (HTML + Skript + Stil, Windows-1252) in einem Schritt einlesen
+  const MULTI = Buffer.concat([Buffer.from('<!doctype html><html><head><meta charset="windows-1252"><title>Mehrteilig</title><link rel="stylesheet" href="css/stil.css"></head><body><p id="t">Gr'), Buffer.from([0xfc, 0xdf]), Buffer.from('e</p><p id="js"></p><script src="js/app.js"></script></body></html>')]);
+  const [chooserMulti] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserMulti.setFiles([
+    { name: 'index.html', mimeType: 'text/html', buffer: MULTI },
+    { name: 'app.js', mimeType: 'text/javascript', buffer: Buffer.from("document.getElementById('js').textContent = 'Skript läuft';") },
+    { name: 'stil.css', mimeType: 'text/css', buffer: Buffer.from('#t { color: rgb(1, 2, 3); }') },
+  ]);
+  const multi = page.frameLocator('iframe.html-frame');
+  check(await multi.locator('#js:text-is("Skript läuft")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Begleitskript einer mehrteiligen HTML-App läuft nicht`);
+  check((await multi.locator('#t').textContent()) === 'Grüße', `${tag} Umlaute aus Windows-1252 falsch`);
+  check((await multi.locator('#t').evaluate((e) => getComputedStyle(e).color)) === 'rgb(1, 2, 3)', `${tag} Begleit-Stylesheet nicht angewendet`);
 
   // Studio-3.0-Kompatibilität: Module erwarten synchron parent.ForgeLeadership (read/write)
   const STUDIO3 = `<!doctype html><title>Studio-Modul</title><p id="v"></p><button id="w" onclick="parent.ForgeLeadership.write({ n: (parent.ForgeLeadership.read() || { n: 0 }).n + 1 }, null); show()">+</button>

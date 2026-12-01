@@ -69,3 +69,27 @@ describe('HTML-Apps (Stufe K1)', () => {
     expect(await user.listHtmlApps()).toEqual([]);
   }, 30_000);
 });
+
+describe('HTML-Apps robuster laden (Stufe K2a)', () => {
+  it('Einlesen mit Begleitdateien, Windows-1252 und Nachreichen fehlender Dateien als neue Fassung; nur als Designer', async () => {
+    const { designer, user } = await setup();
+    // Datei in Windows-1252 („Grüße“), verweist auf app.js und eine Bibliothek aus dem Netz
+    const html = new Uint8Array([...enc('<!doctype html><meta charset="windows-1252"><title>Gr'), 0xfc, 0xdf, ...enc('e</title><script src="https://cdn.example.org/lib.js"></script><script src="js/app.js"></script>')]);
+    const r = unwrap(await designer.importHtmlApp({ bytes: html, fileName: 'tool/index.html', files: [{ name: 'tool/js/app.js', bytes: enc('start()') }] }));
+    expect(r.name).toBe('Grüße');
+    expect(r.inlined).toEqual(['js/app.js']);
+    expect(r.analysis.local).toEqual([]);
+    expect(r.analysis.external).toEqual(['https://cdn.example.org/lib.js']);
+    let open = (await user.openHtmlApp(r.id))!;
+    expect(open.html).toContain('<meta charset="utf-8"><title>Grüße</title>');
+    expect(open.html).toContain('<script>start()</script>');
+    // Fehlende Bibliothek nachreichen: neue Fassung; unpassende Dateien ändern nichts
+    expect(unwrap(await designer.addHtmlResources(r.id, [{ name: 'andere.js', bytes: enc('x') }]))).toEqual({ version: null, inlined: [], missing: ['https://cdn.example.org/lib.js'] });
+    expect((await user.addHtmlResources(r.id, [{ name: 'lib.js', bytes: enc('window.LIB=1') }])).ok).toBe(false);
+    const add = unwrap(await designer.addHtmlResources(r.id, [{ name: 'lib.js', bytes: enc('window.LIB=1') }]));
+    expect(add).toEqual({ version: 2, inlined: ['https://cdn.example.org/lib.js'], missing: [] });
+    open = (await user.openHtmlApp(r.id))!;
+    expect([open.version, open.html.includes('<script>window.LIB=1</script>'), open.html.includes('Grüße')]).toEqual([2, true, true]);
+    expect((await user.listHtmlApps())[0]!.analysis).toMatchObject({ external: [], local: [] });
+  }, 30_000);
+});

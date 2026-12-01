@@ -14,6 +14,7 @@ import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
 import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
+import { bundleHtml, type BundleFile } from './html-bundle.ts';
 import {
   addHtmlVersion,
   applyHtmlState,
@@ -527,10 +528,30 @@ export class SessionService {
     return ok({ text, analysis: analyzeHtml(text) });
   }
 
-  /** Neue HTML-App aus einer Datei (nur Designer – sie bringt eigenen Code mit). */
-  async importHtmlApp(input: { bytes: Uint8Array; fileName?: string; name?: string }): Promise<Result<{ id: string; name: string; analysis: HtmlAnalysis }>> {
+  /**
+   * Begleitdateien in die HTML-Datei einbetten (Stufe K2a): Ergebnis als UTF-8 mit passender Zeichensatzangabe.
+   * Ohne Begleitdateien bleibt die Datei unverändert (Originalbytes).
+   */
+  private withResources(bytes: Uint8Array, files: BundleFile[] | undefined, fileName?: string): Result<{ bytes: Uint8Array; inlined: string[]; missing: string[] }> {
+    if (!files?.length) return ok({ bytes, inlined: [], missing: [] });
+    if (files.reduce((n, f) => n + f.bytes.length, bytes.length) > MAX_HTML_BYTES * 2) return err(forgeError('html.too_large', 'Die Dateien sind zusammen zu groß'));
+    const b = bundleHtml(htmlText(bytes), files, fileName);
+    if (!b.inlined.length) return ok({ bytes, inlined: [], missing: b.missing });
+    const html = b.html.replace(/(<meta[^>]+charset\s*=\s*["']?)[\w-]+/i, '$1utf-8');
+    const out = new TextEncoder().encode(html);
+    if (out.length > MAX_HTML_BYTES) return err(forgeError('html.too_large', `Mit den eingebetteten Dateien ist die HTML-App größer als ${MAX_HTML_BYTES / 1024 / 1024} MB`));
+    return ok({ bytes: out, inlined: b.inlined, missing: b.missing });
+  }
+
+  /** Neue HTML-App aus einer Datei, optional mit Begleitdateien (nur Designer – sie bringt eigenen Code mit). */
+  async importHtmlApp(input: { bytes: Uint8Array; fileName?: string; name?: string; files?: BundleFile[] }): Promise<Result<{ id: string; name: string; analysis: HtmlAnalysis; inlined: string[] }>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
+    const first = this.checkHtml(input.bytes);
+    if (!first.ok) return first;
+    const w = this.withResources(input.bytes, input.files, input.fileName);
+    if (!w.ok) return w;
+    input = { ...input, bytes: w.value.bytes };
     const c = this.checkHtml(input.bytes);
     if (!c.ok) return c;
     const id = newId('htm', this.ws.random);
@@ -538,7 +559,23 @@ export class SessionService {
     const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) =>
       insertHtmlApp(tx, ctx, { id, name, content: input.bytes, sha256: sha256HexBytes(input.bytes), fileName: input.fileName ?? null, analysis: c.value.analysis }),
     );
-    return r.ok ? ok({ id, name, analysis: c.value.analysis }) : r;
+    return r.ok ? ok({ id, name, analysis: c.value.analysis, inlined: w.value.inlined }) : r;
+  }
+
+  /**
+   * Fehlende Begleitdateien ergänzen (Stufe K2a): bettet sie in die aktuelle Fassung ein und legt eine neue Fassung an.
+   * Ohne passende Verweise entsteht keine neue Fassung.
+   */
+  async addHtmlResources(id: string, files: BundleFile[]): Promise<Result<{ version: number | null; inlined: string[]; missing: string[] }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const cur = await this.ws.storage.transaction((tx) => loadHtmlContent(tx, id), 'read');
+    if (!cur) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const w = this.withResources(cur.content, files, cur.fileName ?? undefined);
+    if (!w.ok) return w;
+    if (!w.value.inlined.length) return ok({ version: null, inlined: [], missing: w.value.missing });
+    const r = await this.updateHtmlApp(id, { bytes: w.value.bytes, ...(cur.fileName ? { fileName: cur.fileName } : {}) });
+    return r.ok ? ok({ version: r.value.version, inlined: w.value.inlined, missing: w.value.missing }) : r;
   }
 
   /** Neue Fassung einer HTML-App; der gespeicherte Zustand bleibt erhalten. */

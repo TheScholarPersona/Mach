@@ -14,12 +14,15 @@ export interface HtmlAnalysis {
   /** Hinweise auf genutzte Browser-Funktionen. */
   uses: { localStorage: boolean; sessionStorage: boolean; indexedDB: boolean; network: boolean; serviceWorker: boolean; cookies: boolean };
   scripts: number;
+  /** Relative Verweise auf Begleitdateien (Skripte, Stile, Bilder), die nicht eingebettet sind (Stufe K2a). */
+  local?: string[];
 }
 
-const decode = (bytes: Uint8Array) => new TextDecoder('utf-8').decode(bytes);
+import { decodeHtml, missingResources } from './html-bundle.ts';
 
+/** Text der Datei im erkannten Zeichensatz (UTF-8/16, Windows-1252 …; Stufe K2a). */
 export function htmlText(bytes: Uint8Array): string {
-  return decode(bytes).replace(/^\uFEFF/, '');
+  return decodeHtml(bytes);
 }
 
 export function looksLikeHtml(text: string): boolean {
@@ -46,6 +49,7 @@ export function analyzeHtml(text: string): HtmlAnalysis {
       cookies: has(/\bdocument\.cookie\b/),
     },
     scripts: (text.match(/<script\b/gi) ?? []).length,
+    local: missingResources(text).filter((r) => !/^(?:https?:)?\/\//i.test(r)).slice(0, 100),
   };
 }
 

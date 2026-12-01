@@ -4,12 +4,20 @@
  * OHNE allow-same-origin: opake Herkunft, kein Zugriff auf FORGE-Seite, -Speicher oder Netzwerk. Der Zustand
  * (Ersatz-localStorage) wird über Nachrichten in FORGE gespeichert.
  */
-import type { HtmlAnalysis, HtmlAppSummary } from '@forge/app-service';
+import type { BundleFile, HtmlAnalysis, HtmlAppSummary } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, confirmBox, el, toast } from './dom.ts';
-import { deliver, pickFile } from './files.ts';
+import { canPickFolder, deliver, pickFile, pickFiles } from './files.ts';
 
 export const HTML_ACCEPT = '.html,.htm,text/html';
+/** Begleitdateien einer HTML-App (Skripte, Stile, Daten, Bilder, Schriften, Medien). */
+export const RESOURCE_ACCEPT = '.js,.mjs,.css,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.avif,.ico,.bmp,.woff,.woff2,.ttf,.otf,.mp3,.wav,.ogg,.mp4,.webm,.txt,.csv';
+const isHtmlName = (n: string) => /\.x?html?$/i.test(n);
+/** Pfad der Datei (bei Ordnerauswahl relativ zum Ordner). */
+const pathOf = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+async function toBundle(files: File[]): Promise<BundleFile[]> {
+  return Promise.all(files.map(async (f) => ({ name: pathOf(f), bytes: new Uint8Array(await f.arrayBuffer()), ...(f.type ? { mime: f.type } : {}) })));
+}
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-downloads';
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`);
 
@@ -22,25 +30,50 @@ export function runnerUrl(): string {
 export function analysisNotes(a: HtmlAnalysis | undefined): string[] {
   if (!a) return [];
   const out: string[] = [];
-  if (a.external.length) out.push(`Lädt ${a.external.length} externe ${a.external.length === 1 ? 'Datei' : 'Dateien'} (z. B. ${a.external.slice(0, 2).join(', ')}) – in FORGE blockiert (kein Internetzugriff). Abhilfe: eine Fassung mit eingebetteten Bibliotheken einlesen.`);
+  if (a.local?.length) out.push(`Verweist auf ${a.local.length} Begleitdatei${a.local.length === 1 ? '' : 'en'} (z. B. ${a.local.slice(0, 3).join(', ')}), die nicht eingebettet ${a.local.length === 1 ? 'ist' : 'sind'}. Abhilfe: „Dateien ergänzen …“ und die Dateien aus dem Ordner der HTML-Datei wählen.`);
+  if (a.external.length) out.push(`Lädt ${a.external.length} externe ${a.external.length === 1 ? 'Datei' : 'Dateien'} (z. B. ${a.external.slice(0, 2).join(', ')}) – in FORGE blockiert (kein Internetzugriff). Abhilfe: die Datei einmal herunterladen und über „Dateien ergänzen …“ einbetten.`);
   if (a.uses.network) out.push('Nutzt Netzwerkzugriffe (fetch/XMLHttpRequest) – in FORGE blockiert.');
   if (a.uses.indexedDB) out.push('Nutzt IndexedDB – dort abgelegte Daten bleiben nicht erhalten (nur localStorage wird in FORGE gespeichert).');
   if (a.uses.cookies) out.push('Nutzt Cookies – in der Sandbox nicht verfügbar.');
   return out;
 }
 
-/** Datei wählen und als neue HTML-App einlesen; liefert die ID. */
-export async function importHtmlFile(api: ForgeApi): Promise<string | null> {
-  const f = await pickFile(HTML_ACCEPT);
-  if (!f) return null;
-  const r = await api.importHtmlApp({ bytes: new Uint8Array(await f.arrayBuffer()), fileName: f.name });
+/**
+ * HTML-App einlesen; liefert die ID. Wählbar: eine HTML-Datei, mehrere Dateien (HTML + Skripte, Stile, Bilder)
+ * oder ein ganzer Ordner – Begleitdateien werden eingebettet (Stufe K2a). Bei mehreren HTML-Dateien gilt index.html.
+ */
+export async function importHtmlFile(api: ForgeApi, opts: { directory?: boolean } = {}): Promise<string | null> {
+  const picked = await pickFiles(`${HTML_ACCEPT},${RESOURCE_ACCEPT}`, opts);
+  if (!picked.length) return null;
+  const htmls = picked.filter((f) => isHtmlName(f.name));
+  const main = htmls.find((f) => /^index\.html?$/i.test(f.name)) ?? htmls.sort((a, b) => pathOf(a).split('/').length - pathOf(b).split('/').length)[0];
+  if (!main) {
+    toast('Keine HTML-Datei ausgewählt', 'bad');
+    return null;
+  }
+  const others = picked.filter((f) => f !== main);
+  const r = await api.importHtmlApp({ bytes: new Uint8Array(await main.arrayBuffer()), fileName: pathOf(main), ...(others.length ? { files: await toBundle(others) } : {}) });
   if (!r.ok) {
     toast(r.error.message, 'bad');
     return null;
   }
   const notes = analysisNotes(r.value.analysis);
-  toast(notes.length ? `„${r.value.name}“ eingelesen – ${notes.length} Hinweis${notes.length === 1 ? '' : 'e'}` : `„${r.value.name}“ eingelesen`, notes.length ? 'bad' : 'ok');
+  const emb = r.value.inlined.length ? ` · ${r.value.inlined.length} Datei${r.value.inlined.length === 1 ? '' : 'en'} eingebettet` : '';
+  toast(notes.length ? `„${r.value.name}“ eingelesen${emb} – ${notes.length} Hinweis${notes.length === 1 ? '' : 'e'}` : `„${r.value.name}“ eingelesen${emb}`, notes.length ? 'bad' : 'ok');
   return r.value.id;
+}
+
+/** Ordner einlesen, wo möglich (Desktop). */
+export const canImportFolder = canPickFolder;
+
+/** Hinweis zu einer Meldung aus dem Runner (Stufe K2a). */
+export function diagHint(d: { kind: string; message: string; source?: string }): string {
+  const src = d.source ?? '';
+  if (d.kind === 'blocked' && /^(?:https?:)?\/\//i.test(src)) return `Externe Datei blockiert: ${src} – herunterladen und über „Dateien ergänzen …“ einbetten.`;
+  if (d.kind === 'blocked' && /^(connect|frame|worker|form-action|child)/.test(d.message)) return `Blockiert (${d.message}): HTML-Apps dürfen kein Netz, keine eingebetteten Seiten und keine Worker nutzen.`;
+  if (d.kind === 'blocked') return `Nicht geladen: ${src || d.message} – fehlt die Datei? Über „Dateien ergänzen …“ einbetten.`;
+  if (/indexedDB|IDBFactory|SecurityError/i.test(d.message)) return `${d.message} – IndexedDB und ähnliche Speicher sind in der Sandbox gesperrt; nur localStorage wird in FORGE gespeichert.`;
+  return `${d.kind === 'rejection' ? 'Unbehandelter Fehler' : 'Skriptfehler'}: ${d.message}${src ? ` (${src})` : ''}`;
 }
 
 export interface HtmlAppNav {
@@ -91,13 +124,38 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     notes.append(box);
   }
 
+  // Probleme beim Ausführen (Stufe K2a): gesammelt und mit Abhilfe angezeigt
+  const diagBox = el('details', 'notice-box diag-box');
+  diagBox.dataset.role = 'html-diag';
+  diagBox.hidden = true;
+  const diagSummary = el('summary');
+  const diagList = el('ul', 'diag-list');
+  diagBox.append(diagSummary, diagList);
+  notes.append(diagBox);
+  const seen = new Set<string>();
+  const addDiag = (text: string) => {
+    if (seen.has(text) || seen.size >= 30) return;
+    seen.add(text);
+    diagList.append(el('li', undefined, text));
+    diagBox.hidden = false;
+    diagSummary.textContent = `${seen.size} Problem${seen.size === 1 ? '' : 'e'} beim Ausführen`;
+    if (seen.size === 1) diagBox.open = true;
+  };
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
+
   let frame: HTMLIFrameElement | null = null;
   let saving: Promise<unknown> = Promise.resolve();
   const onMessage = (e: MessageEvent) => {
     if (!frame || !frame.isConnected) return void window.removeEventListener('message', onMessage);
     if (e.source !== frame.contentWindow) return; // nur der eigene Runner
     const d = e.data as { type?: string } | null;
-    if (d?.type === 'forge:ready') void start();
+    if (d?.type === 'forge:ready') {
+      clearTimeout(readyTimer);
+      void start();
+    } else if (d?.type === 'forge:diag') {
+      const x = d as { kind?: unknown; message?: unknown; source?: unknown };
+      if (typeof x.kind === 'string' && typeof x.message === 'string') addDiag(diagHint({ kind: x.kind, message: x.message.slice(0, 500), ...(typeof x.source === 'string' ? { source: x.source.slice(0, 300) } : {}) }));
+    }
     else if (d?.type === 'forge:state' && !info.archived) {
       // Nacheinander speichern (Reihenfolge der Änderungen bleibt erhalten)
       saving = saving.then(async () => {
@@ -141,6 +199,11 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     frame.title = info.name;
     frame.src = runnerUrl();
     frameBox.replaceChildren(frame);
+    seen.clear();
+    diagList.replaceChildren();
+    diagBox.hidden = true;
+    clearTimeout(readyTimer);
+    readyTimer = setTimeout(() => addDiag('Der Runner hat nicht geantwortet. Wird FORGE in einem eingebetteten Rahmen oder mit einer Erweiterung geöffnet, die Skripte blockiert? FORGE direkt über http(s) oder localhost öffnen.'), 8000);
   };
   window.addEventListener('message', onMessage);
 
@@ -159,6 +222,15 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
       toast(`Fassung ${r.value.version} eingelesen – gespeicherter Zustand bleibt erhalten`);
       await nav.onChanged();
     }),
+    Object.assign(button('Dateien ergänzen …', 'ghost small', async () => {
+      const files = await pickFiles(RESOURCE_ACCEPT);
+      if (!files.length) return;
+      const r = await api.addHtmlResources(id, await toBundle(files));
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      if (!r.value.inlined.length) return void toast(`Keine der gewählten Dateien wird von der HTML-App verwendet${r.value.missing.length ? ` – erwartet z. B. ${r.value.missing.slice(0, 2).join(', ')}` : ''}`, 'bad');
+      toast(`${r.value.inlined.length} Datei${r.value.inlined.length === 1 ? '' : 'en'} eingebettet – Fassung ${r.value.version}${r.value.missing.length ? ` · noch ${r.value.missing.length} offen` : ''}`);
+      await nav.onChanged();
+    }), { title: 'Begleitdateien (Skripte, Stile, Bilder) oder heruntergeladene Bibliotheken einbetten' }),
     button('Fassungen …', 'ghost small', () => openVersions(api, id, nav)),
     button('Herunterladen', 'ghost small', async () => {
       const f = await api.htmlFile(id);

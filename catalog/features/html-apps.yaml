@@ -53,6 +53,93 @@ features:
         covers: [eingelesen]
     comparisons: { studio-3.0: anders }
 
+  - id: html-apps.robust
+    title: Robust laden – Zeichensatz, Begleitdateien, Problemanzeige
+    group: html-apps.ausfuehren
+    summary: HTML-Dateien in UTF-16 oder Windows-1252 werden richtig gelesen; Apps aus mehreren Dateien lassen sich mit Skripten, Stilen und Bildern einlesen, fehlende Dateien und heruntergeladene Bibliotheken werden nachträglich eingebettet. Probleme beim Ausführen erscheinen mit Abhilfe statt einer leeren Fläche.
+    usage:
+      - channel: oberflaeche
+        text: „HTML einlesen“ → HTML-Datei und Begleitdateien gemeinsam wählen (am Desktop auch „Ordner einlesen“); HTML-App → „Dateien ergänzen …“; Kasten „Probleme beim Ausführen“.
+      - channel: dateien
+        text: HTML plus .js, .css, .json, Bilder, Schriften, Medien.
+      - channel: api
+        text: importHtmlApp({ bytes, files }), addHtmlResources(id, files)
+    rules:
+      - Netzwerk bleibt gesperrt – FORGE lädt nichts herunter; nur gewählte Dateien werden eingebettet.
+      - Einbetten erzeugt eine neue Fassung; der gespeicherte Zustand bleibt.
+      - Eingebettete Skripte können ihren Block nie vorzeitig schließen.
+    dependsOn: [html-apps.einlesen]
+    technical:
+      components: [packages/app-service/src/html-bundle.ts, packages/app-service/src/service.ts, apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts, tools/build/forge-single-file.ts]
+      api: [importHtmlApp, addHtmlResources]
+      notes: [ADR-0041]
+    acceptance:
+      - id: zeichensatz
+        kind: effekt
+        text: UTF-8 mit/ohne BOM, UTF-16 mit/ohne BOM und Windows-1252 (per meta oder bei ungültigem UTF-8) ergeben den richtigen Text.
+      - id: einbetten
+        kind: effekt
+        text: Skripte, Stylesheets mit @import, Bilder und url() werden eingebettet, auch über ../-Pfade und für CDN-Adressen per Dateiname; Fehlendes wird gemeldet; ein zweiter Durchlauf schließt Lücken.
+      - id: sicher
+        kind: effekt
+        text: Kein eingebettetes Skript kann den Skriptblock vorzeitig schließen.
+      - id: dienst
+        kind: effekt
+        text: Einlesen mit Begleitdateien und Nachreichen als neue Fassung (nur Designer); unpassende Dateien ändern nichts.
+      - id: oberflaeche
+        kind: effekt
+        text: Eine mehrteilige App in Windows-1252 läuft mit Skript, Stil und Umlauten; blockierte Bibliotheken erscheinen als Problem und verschwinden nach dem Einbetten, der Zustand bleibt.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/html-bundle.test.ts
+        test: UTF-8 mit und ohne BOM, UTF-16 mit BOM und ohne, Windows-1252 per meta oder bei ungültigem UTF-8
+        covers: [zeichensatz]
+      - kind: unit
+        file: packages/app-service/test/html-bundle.test.ts
+        test: Skripte, Stylesheets (mit @import), Bilder und url() werden eingebettet; Fehlendes wird gemeldet
+        covers: [einbetten]
+      - kind: unit
+        file: packages/app-service/test/html-bundle.test.ts
+        test: 'Nachreichen: ein zweiter Durchlauf mit weiteren Dateien schließt die Lücken; ohne Dateien bleibt alles gleich'
+        covers: [einbetten]
+      - kind: property
+        file: packages/app-service/test/html-bundle.test.ts
+        test: 'Eigenschaft: eingebettete Skripte können den Block nie vorzeitig schließen'
+        covers: [sicher]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: Einlesen mit Begleitdateien, Windows-1252 und Nachreichen fehlender Dateien als neue Fassung; nur als Designer
+        covers: [dienst, zeichensatz]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: blockierte externe Datei nicht als Problem angezeigt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datei nicht eingebettet
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zustand nach Einbetten verloren
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: eingebettete Datei weiter als blockiert gemeldet
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Begleitskript einer mehrteiligen HTML-App läuft nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umlaute aus Windows-1252 falsch
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Begleit-Stylesheet nicht angewendet
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
   - id: html-apps.ausfuehren
     title: Isoliert ausführen und Zustand speichern
     group: html-apps.ausfuehren

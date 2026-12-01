@@ -28,6 +28,32 @@ export async function deliver(f: FileOut): Promise<'shared' | 'downloaded' | 'ca
   return 'downloaded';
 }
 
+/** Mehrere Dateien oder einen Ordner wählen (Ordner nur, wo der Browser es kann – nicht auf iPhone/iPad). */
+export function pickFiles(accept: string, opts: { directory?: boolean } = {}): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    if (opts.directory) input.webkitdirectory = true;
+    else input.accept = accept;
+    input.className = 'visually-hidden';
+    input.dataset.role = opts.directory ? 'folder-picker' : 'files-picker';
+    input.addEventListener('change', () => {
+      resolve([...(input.files ?? [])]);
+      input.remove();
+    });
+    input.addEventListener('cancel', () => {
+      resolve([]);
+      input.remove();
+    });
+    document.body.append(input);
+    input.click();
+  });
+}
+
+/** Kann der Browser Ordner auswählen? */
+export const canPickFolder = (): boolean => 'webkitdirectory' in document.createElement('input') && !matchMedia('(pointer: coarse)').matches;
+
 export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
