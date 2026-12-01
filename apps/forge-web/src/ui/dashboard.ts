@@ -112,10 +112,10 @@ function bars(d: WidgetData, tip: Tip): HTMLElement {
 }
 
 /** Anteile: hoher Segmentbalken (≤ 6 Teile) mit Legende; Farbe nach Kategorie (stabile Reihenfolge der Schlüssel). */
-function segments(d: WidgetData, tip: Tip, colorKeys: (string | null)[]): HTMLElement {
+function segments(d: WidgetData, tip: Tip, colorKeys: (string | null)[], status?: Map<string, string>): HTMLElement {
   const groups = (d.groups ?? []).filter((g) => (plotNumber(g.value, d.spec) ?? 0) > 0);
   const pct = shares(groups.map((g) => plotNumber(g.value, d.spec)));
-  const slot = (k: string | null) => (k === null ? 'none' : String((colorKeys.indexOf(k) % MAX_SEGMENTS) + 1));
+  const slot = (k: string | null) => (k === null ? 'none' : (status?.get(k) ?? String((colorKeys.indexOf(k) % MAX_SEGMENTS) + 1)));
   const wrap = el('div', 'segviz');
   const bar = el('div', 'segbar');
   bar.setAttribute('role', 'img');
@@ -246,6 +246,19 @@ function groupFieldLabel(def: AppDefinition, w: WidgetDef): string {
   return t?.fields.find((f) => f.id === w.groupBy?.fieldId)?.label ?? 'Gruppe';
 }
 
+const STATUS_SLOT: Record<string, string> = { green: 'ok', amber: 'warn', yellow: 'warn', red: 'bad' };
+
+/**
+ * Ampel-Auswahl (Stufe J): Haben ALLE Optionen eines Auswahlfelds die Farben grün/gelb/rot, zeigen Anteile die Statusfarben
+ * (sonst wäre „Rot“ z. B. türkis). Andere Auswahlfelder behalten die geprüfte Kategorie-Palette.
+ */
+function statusSlots(def: AppDefinition, w: WidgetDef): Map<string, string> | undefined {
+  const f = def.tables.find((x) => x.id === w.source.tableId)?.fields.find((x) => x.id === w.groupBy?.fieldId);
+  const cs = f?.type === 'single_select' ? (f.options?.choices ?? []) : [];
+  if (!cs.length || !cs.every((c) => c.color && STATUS_SLOT[c.color])) return undefined;
+  return new Map(cs.map((c) => [c.id, STATUS_SLOT[c.color!]!] as const));
+}
+
 /** Stabile Farbreihenfolge: Auswahl nach Optionsreihenfolge, sonst nach Schlüssel (nicht nach Rang). */
 function colorKeys(def: AppDefinition, w: WidgetDef, groups: WidgetGroup[]): (string | null)[] {
   const f = def.tables.find((x) => x.id === w.source.tableId)?.fields.find((x) => x.id === w.groupBy?.fieldId);
@@ -285,7 +298,7 @@ export function renderWidget(def: AppDefinition, w: WidgetDef, o: WidgetOutcome 
     if (w.type === 'line') return line(d, w, tip);
     if (w.type === 'donut') {
       const positive = (d.groups ?? []).filter((g) => (plotNumber(g.value, d.spec) ?? 0) > 0);
-      return positive.length <= MAX_SEGMENTS && !d.truncated ? segments(d, tip, colorKeys(def, w, d.groups ?? [])) : bars(d, tip);
+      return positive.length <= MAX_SEGMENTS && !d.truncated ? segments(d, tip, colorKeys(def, w, d.groups ?? []), statusSlots(def, w)) : bars(d, tip);
     }
     return bars(d, tip);
   };

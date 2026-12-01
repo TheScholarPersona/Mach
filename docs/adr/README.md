@@ -36,3 +36,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0030](0030-wiki-markdown.md) | Wiki: Markdown-Teilmenge als Syntaxbaum (kein innerHTML), Verweise [[Titel]] auf das Hauptfeld, Mitändern beim Umbenennen | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0031](0031-zeitstrahl-aus-journal.md) | Zeitstrahl und Verlauf als Lesefunktionen über das Journal, Zusammenfassen kurz aufeinander folgender Änderungen | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0032](0032-wissensgraph-mind.md) | Wissensgraph „Mind“: berechnet aus Verknüpfungen und Wiki-Verweisen, deterministisches Layout im Worker, SVG mit Listenansicht | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0033](0033-project-leadership-os-als-vorlage.md) | Project Leadership OS als Vorlage auf Plattform-Bausteinen (11 Tabellen, Cockpit, RAID, Formeln) statt eingebetteter Anwendung | Akzeptiert | [EMPFEHLUNG] | gering |

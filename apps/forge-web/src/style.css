@@ -360,12 +360,14 @@ input.invalid { border-color: var(--bad); }
   --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17;
   --series-none: #a3a3a3;
   --viz-grid: #e7e7e7; --viz-axis: #c2c2c2; --viz-ink-on-fill: #ffffff;
+  --viz-bad: #d03b3b;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23;
     --series-none: #5c5c5c;
     --viz-grid: #2a2f38; --viz-axis: #474747;
+    --viz-bad: #e5484d;
   }
 }
 .list-wrap.view-dashboard { background: none; border: 0; overflow: visible; }
@@ -399,6 +401,11 @@ input.invalid { border-color: var(--bad); }
 .seg[data-slot="4"], .swatch[data-slot="4"] { background: var(--series-4); }
 .seg[data-slot="5"], .swatch[data-slot="5"] { background: var(--series-5); }
 .seg[data-slot="6"], .swatch[data-slot="6"] { background: var(--series-6); }
+/* Ampel-Auswahl (Stufe J): Statusfarben statt Kategorie-Palette */
+.seg[data-slot="ok"], .swatch[data-slot="ok"] { background: var(--series-6); }
+.seg[data-slot="warn"], .swatch[data-slot="warn"] { background: var(--series-4); }
+.seg[data-slot="warn"] .seg-label { color: #0b0b0b; }
+.seg[data-slot="bad"], .swatch[data-slot="bad"] { background: var(--viz-bad); }
 .seg[data-slot="none"], .swatch[data-slot="none"] { background: var(--series-none); }
 .seg-legend { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: 0.85rem; }
 .seg-legend li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: center; }

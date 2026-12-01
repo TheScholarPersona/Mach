@@ -1,0 +1,4224 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Project Leadership OS",
+    "description": "Portfolio- und Projektsteuerung mit Executive Cockpit, RAID, Decision Log, Stakeholder-Matrix, Management Attention, Wochenständen und persönlicher Planung.",
+    "createdAt": "2026-12-01T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_loleadership1",
+      "key": "leadership",
+      "name": "Project Leadership OS",
+      "description": "Portfolio- und Projektsteuerung: Projekte mit Baseline, Aufgaben, RAID, Entscheidungen, Stakeholder, Meetings, Management Attention, Statusberichte und persönliche Planung.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_lopf000000",
+        "key": "portfolios",
+        "name": "Portfolios",
+        "description": "Bündel von Projekten mit gemeinsamer Steuerung.",
+        "primaryFieldId": "fld_lopfname00",
+        "fields": [
+          {
+            "id": "fld_lopfname00",
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "id": "fld_lopfverantw",
+            "key": "verantwortlich",
+            "label": "Verantwortlich",
+            "type": "text"
+          },
+          {
+            "id": "fld_lopfbeschr",
+            "key": "beschreibung",
+            "label": "Beschreibung",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lopfanzahl",
+            "key": "anzahl_projekte",
+            "label": "Anzahl Projekte",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNT([Projekte].[Projektname])",
+                "ast": {
+                  "fn": "COUNT",
+                  "args": [
+                    {
+                      "field": "fld_lopjname00",
+                      "via": "rel_lopjportfolio"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopfbudget",
+            "key": "budget_gesamt",
+            "label": "Budget gesamt",
+            "type": "formula",
+            "options": {
+              "resultType": "currency",
+              "currency": "EUR",
+              "scale": 2,
+              "expression": {
+                "languageVersion": 1,
+                "source": "SUM([Projekte].[Budget])",
+                "ast": {
+                  "fn": "SUM",
+                  "args": [
+                    {
+                      "field": "fld_lopjbudget",
+                      "via": "rel_lopjportfolio"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopfforecast",
+            "key": "forecast_gesamt",
+            "label": "Forecast gesamt",
+            "type": "formula",
+            "options": {
+              "resultType": "currency",
+              "currency": "EUR",
+              "scale": 2,
+              "expression": {
+                "languageVersion": 1,
+                "source": "SUM([Projekte].[Forecast])",
+                "ast": {
+                  "fn": "SUM",
+                  "args": [
+                    {
+                      "field": "fld_lopjforecast",
+                      "via": "rel_lopjportfolio"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopfinvpjportfolio",
+            "key": "projekte",
+            "label": "Projekte",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lopjportfolio. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lopjportfolio"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lopj000000",
+        "key": "projekte",
+        "name": "Projekte",
+        "description": "Projekte mit Charter, Ampel, Baseline, Budget und Forecast.",
+        "primaryFieldId": "fld_lopjname00",
+        "fields": [
+          {
+            "id": "fld_lopjname00",
+            "key": "name",
+            "label": "Projektname",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "id": "fld_lopjportfolio",
+            "key": "portfolio",
+            "label": "Portfolio",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lopjportfolio"
+            }
+          },
+          {
+            "id": "fld_lopjverantw",
+            "key": "projektleitung",
+            "label": "Projektleitung",
+            "type": "text"
+          },
+          {
+            "id": "fld_lopjsponsor",
+            "key": "sponsor",
+            "label": "Sponsor",
+            "type": "text"
+          },
+          {
+            "id": "fld_lopjprio00",
+            "key": "prioritaet",
+            "label": "Priorität",
+            "type": "single_select",
+            "default": "opt_lopjprionormal",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lopjprionormal",
+                  "label": "Normal",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lopjpriohoch",
+                  "label": "Hoch",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lopjpriokritisch",
+                  "label": "Kritisch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lopjphase0",
+            "key": "phase",
+            "label": "Phase",
+            "type": "single_select",
+            "default": "opt_lophaseinit",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lophaseinit",
+                  "label": "Initiierung",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lophaseplan",
+                  "label": "Planung",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lophaseumsetzung",
+                  "label": "Umsetzung",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lophasestabil",
+                  "label": "Stabilisierung",
+                  "color": "teal"
+                },
+                {
+                  "id": "opt_lophaseabgeschl",
+                  "label": "Abgeschlossen",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lopjampel0",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lopjampelgruen",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lopjampelgruen",
+                  "label": "Grün",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lopjampelgelb",
+                  "label": "Gelb",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lopjampelrot",
+                  "label": "Rot",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lopjstart0",
+            "key": "start",
+            "label": "Start",
+            "type": "date"
+          },
+          {
+            "id": "fld_lopjziel00",
+            "key": "zieltermin",
+            "label": "Zieltermin",
+            "type": "date"
+          },
+          {
+            "id": "fld_lopjbaseziel",
+            "key": "baseline_endtermin",
+            "label": "Baseline-Endtermin",
+            "type": "date",
+            "description": "Freigegebener Endtermin – Abweichungen werden dagegen gemessen."
+          },
+          {
+            "id": "fld_lopjbudget",
+            "key": "budget",
+            "label": "Budget",
+            "type": "currency",
+            "options": {
+              "currency": "EUR",
+              "scale": 2
+            }
+          },
+          {
+            "id": "fld_lopjbasebudget",
+            "key": "baseline_budget",
+            "label": "Baseline-Budget",
+            "type": "currency",
+            "options": {
+              "currency": "EUR",
+              "scale": 2
+            }
+          },
+          {
+            "id": "fld_lopjforecast",
+            "key": "forecast",
+            "label": "Forecast",
+            "type": "currency",
+            "options": {
+              "currency": "EUR",
+              "scale": 2
+            }
+          },
+          {
+            "id": "fld_lopjistkosten",
+            "key": "ist_kosten",
+            "label": "Ist-Kosten",
+            "type": "currency",
+            "options": {
+              "currency": "EUR",
+              "scale": 2
+            }
+          },
+          {
+            "id": "fld_lopjcharter",
+            "key": "project_charter",
+            "label": "Project Charter",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lopjziele0",
+            "key": "ziele",
+            "label": "Ziele",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lopjscope0",
+            "key": "scope",
+            "label": "Scope",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lopjattention",
+            "key": "management_attention",
+            "label": "Management Attention",
+            "type": "long_text",
+            "description": "Was das Management jetzt wissen oder entscheiden muss."
+          },
+          {
+            "id": "fld_lopjbudgetabw",
+            "key": "budgetabweichung",
+            "label": "Budgetabweichung",
+            "type": "formula",
+            "options": {
+              "resultType": "currency",
+              "currency": "EUR",
+              "scale": 2,
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(OR(ISBLANK([Forecast]); ISBLANK([Baseline-Budget])); BLANK(); [Forecast] - [Baseline-Budget])",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "OR",
+                      "args": [
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lopjforecast"
+                            }
+                          ]
+                        },
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lopjbasebudget"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "fn": "BLANK",
+                      "args": []
+                    },
+                    {
+                      "op": "-",
+                      "args": [
+                        {
+                          "field": "fld_lopjforecast"
+                        },
+                        {
+                          "field": "fld_lopjbasebudget"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjverzug",
+            "key": "terminverzug_tage",
+            "label": "Terminverzug (Tage)",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(OR(ISBLANK([Zieltermin]); ISBLANK([Baseline-Endtermin])); BLANK(); DAYS([Zieltermin]; [Baseline-Endtermin]))",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "OR",
+                      "args": [
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lopjziel00"
+                            }
+                          ]
+                        },
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lopjbaseziel"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "fn": "BLANK",
+                      "args": []
+                    },
+                    {
+                      "fn": "DAYS",
+                      "args": [
+                        {
+                          "field": "fld_lopjziel00"
+                        },
+                        {
+                          "field": "fld_lopjbaseziel"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjnmeil0",
+            "key": "meilensteine_anzahl",
+            "label": "Meilensteine (Anzahl)",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNT([Meilensteine].[Titel])",
+                "ast": {
+                  "fn": "COUNT",
+                  "args": [
+                    {
+                      "field": "fld_lomstitel0",
+                      "via": "rel_lomsprojekt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjnaufg0",
+            "key": "aufgaben_anzahl",
+            "label": "Aufgaben (Anzahl)",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNT([Aufgaben].[Titel])",
+                "ast": {
+                  "fn": "COUNT",
+                  "args": [
+                    {
+                      "field": "fld_lotktitel0",
+                      "via": "rel_lotkprojekt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjnraid0",
+            "key": "raid_eintraege_anzahl",
+            "label": "RAID-Einträge (Anzahl)",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNT([RAID].[Titel])",
+                "ast": {
+                  "fn": "COUNT",
+                  "args": [
+                    {
+                      "field": "fld_lordtitel0",
+                      "via": "rel_lordprojekt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lopjinvmsprojekt",
+            "key": "meilensteine",
+            "label": "Meilensteine",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lomsprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lomsprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvmtprojekt",
+            "key": "meetings",
+            "label": "Meetings",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lomtprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lomtprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvtkprojekt",
+            "key": "aufgaben",
+            "label": "Aufgaben",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lotkprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lotkprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvrdprojekt",
+            "key": "raid",
+            "label": "RAID",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lordprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lordprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvdcprojekt",
+            "key": "entscheidungen",
+            "label": "Entscheidungen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lodcprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lodcprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvshprojekt",
+            "key": "stakeholder",
+            "label": "Stakeholder",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_loshprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_loshprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvatprojekt",
+            "key": "attention_themen",
+            "label": "Attention-Themen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_loatprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_loatprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvsrprojekt",
+            "key": "statusberichte",
+            "label": "Statusberichte",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_losrprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_losrprojekt"
+            }
+          },
+          {
+            "id": "fld_lopjinvntprojekt",
+            "key": "notizen",
+            "label": "Notizen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lontprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lontprojekt"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_loms000000",
+        "key": "meilensteine",
+        "name": "Meilensteine",
+        "description": "Wesentliche Termine je Projekt.",
+        "primaryFieldId": "fld_lomstitel0",
+        "fields": [
+          {
+            "id": "fld_lomstitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lomsprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "required": true,
+            "options": {
+              "relationId": "rel_lomsprojekt"
+            }
+          },
+          {
+            "id": "fld_lomsfaellig",
+            "key": "faellig_am",
+            "label": "Fällig am",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_lomsstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "default": "opt_lomsoffen0",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lomsoffen0",
+                  "label": "Offen",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lomsplan00",
+                  "label": "Im Plan",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lomsgefaehrdet",
+                  "label": "Gefährdet",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lomserreicht",
+                  "label": "Erreicht",
+                  "color": "teal"
+                },
+                {
+                  "id": "opt_lomsverschoben",
+                  "label": "Verschoben",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lomsverantw",
+            "key": "verantwortlich",
+            "label": "Verantwortlich",
+            "type": "text"
+          },
+          {
+            "id": "fld_lomsbeschr",
+            "key": "beschreibung",
+            "label": "Beschreibung",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lomt000000",
+        "key": "meetings",
+        "name": "Meetings",
+        "description": "Steuerkreise, Jour Fixes und Workshops mit Agenda, Notizen und Follow-ups.",
+        "primaryFieldId": "fld_lomttitel0",
+        "fields": [
+          {
+            "id": "fld_lomttitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lomtprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lomtprojekt"
+            }
+          },
+          {
+            "id": "fld_lomtdatum0",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_lomtformat",
+            "key": "format",
+            "label": "Format",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lofmtsteerco",
+                  "label": "SteerCo",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lofmtjourfixe",
+                  "label": "Jour Fixe",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lofmtworkshop",
+                  "label": "Workshop",
+                  "color": "teal"
+                },
+                {
+                  "id": "opt_lofmteinszueins",
+                  "label": "1:1",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lofmtsonst",
+                  "label": "Sonstiges",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lomtagenda",
+            "key": "agenda",
+            "label": "Agenda",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lomtnotizen",
+            "key": "notizen",
+            "label": "Notizen",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lomtfollowups",
+            "key": "follow_ups",
+            "label": "Follow-ups",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lomtinvtkmeeting",
+            "key": "aufgaben",
+            "label": "Aufgaben",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lotkmeeting. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lotkmeeting"
+            }
+          },
+          {
+            "id": "fld_lomtinvdcmeeting",
+            "key": "entscheidungen",
+            "label": "Entscheidungen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lodcmeeting. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lodcmeeting"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lotk000000",
+        "key": "aufgaben",
+        "name": "Aufgaben",
+        "description": "Ausführung: wer macht was bis wann; „Top 3“ für den eigenen Tag.",
+        "primaryFieldId": "fld_lotktitel0",
+        "fields": [
+          {
+            "id": "fld_lotktitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lotkprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lotkprojekt"
+            }
+          },
+          {
+            "id": "fld_lotkmeeting",
+            "key": "aus_meeting",
+            "label": "Aus Meeting",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lotkmeeting"
+            }
+          },
+          {
+            "id": "fld_lotkverantw",
+            "key": "verantwortlich",
+            "label": "Verantwortlich",
+            "type": "text"
+          },
+          {
+            "id": "fld_lotkfaellig",
+            "key": "faellig_am",
+            "label": "Fällig am",
+            "type": "date"
+          },
+          {
+            "id": "fld_lotkprio00",
+            "key": "prioritaet",
+            "label": "Priorität",
+            "type": "single_select",
+            "default": "opt_lotkprionormal",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lotkprionormal",
+                  "label": "Normal",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lotkpriohoch",
+                  "label": "Hoch",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lotkpriokritisch",
+                  "label": "Kritisch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lotkstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lotaskoffen",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lotaskoffen",
+                  "label": "Offen",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lotaskarbeit",
+                  "label": "In Arbeit",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lotaskblockiert",
+                  "label": "Blockiert",
+                  "color": "red"
+                },
+                {
+                  "id": "opt_lotaskerledigt",
+                  "label": "Erledigt",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lotktop300",
+            "key": "top_3",
+            "label": "Top 3",
+            "type": "boolean",
+            "description": "Gehört zu meinen drei wichtigsten Aufgaben.",
+            "default": false
+          },
+          {
+            "id": "fld_lotkbeschr",
+            "key": "beschreibung",
+            "label": "Beschreibung",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lotkueberf",
+            "key": "ueberfaellig",
+            "label": "Überfällig",
+            "type": "formula",
+            "options": {
+              "resultType": "boolean",
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(OR(ISBLANK([Fällig am]); [Status] = \"Erledigt\"); FALSE; [Fällig am] < TODAY())",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "OR",
+                      "args": [
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lotkfaellig"
+                            }
+                          ]
+                        },
+                        {
+                          "op": "=",
+                          "args": [
+                            {
+                              "field": "fld_lotkstatus"
+                            },
+                            {
+                              "lit": "Erledigt"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "lit": false
+                    },
+                    {
+                      "op": "<",
+                      "args": [
+                        {
+                          "field": "fld_lotkfaellig"
+                        },
+                        {
+                          "fn": "TODAY",
+                          "args": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lord000000",
+        "key": "raid",
+        "name": "RAID",
+        "description": "Risiken, Annahmen, Issues und Abhängigkeiten in einem Register.",
+        "primaryFieldId": "fld_lordtitel0",
+        "fields": [
+          {
+            "id": "fld_lordtitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lordtyp000",
+            "key": "typ",
+            "label": "Typ",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_loraidtyprisiko",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_loraidtyprisiko",
+                  "label": "Risiko",
+                  "color": "red"
+                },
+                {
+                  "id": "opt_loraidtypannahme",
+                  "label": "Annahme",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_loraidtypissue",
+                  "label": "Issue",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_loraidtypabhaeng",
+                  "label": "Abhängigkeit",
+                  "color": "violet"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lordprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lordprojekt"
+            }
+          },
+          {
+            "id": "fld_lordwsk000",
+            "key": "wahrscheinlichkeit",
+            "label": "Wahrscheinlichkeit",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lowskniedrig",
+                  "label": "Niedrig",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lowskmittel",
+                  "label": "Mittel",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lowskhoch0",
+                  "label": "Hoch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lordausw00",
+            "key": "auswirkung",
+            "label": "Auswirkung",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_loauswniedrig",
+                  "label": "Niedrig",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_loauswmittel",
+                  "label": "Mittel",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_loauswhoch",
+                  "label": "Hoch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lordstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_loraidstoffen",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_loraidstoffen",
+                  "label": "Offen",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_loraidstbearb",
+                  "label": "In Bearbeitung",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_loraidstgeschl",
+                  "label": "Geschlossen",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lordverantw",
+            "key": "verantwortlich",
+            "label": "Verantwortlich",
+            "type": "text"
+          },
+          {
+            "id": "fld_lordreview",
+            "key": "review_am",
+            "label": "Review am",
+            "type": "date"
+          },
+          {
+            "id": "fld_lordbeschr",
+            "key": "beschreibung",
+            "label": "Beschreibung",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lordmassnahme",
+            "key": "massnahme",
+            "label": "Maßnahme",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lordwert00",
+            "key": "risikowert",
+            "label": "Risikowert",
+            "type": "formula",
+            "description": "Wahrscheinlichkeit × Auswirkung (Niedrig = 1, Mittel = 2, Hoch = 3); leer, solange eines fehlt.",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(OR(ISBLANK([Wahrscheinlichkeit]); ISBLANK([Auswirkung])); BLANK(); IF([Wahrscheinlichkeit] = \"Hoch\"; 3; IF([Wahrscheinlichkeit] = \"Mittel\"; 2; 1)) * IF([Auswirkung] = \"Hoch\"; 3; IF([Auswirkung] = \"Mittel\"; 2; 1)))",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "OR",
+                      "args": [
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lordwsk000"
+                            }
+                          ]
+                        },
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lordausw00"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "fn": "BLANK",
+                      "args": []
+                    },
+                    {
+                      "op": "*",
+                      "args": [
+                        {
+                          "fn": "IF",
+                          "args": [
+                            {
+                              "op": "=",
+                              "args": [
+                                {
+                                  "field": "fld_lordwsk000"
+                                },
+                                {
+                                  "lit": "Hoch"
+                                }
+                              ]
+                            },
+                            {
+                              "lit": "3",
+                              "kind": "decimal"
+                            },
+                            {
+                              "fn": "IF",
+                              "args": [
+                                {
+                                  "op": "=",
+                                  "args": [
+                                    {
+                                      "field": "fld_lordwsk000"
+                                    },
+                                    {
+                                      "lit": "Mittel"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "lit": "2",
+                                  "kind": "decimal"
+                                },
+                                {
+                                  "lit": "1",
+                                  "kind": "decimal"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "fn": "IF",
+                          "args": [
+                            {
+                              "op": "=",
+                              "args": [
+                                {
+                                  "field": "fld_lordausw00"
+                                },
+                                {
+                                  "lit": "Hoch"
+                                }
+                              ]
+                            },
+                            {
+                              "lit": "3",
+                              "kind": "decimal"
+                            },
+                            {
+                              "fn": "IF",
+                              "args": [
+                                {
+                                  "op": "=",
+                                  "args": [
+                                    {
+                                      "field": "fld_lordausw00"
+                                    },
+                                    {
+                                      "lit": "Mittel"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "lit": "2",
+                                  "kind": "decimal"
+                                },
+                                {
+                                  "lit": "1",
+                                  "kind": "decimal"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lordstufe0",
+            "key": "einstufung",
+            "label": "Einstufung",
+            "type": "formula",
+            "options": {
+              "resultType": "text",
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(ISBLANK([Risikowert]); BLANK(); IF([Risikowert] >= 6; \"Kritisch\"; IF([Risikowert] >= 3; \"Erhöht\"; \"Gering\")))",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "ISBLANK",
+                      "args": [
+                        {
+                          "field": "fld_lordwert00"
+                        }
+                      ]
+                    },
+                    {
+                      "fn": "BLANK",
+                      "args": []
+                    },
+                    {
+                      "fn": "IF",
+                      "args": [
+                        {
+                          "op": ">=",
+                          "args": [
+                            {
+                              "field": "fld_lordwert00"
+                            },
+                            {
+                              "lit": "6",
+                              "kind": "decimal"
+                            }
+                          ]
+                        },
+                        {
+                          "lit": "Kritisch"
+                        },
+                        {
+                          "fn": "IF",
+                          "args": [
+                            {
+                              "op": ">=",
+                              "args": [
+                                {
+                                  "field": "fld_lordwert00"
+                                },
+                                {
+                                  "lit": "3",
+                                  "kind": "decimal"
+                                }
+                              ]
+                            },
+                            {
+                              "lit": "Erhöht"
+                            },
+                            {
+                              "lit": "Gering"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lodc000000",
+        "key": "entscheidungen",
+        "name": "Entscheidungen",
+        "description": "Decision Log: Kontext, Optionen, Empfehlung, Ergebnis.",
+        "primaryFieldId": "fld_lodctitel0",
+        "fields": [
+          {
+            "id": "fld_lodctitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lodcprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lodcprojekt"
+            }
+          },
+          {
+            "id": "fld_lodcmeeting",
+            "key": "meeting",
+            "label": "Meeting",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lodcmeeting"
+            }
+          },
+          {
+            "id": "fld_lodcstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lodecoffen",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lodecoffen",
+                  "label": "Offen",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lodecabstimm",
+                  "label": "In Abstimmung",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lodecentschied",
+                  "label": "Entschieden",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lodcverantw",
+            "key": "entscheider",
+            "label": "Entscheider",
+            "type": "text"
+          },
+          {
+            "id": "fld_lodcfaellig",
+            "key": "benoetigt_bis",
+            "label": "Benötigt bis",
+            "type": "date"
+          },
+          {
+            "id": "fld_lodcdatum0",
+            "key": "entschieden_am",
+            "label": "Entschieden am",
+            "type": "date"
+          },
+          {
+            "id": "fld_lodckontext",
+            "key": "kontext",
+            "label": "Kontext",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lodcoptionen",
+            "key": "optionen",
+            "label": "Optionen",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lodcempfehlung",
+            "key": "empfehlung",
+            "label": "Empfehlung",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lodcergebnis",
+            "key": "ergebnis",
+            "label": "Ergebnis",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lodcinvatentscheidung",
+            "key": "attention_themen",
+            "label": "Attention-Themen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_loatentscheidung. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_loatentscheidung"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_losh000000",
+        "key": "stakeholder",
+        "name": "Stakeholder",
+        "description": "Einfluss, Interesse, Haltung und Kommunikation.",
+        "primaryFieldId": "fld_loshname00",
+        "fields": [
+          {
+            "id": "fld_loshname00",
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_loshprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_loshprojekt"
+            }
+          },
+          {
+            "id": "fld_loshrolle0",
+            "key": "rolle",
+            "label": "Rolle",
+            "type": "text"
+          },
+          {
+            "id": "fld_loshorg000",
+            "key": "organisation",
+            "label": "Organisation",
+            "type": "text"
+          },
+          {
+            "id": "fld_losheinfluss",
+            "key": "einfluss",
+            "label": "Einfluss",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_loeinflniedrig",
+                  "label": "Niedrig",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_loeinflmittel",
+                  "label": "Mittel",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_loeinflhoch",
+                  "label": "Hoch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_loshinteresse",
+            "key": "interesse",
+            "label": "Interesse",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lointerniedrig",
+                  "label": "Niedrig",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lointermittel",
+                  "label": "Mittel",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lointerhoch",
+                  "label": "Hoch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_loshhaltung",
+            "key": "haltung",
+            "label": "Haltung",
+            "type": "single_select",
+            "default": "opt_lohaltneutral",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lohaltunterst",
+                  "label": "Unterstützend",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lohaltneutral",
+                  "label": "Neutral",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lohaltkritisch",
+                  "label": "Kritisch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_loshletzter",
+            "key": "letzter_kontakt",
+            "label": "Letzter Kontakt",
+            "type": "date"
+          },
+          {
+            "id": "fld_loshnaechster",
+            "key": "naechster_kontakt",
+            "label": "Nächster Kontakt",
+            "type": "date"
+          },
+          {
+            "id": "fld_loshkomm00",
+            "key": "kommunikation",
+            "label": "Kommunikation",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_loshstrategie",
+            "key": "strategie",
+            "label": "Strategie",
+            "type": "formula",
+            "description": "Einfluss/Interesse-Matrix.",
+            "options": {
+              "resultType": "text",
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(AND([Einfluss] = \"Hoch\"; [Interesse] = \"Hoch\"); \"Eng einbinden\"; IF([Einfluss] = \"Hoch\"; \"Zufriedenstellen\"; IF([Interesse] = \"Hoch\"; \"Informieren\"; IF(AND(ISBLANK([Einfluss]); ISBLANK([Interesse])); BLANK(); \"Beobachten\"))))",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "AND",
+                      "args": [
+                        {
+                          "op": "=",
+                          "args": [
+                            {
+                              "field": "fld_losheinfluss"
+                            },
+                            {
+                              "lit": "Hoch"
+                            }
+                          ]
+                        },
+                        {
+                          "op": "=",
+                          "args": [
+                            {
+                              "field": "fld_loshinteresse"
+                            },
+                            {
+                              "lit": "Hoch"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "lit": "Eng einbinden"
+                    },
+                    {
+                      "fn": "IF",
+                      "args": [
+                        {
+                          "op": "=",
+                          "args": [
+                            {
+                              "field": "fld_losheinfluss"
+                            },
+                            {
+                              "lit": "Hoch"
+                            }
+                          ]
+                        },
+                        {
+                          "lit": "Zufriedenstellen"
+                        },
+                        {
+                          "fn": "IF",
+                          "args": [
+                            {
+                              "op": "=",
+                              "args": [
+                                {
+                                  "field": "fld_loshinteresse"
+                                },
+                                {
+                                  "lit": "Hoch"
+                                }
+                              ]
+                            },
+                            {
+                              "lit": "Informieren"
+                            },
+                            {
+                              "fn": "IF",
+                              "args": [
+                                {
+                                  "fn": "AND",
+                                  "args": [
+                                    {
+                                      "fn": "ISBLANK",
+                                      "args": [
+                                        {
+                                          "field": "fld_losheinfluss"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "fn": "ISBLANK",
+                                      "args": [
+                                        {
+                                          "field": "fld_loshinteresse"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "fn": "BLANK",
+                                  "args": []
+                                },
+                                {
+                                  "lit": "Beobachten"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_loat000000",
+        "key": "attention",
+        "name": "Management Attention",
+        "description": "Was das Management entscheiden oder unterstützen muss – mit nächstem Schritt.",
+        "primaryFieldId": "fld_loattitel0",
+        "fields": [
+          {
+            "id": "fld_loattitel0",
+            "key": "titel",
+            "label": "Handlungsbedarf",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_loatprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_loatprojekt"
+            }
+          },
+          {
+            "id": "fld_loatprio00",
+            "key": "prioritaet",
+            "label": "Priorität",
+            "type": "single_select",
+            "default": "opt_loatpriohoch",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_loatprionormal",
+                  "label": "Normal",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_loatpriohoch",
+                  "label": "Hoch",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_loatpriokritisch",
+                  "label": "Kritisch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_loatstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_loattoffen",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_loattoffen",
+                  "label": "Offen",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_loattklaerung",
+                  "label": "In Klärung",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_loatteskaliert",
+                  "label": "Eskaliert",
+                  "color": "red"
+                },
+                {
+                  "id": "opt_loatterledigt",
+                  "label": "Erledigt",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_loatentscheider",
+            "key": "entscheider",
+            "label": "Entscheider",
+            "type": "text"
+          },
+          {
+            "id": "fld_loatfaellig",
+            "key": "faellig_am",
+            "label": "Fällig am",
+            "type": "date"
+          },
+          {
+            "id": "fld_loatentscheidung",
+            "key": "entscheidung",
+            "label": "Entscheidung",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_loatentscheidung"
+            }
+          },
+          {
+            "id": "fld_loatnaechster",
+            "key": "naechster_schritt",
+            "label": "Nächster Schritt",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_loatergebnis",
+            "key": "ergebnis",
+            "label": "Ergebnis",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_losr000000",
+        "key": "statusberichte",
+        "name": "Statusberichte",
+        "description": "Wochenstände je Projekt – die Historie für Managementberichte.",
+        "primaryFieldId": "fld_losrtitel0",
+        "fields": [
+          {
+            "id": "fld_losrtitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_losrprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "required": true,
+            "options": {
+              "relationId": "rel_losrprojekt"
+            }
+          },
+          {
+            "id": "fld_losrwoche0",
+            "key": "woche_ab",
+            "label": "Woche ab",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_losrampel0",
+            "key": "gesamtstatus",
+            "label": "Gesamtstatus",
+            "type": "single_select",
+            "required": true,
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_losrampelgruen",
+                  "label": "Grün",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_losrampelgelb",
+                  "label": "Gelb",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_losrampelrot",
+                  "label": "Rot",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_losrerreicht",
+            "key": "erreicht",
+            "label": "Erreicht",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_losrnaechste",
+            "key": "naechste_schritte",
+            "label": "Nächste Schritte",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_losrprobleme",
+            "key": "risiken_und_probleme",
+            "label": "Risiken und Probleme",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lont000000",
+        "key": "notizen",
+        "name": "Notizen",
+        "description": "Persönliches Leadership OS: Tagesplanung, Wochenrückblick, Vorbereitung, Erfolge. Verweise mit [[Titel]].",
+        "primaryFieldId": "fld_lonttitel0",
+        "fields": [
+          {
+            "id": "fld_lonttitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "id": "fld_lonttyp000",
+            "key": "typ",
+            "label": "Typ",
+            "type": "single_select",
+            "default": "opt_lonotizquick",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lonotizquick",
+                  "label": "Notiz",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lonotiztag",
+                  "label": "Tagesplanung",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lonotizwoche",
+                  "label": "Wochenrückblick",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lonotizmgmt",
+                  "label": "Managementvorbereitung",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lonotizerfolg",
+                  "label": "Erfolg",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lontdatum0",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date"
+          },
+          {
+            "id": "fld_lontprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lontprojekt"
+            }
+          },
+          {
+            "id": "fld_lontinhalt",
+            "key": "inhalt",
+            "label": "Inhalt",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "id": "rel_lopjportfolio",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lopj000000",
+          "fieldId": "fld_lopjportfolio"
+        },
+        "to": {
+          "tableId": "tbl_lopf000000",
+          "inverseFieldId": "fld_lopfinvpjportfolio"
+        },
+        "onDelete": "restrict"
+      },
+      {
+        "id": "rel_lomsprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_loms000000",
+          "fieldId": "fld_lomsprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvmsprojekt"
+        },
+        "onDelete": "cascade"
+      },
+      {
+        "id": "rel_lomtprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lomt000000",
+          "fieldId": "fld_lomtprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvmtprojekt"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lotkprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lotk000000",
+          "fieldId": "fld_lotkprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvtkprojekt"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lotkmeeting",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lotk000000",
+          "fieldId": "fld_lotkmeeting"
+        },
+        "to": {
+          "tableId": "tbl_lomt000000",
+          "inverseFieldId": "fld_lomtinvtkmeeting"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lordprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lord000000",
+          "fieldId": "fld_lordprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvrdprojekt"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lodcprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lodc000000",
+          "fieldId": "fld_lodcprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvdcprojekt"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lodcmeeting",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lodc000000",
+          "fieldId": "fld_lodcmeeting"
+        },
+        "to": {
+          "tableId": "tbl_lomt000000",
+          "inverseFieldId": "fld_lomtinvdcmeeting"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_loshprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_losh000000",
+          "fieldId": "fld_loshprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvshprojekt"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_loatprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_loat000000",
+          "fieldId": "fld_loatprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvatprojekt"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_loatentscheidung",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_loat000000",
+          "fieldId": "fld_loatentscheidung"
+        },
+        "to": {
+          "tableId": "tbl_lodc000000",
+          "inverseFieldId": "fld_lodcinvatentscheidung"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_losrprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_losr000000",
+          "fieldId": "fld_losrprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvsrprojekt"
+        },
+        "onDelete": "cascade"
+      },
+      {
+        "id": "rel_lontprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lont000000",
+          "fieldId": "fld_lontprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lopj000000",
+          "inverseFieldId": "fld_lopjinvntprojekt"
+        },
+        "onDelete": "set_null"
+      }
+    ],
+    "views": [
+      {
+        "id": "viw_lopfalle00",
+        "tableId": "tbl_lopf000000",
+        "name": "Alle Portfolios",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lopfname00"
+            },
+            {
+              "fieldId": "fld_lopfverantw"
+            },
+            {
+              "fieldId": "fld_lopfanzahl"
+            },
+            {
+              "fieldId": "fld_lopfbudget"
+            },
+            {
+              "fieldId": "fld_lopfforecast"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lopjalle00",
+        "tableId": "tbl_lopj000000",
+        "name": "Alle Projekte",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lopjname00"
+            },
+            {
+              "fieldId": "fld_lopjportfolio"
+            },
+            {
+              "fieldId": "fld_lopjampel0"
+            },
+            {
+              "fieldId": "fld_lopjphase0"
+            },
+            {
+              "fieldId": "fld_lopjprio00"
+            },
+            {
+              "fieldId": "fld_lopjziel00"
+            },
+            {
+              "fieldId": "fld_lopjverzug"
+            },
+            {
+              "fieldId": "fld_lopjbudgetabw"
+            },
+            {
+              "fieldId": "fld_lopjnraid0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lopjname00",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lopjampel0",
+        "tableId": "tbl_lopj000000",
+        "name": "Nach Status",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lopjampel0",
+          "columns": [
+            {
+              "fieldId": "fld_lopjname00"
+            },
+            {
+              "fieldId": "fld_lopjportfolio"
+            },
+            {
+              "fieldId": "fld_lopjphase0"
+            },
+            {
+              "fieldId": "fld_lopjziel00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lopjphase0",
+        "tableId": "tbl_lopj000000",
+        "name": "Nach Phase",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lopjphase0",
+          "columns": [
+            {
+              "fieldId": "fld_lopjname00"
+            },
+            {
+              "fieldId": "fld_lopjampel0"
+            },
+            {
+              "fieldId": "fld_lopjziel00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lopjroadmap",
+        "tableId": "tbl_lopj000000",
+        "name": "Roadmap",
+        "type": "timeline",
+        "config": {
+          "dateFieldId": "fld_lopjstart0",
+          "endDateFieldId": "fld_lopjziel00",
+          "columns": [
+            {
+              "fieldId": "fld_lopjname00"
+            },
+            {
+              "fieldId": "fld_lopjampel0"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lopjrot000",
+        "tableId": "tbl_lopj000000",
+        "name": "Rote Projekte",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "eq",
+            "field": "fld_lopjampel0",
+            "value": "opt_lopjampelrot"
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lopjname00"
+            },
+            {
+              "fieldId": "fld_lopjverantw"
+            },
+            {
+              "fieldId": "fld_lopjattention"
+            },
+            {
+              "fieldId": "fld_lopjziel00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lopjbaseline",
+        "tableId": "tbl_lopj000000",
+        "name": "Plan und Abweichungen",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lopjname00"
+            },
+            {
+              "fieldId": "fld_lopjbaseziel"
+            },
+            {
+              "fieldId": "fld_lopjziel00"
+            },
+            {
+              "fieldId": "fld_lopjverzug"
+            },
+            {
+              "fieldId": "fld_lopjbasebudget"
+            },
+            {
+              "fieldId": "fld_lopjforecast"
+            },
+            {
+              "fieldId": "fld_lopjbudgetabw"
+            },
+            {
+              "fieldId": "fld_lopjistkosten"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lomsalle00",
+        "tableId": "tbl_loms000000",
+        "name": "Alle Meilensteine",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lomstitel0"
+            },
+            {
+              "fieldId": "fld_lomsprojekt"
+            },
+            {
+              "fieldId": "fld_lomsfaellig"
+            },
+            {
+              "fieldId": "fld_lomsstatus"
+            },
+            {
+              "fieldId": "fld_lomsverantw"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lomsfaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lomskalender",
+        "tableId": "tbl_loms000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lomsfaellig"
+        }
+      },
+      {
+        "id": "viw_lotkoffen0",
+        "tableId": "tbl_lotk000000",
+        "name": "Offene Aufgaben",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "neq",
+            "field": "fld_lotkstatus",
+            "value": "opt_lotaskerledigt"
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lotktitel0"
+            },
+            {
+              "fieldId": "fld_lotkprojekt"
+            },
+            {
+              "fieldId": "fld_lotkverantw"
+            },
+            {
+              "fieldId": "fld_lotkfaellig"
+            },
+            {
+              "fieldId": "fld_lotkprio00"
+            },
+            {
+              "fieldId": "fld_lotkstatus"
+            },
+            {
+              "fieldId": "fld_lotkueberf"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lotkfaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lotkboard0",
+        "tableId": "tbl_lotk000000",
+        "name": "Board",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lotkstatus",
+          "columns": [
+            {
+              "fieldId": "fld_lotktitel0"
+            },
+            {
+              "fieldId": "fld_lotkprojekt"
+            },
+            {
+              "fieldId": "fld_lotkfaellig"
+            },
+            {
+              "fieldId": "fld_lotkprio00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lotktop300",
+        "tableId": "tbl_lotk000000",
+        "name": "Mein Tag – Top 3",
+        "type": "cards",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "field": "fld_lotktop300",
+                "value": true
+              },
+              {
+                "op": "neq",
+                "field": "fld_lotkstatus",
+                "value": "opt_lotaskerledigt"
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lotktitel0"
+            },
+            {
+              "fieldId": "fld_lotkprojekt"
+            },
+            {
+              "fieldId": "fld_lotkfaellig"
+            },
+            {
+              "fieldId": "fld_lotkstatus"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lotkkalender",
+        "tableId": "tbl_lotk000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lotkfaellig"
+        }
+      },
+      {
+        "id": "viw_lomtalle00",
+        "tableId": "tbl_lomt000000",
+        "name": "Alle Meetings",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lomttitel0"
+            },
+            {
+              "fieldId": "fld_lomtprojekt"
+            },
+            {
+              "fieldId": "fld_lomtdatum0"
+            },
+            {
+              "fieldId": "fld_lomtformat"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lomtdatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lomtkalender",
+        "tableId": "tbl_lomt000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lomtdatum0"
+        }
+      },
+      {
+        "id": "viw_lordregister",
+        "tableId": "tbl_lord000000",
+        "name": "Register",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lordtitel0"
+            },
+            {
+              "fieldId": "fld_lordtyp000"
+            },
+            {
+              "fieldId": "fld_lordprojekt"
+            },
+            {
+              "fieldId": "fld_lordwsk000"
+            },
+            {
+              "fieldId": "fld_lordausw00"
+            },
+            {
+              "fieldId": "fld_lordwert00"
+            },
+            {
+              "fieldId": "fld_lordstufe0"
+            },
+            {
+              "fieldId": "fld_lordstatus"
+            },
+            {
+              "fieldId": "fld_lordreview"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lordreview",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lordtyp000",
+        "tableId": "tbl_lord000000",
+        "name": "Nach Typ",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lordtyp000",
+          "columns": [
+            {
+              "fieldId": "fld_lordtitel0"
+            },
+            {
+              "fieldId": "fld_lordprojekt"
+            },
+            {
+              "fieldId": "fld_lordstufe0"
+            },
+            {
+              "fieldId": "fld_lordstatus"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lordoffenrisk",
+        "tableId": "tbl_lord000000",
+        "name": "Offene Risiken",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "field": "fld_lordtyp000",
+                "value": "opt_loraidtyprisiko"
+              },
+              {
+                "op": "neq",
+                "field": "fld_lordstatus",
+                "value": "opt_loraidstgeschl"
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lordtitel0"
+            },
+            {
+              "fieldId": "fld_lordprojekt"
+            },
+            {
+              "fieldId": "fld_lordwert00"
+            },
+            {
+              "fieldId": "fld_lordstufe0"
+            },
+            {
+              "fieldId": "fld_lordverantw"
+            },
+            {
+              "fieldId": "fld_lordreview"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lodclog000",
+        "tableId": "tbl_lodc000000",
+        "name": "Decision Log",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lodctitel0"
+            },
+            {
+              "fieldId": "fld_lodcprojekt"
+            },
+            {
+              "fieldId": "fld_lodcstatus"
+            },
+            {
+              "fieldId": "fld_lodcverantw"
+            },
+            {
+              "fieldId": "fld_lodcfaellig"
+            },
+            {
+              "fieldId": "fld_lodcdatum0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lodcfaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lodcstatus",
+        "tableId": "tbl_lodc000000",
+        "name": "Nach Status",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lodcstatus",
+          "columns": [
+            {
+              "fieldId": "fld_lodctitel0"
+            },
+            {
+              "fieldId": "fld_lodcprojekt"
+            },
+            {
+              "fieldId": "fld_lodcfaellig"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_loshalle00",
+        "tableId": "tbl_losh000000",
+        "name": "Alle Stakeholder",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_loshname00"
+            },
+            {
+              "fieldId": "fld_loshprojekt"
+            },
+            {
+              "fieldId": "fld_loshrolle0"
+            },
+            {
+              "fieldId": "fld_losheinfluss"
+            },
+            {
+              "fieldId": "fld_loshinteresse"
+            },
+            {
+              "fieldId": "fld_loshstrategie"
+            },
+            {
+              "fieldId": "fld_loshhaltung"
+            },
+            {
+              "fieldId": "fld_loshnaechster"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_losheinfluss",
+        "tableId": "tbl_losh000000",
+        "name": "Nach Einfluss",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_losheinfluss",
+          "columns": [
+            {
+              "fieldId": "fld_loshname00"
+            },
+            {
+              "fieldId": "fld_loshinteresse"
+            },
+            {
+              "fieldId": "fld_loshstrategie"
+            },
+            {
+              "fieldId": "fld_loshhaltung"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_loshhaltung",
+        "tableId": "tbl_losh000000",
+        "name": "Nach Haltung",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_loshhaltung",
+          "columns": [
+            {
+              "fieldId": "fld_loshname00"
+            },
+            {
+              "fieldId": "fld_loshrolle0"
+            },
+            {
+              "fieldId": "fld_loshstrategie"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_loatqueue0",
+        "tableId": "tbl_loat000000",
+        "name": "Attention Queue",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "neq",
+            "field": "fld_loatstatus",
+            "value": "opt_loatterledigt"
+          },
+          "columns": [
+            {
+              "fieldId": "fld_loattitel0"
+            },
+            {
+              "fieldId": "fld_loatprojekt"
+            },
+            {
+              "fieldId": "fld_loatprio00"
+            },
+            {
+              "fieldId": "fld_loatentscheider"
+            },
+            {
+              "fieldId": "fld_loatfaellig"
+            },
+            {
+              "fieldId": "fld_loatstatus"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_loatfaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_loatboard0",
+        "tableId": "tbl_loat000000",
+        "name": "Board",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_loatstatus",
+          "columns": [
+            {
+              "fieldId": "fld_loattitel0"
+            },
+            {
+              "fieldId": "fld_loatprojekt"
+            },
+            {
+              "fieldId": "fld_loatprio00"
+            },
+            {
+              "fieldId": "fld_loatfaellig"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_losralle00",
+        "tableId": "tbl_losr000000",
+        "name": "Wochenstände",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_losrtitel0"
+            },
+            {
+              "fieldId": "fld_losrprojekt"
+            },
+            {
+              "fieldId": "fld_losrwoche0"
+            },
+            {
+              "fieldId": "fld_losrampel0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_losrwoche0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_losrampel0",
+        "tableId": "tbl_losr000000",
+        "name": "Nach Ampel",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_losrampel0",
+          "columns": [
+            {
+              "fieldId": "fld_losrtitel0"
+            },
+            {
+              "fieldId": "fld_losrprojekt"
+            },
+            {
+              "fieldId": "fld_losrwoche0"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lontalle00",
+        "tableId": "tbl_lont000000",
+        "name": "Alle Notizen",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lonttitel0"
+            },
+            {
+              "fieldId": "fld_lonttyp000"
+            },
+            {
+              "fieldId": "fld_lontdatum0"
+            },
+            {
+              "fieldId": "fld_lontprojekt"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lontdatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lonttyp000",
+        "tableId": "tbl_lont000000",
+        "name": "Nach Typ",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lonttyp000",
+          "columns": [
+            {
+              "fieldId": "fld_lonttitel0"
+            },
+            {
+              "fieldId": "fld_lontdatum0"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lontkalender",
+        "tableId": "tbl_lont000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lontdatum0"
+        }
+      }
+    ],
+    "forms": [
+      {
+        "id": "frm_lopj000000",
+        "tableId": "tbl_lopj000000",
+        "name": "Projekt",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lopjkopf00",
+              "title": "Projekt",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lopjname00",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lopjportfolio"
+                },
+                {
+                  "fieldId": "fld_lopjampel0"
+                },
+                {
+                  "fieldId": "fld_lopjphase0"
+                },
+                {
+                  "fieldId": "fld_lopjprio00"
+                },
+                {
+                  "fieldId": "fld_lopjverantw"
+                },
+                {
+                  "fieldId": "fld_lopjsponsor"
+                }
+              ]
+            },
+            {
+              "id": "sec_lopjtermine",
+              "title": "Termine und Budget",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lopjstart0"
+                },
+                {
+                  "fieldId": "fld_lopjziel00"
+                },
+                {
+                  "fieldId": "fld_lopjbaseziel"
+                },
+                {
+                  "fieldId": "fld_lopjverzug"
+                },
+                {
+                  "fieldId": "fld_lopjbudget"
+                },
+                {
+                  "fieldId": "fld_lopjbasebudget"
+                },
+                {
+                  "fieldId": "fld_lopjforecast"
+                },
+                {
+                  "fieldId": "fld_lopjbudgetabw"
+                },
+                {
+                  "fieldId": "fld_lopjistkosten"
+                }
+              ]
+            },
+            {
+              "id": "sec_lopjcharter",
+              "title": "Charter",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lopjcharter"
+                },
+                {
+                  "fieldId": "fld_lopjziele0"
+                },
+                {
+                  "fieldId": "fld_lopjscope0"
+                }
+              ]
+            },
+            {
+              "id": "sec_lopjattn00",
+              "title": "Management",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lopjattention"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_lord000000",
+        "tableId": "tbl_lord000000",
+        "name": "RAID-Eintrag",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lordkopf00",
+              "title": "Eintrag",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lordtitel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lordtyp000"
+                },
+                {
+                  "fieldId": "fld_lordstatus"
+                },
+                {
+                  "fieldId": "fld_lordprojekt"
+                },
+                {
+                  "fieldId": "fld_lordverantw"
+                }
+              ]
+            },
+            {
+              "id": "sec_lordbewert",
+              "title": "Bewertung",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lordwsk000"
+                },
+                {
+                  "fieldId": "fld_lordausw00"
+                },
+                {
+                  "fieldId": "fld_lordwert00"
+                },
+                {
+                  "fieldId": "fld_lordstufe0"
+                },
+                {
+                  "fieldId": "fld_lordreview"
+                }
+              ]
+            },
+            {
+              "id": "sec_lordtext00",
+              "title": "Beschreibung und Maßnahme",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lordbeschr"
+                },
+                {
+                  "fieldId": "fld_lordmassnahme"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_lodc000000",
+        "tableId": "tbl_lodc000000",
+        "name": "Entscheidung",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lodckopf00",
+              "title": "Entscheidung",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lodctitel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lodcprojekt"
+                },
+                {
+                  "fieldId": "fld_lodcstatus"
+                },
+                {
+                  "fieldId": "fld_lodcverantw"
+                },
+                {
+                  "fieldId": "fld_lodcfaellig"
+                },
+                {
+                  "fieldId": "fld_lodcmeeting"
+                },
+                {
+                  "fieldId": "fld_lodcdatum0"
+                }
+              ]
+            },
+            {
+              "id": "sec_lodcinhalt",
+              "title": "Vorlage",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lodckontext"
+                },
+                {
+                  "fieldId": "fld_lodcoptionen"
+                },
+                {
+                  "fieldId": "fld_lodcempfehlung"
+                }
+              ]
+            },
+            {
+              "id": "sec_lodcerg000",
+              "title": "Ergebnis",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lodcergebnis"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_losh000000",
+        "tableId": "tbl_losh000000",
+        "name": "Stakeholder",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_loshkopf00",
+              "title": "Person",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_loshname00"
+                },
+                {
+                  "fieldId": "fld_loshrolle0"
+                },
+                {
+                  "fieldId": "fld_loshorg000"
+                },
+                {
+                  "fieldId": "fld_loshprojekt"
+                }
+              ]
+            },
+            {
+              "id": "sec_loshmatrix",
+              "title": "Einfluss und Interesse",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_losheinfluss"
+                },
+                {
+                  "fieldId": "fld_loshinteresse"
+                },
+                {
+                  "fieldId": "fld_loshstrategie"
+                },
+                {
+                  "fieldId": "fld_loshhaltung"
+                },
+                {
+                  "fieldId": "fld_loshletzter"
+                },
+                {
+                  "fieldId": "fld_loshnaechster"
+                }
+              ]
+            },
+            {
+              "id": "sec_loshkomm00",
+              "title": "Kommunikation",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_loshkomm00"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_lomt000000",
+        "tableId": "tbl_lomt000000",
+        "name": "Meeting",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lomtkopf00",
+              "title": "Meeting",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lomttitel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lomtprojekt"
+                },
+                {
+                  "fieldId": "fld_lomtdatum0"
+                },
+                {
+                  "fieldId": "fld_lomtformat"
+                }
+              ]
+            },
+            {
+              "id": "sec_lomtinhalt",
+              "title": "Inhalt",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lomtagenda"
+                },
+                {
+                  "fieldId": "fld_lomtnotizen"
+                },
+                {
+                  "fieldId": "fld_lomtfollowups"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "dashboards": [
+      {
+        "id": "dsh_locockpit0",
+        "name": "Executive Cockpit",
+        "description": "Lage des Portfolios auf einen Blick.",
+        "widgets": [
+          {
+            "id": "wdg_lokpiprojekte",
+            "type": "kpi",
+            "title": "Aktive Projekte",
+            "source": {
+              "tableId": "tbl_lopj000000",
+              "filter": {
+                "op": "neq",
+                "field": "fld_lopjphase0",
+                "value": "opt_lophaseabgeschl"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lokpirot00",
+            "type": "kpi",
+            "title": "Projekte auf Rot",
+            "source": {
+              "tableId": "tbl_lopj000000",
+              "filter": {
+                "op": "eq",
+                "field": "fld_lopjampel0",
+                "value": "opt_lopjampelrot"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lokpiattention",
+            "type": "kpi",
+            "title": "Offene Management-Themen",
+            "source": {
+              "tableId": "tbl_loat000000",
+              "filter": {
+                "op": "neq",
+                "field": "fld_loatstatus",
+                "value": "opt_loatterledigt"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lokpientsch",
+            "type": "kpi",
+            "title": "Offene Entscheidungen",
+            "source": {
+              "tableId": "tbl_lodc000000",
+              "filter": {
+                "op": "neq",
+                "field": "fld_lodcstatus",
+                "value": "opt_lodecentschied"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_loampel000",
+            "type": "donut",
+            "title": "Projekte nach Status",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lopjampel0"
+            }
+          },
+          {
+            "id": "wdg_lophase000",
+            "type": "bar",
+            "title": "Projekte nach Phase",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lopjphase0"
+            },
+            "sort": "label"
+          },
+          {
+            "id": "wdg_lobudget00",
+            "type": "bar",
+            "title": "Forecast je Portfolio",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_lopjforecast"
+            },
+            "groupBy": {
+              "fieldId": "fld_lopjportfolio"
+            }
+          },
+          {
+            "id": "wdg_loraid0000",
+            "type": "donut",
+            "title": "Offene RAID-Einträge nach Typ",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lord000000",
+              "filter": {
+                "op": "neq",
+                "field": "fld_lordstatus",
+                "value": "opt_loraidstgeschl"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lordtyp000"
+            }
+          },
+          {
+            "id": "wdg_loaufgproj",
+            "type": "table",
+            "title": "Offene Aufgaben je Projekt",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lotk000000",
+              "filter": {
+                "op": "neq",
+                "field": "fld_lotkstatus",
+                "value": "opt_lotaskerledigt"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lotkprojekt"
+            }
+          },
+          {
+            "id": "wdg_loaufgfaellig",
+            "type": "bar",
+            "title": "Fällige Aufgaben je Monat",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lotk000000",
+              "filter": {
+                "op": "neq",
+                "field": "fld_lotkstatus",
+                "value": "opt_lotaskerledigt"
+              }
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lotkfaellig",
+              "bucket": "month"
+            },
+            "sort": "label"
+          }
+        ],
+        "filters": [
+          {
+            "id": "flt_locockpitpf",
+            "kind": "choice",
+            "label": "Portfolio",
+            "tableId": "tbl_lopj000000",
+            "fieldId": "fld_lopjportfolio"
+          }
+        ]
+      },
+      {
+        "id": "dsh_lofinanzen",
+        "name": "Finanzen",
+        "description": "Budget, Baseline, Forecast und Ist-Kosten.",
+        "widgets": [
+          {
+            "id": "wdg_losumbudget",
+            "type": "kpi",
+            "title": "Budget",
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_lopjbudget"
+            }
+          },
+          {
+            "id": "wdg_losumbase0",
+            "type": "kpi",
+            "title": "Baseline-Budget",
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_lopjbasebudget"
+            }
+          },
+          {
+            "id": "wdg_losumforecast",
+            "type": "kpi",
+            "title": "Forecast",
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_lopjforecast"
+            }
+          },
+          {
+            "id": "wdg_losumist00",
+            "type": "kpi",
+            "title": "Ist-Kosten",
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_lopjistkosten"
+            }
+          },
+          {
+            "id": "wdg_lofcproj00",
+            "type": "bar",
+            "title": "Forecast je Projekt",
+            "width": 4,
+            "source": {
+              "tableId": "tbl_lopj000000"
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_lopjforecast"
+            },
+            "groupBy": {
+              "fieldId": "fld_lopjname00"
+            }
+          }
+        ],
+        "filters": [
+          {
+            "id": "flt_lofinpf000",
+            "kind": "choice",
+            "label": "Portfolio",
+            "tableId": "tbl_lopj000000",
+            "fieldId": "fld_lopjportfolio"
+          },
+          {
+            "id": "flt_lofinampel",
+            "kind": "choice",
+            "label": "Status",
+            "tableId": "tbl_lopj000000",
+            "fieldId": "fld_lopjampel0"
+          }
+        ]
+      }
+    ],
+    "navigation": {
+      "items": [
+        {
+          "id": "nav_locockpit0",
+          "label": "Executive Cockpit",
+          "target": {
+            "type": "dashboard",
+            "id": "dsh_locockpit0"
+          }
+        },
+        {
+          "id": "nav_loprojekte",
+          "label": "Projekte",
+          "target": {
+            "type": "view",
+            "id": "viw_lopjalle00"
+          }
+        },
+        {
+          "id": "nav_loaufgaben",
+          "label": "Aufgaben",
+          "target": {
+            "type": "view",
+            "id": "viw_lotkoffen0"
+          }
+        },
+        {
+          "id": "nav_loraid0000",
+          "label": "RAID",
+          "target": {
+            "type": "view",
+            "id": "viw_lordregister"
+          }
+        }
+      ]
+    }
+  },
+  "sampleData": {
+    "tbl_lopf000000": [
+      {
+        "id": "pf1",
+        "values": {
+          "fld_lopfname00": "Digitalisierung",
+          "fld_lopfverantw": "Dr. Weber",
+          "fld_lopfbeschr": "Kundenportal, Datenplattform und Prozessautomatisierung."
+        }
+      },
+      {
+        "id": "pf2",
+        "values": {
+          "fld_lopfname00": "Betrieb und Infrastruktur",
+          "fld_lopfverantw": "K. Schulz",
+          "fld_lopfbeschr": "Standorte, IT-Infrastruktur und Compliance."
+        }
+      }
+    ],
+    "tbl_lopj000000": [
+      {
+        "id": "pj1",
+        "values": {
+          "fld_lopjname00": "Kundenportal 2.0",
+          "fld_lopjportfolio": "pf1",
+          "fld_lopjverantw": "A. Nguyen",
+          "fld_lopjsponsor": "Dr. Weber",
+          "fld_lopjprio00": "opt_lopjpriohoch",
+          "fld_lopjphase0": "opt_lophaseumsetzung",
+          "fld_lopjampel0": "opt_lopjampelgelb",
+          "fld_lopjstart0": "2026-09-01",
+          "fld_lopjziel00": "2027-04-30",
+          "fld_lopjbaseziel": "2027-03-31",
+          "fld_lopjbudget": "480000.00",
+          "fld_lopjbasebudget": "450000.00",
+          "fld_lopjforecast": "510000.00",
+          "fld_lopjistkosten": "215000.00",
+          "fld_lopjcharter": "**Ziel:** Self-Service für 80 % der Standardanfragen.\n\n- Login mit Kundenkonto\n- Rechnungen und Verträge online\n- Anbindung an das CRM",
+          "fld_lopjziele0": "1. Kontaktaufkommen im Service −30 %\n2. Kundenzufriedenheit +10 Punkte",
+          "fld_lopjscope0": "Im Scope: Web und mobil.\nNicht im Scope: Partnerportal.",
+          "fld_lopjattention": "Zusätzliche Mittel für Penetrationstest (30 T€) freigeben."
+        }
+      },
+      {
+        "id": "pj2",
+        "values": {
+          "fld_lopjname00": "Datenplattform",
+          "fld_lopjportfolio": "pf1",
+          "fld_lopjverantw": "M. Becker",
+          "fld_lopjsponsor": "Dr. Weber",
+          "fld_lopjprio00": "opt_lopjprionormal",
+          "fld_lopjphase0": "opt_lophaseplan",
+          "fld_lopjampel0": "opt_lopjampelgruen",
+          "fld_lopjstart0": "2026-11-01",
+          "fld_lopjziel00": "2027-09-30",
+          "fld_lopjbaseziel": "2027-09-30",
+          "fld_lopjbudget": "320000.00",
+          "fld_lopjbasebudget": "320000.00",
+          "fld_lopjforecast": "305000.00",
+          "fld_lopjistkosten": "40000.00",
+          "fld_lopjcharter": "Zentrale Datenplattform für Berichte und Analysen."
+        }
+      },
+      {
+        "id": "pj3",
+        "values": {
+          "fld_lopjname00": "Standortkonsolidierung Nord",
+          "fld_lopjportfolio": "pf2",
+          "fld_lopjverantw": "S. Yilmaz",
+          "fld_lopjsponsor": "K. Schulz",
+          "fld_lopjprio00": "opt_lopjpriokritisch",
+          "fld_lopjphase0": "opt_lophaseumsetzung",
+          "fld_lopjampel0": "opt_lopjampelrot",
+          "fld_lopjstart0": "2026-06-01",
+          "fld_lopjziel00": "2027-06-30",
+          "fld_lopjbaseziel": "2027-02-28",
+          "fld_lopjbudget": "1200000.00",
+          "fld_lopjbasebudget": "1100000.00",
+          "fld_lopjforecast": "1350000.00",
+          "fld_lopjistkosten": "780000.00",
+          "fld_lopjcharter": "Zusammenlegung von drei Standorten in einen.",
+          "fld_lopjattention": "Mietvertrag Altstandort läuft aus – Entscheidung über Verlängerung bis 15.01. nötig."
+        }
+      },
+      {
+        "id": "pj4",
+        "values": {
+          "fld_lopjname00": "ISO-27001-Zertifizierung",
+          "fld_lopjportfolio": "pf2",
+          "fld_lopjverantw": "J. Hoffmann",
+          "fld_lopjsponsor": "K. Schulz",
+          "fld_lopjprio00": "opt_lopjpriohoch",
+          "fld_lopjphase0": "opt_lophasestabil",
+          "fld_lopjampel0": "opt_lopjampelgruen",
+          "fld_lopjstart0": "2026-03-01",
+          "fld_lopjziel00": "2026-12-15",
+          "fld_lopjbaseziel": "2026-12-15",
+          "fld_lopjbudget": "150000.00",
+          "fld_lopjbasebudget": "150000.00",
+          "fld_lopjforecast": "142000.00",
+          "fld_lopjistkosten": "128000.00"
+        }
+      }
+    ],
+    "tbl_loms000000": [
+      {
+        "id": "ms1",
+        "values": {
+          "fld_lomstitel0": "Go-live Pilotkunden",
+          "fld_lomsprojekt": "pj1",
+          "fld_lomsfaellig": "2027-02-15",
+          "fld_lomsstatus": "opt_lomsgefaehrdet",
+          "fld_lomsverantw": "A. Nguyen"
+        }
+      },
+      {
+        "id": "ms2",
+        "values": {
+          "fld_lomstitel0": "Rollout alle Kunden",
+          "fld_lomsprojekt": "pj1",
+          "fld_lomsfaellig": "2027-04-30",
+          "fld_lomsstatus": "opt_lomsoffen0",
+          "fld_lomsverantw": "A. Nguyen"
+        }
+      },
+      {
+        "id": "ms3",
+        "values": {
+          "fld_lomstitel0": "Architektur freigegeben",
+          "fld_lomsprojekt": "pj2",
+          "fld_lomsfaellig": "2027-01-20",
+          "fld_lomsstatus": "opt_lomsplan00",
+          "fld_lomsverantw": "M. Becker"
+        }
+      },
+      {
+        "id": "ms4",
+        "values": {
+          "fld_lomstitel0": "Umzug Lager",
+          "fld_lomsprojekt": "pj3",
+          "fld_lomsfaellig": "2027-03-31",
+          "fld_lomsstatus": "opt_lomsverschoben",
+          "fld_lomsverantw": "S. Yilmaz"
+        }
+      },
+      {
+        "id": "ms5",
+        "values": {
+          "fld_lomstitel0": "Zertifizierungsaudit",
+          "fld_lomsprojekt": "pj4",
+          "fld_lomsfaellig": "2026-12-08",
+          "fld_lomsstatus": "opt_lomsplan00",
+          "fld_lomsverantw": "J. Hoffmann"
+        }
+      }
+    ],
+    "tbl_lomt000000": [
+      {
+        "id": "mt1",
+        "values": {
+          "fld_lomttitel0": "SteerCo Dezember",
+          "fld_lomtprojekt": "pj1",
+          "fld_lomtdatum0": "2026-12-10",
+          "fld_lomtformat": "opt_lofmtsteerco",
+          "fld_lomtagenda": "1. Status und Ampel\n2. Budgetanpassung Penetrationstest\n3. Termin Pilot",
+          "fld_lomtnotizen": "Budgeterhöhung grundsätzlich befürwortet, Entscheidung im Januar.",
+          "fld_lomtfollowups": "- [ ] Angebot Penetrationstest einholen\n- [ ] Pilotkunden bestätigen"
+        }
+      },
+      {
+        "id": "mt2",
+        "values": {
+          "fld_lomttitel0": "Jour Fixe Standort Nord",
+          "fld_lomtprojekt": "pj3",
+          "fld_lomtdatum0": "2026-12-03",
+          "fld_lomtformat": "opt_lofmtjourfixe",
+          "fld_lomtagenda": "- Stand Mietverhandlungen\n- Umzugsplanung Lager"
+        }
+      },
+      {
+        "id": "mt3",
+        "values": {
+          "fld_lomttitel0": "1:1 mit Dr. Weber",
+          "fld_lomtdatum0": "2026-12-05",
+          "fld_lomtformat": "opt_lofmteinszueins",
+          "fld_lomtnotizen": "Prioritäten Q1 abgestimmt: Portal vor Datenplattform."
+        }
+      }
+    ],
+    "tbl_lotk000000": [
+      {
+        "id": "tk1",
+        "values": {
+          "fld_lotktitel0": "Angebot Penetrationstest einholen",
+          "fld_lotkprojekt": "pj1",
+          "fld_lotkmeeting": "mt1",
+          "fld_lotkverantw": "A. Nguyen",
+          "fld_lotkfaellig": "2026-12-18",
+          "fld_lotkprio00": "opt_lotkpriohoch",
+          "fld_lotkstatus": "opt_lotaskarbeit",
+          "fld_lotktop300": true
+        }
+      },
+      {
+        "id": "tk2",
+        "values": {
+          "fld_lotktitel0": "Pilotkunden bestätigen",
+          "fld_lotkprojekt": "pj1",
+          "fld_lotkmeeting": "mt1",
+          "fld_lotkverantw": "Vertrieb",
+          "fld_lotkfaellig": "2027-01-10",
+          "fld_lotkstatus": "opt_lotaskoffen"
+        }
+      },
+      {
+        "id": "tk3",
+        "values": {
+          "fld_lotktitel0": "Datenmodell Kunden abstimmen",
+          "fld_lotkprojekt": "pj2",
+          "fld_lotkverantw": "M. Becker",
+          "fld_lotkfaellig": "2027-01-15",
+          "fld_lotkstatus": "opt_lotaskoffen"
+        }
+      },
+      {
+        "id": "tk4",
+        "values": {
+          "fld_lotktitel0": "Entscheidungsvorlage Mietvertrag",
+          "fld_lotkprojekt": "pj3",
+          "fld_lotkverantw": "S. Yilmaz",
+          "fld_lotkfaellig": "2026-12-20",
+          "fld_lotkprio00": "opt_lotkpriokritisch",
+          "fld_lotkstatus": "opt_lotaskarbeit",
+          "fld_lotktop300": true,
+          "fld_lotkbeschr": "Optionen: Verlängerung 12 Monate vs. Zwischenlösung. Siehe Entscheidung im Decision Log."
+        }
+      },
+      {
+        "id": "tk5",
+        "values": {
+          "fld_lotktitel0": "Umzugsdienstleister beauftragen",
+          "fld_lotkprojekt": "pj3",
+          "fld_lotkverantw": "Einkauf",
+          "fld_lotkfaellig": "2027-01-31",
+          "fld_lotkstatus": "opt_lotaskblockiert"
+        }
+      },
+      {
+        "id": "tk6",
+        "values": {
+          "fld_lotktitel0": "Managementbewertung vorbereiten",
+          "fld_lotkprojekt": "pj4",
+          "fld_lotkverantw": "J. Hoffmann",
+          "fld_lotkfaellig": "2026-12-04",
+          "fld_lotkstatus": "opt_lotaskerledigt"
+        }
+      },
+      {
+        "id": "tk7",
+        "values": {
+          "fld_lotktitel0": "Wochenbericht an Geschäftsführung",
+          "fld_lotkverantw": "ich",
+          "fld_lotkfaellig": "2026-12-11",
+          "fld_lotkprio00": "opt_lotkpriohoch",
+          "fld_lotkstatus": "opt_lotaskoffen",
+          "fld_lotktop300": true
+        }
+      }
+    ],
+    "tbl_lord000000": [
+      {
+        "id": "rd1",
+        "values": {
+          "fld_lordtitel0": "Sicherheitslücken vor Go-live",
+          "fld_lordtyp000": "opt_loraidtyprisiko",
+          "fld_lordprojekt": "pj1",
+          "fld_lordwsk000": "opt_lowskmittel",
+          "fld_lordausw00": "opt_loauswhoch",
+          "fld_lordstatus": "opt_loraidstbearb",
+          "fld_lordverantw": "A. Nguyen",
+          "fld_lordreview": "2026-12-15",
+          "fld_lordmassnahme": "Penetrationstest vor Pilot, Budget beantragt."
+        }
+      },
+      {
+        "id": "rd2",
+        "values": {
+          "fld_lordtitel0": "Verzögerung Mietvertrag",
+          "fld_lordtyp000": "opt_loraidtyprisiko",
+          "fld_lordprojekt": "pj3",
+          "fld_lordwsk000": "opt_lowskhoch0",
+          "fld_lordausw00": "opt_loauswhoch",
+          "fld_lordstatus": "opt_loraidstoffen",
+          "fld_lordverantw": "S. Yilmaz",
+          "fld_lordreview": "2026-12-12"
+        }
+      },
+      {
+        "id": "rd3",
+        "values": {
+          "fld_lordtitel0": "Schlüsselpersonen im Datenteam knapp",
+          "fld_lordtyp000": "opt_loraidtyprisiko",
+          "fld_lordprojekt": "pj2",
+          "fld_lordwsk000": "opt_lowskmittel",
+          "fld_lordausw00": "opt_loauswmittel",
+          "fld_lordstatus": "opt_loraidstoffen",
+          "fld_lordverantw": "M. Becker",
+          "fld_lordreview": "2027-01-10"
+        }
+      },
+      {
+        "id": "rd4",
+        "values": {
+          "fld_lordtitel0": "CRM-Schnittstelle bleibt stabil",
+          "fld_lordtyp000": "opt_loraidtypannahme",
+          "fld_lordprojekt": "pj1",
+          "fld_lordstatus": "opt_loraidstoffen"
+        }
+      },
+      {
+        "id": "rd5",
+        "values": {
+          "fld_lordtitel0": "Lagerfläche reicht nicht",
+          "fld_lordtyp000": "opt_loraidtypissue",
+          "fld_lordprojekt": "pj3",
+          "fld_lordwsk000": "opt_lowskhoch0",
+          "fld_lordausw00": "opt_loauswmittel",
+          "fld_lordstatus": "opt_loraidstbearb",
+          "fld_lordverantw": "S. Yilmaz",
+          "fld_lordmassnahme": "Zwischenlager für 3 Monate anmieten."
+        }
+      },
+      {
+        "id": "rd6",
+        "values": {
+          "fld_lordtitel0": "Portal braucht Kundendaten aus der Datenplattform",
+          "fld_lordtyp000": "opt_loraidtypabhaeng",
+          "fld_lordprojekt": "pj1",
+          "fld_lordstatus": "opt_loraidstoffen"
+        }
+      },
+      {
+        "id": "rd7",
+        "values": {
+          "fld_lordtitel0": "Auditor-Termin verschoben",
+          "fld_lordtyp000": "opt_loraidtyprisiko",
+          "fld_lordprojekt": "pj4",
+          "fld_lordwsk000": "opt_lowskniedrig",
+          "fld_lordausw00": "opt_loauswmittel",
+          "fld_lordstatus": "opt_loraidstgeschl"
+        }
+      }
+    ],
+    "tbl_lodc000000": [
+      {
+        "id": "dc1",
+        "values": {
+          "fld_lodctitel0": "Budgeterhöhung Penetrationstest",
+          "fld_lodcprojekt": "pj1",
+          "fld_lodcmeeting": "mt1",
+          "fld_lodcstatus": "opt_lodecabstimm",
+          "fld_lodcverantw": "Dr. Weber",
+          "fld_lodcfaellig": "2027-01-15",
+          "fld_lodckontext": "Sicherheitsrisiko vor Go-live (RAID: Sicherheitslücken vor Go-live).",
+          "fld_lodcoptionen": "1. Externer Test (30 T€)\n2. Nur interner Test\n3. Go-live verschieben",
+          "fld_lodcempfehlung": "Option 1 – geringstes Restrisiko."
+        }
+      },
+      {
+        "id": "dc2",
+        "values": {
+          "fld_lodctitel0": "Mietvertrag Altstandort verlängern",
+          "fld_lodcprojekt": "pj3",
+          "fld_lodcstatus": "opt_lodecoffen",
+          "fld_lodcverantw": "K. Schulz",
+          "fld_lodcfaellig": "2027-01-15"
+        }
+      },
+      {
+        "id": "dc3",
+        "values": {
+          "fld_lodctitel0": "Cloud-Anbieter Datenplattform",
+          "fld_lodcprojekt": "pj2",
+          "fld_lodcstatus": "opt_lodecentschied",
+          "fld_lodcverantw": "Dr. Weber",
+          "fld_lodcfaellig": "2026-11-20",
+          "fld_lodcdatum0": "2026-11-18",
+          "fld_lodcergebnis": "Anbieter mit Rechenzentrum in der EU gewählt."
+        }
+      }
+    ],
+    "tbl_losh000000": [
+      {
+        "id": "sh1",
+        "values": {
+          "fld_loshname00": "Dr. Weber",
+          "fld_loshprojekt": "pj1",
+          "fld_loshrolle0": "Sponsor",
+          "fld_loshorg000": "Geschäftsführung",
+          "fld_losheinfluss": "opt_loeinflhoch",
+          "fld_loshinteresse": "opt_lointerhoch",
+          "fld_loshhaltung": "opt_lohaltunterst",
+          "fld_loshletzter": "2026-12-05",
+          "fld_loshnaechster": "2026-12-19"
+        }
+      },
+      {
+        "id": "sh2",
+        "values": {
+          "fld_loshname00": "K. Schulz",
+          "fld_loshprojekt": "pj3",
+          "fld_loshrolle0": "Sponsor",
+          "fld_loshorg000": "Betrieb",
+          "fld_losheinfluss": "opt_loeinflhoch",
+          "fld_loshinteresse": "opt_lointermittel",
+          "fld_loshhaltung": "opt_lohaltneutral",
+          "fld_loshnaechster": "2026-12-12"
+        }
+      },
+      {
+        "id": "sh3",
+        "values": {
+          "fld_loshname00": "Betriebsrat",
+          "fld_loshprojekt": "pj3",
+          "fld_loshrolle0": "Mitbestimmung",
+          "fld_losheinfluss": "opt_loeinflmittel",
+          "fld_loshinteresse": "opt_lointerhoch",
+          "fld_loshhaltung": "opt_lohaltkritisch",
+          "fld_loshkomm00": "Monatlich informieren; Umzugspläne früh teilen."
+        }
+      },
+      {
+        "id": "sh4",
+        "values": {
+          "fld_loshname00": "Leitung Kundenservice",
+          "fld_loshprojekt": "pj1",
+          "fld_loshrolle0": "Fachbereich",
+          "fld_losheinfluss": "opt_loeinflmittel",
+          "fld_loshinteresse": "opt_lointerhoch",
+          "fld_loshhaltung": "opt_lohaltunterst"
+        }
+      },
+      {
+        "id": "sh5",
+        "values": {
+          "fld_loshname00": "Einkauf",
+          "fld_loshprojekt": "pj3",
+          "fld_loshrolle0": "Querschnitt",
+          "fld_losheinfluss": "opt_loeinflniedrig",
+          "fld_loshinteresse": "opt_lointerniedrig",
+          "fld_loshhaltung": "opt_lohaltneutral"
+        }
+      }
+    ],
+    "tbl_loat000000": [
+      {
+        "id": "at1",
+        "values": {
+          "fld_loattitel0": "Entscheidung Mietvertrag bis 15.01.",
+          "fld_loatprojekt": "pj3",
+          "fld_loatprio00": "opt_loatpriokritisch",
+          "fld_loatstatus": "opt_loatteskaliert",
+          "fld_loatentscheider": "K. Schulz",
+          "fld_loatfaellig": "2027-01-15",
+          "fld_loatentscheidung": "dc2",
+          "fld_loatnaechster": "Entscheidungsvorlage im SteerCo am 12.12. vorstellen."
+        }
+      },
+      {
+        "id": "at2",
+        "values": {
+          "fld_loattitel0": "Budget Penetrationstest freigeben",
+          "fld_loatprojekt": "pj1",
+          "fld_loatprio00": "opt_loatpriohoch",
+          "fld_loatstatus": "opt_loattklaerung",
+          "fld_loatentscheider": "Dr. Weber",
+          "fld_loatfaellig": "2027-01-15",
+          "fld_loatentscheidung": "dc1"
+        }
+      },
+      {
+        "id": "at3",
+        "values": {
+          "fld_loattitel0": "Zusätzliche Datenexperten",
+          "fld_loatprojekt": "pj2",
+          "fld_loatprio00": "opt_loatprionormal",
+          "fld_loatstatus": "opt_loattoffen",
+          "fld_loatentscheider": "Dr. Weber"
+        }
+      }
+    ],
+    "tbl_losr000000": [
+      {
+        "id": "sr1",
+        "values": {
+          "fld_losrtitel0": "Kundenportal – KW 48",
+          "fld_losrprojekt": "pj1",
+          "fld_losrwoche0": "2026-11-23",
+          "fld_losrampel0": "opt_losrampelgelb",
+          "fld_losrerreicht": "- Login-Modul fertig\n- Lasttest bestanden",
+          "fld_losrnaechste": "- Penetrationstest beauftragen",
+          "fld_losrprobleme": "- Budget für Sicherheitstest fehlt"
+        }
+      },
+      {
+        "id": "sr2",
+        "values": {
+          "fld_losrtitel0": "Standort Nord – KW 48",
+          "fld_losrprojekt": "pj3",
+          "fld_losrwoche0": "2026-11-23",
+          "fld_losrampel0": "opt_losrampelrot",
+          "fld_losrerreicht": "- Umzugsplanung Büro abgeschlossen",
+          "fld_losrprobleme": "- Mietvertrag ungeklärt\n- Lagerfläche zu klein"
+        }
+      },
+      {
+        "id": "sr3",
+        "values": {
+          "fld_losrtitel0": "Kundenportal – KW 47",
+          "fld_losrprojekt": "pj1",
+          "fld_losrwoche0": "2026-11-16",
+          "fld_losrampel0": "opt_losrampelgruen",
+          "fld_losrerreicht": "- Designfreigabe"
+        }
+      },
+      {
+        "id": "sr4",
+        "values": {
+          "fld_losrtitel0": "ISO 27001 – KW 48",
+          "fld_losrprojekt": "pj4",
+          "fld_losrwoche0": "2026-11-23",
+          "fld_losrampel0": "opt_losrampelgruen",
+          "fld_losrerreicht": "- Interne Audits abgeschlossen"
+        }
+      }
+    ],
+    "tbl_lont000000": [
+      {
+        "id": "nt1",
+        "values": {
+          "fld_lonttitel0": "Wochenrückblick KW 48",
+          "fld_lonttyp000": "opt_lonotizwoche",
+          "fld_lontdatum0": "2026-11-27",
+          "fld_lontinhalt": "## Was lief gut\n- ISO-Audit vorbereitet\n\n## Was nicht\n- Mietvertrag weiter offen → siehe [[Vorbereitung SteerCo Dezember]]\n\n## Fokus nächste Woche\n- [ ] Entscheidungsvorlage Mietvertrag\n- [ ] Budget Penetrationstest"
+        }
+      },
+      {
+        "id": "nt2",
+        "values": {
+          "fld_lonttitel0": "Vorbereitung SteerCo Dezember",
+          "fld_lonttyp000": "opt_lonotizmgmt",
+          "fld_lontdatum0": "2026-12-08",
+          "fld_lontprojekt": "pj1",
+          "fld_lontinhalt": "**Kernbotschaft:** Portal liegt im Zeitplan, braucht aber 30 T€ für Sicherheit.\n\n- Ampel Gelb wegen Budget\n- Entscheidung erbeten bis 15.01.\n\nHintergrund: [[Wochenrückblick KW 48]]"
+        }
+      },
+      {
+        "id": "nt3",
+        "values": {
+          "fld_lonttitel0": "Tagesplanung 01.12.",
+          "fld_lonttyp000": "opt_lonotiztag",
+          "fld_lontdatum0": "2026-12-01",
+          "fld_lontinhalt": "1. Entscheidungsvorlage Mietvertrag\n2. Angebot Penetrationstest\n3. Wochenbericht"
+        }
+      },
+      {
+        "id": "nt4",
+        "values": {
+          "fld_lonttitel0": "ISO-Audit bestanden",
+          "fld_lonttyp000": "opt_lonotizerfolg",
+          "fld_lontdatum0": "2026-12-09",
+          "fld_lontprojekt": "pj4",
+          "fld_lontinhalt": "Ohne Abweichungen – Dank an das Team!"
+        }
+      }
+    ]
+  }
+}

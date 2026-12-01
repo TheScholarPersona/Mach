@@ -634,6 +634,21 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '[data-role="mind-focus"]:has-text("Umgebung von „Einkaufsliste Baumarkt“")'), `${tag} „Im Graph“ öffnet die Umgebung nicht`);
   check(!(await page.$('dialog[open]')), `${tag} Formular bleibt nach „Im Graph“ offen`);
 
+  // ---------- Stufe J: Vorlage „Project Leadership OS“ ----------
+  await page.click('button:has-text("+ Neue App")');
+  check(await appears(page, 'dialog .template-card[data-template="Project Leadership OS"]:has-text("47 Beispieleinträgen")'), `${tag} Leadership-Vorlage fehlt in der Galerie`);
+  await page.click('dialog .template-card[data-template="Project Leadership OS"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Project Leadership OS")'), `${tag} Leadership-App nicht angelegt`);
+  await page.click('.tabs [data-dashboard-id]:has-text("Executive Cockpit")');
+  check(await appears(page, '.widget:has(h3:text-is("Projekte auf Rot")) .kpi-value:text-is("1")'), `${tag} Cockpit: Kennzahl „Projekte auf Rot“ falsch`);
+  check(await appears(page, '.widget:has(h3:text-is("Projekte nach Status")) .seg[data-slot="bad"]'), `${tag} Ampel-Diagramm ohne Statusfarbe Rot`);
+  await page.click('.tabs button:has-text("RAID")');
+  check(await appears(page, '.grid tbody tr:has-text("Verzögerung Mietvertrag"):has(td.num:text-is("9"))'), `${tag} RAID: Risikowert nicht berechnet`);
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.click('.view-tab:has-text("Mein Tag – Top 3")');
+  await page.waitForSelector('.gallery .card');
+  check((await page.$$('.gallery .card')).length === 3, `${tag} „Mein Tag – Top 3“ zeigt nicht drei Aufgaben`);
+
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');
   await page.fill('#new-app-name', 'Haushalt');
