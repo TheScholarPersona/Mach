@@ -300,7 +300,7 @@ async function boot(): Promise<void> {
     const htmlApps = await api.listHtmlApps();
     list.append(el('div', 'side-label', 'HTML-Apps'));
     for (const h of htmlApps) {
-      const b = button(h.name, `nav-item${route.kind === 'html' && route.id === h.id ? ' active' : ''}`, () => go({ kind: 'html', id: h.id }));
+      const b = button(h.archived ? `${h.name} · abgelöst` : h.name, `nav-item${h.archived ? ' archived' : ''}${route.kind === 'html' && route.id === h.id ? ' active' : ''}`, () => go({ kind: 'html', id: h.id }));
       b.dataset.role = 'html-link';
       list.append(b);
     }
@@ -337,7 +337,7 @@ async function boot(): Promise<void> {
       return;
     }
     if (route.kind === 'html') {
-      await renderHtmlAppPage(content, api, route.id, { onChanged: render, onDeleted: () => go({ kind: 'nexus' }) });
+      await renderHtmlAppPage(content, api, route.id, { onChanged: render, onDeleted: () => go({ kind: 'nexus' }), openApp: (appId) => go({ kind: 'app', appId, mode: 'data' }) });
       return;
     }
     if (route.kind === 'mind') {

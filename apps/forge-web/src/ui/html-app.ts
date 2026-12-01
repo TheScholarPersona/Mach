@@ -46,6 +46,7 @@ export async function importHtmlFile(api: ForgeApi): Promise<string | null> {
 export interface HtmlAppNav {
   onChanged: () => Promise<void>;
   onDeleted: () => Promise<void>;
+  openApp: (appId: string) => Promise<void>;
 }
 
 export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: string, nav: HtmlAppNav): Promise<void> {
@@ -64,6 +65,24 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   page.append(head, notes, frameBox);
   root.replaceChildren(page);
 
+  if (info.archived) {
+    // Abgelöst (Stufe K1b): läuft weiter zum Nachsehen, speichert aber nichts mehr
+    const apps = await api.listApps();
+    const target = apps.find((a) => a.id === info.replacedBy);
+    const box = el('div', 'notice-box archived');
+    box.dataset.role = 'html-archived';
+    box.append(el('p', undefined, `Abgelöst${target ? ` durch die App „${target.name}“` : ''} – diese HTML-App läuft nur noch zum Nachsehen; Änderungen werden nicht gespeichert.`));
+    const acts = el('div', 'diag-actions');
+    if (target) acts.append(button(`Zur App „${target.name}“`, 'primary small', () => nav.openApp(target.id)));
+    acts.append(button('Wieder aktivieren', 'ghost small', async () => {
+      const r = await api.unarchiveHtmlApp(id);
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      toast('HTML-App wieder aktiv – Änderungen werden wieder gespeichert');
+      await nav.onChanged();
+    }));
+    box.append(acts);
+    notes.append(box);
+  }
   const shownNotes = analysisNotes(info.analysis as HtmlAnalysis | undefined);
   if (shownNotes.length) {
     const box = el('details', 'notice-box');
@@ -79,7 +98,7 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     if (e.source !== frame.contentWindow) return; // nur der eigene Runner
     const d = e.data as { type?: string } | null;
     if (d?.type === 'forge:ready') void start();
-    else if (d?.type === 'forge:state') {
+    else if (d?.type === 'forge:state' && !info.archived) {
       // Nacheinander speichern (Reihenfolge der Änderungen bleibt erhalten)
       saving = saving.then(async () => {
         const r = await api.saveHtmlState(id, d);
@@ -108,6 +127,11 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   };
   window.addEventListener('message', onMessage);
 
+  if (!info.archived) {
+    const conv = button('In FORGE-App umwandeln …', 'primary small', () => openConversion(api, id, nav));
+    conv.dataset.role = 'html-convert';
+    actions.append(conv);
+  }
   actions.append(
     button('Neu starten', 'ghost small', () => mount()),
     button('Neue Fassung einlesen …', 'ghost small', async () => {
@@ -139,6 +163,78 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     }),
   );
   mount();
+}
+
+/** Umwandeln und ablösen (Stufe K1b): Vorschau, Name, Daten übernehmen, danach HTML-App archivieren. */
+async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav): Promise<void> {
+  const p = await api.htmlConversionPreview(id);
+  if (!p.ok) return void toast(p.error.message, 'bad');
+  const rep = p.value.report;
+  const d = el('dialog', 'sheet');
+  d.dataset.role = 'html-convert-dialog';
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  const form = el('form', 'form');
+  form.noValidate = true;
+  form.append(
+    el('h2', undefined, 'In FORGE-App umwandeln'),
+    el('p', 'meta', 'Erkannt: Modul aus Studio 3.0. Die Register werden zu Tabellen mit Feldern, Auswahllisten und Verknüpfungen; gespeicherte Daten werden geprüft übernommen. Programmlogik der HTML-Datei (Berechnungen, Abläufe) wird nicht übernommen.'),
+  );
+  const nameIn = el('input');
+  nameIn.id = 'convert-name';
+  nameIn.value = p.value.name;
+  const nl = el('label', 'field-label', 'Name der neuen App');
+  nl.htmlFor = nameIn.id;
+  const nw = el('div', 'field');
+  nw.append(nl, nameIn);
+  form.append(nw);
+  const tbl = el('table', 'history-changes convert-preview');
+  const hr = el('tr');
+  hr.append(el('th', undefined, 'Tabelle'), el('th', undefined, 'Felder'), el('th', undefined, 'Einträge'));
+  const thead = el('thead');
+  thead.append(hr);
+  const tb = el('tbody');
+  for (const t of rep.tables) {
+    const tr = el('tr');
+    tr.append(el('td', undefined, t.name), el('td', undefined, String(t.fields)), el('td', undefined, String(t.records)));
+    tb.append(tr);
+  }
+  tbl.append(thead, tb);
+  form.append(tbl, el('p', 'meta', `${rep.tables.length} Tabellen, ${rep.relations} Verknüpfungen, ${rep.records} Einträge.`));
+  const issues = [...rep.skipped, ...(rep.droppedValues ? [`${rep.droppedValues} ungültige oder verwaiste Werte werden ausgelassen (z. B. Verweise auf gelöschte Einträge, ungültige Daten).`] : [])];
+  if (issues.length) {
+    const box = el('details', 'notice-box');
+    box.append(el('summary', undefined, `${issues.length} Hinweis${issues.length === 1 ? '' : 'e'}`), ...issues.map((x) => el('p', undefined, x)));
+    form.append(box);
+  }
+  const dataBox = el('label', 'check');
+  const dataCb = el('input');
+  dataCb.type = 'checkbox';
+  dataCb.checked = rep.records > 0;
+  dataCb.disabled = rep.records === 0;
+  dataBox.append(dataCb, el('span', 'field-label', rep.records ? `Daten übernehmen (${rep.records} Einträge)` : 'Keine gespeicherten Daten gefunden'));
+  form.append(dataBox, el('p', 'meta', 'Danach wird die HTML-App als „abgelöst“ archiviert: Sie bleibt zum Nachsehen erhalten, speichert aber nichts mehr. Wieder aktivieren ist möglich.'));
+  const err = el('div', 'form-error');
+  err.setAttribute('role', 'alert');
+  const actions = el('div', 'form-actions');
+  const ok = el('button', 'primary', 'Umwandeln und ablösen');
+  ok.type = 'submit';
+  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), ok);
+  form.append(err, actions);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    ok.disabled = true;
+    const r = await api.convertHtmlApp(id, { name: nameIn.value, withData: dataCb.checked, archive: true });
+    ok.disabled = false;
+    if (!r.ok) return void (err.textContent = r.error.message);
+    d.close();
+    if (r.value.dataError) toast(`App angelegt, Daten nicht übernommen: ${r.value.dataError} – die HTML-App bleibt aktiv`, 'bad');
+    else toast(`App angelegt mit ${r.value.records} Einträgen – HTML-App abgelöst`);
+    await nav.openApp(r.value.appId);
+  });
+  d.append(form);
+  d.showModal();
+  nameIn.focus();
 }
 
 async function openVersions(api: ForgeApi, id: string, nav: HtmlAppNav): Promise<void> {

@@ -19,6 +19,9 @@ export interface HtmlAppSummary {
   analysis: unknown;
   stateKeys: number;
   stateBytes: number;
+  /** Abgelöst durch eine FORGE-App (Stufe K1b): nur noch lesend. */
+  archived: boolean;
+  replacedBy: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,8 +35,8 @@ export interface HtmlVersionInfo {
 }
 
 export async function listHtmlApps(tx: SqlTx): Promise<HtmlAppSummary[]> {
-  const rows = await tx.all<{ id: string; name: string; description: string | null; current_version: number; created_at: string; updated_at: string; size: number; file_name: string | null; analysis: string; n: number; b: number | null }>(
-    `SELECT a.id, a.name, a.description, a.current_version, a.created_at, a.updated_at, v.size, v.file_name, v.analysis,
+  const rows = await tx.all<{ id: string; name: string; description: string | null; current_version: number; created_at: string; updated_at: string; settings: string; size: number; file_name: string | null; analysis: string; n: number; b: number | null }>(
+    `SELECT a.id, a.name, a.description, a.current_version, a.created_at, a.updated_at, a.settings, v.size, v.file_name, v.analysis,
             (SELECT count(*) FROM _forge_html_state s WHERE s.app_id = a.id) AS n,
             (SELECT sum(length(CAST(s.key AS BLOB)) + length(CAST(s.value AS BLOB))) FROM _forge_html_state s WHERE s.app_id = a.id) AS b
        FROM _forge_html_app a JOIN _forge_html_version v ON v.app_id = a.id AND v.version = a.current_version
@@ -49,6 +52,8 @@ export async function listHtmlApps(tx: SqlTx): Promise<HtmlAppSummary[]> {
     analysis: JSON.parse(r.analysis) as unknown,
     stateKeys: Number(r.n),
     stateBytes: Number(r.b ?? 0),
+    archived: (JSON.parse(r.settings) as { archived?: boolean }).archived === true,
+    replacedBy: (JSON.parse(r.settings) as { replacedBy?: string }).replacedBy ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
@@ -122,4 +127,19 @@ export async function deleteHtmlApp(tx: SqlTx, ctx: WriteContext, id: string): P
   const r = await tx.run('DELETE FROM _forge_html_app WHERE id = ?', [id]);
   if (r.changes) await writeJournal(tx, ctx, { kind: 'html.delete', payload: { htmlAppId: id } });
   return r.changes > 0;
+}
+
+/** Abgelöst-Status setzen oder aufheben (Stufe K1b); null = App fehlt. */
+export async function setHtmlAppArchived(tx: SqlTx, ctx: WriteContext, id: string, archived: boolean, replacedBy?: string): Promise<boolean> {
+  const [a] = await tx.all<{ settings: string }>('SELECT settings FROM _forge_html_app WHERE id = ?', [id]);
+  if (!a) return false;
+  const settings = { ...(JSON.parse(a.settings) as Record<string, unknown>), archived, ...(archived ? { replacedBy: replacedBy ?? null, archivedAt: ctx.ws.nowIso() } : { replacedBy: null }) };
+  await tx.run('UPDATE _forge_html_app SET settings = ?, updated_at = ? WHERE id = ?', [JSON.stringify(settings), ctx.ws.nowIso(), id]);
+  await writeJournal(tx, ctx, { kind: 'html.archive', payload: { htmlAppId: id, archived, replacedBy: replacedBy ?? null } });
+  return true;
+}
+
+export async function isHtmlAppArchived(tx: SqlTx, id: string): Promise<boolean> {
+  const [a] = await tx.all<{ settings: string }>('SELECT settings FROM _forge_html_app WHERE id = ?', [id]);
+  return !!a && (JSON.parse(a.settings) as { archived?: boolean }).archived === true;
 }

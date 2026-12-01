@@ -686,3 +686,7 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .notice-box { border: 1px solid var(--warn); background: var(--warn-bg); color: var(--text); border-radius: 8px; padding: 8px 12px; }
 .notice-box summary { cursor: pointer; font-weight: 600; }
 .notice-box p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.nav-item.archived { color: var(--muted); }
+.notice-box.archived { border-color: var(--line); background: var(--panel-2); }
+.notice-box .diag-actions { margin-top: 6px; }
+.convert-preview { margin: 6px 0; }

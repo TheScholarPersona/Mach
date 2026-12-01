@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, BackupProtectionSetting, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, BackupProtectionSetting, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -66,6 +66,10 @@ export interface ForgeApi {
   saveHtmlState(id: string, diff: unknown): Promise<Result<{ bytes: number }>>;
   renameHtmlApp(id: string, name: string): Promise<Result<true>>;
   deleteHtmlApp(id: string): Promise<Result<true>>;
+  /** Umwandlung in eine FORGE-App (Stufe K1b). */
+  htmlConversionPreview(id: string): Promise<Result<{ kind: 'studio3'; name: string; report: ConversionReport }>>;
+  convertHtmlApp(id: string, opts: { name?: string; withData?: boolean; archive?: boolean }): Promise<Result<{ appId: string; records: number; report: ConversionReport; dataError?: string; archived: boolean }>>;
+  unarchiveHtmlApp(id: string): Promise<Result<true>>;
   /** Wissensgraph (Stufe G3). */
   mindGraph(q: MindQuery): Promise<MindGraph>;
   /** Zeitstrahl und Verlauf (Stufe G2). */

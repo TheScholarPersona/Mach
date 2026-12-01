@@ -715,6 +715,30 @@ function show() { document.getElementById('probe').textContent = out.join(' '); 
   await page.click('button:has-text("Neu starten")');
   check(await page.frameLocator('iframe.html-frame').locator('#v:text-is("1")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Studio-3.0-Modul: Daten über parent.ForgeLeadership nicht gespeichert`);
 
+  // Stufe K1b: Studio-3.0-Modul in FORGE-App umwandeln und ablösen
+  const MODUL = `<!doctype html><title>Mini-OS</title><button id="seed">Daten anlegen</button><script>
+(()=>{const F=(key,label,type='text',options=null)=>({key,label,type,options}),project=F('projectId','Projekt','ref','projects');
+const schemas={projects:{label:'Projekte',fields:[F('name','Projektname'),F('health','Status','select',['Grün','Gelb','Rot']),F('budget','Budget EUR','number')]},
+tasks:{label:'Aufgaben',fields:[F('title','Titel'),project,F('top3','Top 3','checkbox')]}};
+document.getElementById('seed').onclick=()=>parent.ForgeLeadership.write({version:4,projects:[{id:'p1',name:'Portal',health:'Rot',budget:1500}],tasks:[{id:'t1',title:'Konzept',projectId:'p1',top3:true}]},null);
+})();</script>`;
+  const [chooserMod] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserMod.setFiles({ name: 'mini-os.html', mimeType: 'text/html', buffer: Buffer.from(MODUL) });
+  await page.frameLocator('iframe.html-frame').locator('#seed').click();
+  await page.waitForTimeout(600);
+  await page.click('[data-role="html-convert"]');
+  check(await appears(page, '[data-role="html-convert-dialog"] td:text-is("Aufgaben")'), `${tag} Umwandlungsvorschau fehlt`);
+  check(await appears(page, '[data-role="html-convert-dialog"] .field-label:has-text("Daten übernehmen (2 Einträge)")'), `${tag} Vorschau zählt die gespeicherten Daten nicht`);
+  await page.fill('#convert-name', 'Mini OS');
+  await page.click('[data-role="html-convert-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Mini OS")'), `${tag} umgewandelte App nicht geöffnet`);
+  await page.click('.tabs button:has-text("Aufgaben")');
+  check(await appears(page, '.grid tbody tr:has-text("Konzept"):has-text("Portal")'), `${tag} Daten/Verknüpfung nicht übernommen`);
+  check(await appears(page, '[data-role="html-link"]:has-text("Mini-OS · abgelöst")'), `${tag} HTML-App nicht als abgelöst markiert`);
+  await page.click('[data-role="html-link"]:has-text("Mini-OS")');
+  check(await appears(page, '[data-role="html-archived"]:has-text("Mini OS")'), `${tag} Hinweis „abgelöst“ fehlt`);
+  check(!(await page.$('[data-role="html-convert"]')), `${tag} abgelöste HTML-App bietet erneut Umwandlung an`);
+
   // Angriffsprobe: fremde Herkunft bettet forge.html#forge-runner OHNE Sandbox ein → kein Runner-Modus, kein fremder Code
   const evil = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

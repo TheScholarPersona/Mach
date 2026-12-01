@@ -11,6 +11,7 @@ import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, reso
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
+import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
 import {
   addHtmlVersion,
@@ -23,6 +24,8 @@ import {
   loadHtmlContent,
   loadHtmlState,
   renameHtmlApp as renameHtmlAppRow,
+  setHtmlAppArchived,
+  isHtmlAppArchived,
   type HtmlAppSummary,
   type HtmlVersionInfo,
 } from '@forge/data-engine';
@@ -580,12 +583,70 @@ export class SessionService {
     const diff = parseStateDiff(input);
     if (!diff) return err(forgeError('html.state', 'Ungültige Zustandsänderung'));
     const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => {
+      if (await isHtmlAppArchived(tx, id)) fail(forgeError('html.archived', 'Diese HTML-App wurde abgelöst – Änderungen werden nicht mehr gespeichert'));
       if (!(await applyHtmlState(tx, ctx, id, diff))) fail(forgeError('html.missing', 'HTML-App nicht gefunden'));
       const bytes = await htmlStateBytes(tx, id);
       if (bytes > MAX_HTML_STATE_BYTES) fail(forgeError('html.quota', `Gespeicherter Zustand größer als ${MAX_HTML_STATE_BYTES / 1024 / 1024} MB`));
       return bytes;
     });
     return r.ok ? ok({ bytes: r.value }) : r;
+  }
+
+  /** Kann die HTML-App in eine FORGE-App umgewandelt werden? Vorschau mit Tabellen, Einträgen und Hinweisen (Stufe K1b). */
+  async htmlConversionPreview(id: string): Promise<Result<{ kind: 'studio3'; name: string; report: ConversionReport }>> {
+    const app = await this.openHtmlApp(id);
+    if (!app) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const parsed = parseStudio3Schemas(app.html);
+    if (!parsed) return err(forgeError('html.not_convertible', 'Für diese Datei gibt es noch keine Umwandlung (erkannt werden Module aus Studio 3.0 mit deklarierten Registern).'));
+    if ('error' in parsed) return err(forgeError('html.not_convertible', `Register nicht lesbar: ${parsed.error}`));
+    const { report } = studio3Template(parsed.schemas, app.name, studio3Data(app.state, parsed.schemas));
+    return ok({ kind: 'studio3', name: app.name, report });
+  }
+
+  /**
+   * Umwandeln und ablösen (Stufe K1b, ADR-0036): FORGE-App aus den Registern anlegen, gespeicherte Daten übernehmen
+   * (geprüft, in einer Transaktion), danach die HTML-App als abgelöst markieren. Schlägt die Datenübernahme fehl,
+   * bleibt die HTML-App aktiv und die neue App leer.
+   */
+  async convertHtmlApp(id: string, opts: { name?: string; withData?: boolean; archive?: boolean } = {}): Promise<Result<{ appId: string; records: number; report: ConversionReport; dataError?: string; archived: boolean }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const app = await this.openHtmlApp(id);
+    if (!app) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const parsed = parseStudio3Schemas(app.html);
+    if (!parsed || 'error' in parsed) return err(forgeError('html.not_convertible', 'Diese HTML-App kann nicht umgewandelt werden'));
+    const name = (opts.name?.trim() || app.name).slice(0, 120);
+    const { template, report } = studio3Template(parsed.schemas, name, opts.withData === false ? null : studio3Data(app.state, parsed.schemas));
+    if (report.records > MAX_CONVERTED_RECORDS) return err(forgeError('html.too_many', `Mehr als ${MAX_CONVERTED_RECORDS} Einträge – bitte melden`));
+    const apps = await this.listApps();
+    const inst = instantiateTemplate(template, { name, takenKeys: new Set(apps.map((a) => a.key)), takenNames: new Set(apps.map((a) => a.name)), random: this.ws.random, nowIso: this.ws.nowIso() });
+    const installed = await this.installApp(inst.definition, 'import');
+    if (!installed.ok) return installed;
+    const appId = installed.value;
+    let records = 0;
+    if (Object.keys(inst.sampleData).length) {
+      const model = await this.svc.model(appId);
+      const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+      if (!r.ok) return ok({ appId, records: 0, report, dataError: r.error.message, archived: false });
+      records = r.value;
+      const txId = await this.lastTx();
+      if (txId) await this.svc.emitTx(txId, this.session.origin);
+    }
+    let archived = false;
+    if (opts.archive !== false) {
+      const a = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlAppArchived(tx, ctx, id, true, appId));
+      archived = a.ok && a.value;
+    }
+    return ok({ appId, records, report, archived });
+  }
+
+  /** Abgelöste HTML-App wieder aktivieren (z. B. wenn die Umwandlung nicht passt). */
+  async unarchiveHtmlApp(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlAppArchived(tx, ctx, id, false));
+    if (!r.ok) return r;
+    return r.value ? ok(true) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
   }
 
   async renameHtmlApp(id: string, name: string): Promise<Result<true>> {
@@ -1143,6 +1204,9 @@ export interface NexusOverview {
   apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];
   recent: RecentRecord[];
 }
+
+/** Obergrenze für Einträge bei der Umwandlung einer HTML-App (Stufe K1b). */
+const MAX_CONVERTED_RECORDS = 50_000;
 
 /** Widget mit aufgelösten relativen Datumswerten in seinem Quellfilter (ADR-0034). */
 function withResolvedDates(w: WidgetDef, today: string): WidgetDef {
