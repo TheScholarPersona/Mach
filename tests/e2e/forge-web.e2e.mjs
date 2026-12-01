@@ -5,7 +5,7 @@
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
@@ -19,9 +19,23 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const url = `http://localhost:${server.address().port}/forge.html`;
 const failures = [];
 const appears = (page, sel) => page.waitForSelector(sel, { timeout: 5000 }).then(() => true, () => false);
+// Jede Prüfung wird mit Ergebnis protokolliert (JUnit-Bericht für den Feature-Katalog, docs/feature-katalog.md):
+// Testname = Meldung ohne „[light]/[dark]“; eine Prüfung gilt nur als bestanden, wenn sie in allen Durchläufen bestand.
+const results = new Map();
 const check = (cond, msg) => {
   if (!cond) failures.push(msg);
+  const name = String(msg).replace(/^\[[a-z]+\]\s*/, '');
+  const prev = results.get(name);
+  results.set(name, { ok: (prev?.ok ?? true) && !!cond, runs: (prev?.runs ?? 0) + 1 });
 };
+const xmlEsc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+process.on('exit', () => {
+  const dir = new URL('../../reports/', import.meta.url);
+  mkdirSync(dir, { recursive: true });
+  const cases = [...results].map(([name, r]) => `  <testcase classname="tests/e2e/forge-web.e2e.mjs" name="${xmlEsc(name)}">${r.ok ? '' : '<failure message="Prüfung fehlgeschlagen"/>'}</testcase>`);
+  const failed = [...results.values()].filter((r) => !r.ok).length;
+  writeFileSync(new URL('e2e-junit.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="e2e"><testsuite name="tests/e2e/forge-web.e2e.mjs" tests="${results.size}" failures="${failed}">\n${cases.join('\n')}\n</testsuite></testsuites>\n`);
+});
 
 const browser = await chromium.launch();
 for (const colorScheme of ['light', 'dark']) {
@@ -617,7 +631,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.timeline-item[data-kind="record.update"]:has-text("Gartenhaus 2027")'), `${tag} Änderung fehlt im Zeitstrahl`);
   check(await appears(page, '.timeline-item[data-kind="definition.publish"]'), `${tag} Veröffentlichung fehlt im Zeitstrahl`);
   await page.selectOption('[data-role="timeline-kind"]', { label: 'Angelegt' });
-  await page.waitForFunction(() => document.querySelectorAll('.timeline-item').length > 0 && [...document.querySelectorAll('.timeline-item')].every((x) => x.getAttribute('data-kind') === 'record.insert'), null, { timeout: 5000 }).catch(() => check(false, `${tag} Filter „Angelegt“ wirkt nicht`));
+  check(await page.waitForFunction(() => document.querySelectorAll('.timeline-item').length > 0 && [...document.querySelectorAll('.timeline-item')].every((x) => x.getAttribute('data-kind') === 'record.insert'), null, { timeout: 5000 }).then(() => true, () => false), `${tag} Filter „Angelegt“ wirkt nicht`);
   await page.selectOption('[data-role="timeline-app"]', { label: 'Wissen' });
   await page.click('.timeline-item[data-kind="record.insert"] button:has-text("Ideen für 2027")');
   check(await appears(page, '[data-role="app-link"].active:has-text("Wissen")'), `${tag} Zeitstrahl öffnet die App nicht`);

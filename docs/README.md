@@ -38,6 +38,7 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 | –  | [Vergleich mit „FORGE Studio 0.9“](vergleich/forge-studio-0.9.md) | Referenz für Phase 4 |
 | –  | [Vergleich mit „FORGE Studio 3.0“](vergleich/forge-studio-3.0.md) | Referenz für 0.3–1.0 und Integrationen |
 | –  | [Funktionsparität mit Studio 3.0](paritaet-studio-3.0.md) | Fortschritt je Ausbaustufe |
+| –  | [Feature-Katalog](feature-katalog.md) | Geprüfte Funktionsübersicht (YAML unter `catalog/`, Nachweise aus Tests) |
 | –  | [JSON-Schema der App-Definition](../schema/forge-app-definition.v1.schema.json) und [Beispiel](../schema/examples/fahrzeugverwaltung.forge.json) | 6 |
 
 ## Empfohlene Lesereihenfolge

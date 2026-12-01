@@ -11,14 +11,16 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint . && node tools/check-boundaries.mjs",
-    "test": "vitest run",
+    "test": "vitest run --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml",
     "test:watch": "vitest",
     "gen": "pnpm -r --if-present run gen",
     "gen:check": "pnpm -r --if-present run gen:check",
     "build": "pnpm --filter @forge/web run build",
     "check:singlefile": "node tools/check-singlefile.mjs apps/forge-web/dist forge.html",
     "e2e": "node tests/e2e/forge-web.e2e.mjs",
-    "verify": "pnpm gen:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:singlefile && pnpm e2e"
+    "verify": "pnpm gen:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:singlefile && pnpm e2e && pnpm catalog:build",
+    "catalog:check": "node tools/feature-catalog/cli.mjs check --reports reports",
+    "catalog:build": "node tools/feature-catalog/cli.mjs build --reports reports --out catalog/dist"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -29,6 +31,7 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.72.2",
     "vite": "7.3.8",
-    "vitest": "5.1.0"
+    "vitest": "5.1.0",
+    "yaml": "2.9.1"
   }
 }

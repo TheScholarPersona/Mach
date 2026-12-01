@@ -1,0 +1,134 @@
+# Bereich „Katalog“: das Prüfwerkzeug selbst (Bedienweg Entwicklung). Nachweise: Tests des Werkzeugs.
+area: katalog
+features:
+  - id: katalog.datenmodell
+    title: Katalog als geprüfte YAML-Quelle
+    group: katalog.werkzeug
+    summary: Bereiche, Gruppen, Features, Prüfbestand und Vergleich liegen als YAML unter catalog/; unbekannte Schlüssel und fehlende Pflichtangaben sind Fehler.
+    usage:
+      - channel: entwicklung
+        text: catalog/catalog.yaml und catalog/features/<bereich>.yaml pflegen; pnpm catalog:check.
+    technical:
+      components: [tools/feature-catalog/schema.mjs, tools/feature-catalog/cli.mjs]
+    acceptance:
+      - id: besteht
+        kind: effekt
+        text: Der echte Katalog wird geladen und besteht die Prüfung ohne Fehler.
+      - id: verlangt
+        kind: regel
+        text: Ein Feature ohne Nachweis oder ohne Effekt-Kriterium ist ein Fehler.
+    evidence:
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: 'hat keine Fehler: der echte FORGE-Katalog besteht die statische Prüfung'
+        covers: [besteht]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: verlangt mindestens einen Nachweis und ein Effekt-Kriterium
+        covers: [verlangt]
+
+  - id: katalog.abgleich
+    title: Abgleich mit dem Code
+    group: katalog.werkzeug
+    summary: Erkennt Methoden der Dienst-Schnittstelle, Commands, Ereignisse und Seiten im Code und prüft, dass jeder Bestandteil genau einem Bereich gehört und einem Feature zugeordnet ist; Verweise auf Entferntes werden gemeldet. Die Prüfung legt nie selbst Features an.
+    usage:
+      - channel: entwicklung
+        text: pnpm catalog:check (in pnpm run verify enthalten); node tools/feature-catalog/cli.mjs discover zeigt die Bestandteile.
+    technical:
+      components: [tools/feature-catalog/discover.mjs, tools/feature-catalog/analyze.mjs, tools/feature-catalog/cli.mjs]
+    acceptance:
+      - id: zuordnung
+        kind: effekt
+        text: Jeder erkannte Bestandteil wird genau einem Bereich zugeordnet; ein unzugeordneter wird gemeldet.
+      - id: entferntes
+        kind: regel
+        text: Verweise auf entfernte Methoden, Dateien, Tests und Abhängigkeiten werden als Fehler gemeldet.
+      - id: nie-anlegen
+        kind: regel
+        text: Die Prüfung meldet fehlende Zuordnungen, legt aber nie selbst Features an.
+    evidence:
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: ordnet jeden erkannten Bestandteil genau einem Bereich zu
+        covers: [zuordnung]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: meldet Verweise auf Entferntes
+        covers: [entferntes]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: legt nie selbst Features an
+        covers: [nie-anlegen]
+
+  - id: katalog.nachweise
+    title: Nachweise aus dem Testlauf
+    group: katalog.werkzeug
+    summary: Liest die JUnit-Berichte von Vitest und E2E und prüft je Akzeptanzkriterium einen bestandenen Nachweis; erkennt Tests ohne Zusicherung, mit reiner Statusprüfung, ohne Bezug zum Feature und fehlende Fehlercodes.
+    usage:
+      - channel: entwicklung
+        text: pnpm test und pnpm e2e schreiben reports/*.xml; pnpm catalog:check wertet sie aus.
+    technical:
+      components: [tools/feature-catalog/reports.mjs, tools/feature-catalog/testbody.mjs, tools/feature-catalog/analyze.mjs, tools/feature-catalog/cli.mjs]
+    acceptance:
+      - id: ergebnisse
+        kind: effekt
+        text: Fehlgeschlagene, übersprungene und nicht gelaufene Nachweise werden gemeldet; ein Feature mit bestandenen Nachweisen für alle Kriterien gilt als nachgewiesen.
+      - id: kriterien
+        kind: regel
+        text: Jedes Akzeptanzkriterium braucht einen bestandenen Nachweis; Nachweise ohne covers zählen nicht.
+      - id: qualitaet
+        kind: regel
+        text: Nachweise ohne Zusicherung, mit reiner Statusprüfung oder ohne Bezug zum Feature werden erkannt.
+      - id: fehlercode
+        kind: regel
+        text: Der Fehlercode einer Regel muss in einem abdeckenden Test vorkommen.
+      - id: e2e
+        kind: effekt
+        text: E2E-Prüfungen werden samt der Schritte davor als Testkörper erkannt.
+      - id: berichte
+        kind: effekt
+        text: Vitest- und E2E-Berichte werden gelesen; bei mehreren Durchläufen zählt das schlechteste Ergebnis.
+    evidence:
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: kennzeichnet fehlgeschlagene, übersprungene und fehlende Nachweise
+        covers: [ergebnisse]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: verlangt für jedes Akzeptanzkriterium einen bestandenen Nachweis
+        covers: [kriterien]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: erkennt Nachweise ohne Zusicherung, mit reiner Statusprüfung oder ohne Bezug zum Feature
+        covers: [qualitaet]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: verlangt den Fehlercode einer Regel als Zusicherung
+        covers: [fehlercode]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: erkennt E2E-Prüfungen samt der Schritte davor
+        covers: [e2e]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: 'liest Vitest- und E2E-Berichte; mehrere Durchläufe: das schlechteste Ergebnis zählt'
+        covers: [berichte]
+
+  - id: katalog.ansicht
+    title: Interaktive Ansicht
+    group: katalog.werkzeug
+    summary: Eine eigenständige HTML-Datei mit Kennzahlen, Navigation Bereich → Gruppe, Reitern Katalog/Prüfbestand/Vergleich/Prüfergebnis, Suche, Filtern und aufklappbarer Technik samt Nachweisen.
+    usage:
+      - channel: entwicklung
+        text: pnpm catalog:build → catalog/dist/feature-katalog.html (auch als CI-Artefakt).
+    technical:
+      components: [tools/feature-catalog/view.mjs, tools/feature-catalog/cli.mjs]
+    acceptance:
+      - id: eigenstaendig
+        kind: effekt
+        text: Die Ansicht ist eine einzelne Datei ohne externe Ressourcen, mit strikter CSP und eingebetteten Daten; aufgebaut nur über DOM-APIs.
+    evidence:
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: erzeugt eine eigenständige Ansicht
+        covers: [eigenstaendig]

@@ -1,0 +1,389 @@
+# Bereich „Wissen“ (Pilot): Wiki, Zeitstrahl, Verlauf, Wissensgraph.
+# Nachweise: Vitest (packages/*/test) und E2E-Prüfungen (tests/e2e/forge-web.e2e.mjs, Testname = Meldung der Prüfung).
+area: wissen
+features:
+  - id: wissen.seiten
+    title: Seiten mit Markdown schreiben und lesen
+    group: wissen.wiki
+    summary: Langtext-Felder im Format Markdown zeigen formatierte Seiten mit Überschriften, Listen, Aufgaben, Zitaten, Code und Links; „Bearbeiten“ schaltet auf die Texteingabe.
+    description: |
+      Ein Wiki ist in FORGE eine gewöhnliche App, deren Tabelle ein Markdown-Feld hat (Vorlage „Wiki“).
+      Bestehender Inhalt öffnet in der Ansicht, leerer im Bearbeiten.
+    usage:
+      - channel: oberflaeche
+        text: Eintrag öffnen → Markdown-Feld zeigt die Seite; „Bearbeiten“ / „Ansicht“ umschalten.
+      - channel: studio
+        text: Langtext-Feld mit Format „Markdown“ anlegen.
+    rules:
+      - HTML im Text bleibt Text; Links nur mit http(s) und mailto.
+      - Länge und Verschachtelung sind begrenzt; der Parser bricht nie ab.
+    technical:
+      components:
+        - packages/view-model/src/markdown.ts
+        - apps/forge-web/src/ui/markdown.ts
+        - apps/forge-web/src/ui/editors.ts
+      notes: [ADR-0030; Darstellung nur über DOM-Knoten, nie innerHTML.]
+    acceptance:
+      - id: bloecke
+        kind: effekt
+        text: Überschriften, Absätze mit Umbruch, Listen mit Unterlisten und Aufgaben, Zitate, Codeblöcke und Trennlinien werden als Struktur erkannt und angezeigt.
+      - id: inline
+        kind: effekt
+        text: Fett, kursiv, durchgestrichen, Code und Links werden erkannt; snake_case bleibt Text.
+      - id: sicher
+        kind: regel
+        text: HTML und unsichere Links (javascript:, data:) bleiben Text; eingeschleuster Code wird nicht ausgeführt.
+      - id: begrenzt
+        kind: regel
+        text: Sehr tiefe Verschachtelung und sehr lange Eingaben führen nicht zum Abbruch.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: 'Blöcke: Überschrift, Absatz mit Umbruch, Liste mit Unterliste und Aufgaben, Zitat, Code, Trennlinie'
+        covers: [bloecke]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Markdown-Überschrift nicht gerendert
+        covers: [bloecke]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Aufgabenliste nicht gerendert
+        covers: [bloecke]
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: 'Inline: fett, kursiv, durchgestrichen, Code, Links, Escapes; snake_case bleibt Text'
+        covers: [inline]
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: unsichere Links werden zu Text; HTML bleibt Text
+        covers: [sicher]
+      - kind: property
+        file: packages/view-model/test/markdown.test.ts
+        test: 'Eigenschaft: Parser wirft nie, Ergebnis enthält nur sichere Links; Umbenennen ohne Treffer ändert nichts'
+        covers: [sicher, begrenzt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'HTML oder javascript:-Link im Markdown wirksam'
+        covers: [sicher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Schadcode ausgeführt
+        covers: [sicher]
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: tiefe Verschachtelung und sehr lange Eingaben bleiben begrenzt
+        covers: [begrenzt]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: wissen.verweise
+    title: Seitenverweise [[Seite]]
+    group: wissen.wiki
+    summary: Verweise [[Seite]] und [[Seite|Text]] führen per Klick zur Seite gleichen Titels; fehlende Seiten sind markiert und lassen sich per Klick mit vorbelegtem Titel anlegen.
+    usage:
+      - channel: oberflaeche
+        text: Verweis anklicken; bei fehlender Seite „Anlegen“ bestätigen.
+      - channel: api
+        text: wikiResolve löst Titel ohne Groß/klein und Leerraum auf.
+    rules:
+      - Verweise zielen auf das Hauptfeld derselben Tabelle; Verweise in Code zählen nicht.
+    dependsOn: [wissen.seiten]
+    technical:
+      components:
+        - packages/view-model/src/markdown.ts
+        - packages/app-service/src/service.ts
+        - apps/forge-web/src/ui/app.ts
+      api: [wikiResolve]
+    acceptance:
+      - id: aufloesen
+        kind: effekt
+        text: Ein Verweis wird unabhängig von Groß/klein und Leerraum der passenden Seite zugeordnet; fehlende Seiten fehlen im Ergebnis.
+      - id: oeffnen
+        kind: effekt
+        text: Ein Klick auf einen aufgelösten Verweis öffnet die Zielseite.
+      - id: anlegen
+        kind: effekt
+        text: Ein fehlender Verweis ist markiert; Klick und Bestätigung legen die Seite mit dem Titel des Verweises an.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/wiki.test.ts
+        test: Verweise auflösen (ohne Groß/klein), fehlende Seiten fehlen
+        covers: [aufloesen]
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: 'Wiki-Verweise: [[Seite]] und [[Seite|Text]], nicht in Code; Vergleich ohne Groß/klein'
+        covers: [aufloesen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiki-Verweis nicht aufgelöst
+        covers: [aufloesen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiki-Verweis öffnet die Seite nicht
+        covers: [oeffnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: fehlende Seite nicht markiert
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue Seite nicht mit Titel vorbelegt
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue Wiki-Seite nicht angelegt
+        covers: [anlegen]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: wissen.rueckverweise
+    title: Rückverweise
+    group: wissen.wiki
+    summary: Jede Seite zeigt, welche Seiten auf sie verweisen; ein Klick öffnet die verweisende Seite.
+    usage:
+      - channel: oberflaeche
+        text: Eintrag öffnen → Abschnitt „Rückverweise“.
+      - channel: api
+        text: wikiBacklinks
+    dependsOn: [wissen.verweise]
+    technical:
+      components: [packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
+      api: [wikiBacklinks]
+    acceptance:
+      - id: liste
+        kind: effekt
+        text: Die Rückverweise nennen genau die Seiten mit Verweis auf diese Seite – nicht die Seite selbst und nicht Verweise in Code.
+      - id: oeffnen
+        kind: effekt
+        text: Ein Klick auf einen Rückverweis öffnet die verweisende Seite.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/wiki.test.ts
+        test: 'Rückverweise: wer zeigt auf diese Seite (nicht sich selbst, nicht aus Code)'
+        covers: [liste]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Rückverweis fehlt
+        covers: [liste]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Rückverweis öffnet die Seite nicht
+        covers: [oeffnen]
+
+  - id: wissen.umbenennen
+    title: Verweise beim Umbenennen mitändern
+    group: wissen.wiki
+    summary: Wird eine Seite umbenannt, bietet FORGE an, die Verweise anderer Seiten auf den neuen Titel zu ändern – je Seite rückgängig machbar.
+    usage:
+      - channel: oberflaeche
+        text: Titel ändern und speichern → „Verweise mitändern?“ bestätigen.
+      - channel: api
+        text: wikiReferrerCount zählt, wikiRelink ändert über record.update-Commands.
+    rules:
+      - Code-Abschnitte und Anzeigetexte ([[Seite|Text]]) bleiben unverändert.
+      - Gleichzeitig geänderte Seiten werden gezählt, nicht überschrieben.
+    dependsOn: [wissen.verweise]
+    technical:
+      components: [packages/view-model/src/markdown.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
+      api: [wikiReferrerCount, wikiRelink]
+    acceptance:
+      - id: mitaendern
+        kind: effekt
+        text: Nach dem Umbenennen und Bestätigen verweisen alle betroffenen Seiten auf den neuen Titel und lösen wieder auf.
+      - id: unberuehrt
+        kind: regel
+        text: Verweise in Code und Anzeigetexte bleiben unverändert; jede Seite ist einzeln rückgängig machbar.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/wiki.test.ts
+        test: 'Umbenennen: Verweise mitändern über Commands (Journal, Rückgängig je Seite), Anzeigetext bleibt'
+        covers: [mitaendern, unberuehrt]
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: Umbenennen ändert nur passende Verweise außerhalb von Code und behält Anzeigetexte
+        covers: [unberuehrt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umbenennen bietet Mitändern nicht an
+        covers: [mitaendern]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verweise nicht angepasst
+        covers: [mitaendern]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: umbenannter Verweis nicht aufgelöst
+        covers: [mitaendern]
+
+  - id: wissen.zeitstrahl
+    title: Zeitstrahl über alle Apps
+    group: wissen.zeit
+    summary: Zeigt aus dem Journal, was wann angelegt, geändert, gelöscht oder veröffentlicht wurde – nach Tagen gruppiert, kurz aufeinander folgende Änderungen zusammengefasst, filterbar.
+    usage:
+      - channel: oberflaeche
+        text: Navigation „Zeitstrahl“; Filter nach App und Art; Klick öffnet den Eintrag.
+      - channel: api
+        text: timeline mit appId, kinds, before (Weiterblättern).
+    rules:
+      - Änderungen desselben Eintrags innerhalb von 30 Minuten werden zu einer Zeile zusammengefasst.
+      - Nur lebende Einträge sind anklickbar.
+    technical:
+      components: [packages/data-engine/src/timeline.ts, packages/app-service/src/timeline.ts, packages/view-model/src/timeline.ts, apps/forge-web/src/ui/timeline.ts]
+      api: [timeline]
+      routes: [timeline]
+      notes: [ADR-0031; keine eigene Struktur, nur Lesefunktionen über das Journal.]
+    acceptance:
+      - id: chronik
+        kind: effekt
+        text: Anlegen, Ändern (mit Feldnamen) und Veröffentlichen erscheinen neueste zuerst unter „Heute“, „Gestern“ bzw. dem Datum.
+      - id: zusammenfassen
+        kind: effekt
+        text: Kurz aufeinander folgende Änderungen eines Eintrags erscheinen als eine Zeile mit Zähler; keine Änderung geht verloren.
+      - id: filter
+        kind: effekt
+        text: Der Filter nach Art zeigt nur passende Einträge; Weiterblättern liefert lückenlos ältere.
+      - id: oeffnen
+        kind: effekt
+        text: Ein Klick auf einen Eintrag öffnet ihn in seiner App.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/timeline.test.ts
+        test: 'Zeitstrahl: alle Arten neueste zuerst, mit Titel, Zustand, Feldnamen; Filter und Weiterblättern'
+        covers: [chronik, filter]
+      - kind: unit
+        file: packages/view-model/test/timeline.test.ts
+        test: Tage in lokaler Zeit; Heute/Gestern/Datum
+        covers: [chronik]
+      - kind: unit
+        file: packages/view-model/test/timeline.test.ts
+        test: kurz aufeinander folgende Änderungen desselben Eintrags werden zusammengefasst, sonst nicht
+        covers: [zusammenfassen]
+      - kind: property
+        file: packages/view-model/test/timeline.test.ts
+        test: 'Eigenschaft: keine Änderung geht verloren (Summe der Zähler = Zahl der Einträge), Tage absteigend'
+        covers: [zusammenfassen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zeitstrahl ohne „Heute“
+        covers: [chronik]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Änderung fehlt im Zeitstrahl
+        covers: [chronik]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Veröffentlichung fehlt im Zeitstrahl
+        covers: [chronik]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Filter „Angelegt“ wirkt nicht
+        covers: [filter]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zeitstrahl öffnet den Eintrag nicht
+        covers: [oeffnen]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: wissen.verlauf
+    title: Verlauf eines Eintrags
+    group: wissen.zeit
+    summary: „Verlauf …“ im Eintrag zeigt jede Änderung mit Feld, Wert vorher und nachher – formatiert wie in der Oberfläche, auch für Einträge im Papierkorb.
+    usage:
+      - channel: oberflaeche
+        text: Eintrag öffnen → „Verlauf …“.
+      - channel: api
+        text: recordHistory
+    technical:
+      components: [packages/data-engine/src/timeline.ts, packages/app-service/src/timeline.ts, apps/forge-web/src/ui/timeline.ts]
+      api: [recordHistory]
+    acceptance:
+      - id: vorher-nachher
+        kind: effekt
+        text: Eine Änderung erscheint mit lesbar formatiertem Wert vorher und nachher (Beträge, Verknüpfungen mit Namen); auch Anlegen und Löschen sind aufgeführt.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/timeline.test.ts
+        test: 'Verlauf: Werte vorher/nachher lesbar formatiert, Verknüpfung mit Namen, auch nach Löschen'
+        covers: [vorher-nachher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verlauf zeigt Umbenennung nicht mit vorher/nachher
+        covers: [vorher-nachher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verlauf ohne Anlegen
+        covers: [vorher-nachher]
+
+  - id: wissen.mind
+    title: Wissensgraph „Mind“
+    group: wissen.graph
+    summary: Zeigt Einträge aller Apps als Punkte und Verknüpfungen sowie Wiki-Verweise als Linien; Überblick oder Umgebung eines Eintrags, bedienbar per Maus, Finger, Tastatur oder als Liste.
+    usage:
+      - channel: oberflaeche
+        text: Navigation „Mind“; Punkt auswählen → „Öffnen“ / „Umgebung zeigen“; „Im Graph“ in jedem Eintrag.
+      - channel: api
+        text: mindGraph mit appId, focus und depth.
+    rules:
+      - Höchstens 400 Einträge im Bild; Begrenzungen werden angezeigt.
+    technical:
+      components: [packages/data-engine/src/graph.ts, packages/app-service/src/mind.ts, packages/view-model/src/graph-layout.ts, apps/forge-web/src/ui/mind.ts]
+      api: [mindGraph]
+      routes: [mind]
+      notes: [ADR-0032; Layout deterministisch im Worker, ohne Bibliothek.]
+    acceptance:
+      - id: ueberblick
+        kind: effekt
+        text: Verknüpfungen und Wiki-Verweise erscheinen als Kanten zwischen den richtigen Einträgen; unverbundene Einträge sind standardmäßig ausgeblendet.
+      - id: umgebung
+        kind: effekt
+        text: Die Umgebung eines Eintrags enthält genau die Einträge bis zur gewählten Tiefe; „Im Graph“ führt aus dem Eintrag dorthin.
+      - id: bedienung
+        kind: effekt
+        text: Auswahl per Tastatur zeigt die Verbindungen; die Listenansicht öffnet Einträge.
+      - id: layout
+        kind: effekt
+        text: Das Layout ist deterministisch, liegt im Zielbereich und rückt verbundene Einträge zusammen.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/mind.test.ts
+        test: 'Überblick: Verknüpfungen und Wiki-Verweise als Kanten, unverbundene Einträge weggelassen, Layout im Bereich'
+        covers: [ueberblick]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiki-Seite fehlt im Graph
+        covers: [ueberblick]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph ohne Verweis- oder Verknüpfungskante
+        covers: [ueberblick]
+      - kind: integration
+        file: packages/app-service/test/mind.test.ts
+        test: Umgebung eines Eintrags mit Tiefe; App-Filter
+        covers: [umgebung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umgebung im Graph nicht gezeigt
+        covers: [umgebung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umgebung enthält fremde Einträge
+        covers: [umgebung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: „Im Graph“ öffnet die Umgebung nicht
+        covers: [umgebung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Auswahl im Graph zeigt keine Details
+        covers: [bedienung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Listenansicht öffnet den Eintrag nicht
+        covers: [bedienung]
+      - kind: unit
+        file: packages/view-model/test/graph-layout.test.ts
+        test: deterministisch, im Zielbereich; verbundene Knoten liegen näher als unverbundene
+        covers: [layout]
+      - kind: property
+        file: packages/view-model/test/graph-layout.test.ts
+        test: 'Eigenschaft: endliche Koordinaten im Bereich, ungültige Kanten werden ignoriert'
+        covers: [layout]
+    comparisons: { studio-3.0: vorhanden }
