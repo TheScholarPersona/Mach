@@ -95,6 +95,8 @@ describe('Backup', () => {
     files['manifest.json'] = new TextEncoder().encode(JSON.stringify(m));
     const v = await verifyBackup(zipSync(files), opts);
     expect(v.ok).toBe(false);
+    expect(v.errors[0]).toMatch(/^SQLite-Datei nicht lesbar/);
+    expect(v.sqlite).toBeUndefined(); // nichts zum Wiederherstellen freigegeben
   });
 });
 

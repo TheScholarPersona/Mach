@@ -54,5 +54,6 @@ Prüfcodes: `SCHEMA`, `UNOWNED`, `UNASSIGNED` (Fehler in katalogisierten, Hinwei
 
 ## Stand (2026-12-01)
 
-Pilot: Bereich **Wissen** (7 Features) und **Katalog** (4 Features) katalogisiert, alle nachgewiesen. Die übrigen 12 Bereiche sind zugeordnet, aber noch `offen`.
+Zuschnitt vom Anwender bestätigt. Katalogisiert: **Wissen** (7 Features), **Sicherung** (5), **Katalog** (4) – alle nachgewiesen. Die übrigen 11 Bereiche sind zugeordnet, aber noch `offen`.
+Beim Bereich Sicherung nachgeschärft: Der Test „beschädigte SQLite-Datei“ sicherte nur `ok === false` zu und prüft jetzt auch Meldung und fehlende Freigabe.
 Befund beim Pilot: Eine E2E-Prüfung („Filter ‚Angelegt‘ wirkt nicht“) lief nur im Fehlerfall – vom Werkzeug als „kam im Testlauf nicht vor“ erkannt und korrigiert.

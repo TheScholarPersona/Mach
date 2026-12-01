@@ -1,0 +1,297 @@
+# Bereich „Sicherung“: Backup, Wiederherstellung, Verschlüsselung, Schnappschüsse, CSV.
+area: sicherung
+features:
+  - id: sicherung.backup
+    title: Backup erstellen
+    group: sicherung.backup
+    summary: Sichert den ganzen Arbeitsbereich als eine Datei mit Datenbank, lesbarem JSON-Export, README und Prüfsummen – inklusive Papierkorb und aller Dateien; der Zeitpunkt wird angezeigt.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Backup erstellen“ (iPhone/iPad – Teilen → In Dateien sichern); auch aus Systemzustand und Nexus.
+      - channel: dateien
+        text: Datei .forgebackup (ZIP; offen lesbar) bzw. .forgebackup.age (verschlüsselt).
+      - channel: api
+        text: createBackup
+    rules:
+      - Beträge stehen exakt als Text im Export (keine Gleitkommazahlen).
+    technical:
+      components: [packages/vault/src/backup.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/backup.ts]
+      api: [createBackup]
+      routes: [settings]
+      notes: [Format und Prüfung siehe docs/architecture/09-backup-und-wiederherstellung.md.]
+    acceptance:
+      - id: paket
+        kind: effekt
+        text: Das Backup enthält Datenbank, JSON-Export je Tabelle (exakte Beträge, Papierkorb), Revisionen, README und ein Manifest mit Prüfsummen.
+      - id: dateien
+        kind: effekt
+        text: Datei- und Bildinhalte sind im Backup enthalten und werden mit wiederhergestellt.
+      - id: zeitpunkt
+        kind: effekt
+        text: Der Zeitpunkt des letzten Backups wird gespeichert und als „Backup – heute“ angezeigt.
+    evidence:
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: enthält Manifest, SQLite, JSON-Export und README mit Prüfsummen
+        covers: [paket]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: Backup enthält die Dateien; Wiederherstellung in einen leeren Arbeitsbereich
+        covers: [dateien]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Backup, Prüfung, Wiederherstellung (nur designer); Workspace ist danach weiter nutzbar
+        covers: [zeitpunkt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Backup-Status nicht aktualisiert
+        covers: [zeitpunkt]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.wiederherstellen
+    title: Backup prüfen und wiederherstellen
+    group: sicherung.backup
+    summary: Prüft ein Backup vollständig (Prüfsummen, Datenbank, Version), zeigt eine Zusammenfassung und ersetzt erst nach Bestätigung den Arbeitsbereich – der bisherige Stand wird vorher als Backup gesichert.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Backup wiederherstellen …“ → Datei wählen → Zusammenfassung bestätigen.
+      - channel: dateien
+        text: .forgebackup / .forgebackup.age einlesen.
+      - channel: api
+        text: verifyBackup, restoreBackup; Ereignis workspace.restored.
+    rules:
+      - Wiederherstellen darf nur die Designer-Rolle (ersetzt auch die Struktur).
+    dependsOn: [sicherung.backup]
+    technical:
+      components: [packages/vault/src/verify.ts, packages/app-service/src/service.ts, apps/forge-web/src/main.ts]
+      api: [verifyBackup, restoreBackup]
+      events: [workspace.restored]
+    acceptance:
+      - id: pruefung
+        kind: regel
+        text: Beschädigte, veränderte, fremde oder von einer neueren Version stammende Backups werden vor dem Ersetzen abgelehnt – auch eine beschädigte Datenbank mit passender Prüfsumme.
+      - id: identisch
+        kind: effekt
+        text: Nach der Wiederherstellung sind die Daten identisch; der Arbeitsbereich ist weiter nutzbar und bleibt nach Neuladen dauerhaft gespeichert.
+      - id: vorher
+        kind: effekt
+        text: Vor dem Ersetzen zeigt ein Dialog die Zusammenfassung; der bisherige Stand wird als Backup-Datei gesichert.
+      - id: rolle
+        kind: regel
+        text: Ohne Designer-Rolle wird die Wiederherstellung abgelehnt.
+    evidence:
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: erkennt beschädigte, veränderte und fremde Dateien
+        covers: [pruefung]
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: erkennt eine beschädigte SQLite-Datei auch bei passender Prüfsumme
+        covers: [pruefung]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: manipulierte Datei im Backup wird abgelehnt
+        covers: [pruefung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: ungültige Datei nicht abgelehnt
+        covers: [pruefung]
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: Prüfung besteht und Wiederherstellung ergibt identische Daten
+        covers: [identisch]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Backup, Prüfung, Wiederherstellung (nur designer); Workspace ist danach weiter nutzbar
+        covers: [identisch, vorher, rolle]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datensatz nach Wiederherstellung fehlt
+        covers: [identisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: wiederhergestellter Datensatz nach Neuladen verloren
+        covers: [identisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: nach Wiederherstellung angelegter Datensatz nach Neuladen verloren
+        covers: [identisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Bestätigungsdialog fehlt
+        covers: [vorher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zusammenfassung im Dialog falsch
+        covers: [vorher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: keine Sicherung vor Wiederherstellung
+        covers: [vorher]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.verschluesselung
+    title: Verschlüsselte Backups (Passwort oder Schlüssel)
+    group: sicherung.verschluesselung
+    summary: Backups lassen sich im offenen Format age mit einem Passwort oder einem Schlüssel verschlüsseln; FORGE speichert kein Geheimnis, nur den öffentlichen Teil des Schlüssels.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Backup-Verschlüsselung“ → „Passwort verwenden“ oder „Schlüssel verwenden“ (mit Probe); beim Wiederherstellen fragt FORGE nach Passwort bzw. Schlüssel.
+      - channel: dateien
+        text: .forgebackup.age (mit age/rage auch ohne FORGE zu öffnen); Schlüsseldatei forge-backup-schluessel.txt.
+      - channel: api
+        text: backupProtection, setBackupProtection, newBackupKey; createBackup mit passphrase.
+    rules:
+      - text: Bei Passwortschutz ist für jedes Backup ein Passwort nötig.
+        code: backup.passphrase_required
+      - text: Falsches Passwort bzw. falscher Schlüssel wird abgelehnt.
+        code: backup.wrong_secret
+      - Einschalten nur nach Probe (Schlüssel erneut einfügen bzw. Passwort zweimal gleich).
+      - Auch die Sicherung des bisherigen Stands vor einer Wiederherstellung wird verschlüsselt.
+    dependsOn: [sicherung.backup]
+    technical:
+      components: [packages/vault/src/encrypt.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/backup.ts]
+      api: [backupProtection, setBackupProtection, newBackupKey]
+      notes: [ADR-0029; scrypt 2^18 bzw. X25519 (age-encryption 0.3.1).]
+    acceptance:
+      - id: schluessel
+        kind: effekt
+        text: Mit Schlüsselschutz entsteht ein age-Backup, das nur mit dem aufbewahrten Schlüssel geprüft und in einen anderen Arbeitsbereich wiederhergestellt werden kann; gespeichert wird nur der öffentliche Teil.
+      - id: passwort
+        kind: effekt
+        text: Mit Passwortschutz entsteht ein age-Backup, das nur mit dem Passwort geprüft und wiederhergestellt werden kann.
+      - id: vorher
+        kind: effekt
+        text: Die Sicherung vor einer Wiederherstellung ist ebenfalls verschlüsselt.
+      - id: pflicht
+        kind: regel
+        text: Ohne Passwort wird bei Passwortschutz kein Backup erstellt.
+        code: backup.passphrase_required
+      - id: falsch
+        kind: regel
+        text: Ein falsches Passwort oder ein falscher Schlüssel wird gemeldet.
+        code: backup.wrong_secret
+      - id: probe
+        kind: regel
+        text: Ohne Probe (Schlüssel erneut einfügen) bzw. bei abweichender Wiederholung des Passworts wird der Schutz nicht eingeschaltet.
+    evidence:
+      - kind: unit
+        file: packages/vault/test/encrypt.test.ts
+        test: 'Schlüssel: Rundweg, nur öffentlicher Teil nötig, falscher Schlüssel abgelehnt'
+        covers: [schluessel, falsch]
+      - kind: integration
+        file: packages/app-service/test/backup-encryption.test.ts
+        test: 'Schlüssel: nur der öffentliche Teil wird gespeichert; Prüfen und Wiederherstellen nur mit dem Schlüssel'
+        covers: [schluessel]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Backup nicht im age-Format
+        covers: [schluessel]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: verschlüsseltes Backup (Schlüssel) nicht geprüft
+        covers: [schluessel]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiederherstellung (Schlüssel) fehlgeschlagen
+        covers: [schluessel]
+      - kind: unit
+        file: packages/vault/test/encrypt.test.ts
+        test: 'Passwort: Rundweg, falsches Passwort, Manipulation erkannt, schwache Passwörter abgelehnt'
+        covers: [passwort]
+      - kind: integration
+        file: packages/app-service/test/backup-encryption.test.ts
+        test: 'Passwort: Probe beim Einschalten, Pflicht beim Erstellen; auch die Sicherung vor dem Wiederherstellen ist geschützt'
+        covers: [passwort, vorher, pflicht, probe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: verschlüsseltes Backup (Passwort) nicht geprüft
+        covers: [passwort]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiederherstellung (Passwort) fehlgeschlagen
+        covers: [passwort]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Sicherung vor Wiederherstellung (Passwort) nicht verschlüsselt
+        covers: [vorher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: falsches Passwort nicht gemeldet
+        covers: [falsch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Einschalten ohne Probe nicht verhindert
+        covers: [probe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Tippfehler beim Passwort nicht erkannt
+        covers: [probe]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.schnappschuesse
+    title: Schnappschüsse
+    group: sicherung.export
+    summary: Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt FORGE automatisch einen Schnappschuss an (die letzten 5); er lässt sich herunterladen oder wiederherstellen.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Schnappschüsse“ → „Herunterladen“ / „Wiederherstellen“.
+      - channel: api
+        text: listSnapshots, downloadSnapshot, restoreSnapshot
+    rules:
+      - Aufbewahrung begrenzt; Wiederherstellen nur mit Designer-Rolle.
+    technical:
+      components: [packages/app-service/src/service.ts, packages/data-engine/src/workspace.ts, apps/forge-web/src/main.ts]
+      api: [listSnapshots, downloadSnapshot, restoreSnapshot]
+      notes: [Herunterladen hat keinen eigenen Test – es liefert dieselben Bytes, die das Wiederherstellen verwendet.]
+    acceptance:
+      - id: automatisch
+        kind: effekt
+        text: Vor jeder Veröffentlichung und vor Plattform-Updates entsteht ein Schnappschuss; ältere über die Aufbewahrungsgrenze werden entfernt.
+      - id: wiederherstellen
+        kind: effekt
+        text: Ein Schnappschuss stellt den früheren Stand (z. B. die vorige Revision) wieder her; ohne Designer-Rolle wird das abgelehnt.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: vor jeder Veröffentlichung abgelegt, Aufbewahrung begrenzt, wiederherstellbar
+        covers: [automatisch, wiederherstellen]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Plattform-Update legt vorher einen Schnappschuss ab
+        covers: [automatisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Schnappschuss vor Revision 5 fehlt
+        covers: [automatisch]
+    comparisons: { studio-3.0: neu }
+
+  - id: sicherung.csv
+    title: CSV-Export
+    group: sicherung.export
+    summary: Exportiert eine Tabelle als CSV für Excel und Numbers – mit Semikolon, deutschen Zahlen und Beträgen und Schutz vor Formel-Injektion.
+    usage:
+      - channel: oberflaeche
+        text: Tabelle öffnen → „CSV“.
+      - channel: dateien
+        text: CSV-Datei (UTF-8 mit BOM, Semikolon).
+      - channel: api
+        text: exportCsv
+    rules:
+      - Werte, die mit =, +, -, @, Tab oder CR beginnen, werden maskiert (Sicherheitskonzept T6).
+    technical:
+      components: [packages/vault/src/csv.ts, packages/app-service/src/service.ts]
+      api: [exportCsv]
+    acceptance:
+      - id: format
+        kind: effekt
+        text: Die CSV hat Semikolon, BOM und deutsche Werte (z. B. „24.999,90 €“).
+      - id: injektion
+        kind: regel
+        text: Formelartige Werte werden so maskiert, dass Tabellenprogramme sie nicht ausführen.
+    evidence:
+      - kind: unit
+        file: packages/vault/test/vault.test.ts
+        test: Semikolon, deutsche Werte, BOM und Schutz vor Formel-Injektion
+        covers: [format, injektion]
+    comparisons: { studio-3.0: vorhanden }
