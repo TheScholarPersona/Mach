@@ -9,6 +9,7 @@ import type { InitInfo } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { runBackup } from './backup.ts';
 import { healthSummaryCard } from './health.ts';
+import { icon, withIcon, type IconName } from './icons.ts';
 
 const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: 'Beispiel öffnen', new_app: 'Neue App …', backup: 'Backup erstellen', persist: 'Speicher schützen', home_screen: 'So geht’s' };
 
@@ -56,26 +57,62 @@ export interface NexusContext {
   lastBackupAt: string | null;
   openHealth(): void;
   newApp(): void;
+  importHtml(): Promise<void>;
+  openPage(kind: 'timeline' | 'mind' | 'health' | 'settings'): void;
   /** Nach Änderungen, die die Seitenleiste betreffen (Backup-Status). */
   refresh(): Promise<void>;
 }
 
 export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void, ctx: NexusContext): Promise<void> {
   const page = el('div', 'nexus');
-  const head = el('header', 'nexus-head');
-  head.append(el('h1', 'page-title', 'Nexus'), el('p', 'muted', 'Alle Apps und Daten auf einen Blick.'));
+  const overview: NexusOverview = await api.nexus(12);
+  const totalRecords = overview.apps.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.count, 0), 0);
 
-  // Suche über alle Apps
+  // Kopfbereich wie in Studio 3.0 (Stufe U1): Leitsatz, Kennzeichen des Arbeitsbereichs, Suche über alle Apps
+  const head = el('header', 'nexus-head nexus-hero');
+  const chips = el('div', 'hero-chips');
+  chips.append(
+    el('span', 'hero-chip', 'Einzelplatz · lokal'),
+    el('span', `hero-chip ${ctx.info.persistent ? 'ok' : 'warn'}`, ctx.info.persistent ? 'SQLite · OPFS dauerhaft' : 'Nur Arbeitsspeicher'),
+    el('span', 'hero-chip', `${overview.apps.length.toLocaleString(LOCALE)} ${overview.apps.length === 1 ? 'App' : 'Apps'}`),
+    el('span', 'hero-chip', `${totalRecords.toLocaleString(LOCALE)} ${totalRecords === 1 ? 'Eintrag' : 'Einträge'}`),
+  );
+  const searchLabel = el('label', 'hero-label', 'Suche über alle Apps · lokal');
+  searchLabel.htmlFor = 'nexus-search';
+  const searchRow = el('div', 'hero-search');
   const search = el('input', 'search nexus-search');
+  search.id = 'nexus-search';
   search.type = 'search';
-  search.placeholder = 'In allen Apps suchen …';
+  search.placeholder = 'Einträge, Notizen, Dokumente …';
   search.setAttribute('aria-label', 'In allen Apps suchen');
+  searchRow.append(icon('search', 'icon hero-search-icon'), search);
   const results = el('div', 'nexus-results');
   results.setAttribute('aria-live', 'polite');
-  head.append(search, results);
+  head.append(
+    el('p', 'eyebrow', 'FORGE · Persönlicher Arbeitsbereich'),
+    el('h1', 'hero-title', 'Dein persönliches Command Center.'),
+    el('p', 'hero-sub', 'Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.'),
+    chips,
+    searchLabel,
+    searchRow,
+    results,
+  );
   page.append(head);
 
-  const overview: NexusOverview = await api.nexus(12);
+  // Schnellaktionen
+  const quick = el('nav', 'quick-actions');
+  quick.setAttribute('aria-label', 'Schnellaktionen');
+  const act = (label: string, name: IconName, cls: string, run: () => unknown) => withIcon(button(label, cls, run), name);
+  quick.append(
+    act('Neue App', 'plus', 'primary', () => ctx.newApp()),
+    act('HTML einlesen', 'upload', 'ghost', () => ctx.importHtml()),
+    act('Zeitstrahl', 'timeline', 'ghost', () => ctx.openPage('timeline')),
+    act('Mind', 'mind', 'ghost', () => ctx.openPage('mind')),
+    act('Systemzustand', 'health', 'ghost', () => ctx.openPage('health')),
+    act('Daten & Sicherung', 'data', 'ghost', () => ctx.openPage('settings')),
+  );
+  page.append(quick);
+
   const appName = new Map(overview.apps.map((a) => [a.appId, a.name] as const));
   const tableName = new Map(overview.apps.flatMap((a) => a.tables.map((t) => [t.tableId, t.name] as const)));
 
@@ -161,11 +198,10 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
     const persisted = await (navigator.storage?.persisted?.() ?? Promise.resolve(null)).catch(() => null);
     const touch = matchMedia('(pointer: coarse)').matches;
     const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
-    const records = overview.apps.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.count, 0), 0);
-    const steps = onboardingSteps({ records, apps: overview.apps.length, lastBackupAt: ctx.lastBackupAt, persisted, touch, standalone });
+    const steps = onboardingSteps({ records: totalRecords, apps: overview.apps.length, lastBackupAt: ctx.lastBackupAt, persisted, touch, standalone });
     if (!onboardingComplete(steps)) page.append(onboardingCard(steps));
   }
-  page.append(await healthSummaryCard(api, ctx.info, ctx.selfTestFailures, ctx.openHealth));
+  const health = await healthSummaryCard(api, ctx.info, ctx.selfTestFailures, ctx.openHealth);
 
   const cols = el('div', 'nexus-cols');
   // Zuletzt bearbeitet
@@ -192,24 +228,32 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   for (const a of overview.apps) {
     const card = el('article', 'app-card');
     card.dataset.appId = a.appId;
-    const h = el('h3');
-    h.append(button(a.name, 'link', () => open({ appId: a.appId })));
-    if (a.hasDraft) h.append(el('span', 'tag', 'Entwurf'));
+    const h = el('div', 'app-card-head');
+    const title = el('h3');
+    title.append(withIcon(button(a.name, 'link app-open', () => open({ appId: a.appId })), 'app'));
+    if (a.hasDraft) title.append(el('span', 'tag', 'Entwurf'));
+    h.append(title, el('span', 'meta', `Letzte Änderung: ${relativeTime(a.lastChangeAt)}`));
+    // Kennzahl-Kacheln je Tabelle (Klick öffnet die Tabelle)
     const stats = el('dl', 'app-stats');
     for (const t of a.tables) {
+      const tile = el('div', 'stat-tile');
       const dd = el('dd');
       dd.append(button(t.count.toLocaleString(LOCALE), 'link stat', () => open({ appId: a.appId, tableId: t.tableId }), `${t.name} öffnen`));
-      stats.append(el('dt', undefined, t.name), dd);
+      tile.append(el('dt', undefined, t.name), dd);
+      stats.append(tile);
     }
-    card.append(h, stats, el('p', 'meta', `Letzte Änderung: ${relativeTime(a.lastChangeAt)}`));
+    card.append(h, stats);
     if (a.dashboards.length) {
       const ds = el('div', 'app-dash');
-      for (const d of a.dashboards) ds.append(button(`◧ ${d.name}`, 'ghost small', () => open({ appId: a.appId, dashboardId: d.id })));
+      for (const d of a.dashboards) ds.append(withIcon(button(d.name, 'ghost small', () => open({ appId: a.appId, dashboardId: d.id })), 'dashboard'));
       card.append(ds);
     }
     apps.append(card);
   }
-  cols.append(recent, apps);
+  // Zwei Spalten wie in Studio 3.0: Apps mit Kennzahlen links, Systemzustand und Verlauf rechts
+  const right = el('div', 'nexus-side');
+  right.append(health, recent);
+  cols.append(apps, right);
   page.append(cols);
   root.replaceChildren(page);
   search.focus();

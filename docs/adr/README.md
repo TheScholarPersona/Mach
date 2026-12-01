@@ -42,3 +42,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0036](0036-html-app-in-forge-app-umwandeln.md) | Studio-3.0-Module (HTML-Apps) per Literal-Parser in FORGE-Apps umwandeln, Daten geprüft übernehmen, HTML-App ablösen | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0037](0037-allgemeine-html-umwandlung.md) | Allgemeine HTML-Umwandlung: Runner beschreibt gerenderte Formulare/Tabellen, gespeicherte JSON-Listen als Datenquelle, Kandidaten zur Auswahl | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0038](0038-feature-katalog.md) | Geprüfter Feature-Katalog: YAML als Quelle, Bestandteile per TS-AST, Nachweise aus Vitest und E2E, Ansicht als Einzeldatei | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0039](0039-erscheinungsbild-studio-3.md) | Erscheinungsbild angelehnt an Studio 3.0: Seitenleiste mit Symbolen, Kopfzeile mit Pfad und Backup, Nexus mit Kopfbereich und Kacheln; Violett, hell und dunkel | Akzeptiert | [EMPFEHLUNG] | gering |

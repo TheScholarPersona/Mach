@@ -1,0 +1,79 @@
+/**
+ * Symbole der Oberfläche (Stufe U1, ADR-0039): kleine, eigene Strichzeichnungen im 24er-Raster.
+ * Feste Pfaddaten im Code, per createElementNS gezeichnet – keine Schriftart, keine externe Ressource, kein innerHTML.
+ */
+const NS = 'http://www.w3.org/2000/svg';
+
+type Shape = readonly ['p', string] | readonly ['c', number, number, number] | readonly ['r', number, number, number, number, number];
+
+const ICONS = {
+  nexus: [['r', 4, 4, 7, 7, 1.5], ['r', 13, 4, 7, 7, 1.5], ['r', 4, 13, 7, 7, 1.5], ['r', 13, 13, 7, 7, 1.5]],
+  timeline: [['c', 12, 12, 8], ['p', 'M12 7.5V12l3 2']],
+  mind: [['c', 12, 5.5, 2.2], ['c', 5.5, 18, 2.2], ['c', 18.5, 18, 2.2], ['p', 'M11 7.5 6.6 16 M13 7.5l4.4 8.5 M7.7 18h8.6']],
+  app: [['r', 4, 5, 16, 14, 2], ['p', 'M4 10h16 M10 10v9']],
+  html: [['p', 'M9 7.5 4.5 12 9 16.5 M15 7.5l4.5 4.5-4.5 4.5']],
+  plus: [['p', 'M12 5v14 M5 12h14']],
+  upload: [['p', 'M12 15V4 M7.5 8.5 12 4l4.5 4.5 M5 19.5h14']],
+  download: [['p', 'M12 4v11 M7.5 10.5 12 15l4.5-4.5 M5 19.5h14']],
+  health: [['p', 'M3 12h4l2.5-6 5 12 2.5-6H21']],
+  data: [['p', 'M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3z M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6 M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3']],
+  search: [['c', 11, 11, 6.5], ['p', 'M20 20l-4.2-4.2']],
+  chevron: [['p', 'M9.5 6l6 6-6 6']],
+  template: [['p', 'M12 3.5 20 8l-8 4.5L4 8z M4 12.5l8 4.5 8-4.5 M4 16.5 12 21l8-4.5']],
+  dashboard: [['r', 4, 4, 16, 16, 2], ['p', 'M8 16v-3 M12 16V9 M16 16v-5']],
+} as const satisfies Record<string, readonly Shape[]>;
+
+export type IconName = keyof typeof ICONS;
+
+export function icon(name: IconName, cls = 'icon'): SVGSVGElement {
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('class', cls);
+  s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('focusable', 'false');
+  for (const shape of ICONS[name] as readonly Shape[]) {
+    let e: SVGElement;
+    if (shape[0] === 'p') {
+      e = document.createElementNS(NS, 'path');
+      e.setAttribute('d', shape[1]);
+    } else if (shape[0] === 'c') {
+      e = document.createElementNS(NS, 'circle');
+      e.setAttribute('cx', String(shape[1]));
+      e.setAttribute('cy', String(shape[2]));
+      e.setAttribute('r', String(shape[3]));
+    } else {
+      e = document.createElementNS(NS, 'rect');
+      e.setAttribute('x', String(shape[1]));
+      e.setAttribute('y', String(shape[2]));
+      e.setAttribute('width', String(shape[3]));
+      e.setAttribute('height', String(shape[4]));
+      e.setAttribute('rx', String(shape[5]));
+    }
+    s.append(e);
+  }
+  return s;
+}
+
+/** Bildmarke: abgerundetes Quadrat in Akzentfarbe mit „F“. */
+export function logoMark(): SVGSVGElement {
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 40 40');
+  s.setAttribute('class', 'logo-mark');
+  s.setAttribute('aria-hidden', 'true');
+  const bg = document.createElementNS(NS, 'rect');
+  for (const [k, v] of [['x', '0'], ['y', '0'], ['width', '40'], ['height', '40'], ['rx', '11'], ['class', 'logo-bg']] as const) bg.setAttribute(k, v);
+  const f = document.createElementNS(NS, 'path');
+  f.setAttribute('d', 'M14.5 11h12 M14.5 11v18 M14.5 20h9');
+  f.setAttribute('class', 'logo-f');
+  s.append(bg, f);
+  return s;
+}
+
+/** Schaltfläche mit Symbol und Beschriftung (Text bleibt per textContent – für Tests und Bildschirmleser). */
+export function withIcon<T extends HTMLElement>(target: T, name: IconName): T {
+  const label = document.createElement('span');
+  label.className = 'label';
+  label.textContent = target.textContent;
+  target.replaceChildren(icon(name), label);
+  return target;
+}

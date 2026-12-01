@@ -419,7 +419,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(/\.forgetemplate\.json$/.test(tplFile), `${tag} Vorlagendatei falsch benannt: ${tplFile}`);
   await page.click('dialog button:has-text("Abbrechen")');
   // Aus eingebauter Vorlage
-  await page.click('button:has-text("+ Neue App")');
+  await page.click('[data-role="new-app"]');
   check(await appears(page, 'dialog .template-card[data-template="Meine Flotte"] .tag:has-text("gespeichert")'), `${tag} gespeicherte Vorlage fehlt in der Galerie`);
   await page.fill('#new-app-name', 'Budget');
   await page.click('dialog .template-card[data-template="Haushaltsbuch"] button:has-text("Verwenden")');
@@ -428,14 +428,14 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.tabs button:has-text("Buchungen")');
   check(await appears(page, 'text=Noch keine Buchungen.'), `${tag} Tabelle der Vorlage fehlt`);
   // Aus Datei
-  await page.click('button:has-text("+ Neue App")');
+  await page.click('[data-role="new-app"]');
   await page.fill('#new-app-name', 'Flotte Import');
   const [chooser3] = await Promise.all([page.waitForEvent('filechooser'), page.click('dialog [data-role="template-file"]')]);
   await chooser3.setFiles(tplFile);
   check(await appears(page, '[data-role="app-link"]:has-text("Flotte Import")'), `${tag} App aus Vorlagendatei nicht angelegt`);
   check(await appears(page, '.tabs button:has-text("Halter")'), `${tag} importierte App unvollständig`);
   // Gespeicherte Vorlage löschen
-  await page.click('button:has-text("+ Neue App")');
+  await page.click('[data-role="new-app"]');
   await page.click('dialog .template-card[data-template="Meine Flotte"] button:has-text("Löschen")');
   check(await appears(page, '.toast:has-text("Vorlage „Meine Flotte“ gelöscht")'), `${tag} Vorlage nicht gelöscht`);
   await page.click('dialog button:has-text("Abbrechen")');
@@ -484,7 +484,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.health-item[data-health-id="files"].s-ok, .health-item[data-health-id="files"].s-info'), `${tag} Dateien im Systemzustand nicht in Ordnung`);
 
   // ---------- Stufe F2: Dokumententresor (Vorschau, Versionen, Suche über Dateinamen) ----------
-  await page.click('button:has-text("+ Neue App")');
+  await page.click('[data-role="new-app"]');
   await page.fill('#new-app-name', 'Tresor');
   await page.click('dialog .template-card[data-template="Dokumententresor"] button:has-text("Verwenden")');
   check(await appears(page, '[data-role="app-link"]:has-text("Tresor")'), `${tag} Dokumententresor nicht angelegt`);
@@ -582,7 +582,7 @@ for (const colorScheme of ['light', 'dark']) {
 
   // ---------- Stufe G1: Wiki (Markdown, Verweise [[…]], Rückverweise, Umbenennen) ----------
   const titleIs = (v) => page.waitForFunction((x) => document.querySelector('dialog[open] .form-body input')?.value === x, v, { timeout: 5000 }).then(() => true, () => false);
-  await page.click('button:has-text("+ Neue App")');
+  await page.click('[data-role="new-app"]');
   await page.fill('#new-app-name', 'Wissen');
   await page.click('dialog .template-card[data-template="Wiki"] button:has-text("Verwenden")');
   check(await appears(page, '[data-role="app-link"]:has-text("Wissen")'), `${tag} Wiki nicht angelegt`);
@@ -660,7 +660,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(!(await page.$('dialog[open]')), `${tag} Formular bleibt nach „Im Graph“ offen`);
 
   // ---------- Stufe J: Vorlage „Project Leadership OS“ ----------
-  await page.click('button:has-text("+ Neue App")');
+  await page.click('[data-role="new-app"]');
   check(await appears(page, 'dialog .template-card[data-template="Project Leadership OS"]:has-text("47 Beispieleinträgen")'), `${tag} Leadership-Vorlage fehlt in der Galerie`);
   await page.click('dialog .template-card[data-template="Project Leadership OS"] button:has-text("Verwenden")');
   check(await appears(page, '[data-role="app-link"]:has-text("Project Leadership OS")'), `${tag} Leadership-App nicht angelegt`);
@@ -811,7 +811,7 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   evil.close();
 
   // ---------- Neue App ----------
-  await page.click('button:has-text("+ Neue App")');
+  await page.click('[data-role="new-app"]');
   await page.fill('#new-app-name', 'Haushalt');
   await page.click('dialog button:has-text("Anlegen")');
   check(await appears(page, '[data-role="app-link"]:has-text("Haushalt")'), `${tag} neue App nicht in der Navigation`);

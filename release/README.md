@@ -7,12 +7,12 @@
 - **iPhone/iPad:** Datei auf einen HTTPS-Webspace legen, in Safari öffnen, „Teilen → Zum Home-Bildschirm“.
 - Per Doppelklick (`file://`) läuft FORGE nur im Arbeitsspeicher – Daten gehen beim Schließen verloren.
 
-**Sicherung:** Unten auf der Seite unter „Daten & Sicherung“ → „Backup erstellen“. Auf iPhone/iPad öffnet sich
+**Sicherung:** Oben rechts „Backup“ oder in der Seitenleiste „Daten & Sicherung“ → „Backup erstellen“. Auf iPhone/iPad öffnet sich
 der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten liegen sonst nur im Browserspeicher
 **dieser Adresse**. Unter „Backup-Verschlüsselung“ lassen sich Backups mit **Passwort** oder **Schlüssel** verschlüsseln
 (Format age, `.forgebackup.age`). Passwort bzw. Schlüssel sicher aufbewahren – ohne sie ist ein Backup nicht lesbar.
 
-**HTML-Apps:** In der Navigation „+ HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
+**HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf FORGE-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in FORGE und ist Teil des Backups.
 Dafür muss FORGE über http(s) oder localhost geöffnet sein (nicht per Doppelklick/file://).
 

@@ -21,6 +21,7 @@ import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import { startRunner } from './runner.ts';
 import { importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
+import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
 const root = document.getElementById('app')!;
@@ -239,10 +240,14 @@ async function boot(): Promise<void> {
     if (!r.ok) throw new Error(r.error.message);
   }
 
+  // Hülle wie in Studio 3.0 (Stufe U1): Seitenleiste, Kopfzeile mit Pfad und Aktionen, Inhalt
   const shell = el('div', 'shell');
   const side = el('aside', 'sidebar');
+  const workspace = el('div', 'workspace');
+  const topbar = el('header', 'app-topbar');
   const content = el('section', 'content');
-  shell.append(side, content);
+  workspace.append(topbar, content);
+  shell.append(side, workspace);
   root.replaceChildren(shell);
   // Startseite ist Nexus (Stufe E2) – wie in Studio 3.0
   let route: Route = { kind: 'nexus' };
@@ -274,51 +279,106 @@ async function boot(): Promise<void> {
     if (res) await go({ kind: 'app', appId: res.appId, mode: res.mode });
   }
 
+  const navItem = (label: string, name: IconName, cls: string, onClick: () => unknown, role?: string): HTMLButtonElement => {
+    const b = withIcon(button(label, cls, onClick), name);
+    if (role) b.dataset.role = role;
+    if (cls.includes(' active')) b.setAttribute('aria-current', 'page');
+    return b;
+  };
+
+  /** Seitenleiste und Kopfzeile (Pfad, Speicherstatus, Backup). */
   async function renderSidebar(): Promise<void> {
     const apps = await api.listApps();
     const { lastBackupAt } = await api.settings();
     const age = backupAge(lastBackupAt);
     const brand = el('div', 'brand-row');
-    brand.append(el('span', 'brand', 'FORGE'), el('span', 'muted', __FORGE_VERSION__));
+    const names = el('div', 'brand-names');
+    names.append(el('span', 'brand', 'FORGE'), el('span', 'brand-sub', `Studio · ${__FORGE_VERSION__}`));
+    brand.append(logoMark(), names);
     const list = el('nav', 'app-nav');
-    list.setAttribute('aria-label', 'Anwendungen');
-    const nexusBtn = button('Nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }));
-    nexusBtn.dataset.role = 'nexus-link';
-    const timelineBtn = button('Zeitstrahl', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }));
-    timelineBtn.dataset.role = 'timeline-link';
-    const mindBtn = button('Mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }));
-    mindBtn.dataset.role = 'mind-link';
-    list.append(nexusBtn, timelineBtn, mindBtn, el('div', 'side-label', 'Anwendungen'));
+    list.setAttribute('aria-label', 'Navigation');
+    list.append(
+      el('div', 'side-label', 'Arbeitsbereich'),
+      navItem('Nexus', 'nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }), 'nexus-link'),
+      navItem('Zeitstrahl', 'timeline', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }), 'timeline-link'),
+      navItem('Mind', 'mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }), 'mind-link'),
+      el('div', 'side-label', 'Anwendungen'),
+    );
     for (const a of apps) {
-      const b = button(a.name + (a.hasDraft ? ' •' : ''), `nav-item${route.kind === 'app' && route.appId === a.id ? ' active' : ''}`, () => go({ kind: 'app', appId: a.id, mode: route.kind === 'app' ? route.mode : 'data' }));
-      b.dataset.role = 'app-link';
+      const b = navItem(a.name + (a.hasDraft ? ' •' : ''), 'app', `nav-item${route.kind === 'app' && route.appId === a.id ? ' active' : ''}`, () => go({ kind: 'app', appId: a.id, mode: route.kind === 'app' ? route.mode : 'data' }), 'app-link');
       if (a.hasDraft) b.title = 'Unveröffentlichter Entwurf vorhanden';
       list.append(b);
     }
-    list.append(button('+ Neue App', 'nav-item add', () => newApp()));
+    list.append(navItem('Neue App', 'plus', 'nav-item add', () => newApp(), 'new-app'));
     // HTML-Apps (Stufe K1): eingelesene interaktive HTML-Dateien, isoliert ausgeführt
     const htmlApps = await api.listHtmlApps();
     list.append(el('div', 'side-label', 'HTML-Apps'));
     for (const h of htmlApps) {
-      const b = button(h.archived ? `${h.name} · abgelöst` : h.name, `nav-item${h.archived ? ' archived' : ''}${route.kind === 'html' && route.id === h.id ? ' active' : ''}`, () => go({ kind: 'html', id: h.id }));
-      b.dataset.role = 'html-link';
-      list.append(b);
+      list.append(navItem(h.archived ? `${h.name} · abgelöst` : h.name, 'html', `nav-item${h.archived ? ' archived' : ''}${route.kind === 'html' && route.id === h.id ? ' active' : ''}`, () => go({ kind: 'html', id: h.id }), 'html-link'));
     }
-    const imp = button('+ HTML einlesen', 'nav-item add', async () => {
+    list.append(navItem('HTML einlesen', 'upload', 'nav-item add', async () => {
       const id = await importHtmlFile(api);
       if (id) await go({ kind: 'html', id });
-    });
-    imp.dataset.role = 'html-import';
-    list.append(imp);
+    }, 'html-import'));
     const bottom = el('div', 'side-bottom');
     const pill = el('span', `status ${age.warn ? 'warn' : 'ok'}`, age.text);
     pill.dataset.role = 'backup-status';
-    const settingsBtn = button('Daten & Sicherung', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }));
-    settingsBtn.dataset.role = 'settings-link';
-    const healthBtn = button('Systemzustand', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }));
-    healthBtn.dataset.role = 'health-link';
-    bottom.append(healthBtn, settingsBtn, pill);
+    bottom.append(
+      el('div', 'side-label', 'System'),
+      navItem('Systemzustand', 'health', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }), 'health-link'),
+      navItem('Daten & Sicherung', 'data', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }), 'settings-link'),
+      pill,
+    );
     side.replaceChildren(brand, list, bottom);
+    // Schmale Ansicht: aktiven Eintrag in der waagerechten Leiste sichtbar halten
+    if (matchMedia('(max-width: 760px)').matches) side.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+
+    // Kopfzeile: Pfad (Arbeitsbereich › Seite › Bereich) und globale Aktionen
+    const crumbs: string[] = ['Arbeitsbereich'];
+    if (route.kind === 'nexus') crumbs.push('Nexus');
+    else if (route.kind === 'timeline') crumbs.push('Zeitstrahl');
+    else if (route.kind === 'mind') crumbs.push('Mind');
+    else if (route.kind === 'health') crumbs.push('Systemzustand');
+    else if (route.kind === 'settings') crumbs.push('Daten & Sicherung');
+    else if (route.kind === 'html') {
+      const id = route.id;
+      crumbs.push('HTML-Apps', htmlApps.find((h) => h.id === id)?.name ?? 'HTML-App');
+    } else {
+      const r = route;
+      crumbs.push(apps.find((a) => a.id === r.appId)?.name ?? 'App', r.mode === 'studio' ? 'Studio' : 'Daten');
+    }
+    const trail = el('nav', 'crumbs');
+    trail.setAttribute('aria-label', 'Pfad');
+    crumbs.forEach((c, i) => {
+      if (i) trail.append(icon('chevron', 'icon crumb-sep'));
+      const last = i === crumbs.length - 1;
+      const span = el('span', last ? 'crumb current' : 'crumb', c);
+      if (last) span.setAttribute('aria-current', 'page');
+      trail.append(span);
+    });
+    const storage = el('span', `storage-state ${info.persistent ? 'ok' : 'warn'}`, info.persistent ? 'OPFS · dauerhaft' : 'Nur Arbeitsspeicher');
+    storage.title = info.persistent ? 'Daten liegen dauerhaft im Browserspeicher (OPFS) dieser Adresse.' : `Keine dauerhafte Speicherung: ${info.fallbackReason ?? 'unbekannt'}`;
+    const backupBtn = withIcon(button('Backup', 'ghost top-action', async () => {
+      if (await runBackup(api)) await render();
+    }, 'Backup jetzt erstellen'), 'download');
+    const actions = el('div', 'top-actions');
+    // Umschalter Daten | Studio einer App sitzt in der Kopfzeile (wie in Studio 3.0)
+    if (route.kind === 'app') {
+      const r = route;
+      const tabs = el('div', 'mode-tabs');
+      tabs.setAttribute('role', 'tablist');
+      tabs.setAttribute('aria-label', 'Bereich der App');
+      for (const [mode, label] of [['data', 'Daten'], ['studio', 'Studio']] as const) {
+        const b = button(label, `mode-tab${r.mode === mode ? ' active' : ''}`, () => go({ kind: 'app', appId: r.appId, mode }));
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(r.mode === mode));
+        b.dataset.role = `mode-${mode}`;
+        tabs.append(b);
+      }
+      actions.append(tabs);
+    }
+    actions.append(storage, backupBtn);
+    topbar.replaceChildren(trail, actions);
   }
 
   async function render(): Promise<void> {
@@ -332,6 +392,11 @@ async function boot(): Promise<void> {
         lastBackupAt,
         openHealth: () => void go({ kind: 'health' }),
         newApp: () => void newApp(),
+        importHtml: async () => {
+          const id = await importHtmlFile(api);
+          if (id) await go({ kind: 'html', id });
+        },
+        openPage: (kind) => void go({ kind }),
         refresh: render,
       });
       return;
@@ -376,17 +441,8 @@ async function boot(): Promise<void> {
       return;
     }
     const r = route;
-    const tabs = el('div', 'mode-tabs');
-    tabs.setAttribute('role', 'tablist');
-    for (const [mode, label] of [['data', 'Daten'], ['studio', 'Studio']] as const) {
-      const b = button(label, `mode-tab${r.mode === mode ? ' active' : ''}`, () => go({ kind: 'app', appId: r.appId, mode }));
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', String(r.mode === mode));
-      b.dataset.role = `mode-${mode}`;
-      tabs.append(b);
-    }
     const view = el('div', 'view');
-    content.replaceChildren(tabs, view);
+    content.replaceChildren(view);
     if (r.mode === 'studio') await startStudio(view, api, r.appId, renderSidebar);
     else await startApp(view, api, r.appId, info, [], [], r.open ?? {});
     if (r.open) route = { kind: 'app', appId: r.appId, mode: r.mode }; // Einstieg nur einmal anwenden

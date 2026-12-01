@@ -40,7 +40,7 @@ interface State {
 const PAGE = 500;
 
 /** `initial`: Einstieg von der Nexus-Startseite (Tabelle, Datensatz oder Dashboard direkt öffnen). */
-export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string } = {}): Promise<void> {
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string } = {}): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
   const now = new Date();
@@ -74,13 +74,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   selectDefaultView();
   const TL_DAYS = 91;
 
+  // Kopf der App (Stufe U1): Name als Seitentitel; Speicherstatus steht in der globalen Kopfzeile
   const header = el('header', 'topbar');
   const title = el('div', 'title');
-  title.append(el('span', 'brand', 'FORGE'), el('span', 'app-name', def.app.name));
-  const status = el('span', `status ${info.persistent ? 'ok' : 'warn'}`, info.persistent ? 'Dauerhaft gespeichert' : 'Nur Arbeitsspeicher');
-  status.title = info.persistent ? 'Daten liegen im Browserspeicher (OPFS) dieser Adresse.' : `Keine dauerhafte Speicherung: ${info.fallbackReason ?? 'unbekannt'}`;
+  title.append(el('span', 'eyebrow', 'App'), el('h1', 'app-name', def.app.name));
   const pills = el('div', 'pills');
-  pills.append(...headerExtras, status);
+  pills.append(...headerExtras);
   header.append(title, pills);
 
   const tabs = el('nav', 'tabs');

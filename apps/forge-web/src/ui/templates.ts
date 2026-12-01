@@ -165,7 +165,7 @@ export function openSaveTemplateDialog(api: ForgeApi, appId: string, appName: st
     if (!t) return;
     const r = await api.saveTemplate(t);
     if (!r.ok) return void (err.textContent = r.error.message);
-    toast(`Vorlage „${t.template.name}“ gespeichert – unter „+ Neue App“ verfügbar`);
+    toast(`Vorlage „${t.template.name}“ gespeichert – unter „Neue App“ verfügbar`);
     d.close();
   });
   const exportBtn = button('Als Datei exportieren', 'ghost', async () => {
