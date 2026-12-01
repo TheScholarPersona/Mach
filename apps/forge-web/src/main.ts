@@ -19,10 +19,14 @@ import { button, confirmBox, el, newOpId, toast } from './ui/dom.ts';
 import { deliver, pickFile } from './ui/files.ts';
 import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup } from './ui/backup.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
+import { startRunner } from './runner.ts';
+import { importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
 const root = document.getElementById('app')!;
-const checks: Check[] = runSelfTest();
+/** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
+const RUNNER = document.documentElement.hasAttribute('data-forge-runner');
+const checks: Check[] = RUNNER ? [] : runSelfTest();
 const g = globalThis as unknown as { __forgeSelfTest: Check[]; __forgeInfo?: InitInfo };
 g.__forgeSelfTest = checks;
 
@@ -178,7 +182,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
 
 const EXAMPLE_APP = 'app_4f8k2m9q1x';
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -292,6 +296,20 @@ async function boot(): Promise<void> {
       list.append(b);
     }
     list.append(button('+ Neue App', 'nav-item add', () => newApp()));
+    // HTML-Apps (Stufe K1): eingelesene interaktive HTML-Dateien, isoliert ausgeführt
+    const htmlApps = await api.listHtmlApps();
+    list.append(el('div', 'side-label', 'HTML-Apps'));
+    for (const h of htmlApps) {
+      const b = button(h.name, `nav-item${route.kind === 'html' && route.id === h.id ? ' active' : ''}`, () => go({ kind: 'html', id: h.id }));
+      b.dataset.role = 'html-link';
+      list.append(b);
+    }
+    const imp = button('+ HTML einlesen', 'nav-item add', async () => {
+      const id = await importHtmlFile(api);
+      if (id) await go({ kind: 'html', id });
+    });
+    imp.dataset.role = 'html-import';
+    list.append(imp);
     const bottom = el('div', 'side-bottom');
     const pill = el('span', `status ${age.warn ? 'warn' : 'ok'}`, age.text);
     pill.dataset.role = 'backup-status';
@@ -316,6 +334,10 @@ async function boot(): Promise<void> {
         newApp: () => void newApp(),
         refresh: render,
       });
+      return;
+    }
+    if (route.kind === 'html') {
+      await renderHtmlAppPage(content, api, route.id, { onChanged: render, onDeleted: () => go({ kind: 'nexus' }) });
       return;
     }
     if (route.kind === 'mind') {
@@ -397,4 +419,5 @@ async function main(): Promise<void> {
   });
 }
 
-void main();
+if (RUNNER) startRunner();
+else void main();

@@ -88,6 +88,19 @@ const api: ForgeApi = {
   recordOptions: (appId, tableId, search) => rt().recordOptions(appId, tableId, search),
   related: (appId, relationId, recordId) => rt().related(appId, relationId, recordId),
   mindGraph: (q) => rt().mindGraph(q),
+  listHtmlApps: () => rt().listHtmlApps(),
+  importHtmlApp: (input) => ds().importHtmlApp(input),
+  updateHtmlApp: (id, input) => ds().updateHtmlApp(id, input),
+  restoreHtmlVersion: (id, version) => ds().restoreHtmlVersion(id, version),
+  htmlVersions: (id) => rt().htmlVersions(id),
+  openHtmlApp: (id, version) => rt().openHtmlApp(id, version),
+  async htmlFile(id, version) {
+    const f = await rt().htmlFile(id, version);
+    return f ? { bytes: f.bytes, fileName: f.fileName, mime: 'text/html' } : null;
+  },
+  saveHtmlState: (id, diff) => rt().saveHtmlState(id, diff),
+  renameHtmlApp: (id, name) => ds().renameHtmlApp(id, name),
+  deleteHtmlApp: (id) => ds().deleteHtmlApp(id),
   timeline: (q) => rt().timeline(q),
   recordHistory: (appId, tableId, recordId) => rt().recordHistory(appId, tableId, recordId),
   wikiResolve: (appId, tableId, titles) => rt().wikiResolve(appId, tableId, titles),

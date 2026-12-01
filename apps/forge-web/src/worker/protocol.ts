@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, BackupProtectionSetting, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, BackupProtectionSetting, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -55,6 +55,17 @@ export interface ForgeApi {
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** HTML-Apps (Stufe K1, ADR-0035). */
+  listHtmlApps(): Promise<HtmlAppSummary[]>;
+  importHtmlApp(input: { bytes: Uint8Array; fileName?: string; name?: string }): Promise<Result<{ id: string; name: string; analysis: HtmlAnalysis }>>;
+  updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
+  restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;
+  htmlVersions(id: string): Promise<HtmlVersionInfo[]>;
+  openHtmlApp(id: string, version?: number): Promise<{ id: string; name: string; version: number; html: string; state: Record<string, string> } | null>;
+  htmlFile(id: string, version?: number): Promise<FileOut | null>;
+  saveHtmlState(id: string, diff: unknown): Promise<Result<{ bytes: number }>>;
+  renameHtmlApp(id: string, name: string): Promise<Result<true>>;
+  deleteHtmlApp(id: string): Promise<Result<true>>;
   /** Wissensgraph (Stufe G3). */
   mindGraph(q: MindQuery): Promise<MindGraph>;
   /** Zeitstrahl und Verlauf (Stufe G2). */

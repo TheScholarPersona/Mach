@@ -12,4 +12,8 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 **dieser Adresse**. Unter „Backup-Verschlüsselung“ lassen sich Backups mit **Passwort** oder **Schlüssel** verschlüsseln
 (Format age, `.forgebackup.age`). Passwort bzw. Schlüssel sicher aufbewahren – ohne sie ist ein Backup nicht lesbar.
 
+**HTML-Apps:** In der Navigation „+ HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
+auf FORGE-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in FORGE und ist Teil des Backups.
+Dafür muss FORGE über http(s) oder localhost geöffnet sein (nicht per Doppelklick/file://).
+
 **Vorschau-Status:** Datenmodell kann sich bis 0.1 noch ändern; Backups bleiben lesbar (offenes Format: SQLite + JSON).

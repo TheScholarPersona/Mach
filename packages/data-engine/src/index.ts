@@ -23,3 +23,4 @@ export { registerBlob, listBlobMeta, deleteBlobMeta, referencedBlobs, unusedBlob
 export { fieldHistory, type FieldVersion } from './history.ts';
 export { journalEvents, recordChanges, recordStates, TIMELINE_KINDS, type JournalEvent, type RecordChange, type TimelineKind } from './timeline.ts';
 export { graphRows, type GraphRow } from './graph.ts';
+export { listHtmlApps, insertHtmlApp, addHtmlVersion, htmlVersions, loadHtmlContent, loadHtmlState, htmlStateBytes, applyHtmlState, renameHtmlApp, deleteHtmlApp, HTML_VERSIONS_KEPT, type HtmlAppSummary, type HtmlVersionInfo } from './html-apps.ts';

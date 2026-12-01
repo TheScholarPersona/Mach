@@ -5,12 +5,27 @@
  * - Studio: Entwürfe speichern, Plan ansehen, veröffentlichen (über den Migrationsplaner).
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
-import { err, forgeError, newId, ok, type ForgeError, type Result } from '@forge/foundation';
+import { err, forgeError, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, encodeFileRef, isSha256, MAX_FILE_BYTES } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
+import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
+import {
+  addHtmlVersion,
+  applyHtmlState,
+  deleteHtmlApp as deleteHtmlAppRow,
+  htmlStateBytes,
+  htmlVersions,
+  insertHtmlApp,
+  listHtmlApps,
+  loadHtmlContent,
+  loadHtmlState,
+  renameHtmlApp as renameHtmlAppRow,
+  type HtmlAppSummary,
+  type HtmlVersionInfo,
+} from '@forge/data-engine';
 import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
 import {
   applyMigration,
@@ -494,6 +509,103 @@ export class SessionService {
     }, 'read');
   }
 
+  // ================= HTML-Apps (Stufe K1, ADR-0035) =================
+
+  async listHtmlApps(): Promise<HtmlAppSummary[]> {
+    return this.ws.storage.transaction((tx) => listHtmlApps(tx), 'read');
+  }
+
+  /** Prüft und analysiert eine HTML-Datei (ohne zu speichern). */
+  checkHtml(bytes: Uint8Array): Result<{ text: string; analysis: HtmlAnalysis }> {
+    if (bytes.length > MAX_HTML_BYTES) return err(forgeError('html.too_large', `Die Datei ist größer als ${MAX_HTML_BYTES / 1024 / 1024} MB`));
+    const text = htmlText(bytes);
+    if (!looksLikeHtml(text)) return err(forgeError('html.invalid', 'Das ist keine HTML-Datei'));
+    return ok({ text, analysis: analyzeHtml(text) });
+  }
+
+  /** Neue HTML-App aus einer Datei (nur Designer – sie bringt eigenen Code mit). */
+  async importHtmlApp(input: { bytes: Uint8Array; fileName?: string; name?: string }): Promise<Result<{ id: string; name: string; analysis: HtmlAnalysis }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const c = this.checkHtml(input.bytes);
+    if (!c.ok) return c;
+    const id = newId('htm', this.ws.random);
+    const name = (input.name?.trim() || htmlAppName(c.value.analysis, input.fileName ?? null)).slice(0, 120);
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) =>
+      insertHtmlApp(tx, ctx, { id, name, content: input.bytes, sha256: sha256HexBytes(input.bytes), fileName: input.fileName ?? null, analysis: c.value.analysis }),
+    );
+    return r.ok ? ok({ id, name, analysis: c.value.analysis }) : r;
+  }
+
+  /** Neue Fassung einer HTML-App; der gespeicherte Zustand bleibt erhalten. */
+  async updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const c = this.checkHtml(input.bytes);
+    if (!c.ok) return c;
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => addHtmlVersion(tx, ctx, id, { content: input.bytes, sha256: sha256HexBytes(input.bytes), fileName: input.fileName ?? null, analysis: c.value.analysis }));
+    if (!r.ok) return r;
+    return r.value === null ? err(forgeError('html.missing', 'HTML-App nicht gefunden')) : ok({ version: r.value, analysis: c.value.analysis });
+  }
+
+  /** Frühere Fassung wieder aktiv machen (als neue Fassung, die Historie bleibt). */
+  async restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>> {
+    const old = await this.ws.storage.transaction((tx) => loadHtmlContent(tx, id, version), 'read');
+    if (!old) return err(forgeError('html.missing', 'Fassung nicht gefunden'));
+    const r = await this.updateHtmlApp(id, { bytes: old.content, ...(old.fileName ? { fileName: old.fileName } : {}) });
+    return r.ok ? ok({ version: r.value.version }) : r;
+  }
+
+  async htmlVersions(id: string): Promise<HtmlVersionInfo[]> {
+    return this.ws.storage.transaction((tx) => htmlVersions(tx, id), 'read');
+  }
+
+  /** Inhalt (Text) und gespeicherter Zustand zum Starten im Runner. */
+  async openHtmlApp(id: string, version?: number): Promise<{ id: string; name: string; version: number; html: string; state: Record<string, string> } | null> {
+    return this.ws.storage.transaction(async (tx) => {
+      const c = await loadHtmlContent(tx, id, version);
+      if (!c) return null;
+      return { id, name: c.name, version: c.version, html: htmlText(c.content), state: await loadHtmlState(tx, id) };
+    }, 'read');
+  }
+
+  /** Rohdatei (zum Herunterladen). */
+  async htmlFile(id: string, version?: number): Promise<{ bytes: Uint8Array; fileName: string } | null> {
+    const c = await this.ws.storage.transaction((tx) => loadHtmlContent(tx, id, version), 'read');
+    return c ? { bytes: c.content, fileName: c.fileName ?? `${c.name.replace(/[^\p{L}\p{N} ._-]+/gu, '_').trim() || 'html-app'}.html` } : null;
+  }
+
+  /** Zustand speichern (Ersatz-localStorage); prüft Form und Speichergrenze. */
+  async saveHtmlState(id: string, input: unknown): Promise<Result<{ bytes: number }>> {
+    const diff = parseStateDiff(input);
+    if (!diff) return err(forgeError('html.state', 'Ungültige Zustandsänderung'));
+    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => {
+      if (!(await applyHtmlState(tx, ctx, id, diff))) fail(forgeError('html.missing', 'HTML-App nicht gefunden'));
+      const bytes = await htmlStateBytes(tx, id);
+      if (bytes > MAX_HTML_STATE_BYTES) fail(forgeError('html.quota', `Gespeicherter Zustand größer als ${MAX_HTML_STATE_BYTES / 1024 / 1024} MB`));
+      return bytes;
+    });
+    return r.ok ? ok({ bytes: r.value }) : r;
+  }
+
+  async renameHtmlApp(id: string, name: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const n = name.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!n) return err(forgeError('html.name', 'Bitte einen Namen angeben'));
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => renameHtmlAppRow(tx, ctx, id, n));
+    if (!r.ok) return r;
+    return r.value ? ok(true) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  async deleteHtmlApp(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => deleteHtmlAppRow(tx, ctx, id));
+    if (!r.ok) return r;
+    return r.value ? ok(true) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
   // ================= Zeitstrahl (Stufe G2, ADR-0031) =================
 
   /** Was wurde wann angelegt, geändert, gelöscht, veröffentlicht – über alle Apps oder eine App, neueste zuerst. */
@@ -762,6 +874,7 @@ export class SessionService {
     const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), 'read');
     if (!entries.length) return err(forgeError('undo.not_found', 'Transaktion nicht gefunden'));
     if (entries.some((e) => e.kind === 'definition.publish')) return err(forgeError('undo.not_supported', 'Strukturänderungen werden über die Wiederherstellung des Schnappschusses zurückgenommen'));
+    if (entries.some((e) => e.kind.startsWith('html.'))) return err(forgeError('undo.not_supported', 'Änderungen an HTML-Apps werden über deren Fassungen zurückgenommen'));
     if (entries.some((e) => e.kind === 'record.purge' || e.kind === 'tx.undo' || e.payload.purged)) return err(forgeError('undo.not_supported', 'Endgültig gelöschte Daten und Rückgängig-Schritte können nicht rückgängig gemacht werden'));
 
     const newTx = this.ws.uuid.next();

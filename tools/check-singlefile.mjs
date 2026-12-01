@@ -19,9 +19,21 @@ const size = statSync(join(dist, fileName)).size;
 if (size > BUDGET) errors.push(`${fileName}: ${size} Bytes > Budget ${BUDGET}`);
 const external = [...html.matchAll(/<(?:script|link|img|iframe|source)\b[^>]*\b(?:src|href)\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]).filter((u) => !/^(data:|blob:|#)/.test(u));
 if (external.length) errors.push(`externe Verweise: ${external.join(', ')}`);
-const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)?.[1];
-if (!csp) errors.push('CSP fehlt');
-else if (/unsafe-inline|'unsafe-eval'/.test(csp)) errors.push(`unsichere CSP-Quelle: ${csp}`);
+// CSP kommt aus dem Boot-Skript (erstes Element im <head>, ADR-0035): strikt für FORGE, eigene für den HTML-App-Runner
+const head = html.slice(0, html.indexOf('</head>'));
+const boot = /<head>\s*<script>([\s\S]*?)<\/script>/.exec(head)?.[1] ?? '';
+const pol = /var S=("(?:[^"\\]|\\.)*"),R=("(?:[^"\\]|\\.)*");/.exec(boot);
+if (!boot || !pol) errors.push('Boot-Skript mit CSP fehlt (muss erstes Element im <head> sein)');
+else {
+  const strict = JSON.parse(pol[1]);
+  const runner = JSON.parse(pol[2]);
+  if (/unsafe-inline|'unsafe-eval'/.test(strict)) errors.push(`unsichere CSP-Quelle: ${strict}`);
+  if (!/frame-src 'self'/.test(strict)) errors.push('strikte CSP: frame-src muss auf \'self\' begrenzt sein');
+  for (const d of ["default-src 'none'", "connect-src 'none'", "frame-src 'none'", "worker-src 'none'", "form-action 'none'", "base-uri 'none'"]) if (!runner.includes(d)) errors.push(`Runner-CSP ohne ${d}`);
+  if (/https?:|\*|'self'/.test(runner)) errors.push(`Runner-CSP erlaubt Netzwerk/Herkunft: ${runner}`);
+  if (!boot.includes("self.origin==='null'") || !boot.includes('window.parent!==window')) errors.push('Boot-Skript prüft die opake Sandbox nicht');
+  if (/<meta[^>]+http-equiv="Content-Security-Policy"/i.test(html)) errors.push('zusätzliche statische CSP gefunden – nur das Boot-Skript setzt sie');
+}
 console.log(`${fileName}: ${(size / 1024).toFixed(0)} KB, sha256 ${sha().slice(0, 16)}…`);
 
 if (!process.argv.includes('--no-rebuild') && !errors.length) {

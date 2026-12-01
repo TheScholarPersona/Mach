@@ -29,8 +29,16 @@ for (const colorScheme of ['light', 'dark']) {
   const page = await ctx.newPage();
   const foreign = [];
   const consoleErrors = [];
+  // Absichtliche Proben der Test-HTML-App (Stufe K1) gehen an *.example.org und MÜSSEN von der Runner-CSP blockiert werden:
+  // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
+  const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
   page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && foreign.push(r.url()));
-  page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()));
+  page.on('requestfailed', (r) => {
+    if (!PROBE.test(r.url())) return;
+    const i = foreign.indexOf(r.url());
+    if (i >= 0) foreign.splice(i, 1);
+  });
+  page.on('console', (m) => m.type() === 'error' && !(/Content Security Policy|Refused to connect/.test(m.text()) && /example\.org/.test(m.text())) && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
   const tag = `[${colorScheme}]`;
 
@@ -665,6 +673,64 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, 'dialog .cond-row .meta:text-is("heute − 3 Tage")'), `${tag} Anzeige „heute − 3 Tage“ fehlt`);
   await page.click('dialog button:has-text("Abbrechen")');
   await page.click('[data-role="mode-data"]');
+
+  // ---------- Stufe K1: interaktive HTML-Apps (isoliert, Zustand in FORGE) ----------
+  const TOOL = `<!doctype html><html><head><title>Zähler-Tool</title><script src="https://cdn.example.org/lib.js"></script></head><body>
+<p id="n">0</p><button id="plus" onclick="inc()">+1</button><p id="probe"></p>
+<script>
+let n = Number(localStorage.getItem('zaehler') || 0); document.getElementById('n').textContent = n;
+function inc() { n++; localStorage.zaehler = String(n); document.getElementById('n').textContent = n; }
+const out = [];
+out.push('origin:' + self.origin);
+try { out.push('parent:' + (top.document ? 'offen' : '?')); } catch { out.push('parent:blockiert'); }
+try { indexedDB.open('x'); out.push('idb:offen'); } catch { out.push('idb:blockiert'); }
+fetch('https://example.org/').then(() => { out.push('net:offen'); show(); }, () => { out.push('net:blockiert'); show(); });
+function show() { document.getElementById('probe').textContent = out.join(' '); }
+</script></body></html>`;
+  const [chooserHtml] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserHtml.setFiles({ name: 'zaehler.html', mimeType: 'text/html', buffer: Buffer.from(TOOL) });
+  check(await appears(page, '[data-role="html-link"]:has-text("Zähler-Tool")'), `${tag} HTML-App nicht eingelesen`);
+  check(await appears(page, '[data-role="html-notes"]:has-text("blockiert")'), `${tag} Hinweis auf blockierte externe Inhalte fehlt`);
+  const tool = page.frameLocator('iframe.html-frame');
+  await tool.locator('#plus').click();
+  await tool.locator('#plus').click();
+  check((await tool.locator('#n').textContent()) === '2', `${tag} HTML-App reagiert nicht`);
+  check(await tool.locator('#probe:has-text("net:blockiert")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Netzwerkprobe der HTML-App fehlt`);
+  const probe = await tool.locator('#probe').textContent();
+  check(probe.includes('origin:null') && probe.includes('parent:blockiert') && probe.includes('net:blockiert'), `${tag} HTML-App nicht isoliert: ${probe}`);
+  await page.waitForTimeout(600); // Zustand wird gebündelt gespeichert
+  await page.reload();
+  await page.waitForSelector('body[data-ready="true"]');
+  await page.click('[data-role="html-link"]:has-text("Zähler-Tool")');
+  check(await page.frameLocator('iframe.html-frame').locator('#n:text-is("2")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Zustand der HTML-App nach Neuladen verloren`);
+  check(await appears(page, '[data-role="html-meta"]:has-text("gespeicherter Zustand")'), `${tag} gespeicherter Zustand nicht angezeigt`);
+
+  // Studio-3.0-Kompatibilität: Module erwarten synchron parent.ForgeLeadership (read/write)
+  const STUDIO3 = `<!doctype html><title>Studio-Modul</title><p id="v"></p><button id="w" onclick="parent.ForgeLeadership.write({ n: (parent.ForgeLeadership.read() || { n: 0 }).n + 1 }, null); show()">+</button>
+<script>function show() { document.getElementById('v').textContent = String((parent.ForgeLeadership.read() || { n: 0 }).n); } show();</script>`;
+  const [chooserS3] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserS3.setFiles({ name: 'modul.html', mimeType: 'text/html', buffer: Buffer.from(STUDIO3) });
+  await page.frameLocator('iframe.html-frame').locator('#w').click();
+  await page.waitForTimeout(600);
+  await page.click('button:has-text("Neu starten")');
+  check(await page.frameLocator('iframe.html-frame').locator('#v:text-is("1")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Studio-3.0-Modul: Daten über parent.ForgeLeadership nicht gespeichert`);
+
+  // Angriffsprobe: fremde Herkunft bettet forge.html#forge-runner OHNE Sandbox ein → kein Runner-Modus, kein fremder Code
+  const evil = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><body><iframe id="f" src="${url}#forge-runner"></iframe><script>
+      window.got = [];
+      addEventListener('message', (e) => window.got.push(e.data && e.data.type));
+      setTimeout(() => document.getElementById('f').contentWindow.postMessage({ type: 'forge:load', html: '<script>parent.postMessage({ type: "pwned" }, "*")<\\/script>', state: {} }, '*'), 1500);
+    </script></body>`);
+  }).listen(0);
+  const attacker = await ctx.newPage();
+  await attacker.goto(`http://127.0.0.1:${evil.address().port}/`);
+  await attacker.waitForTimeout(3000);
+  const got = await attacker.evaluate(() => globalThis.got);
+  check(!got.includes('forge:ready') && !got.includes('pwned'), `${tag} Runner ohne Sandbox aktiv: ${JSON.stringify(got)}`);
+  await attacker.close();
+  evil.close();
 
   // ---------- Neue App ----------
   await page.click('button:has-text("+ Neue App")');

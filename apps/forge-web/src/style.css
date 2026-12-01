@@ -676,3 +676,13 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .cond-value > select, .cond-value > input:not([data-role="rel-days"]) { flex: 1 1 9em; min-width: 0; }
 .cond-value > [data-role="rel-days"] { flex: 0 0 5.5em; width: 5.5em; }
 .cond-value > .meta { flex: 1 1 100%; margin: 0; }
+
+/* HTML-Apps (Stufe K1, ADR-0035) */
+.html-app { display: grid; gap: 10px; }
+.html-app-head { display: grid; gap: 4px; }
+.html-app-head .page-title, .html-app-head .meta { margin: 0; }
+.html-frame-box { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #fff; }
+.html-frame { display: block; width: 100%; height: max(480px, calc(100dvh - 220px)); border: 0; background: #fff; }
+.notice-box { border: 1px solid var(--warn); background: var(--warn-bg); color: var(--text); border-radius: 8px; padding: 8px 12px; }
+.notice-box summary { cursor: pointer; font-weight: 600; }
+.notice-box p { margin: 6px 0 0; overflow-wrap: anywhere; }

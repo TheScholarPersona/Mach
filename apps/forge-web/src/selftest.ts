@@ -59,7 +59,7 @@ export function runSelfTest(): Check[] {
       return out === '1.234,56\u00a0€' ? ['ok', out] : ['bad', out];
     }),
     run('Strikte CSP aktiv', () =>
-      document.querySelector('meta[http-equiv="Content-Security-Policy"]') ? ['ok', 'Content-Security-Policy gesetzt'] : ['warn', 'keine CSP (Entwicklungsmodus)'],
+      ((m) => (!m ? ['warn', 'keine CSP (Entwicklungsmodus)'] : /'unsafe-inline'|'unsafe-eval'/.test(m.content) ? ['bad', 'CSP erlaubt unsichere Skripte'] : ['ok', 'Content-Security-Policy gesetzt']))(document.querySelector<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy"]')),
     ),
   ];
 

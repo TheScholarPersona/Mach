@@ -14,6 +14,12 @@ export type JournalKind =
   | 'link.add'
   | 'link.remove'
   | 'definition.publish'
+  /** HTML-Apps (Stufe K1, ADR-0035): Einlesen, neue Fassung, Umbenennen, Löschen, Zustand (nur Schlüssel, keine Werte). */
+  | 'html.import'
+  | 'html.update'
+  | 'html.rename'
+  | 'html.delete'
+  | 'html.state'
   /** Markiert eine Rückgängig-Transaktion; payload.undoOf = rückgängig gemachte Transaktion. */
   | 'tx.undo';
 

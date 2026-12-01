@@ -120,6 +120,38 @@ CREATE TABLE _forge_template (
 ) STRICT;
 `,
   },
+  {
+    version: 4,
+    name: 'html-apps',
+    sql: `
+CREATE TABLE _forge_html_app (
+  id              TEXT PRIMARY KEY NOT NULL,
+  name            TEXT NOT NULL,
+  description     TEXT,
+  current_version INTEGER NOT NULL,
+  settings        TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(settings)),
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+) STRICT;
+CREATE TABLE _forge_html_version (
+  app_id     TEXT NOT NULL REFERENCES _forge_html_app(id) ON DELETE CASCADE,
+  version    INTEGER NOT NULL,
+  sha256     TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  content    BLOB NOT NULL,
+  file_name  TEXT,
+  analysis   TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(analysis)),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (app_id, version)
+) STRICT;
+CREATE TABLE _forge_html_state (
+  app_id TEXT NOT NULL REFERENCES _forge_html_app(id) ON DELETE CASCADE,
+  key    TEXT NOT NULL,
+  value  TEXT NOT NULL,
+  PRIMARY KEY (app_id, key)
+) STRICT;
+`,
+  },
 ];
 
 export const PLATFORM_SCHEMA_VERSION = PLATFORM_MIGRATIONS[PLATFORM_MIGRATIONS.length - 1]!.version;

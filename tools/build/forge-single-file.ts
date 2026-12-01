@@ -1,6 +1,7 @@
 /**
  * Vite-Plugin für den Single-File-Build (ADR-0021), erprobt in Spike S6:
- * berechnet nach dem Inlining SHA-256-Hashes aller eingebetteten Skripte/Styles, setzt eine strikte CSP,
+ * berechnet nach dem Inlining SHA-256-Hashes aller eingebetteten Skripte/Styles, setzt eine strikte CSP
+ * (per Boot-Skript als erstes Element, damit der HTML-App-Runner eine eigene Richtlinie bekommen kann, ADR-0035),
  * benennt index.html um und bricht ab, wenn außer der HTML-Datei weitere Dateien entstehen.
  */
 import { createHash } from 'node:crypto';
@@ -12,6 +13,34 @@ export interface ForgeSingleFileOptions {
   fileName: string;
   /** Zusätzliche CSP-Direktiven, z. B. später connect-src für den eigenen Server. */
   extraDirectives?: string[];
+}
+
+/**
+ * Richtlinie des Runners für eingelesene HTML-Apps (ADR-0035): fremde Inline-Skripte erlaubt, sonst nichts –
+ * kein Netzwerk, keine Frames, keine Worker, keine Formular-Ziele. Gilt nur in einer opaken Sandbox (siehe bootScript).
+ */
+export const RUNNER_CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'unsafe-inline'",
+  'img-src data: blob:',
+  'font-src data:',
+  'media-src data: blob:',
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "worker-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+/**
+ * Erstes Element im <head>: setzt die CSP, bevor irgendetwas anderes geladen oder ausgeführt wird.
+ * Runner-Modus NUR, wenn (1) die Adresse auf #forge-runner endet, (2) die Seite eingebettet ist und
+ * (3) die Herkunft opak ist ("null" = Sandbox ohne allow-same-origin). Bettet eine fremde Seite FORGE ohne Sandbox ein,
+ * gilt die strikte Richtlinie – fremder Code bekäme sonst Zugriff auf die FORGE-Daten dieser Herkunft.
+ */
+export function bootScript(strictCsp: string): string {
+  return `(function(){var S=${JSON.stringify(strictCsp)},R=${JSON.stringify(RUNNER_CSP)};var r=location.hash==='#forge-runner'&&window.parent!==window&&self.origin==='null';var m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';m.content=r?R:S;document.head.appendChild(m);if(r)document.documentElement.setAttribute('data-forge-runner','');})();`;
 }
 
 export function forgeSingleFile(opts: ForgeSingleFileOptions): Plugin {
@@ -36,11 +65,13 @@ export function forgeSingleFile(opts: ForgeSingleFileOptions): Plugin {
         'img-src data: blob:',
         'font-src data:',
         "connect-src 'none'",
+        // Nur der eigene Runner darf eingebettet werden (HTML-Apps, ADR-0035)
+        "frame-src 'self'",
         "base-uri 'none'",
         "form-action 'none'",
         ...(opts.extraDirectives ?? []),
       ].join('; ');
-      html = html.replace('<head>', `<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">`);
+      html = html.replace('<head>', `<head>\n<script>${bootScript(csp)}</script>`);
       writeFileSync(join(outDir, opts.fileName), html);
       rmSync(src);
       const others = readdirSync(outDir).filter((f) => f !== opts.fileName);
