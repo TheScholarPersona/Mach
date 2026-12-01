@@ -43,7 +43,10 @@ export function findTest(root, file, test) {
   };
   visit(sf);
   if (!hit) return { found: false, body: '' };
-  if (!hit.e2e) return { found: true, body: hit.node.getText(sf) };
+  if (!hit.e2e) {
+    const body = hit.node.getText(sf);
+    return { found: true, body, helpers: helpersOf(sf, body) };
+  }
   // E2E: Schritte seit der vorigen Prüfung im selben Block
   let stmt = hit.node;
   while (stmt.parent && !ts.isBlock(stmt.parent) && !ts.isSourceFile(stmt.parent)) stmt = stmt.parent;
@@ -54,15 +57,37 @@ export function findTest(root, file, test) {
   return { found: true, body: siblings.slice(from, idx + 1).map((s) => s.getText(sf)).join('\n') };
 }
 
+/**
+ * Quelltext der Hilfsfunktionen und -konstanten der Testdatei (oberste Ebene), die der Testkörper – direkt oder
+ * über andere Helfer – verwendet. Nur für den Bezug zum Feature, nicht für Zusicherungen.
+ */
+function helpersOf(sf, body) {
+  const decls = new Map();
+  for (const st of sf.statements) {
+    if (ts.isFunctionDeclaration(st) && st.name) decls.set(st.name.text, st.getText(sf));
+    if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name)) decls.set(d.name.text, st.getText(sf));
+  }
+  const used = new Set();
+  let frontier = [body];
+  while (frontier.length) {
+    const next = [];
+    for (const text of frontier) for (const [name, src] of decls) {
+      if (!used.has(name) && new RegExp(`\\b${name.replace(/[$]/g, '\\$')}\\s*\\(`).test(text)) { used.add(name); next.push(src); }
+    }
+    frontier = next;
+  }
+  return [...used].map((n) => decls.get(n)).join('\n');
+}
+
 const ASSERT = /\bexpect\s*\(|\bassert\s*[.(]|\bcheck\s*\(|\.toThrow\(/;
 const STATUS = /\.ok\)\.toBe\((true|false)\)|\.toBeTruthy\(\)|\.toBeFalsy\(\)|\.toBeDefined\(\)|\.not\.toBeNull\(\)|\.not\.toBeUndefined\(\)/;
 const VALUE = /\.(toEqual|toStrictEqual|toContain|toMatch|toMatchObject|toHaveLength|toBeGreaterThan|toBeLessThan|toBeCloseTo|toThrow)\(|\.toBe\((?!true\)|false\))/;
 
-export function analyzeBody(body, related, code) {
+export function analyzeBody(body, related, code, helpers = '') {
   const lines = body.split('\n').filter((l) => /\bexpect\s*\(/.test(l));
   const hasAssertion = ASSERT.test(body);
   const statusOnly = lines.length > 0 && !/\bcheck\s*\(/.test(body) && lines.every((l) => STATUS.test(l) && !VALUE.test(l));
-  const touches = related.length === 0 || related.some((r) => r && body.includes(r));
+  const touches = related.length === 0 || related.some((r) => r && (body.includes(r) || helpers.includes(r)));
   const hasCode = !code || body.includes(code);
   return { hasAssertion, statusOnly, touches, hasCode };
 }

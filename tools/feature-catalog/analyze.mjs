@@ -73,7 +73,7 @@ export function analyze(root, loaded, discovered, results) {
       if (!e.covers?.length || e.covers.some((c) => !accIds.has(c))) add('EVIDENCE_UNLINKED', level, ew, 'Nachweis ohne „covers“ oder mit unbekanntem Kriterium (N2)');
       const t = findTest(root, e.file, e.test);
       if (!t.found) add('UNKNOWN_TEST', level, ew, 'Test nicht (mehr) in der Datei');
-      const body = t.found ? analyzeBody(t.body, e.kind === 'e2e' ? [] : related, null) : null;
+      const body = t.found ? analyzeBody(t.body, e.kind === 'e2e' ? [] : related, null, t.helpers) : null;
       if (body && !body.hasAssertion) add('EVIDENCE_NO_ASSERTION', level, ew, 'Testkörper ohne Zusicherung (N4)');
       if (body?.statusOnly) add('EVIDENCE_STATUS_ONLY', 'warning', ew, 'Testkörper sichert nur Status/Existenz zu (N4) – Review nötig');
       if (body && !body.touches) add('EVIDENCE_UNRELATED', 'warning', ew, 'Testkörper berührt keinen Bestandteil des Features (N4) – Review nötig');

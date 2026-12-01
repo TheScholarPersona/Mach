@@ -186,6 +186,31 @@ features:
     expect(findTest(root, 'tests/e2e/x.e2e.mjs', 'dritte Prüfung').found).toBe(false);
   });
 
+  it('Bezug über Hilfsfunktionen der Testdatei – auch verschachtelt, aber nur verwendete', () => {
+    const root = fixture({
+      'packages/notiz/test/helfer.test.ts': [
+        "const anlegen = (t: string) => notizAnlegen(t);",
+        "function run(t: string) { return anlegen(t); }",
+        "const fremd = () => notizenLesen();",
+        "it('über Helfer', () => { expect(run('a')).toEqual('a'); });",
+      ].join('\n'),
+    });
+    const t = findTest(root, 'packages/notiz/test/helfer.test.ts', 'über Helfer');
+    expect(t.helpers).toContain('notizAnlegen(t)');
+    expect(t.helpers).not.toContain('notizenLesen');
+    const helperFeature = (test) => `area: notizen
+features:
+  - id: notizen.anlegen
+    title: Notiz anlegen
+    technical: { components: [packages/notiz/src/notiz.ts], api: [notizAnlegen, notizenLesen], commands: [notiz.create], events: [notiz.created], routes: [notizen] }
+    acceptance: [{ id: a, kind: effekt, text: T }]
+    evidence: [{ kind: unit, file: packages/notiz/test/helfer.test.ts, test: ${test}, covers: [a] }]
+`;
+    const files = { 'packages/notiz/test/helfer.test.ts': "const run = (t: string) => notizAnlegen(t);\nit('über Helfer', () => { expect(run('a')).toEqual('a'); });\nit('ohne Bezug', () => { expect(1 + 1).toEqual(2); });\n" };
+    expect(codes(run(fixture({ ...files, 'catalog/features/notizen.yaml': helperFeature('über Helfer') })), 'warning')).not.toContain('EVIDENCE_UNRELATED');
+    expect(codes(run(fixture({ ...files, 'catalog/features/notizen.yaml': helperFeature('ohne Bezug') })), 'warning')).toContain('EVIDENCE_UNRELATED');
+  });
+
   it('liest Vitest- und E2E-Berichte; mehrere Durchläufe: das schlechteste Ergebnis zählt', () => {
     const root = fixture({
       'reports/a.xml': '<testsuites><testsuite><testcase classname="f.ts" name="Gruppe &gt; Test &amp; mehr"></testcase><testcase classname="e.mjs" name="Prüfung"/></testsuite></testsuites>',

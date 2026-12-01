@@ -1,0 +1,187 @@
+# Bereich „Studio“ (Apps bauen).
+area: studio
+features:
+  - id: studio.struktur
+    title: Apps, Tabellen und Felder gestalten
+    group: studio.struktur
+    summary: Im Studio werden Apps angelegt und Tabellen, Felder und Auswahloptionen in einem Entwurf bearbeitet; jeder Zwischenstand ist gültig, Keys und IDs bleiben beim Umbenennen erhalten.
+    usage:
+      - channel: studio
+        text: Studio → App wählen oder „+ Neue App“ → Tabellen und Felder bearbeiten; der Entwurf wird automatisch gespeichert.
+      - channel: api
+        text: listApps, createNewApp, getDefinition, getDraft, saveDraft, discardDraft
+    rules:
+      - IDs und Keys bleiben beim Umbenennen unverändert.
+      - Das Primärfeld ist geschützt; verbotene Typumwandlungen werden abgelehnt.
+      - Felder und Optionen werden erst archiviert, dann gelöscht; Verweise in Ansichten, Formularen und Navigation werden bereinigt.
+      - Die letzte aktive Tabelle lässt sich nicht archivieren.
+    technical:
+      components: [packages/studio-core/src/index.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/studio.ts]
+      api: [listApps, createNewApp, getDefinition, getDraft, saveDraft, discardDraft]
+      routes: [app:studio]
+    acceptance:
+      - id: neue-app
+        kind: effekt
+        text: Eine neue App ist sofort gültig, erscheint in der Navigation, öffnet im Studio und hat eine Datenansicht.
+      - id: felder
+        kind: effekt
+        text: Ein neues Feld erhält einen Key aus der Bezeichnung und Standardoptionen, erscheint im Formular und ist im Entwurf markiert.
+      - id: umbenennen
+        kind: effekt
+        text: Umbenennen von Tabellen und Optionen behält Key und ID; entfernte Optionen werden archiviert.
+      - id: schutz
+        kind: effekt
+        text: Primärfeld, letzte Tabelle und noch nicht archivierte Elemente sind vor dem Löschen geschützt.
+      - id: gueltig
+        kind: effekt
+        text: Jede Folge von Bearbeitungen ergibt gültige Zwischenstände, deren Endstand sich veröffentlichen lässt.
+      - id: entwurf
+        kind: effekt
+        text: Ein gespeicherter Entwurf wird beim erneuten Öffnen angezeigt.
+    evidence:
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: neue App ist gültig
+        covers: [neue-app]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue App nicht in der Navigation
+        covers: [neue-app]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue App nicht im Studio geöffnet
+        covers: [neue-app]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue App ohne Datenansicht
+        covers: [neue-app]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: 'Feld hinzufügen: Key aus Bezeichnung, Standardoptionen, erscheint im Formular'
+        covers: [felder]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neues Feld nicht markiert
+        covers: [felder]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: 'Auswahloptionen: Umbenennen behält die ID, Entfernen archiviert'
+        covers: [umbenennen]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: 'Tabellen: hinzufügen, umbenennen (Key bleibt), letzte aktive nicht archivierbar'
+        covers: [umbenennen, schutz]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: Löschen nur nach Archivieren; Verweise in Ansichten, Formularen und Navigation werden bereinigt
+        covers: [schutz]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: Primärfeld ist geschützt; verbotene Umwandlungen werden abgelehnt
+        covers: [schutz]
+      - kind: property
+        file: packages/studio-core/test/studio-core.test.ts
+        test: jeder Zwischenstand ist gültig; der Endstand lässt sich auf eine leere App veröffentlichen
+        covers: [gueltig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Entwurf nicht angezeigt
+        covers: [entwurf]
+    comparisons: { studio-3.0: besser }
+
+  - id: studio.veroeffentlichen
+    title: Planen und Veröffentlichen
+    group: studio.veroeffentlichen
+    summary: Vor dem Veröffentlichen zeigt ein Plan alle Änderungen und Risiken; verlustbehaftete Umwandlungen brauchen eine Bestätigung, Originalwerte bleiben in einer Schattenspalte, und ein Fehler rollt alles zurück.
+    usage:
+      - channel: studio
+        text: „Veröffentlichen…“ → Plan prüfen → bei Datenverlust Vorschau ansehen und bestätigen.
+      - channel: api
+        text: planPublish, publish, installApp; Ereignis definition.published.
+    rules:
+      - text: Nur das Studio darf die Struktur ändern, nicht die Runtime.
+        code: auth.role
+      - Verlustbehaftete Typänderungen brauchen eine Bestätigung.
+      - Eindeutigkeit wird bei vorhandenen Dubletten blockiert; noch verwendete Auswahloptionen lassen sich nicht entfernen.
+    technical:
+      components: [packages/data-engine/src/migration/plan.ts, packages/data-engine/src/migration/apply.ts, packages/data-engine/src/publish.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/studio.ts]
+      api: [planPublish, publish, installApp]
+      events: [definition.published]
+    acceptance:
+      - id: ablauf
+        kind: effekt
+        text: Entwurf → Plan → Veröffentlichen; danach ist der Entwurf weg, das Ereignis folgt, neue Felder sind speicherbar und Altdaten ohne neues Pflichtfeld bleiben änderbar.
+      - id: verlust
+        kind: effekt
+        text: Eine verlustbehaftete Umwandlung wird erkannt, mit betroffenen Werten in der Vorschau gezeigt und erst nach Bestätigung ausgeführt; die Originale bleiben erhalten.
+      - id: atomar
+        kind: effekt
+        text: Ein Fehler mitten in der Migration oder eine ungültige Definition hinterlässt keine Teiländerungen.
+      - id: konsistent
+        kind: effekt
+        text: Nach beliebigen Änderungsfolgen bleiben Werte, Spalten, Integrität und Views konsistent.
+      - id: blockiert
+        kind: effekt
+        text: Eindeutigkeit bei Dubletten und das Entfernen verwendeter Optionen werden blockiert.
+      - id: rolle
+        kind: regel
+        text: Die Runtime kann keine Struktur veröffentlichen.
+        code: auth.role
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Entwurf → Plan → Veröffentlichen; Entwurf verschwindet, Ereignis folgt; Altdaten ohne neues Pflichtfeld bleiben änderbar
+        covers: [ablauf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Plan zeigt neues Feld nicht
+        covers: [ablauf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Veröffentlichung nicht bestätigt
+        covers: [ablauf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neues Feld nicht speicherbar
+        covers: [ablauf]
+      - kind: integration
+        file: packages/data-engine/test/migration.test.ts
+        test: 'verlustbehaftete Typänderung: Vorschau, Bestätigungspflicht, Umwandlung, Originale in Schattenspalte'
+        covers: [verlust]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: verlustbehaftete Umwandlung nicht erkannt
+        covers: [verlust]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau zeigt betroffenen Wert nicht
+        covers: [verlust]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Veröffentlichen ohne Bestätigung möglich
+        covers: [verlust]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: verlustbehaftete Veröffentlichung fehlgeschlagen
+        covers: [verlust]
+      - kind: integration
+        file: packages/data-engine/test/migration.test.ts
+        test: rollt bei einem Fehler mitten in der Migration vollständig zurück
+        covers: [atomar]
+      - kind: integration
+        file: packages/data-engine/test/publish.test.ts
+        test: lehnt ungültige, doppelte und app-übergreifende Definitionen ab – ohne Teiländerungen
+        covers: [atomar]
+      - kind: property
+        file: packages/data-engine/test/migration.property.test.ts
+        test: 'beliebige Änderungsfolgen: Werte, Spalten, Integrität und Views bleiben konsistent'
+        covers: [konsistent]
+      - kind: integration
+        file: packages/data-engine/test/migration.test.ts
+        test: blockiert Eindeutigkeit bei Dubletten und entfernte, noch verwendete Auswahloptionen
+        covers: [blockiert]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Runtime darf keine Struktur ändern
+        covers: [rolle]
+    comparisons: { studio-3.0: besser }

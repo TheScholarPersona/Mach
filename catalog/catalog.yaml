@@ -13,9 +13,9 @@ areas:
   - id: daten
     title: Daten erfassen
     summary: Einträge anlegen, ändern, prüfen, in den Papierkorb legen und Änderungen rückgängig machen.
-    status: offen
+    status: katalogisiert
     owns:
-      api: [query, getRecord, create, update, remove, restore, undo, lookupLabels, recordOptions]
+      api: [query, getRecord, create, update, remove, restore, undo]
       commands: [record]
       events: [record]
       routes: [app:data]
@@ -26,9 +26,9 @@ areas:
   - id: verknuepfungen
     title: Verknüpfungen
     summary: Einträge verschiedener Tabellen verbinden, Rückwärtsanzeige, Löschregeln und Beziehungsdesigner.
-    status: offen
+    status: katalogisiert
     owns:
-      api: [related]
+      api: [related, lookupLabels, recordOptions]
     groups:
       - { id: verknuepfungen.n1, title: Verknüpfungen n:1 }
       - { id: verknuepfungen.designer, title: Beziehungsdesigner }
@@ -36,7 +36,7 @@ areas:
   - id: studio
     title: Studio
     summary: Apps, Tabellen und Felder gestalten; Entwurf, Migrationsplan mit Vorschau, Veröffentlichen.
-    status: offen
+    status: katalogisiert
     owns:
       api: [listApps, installApp, getDefinition, getDraft, saveDraft, discardDraft, planPublish, publish, createNewApp]
       events: [definition]
@@ -48,7 +48,7 @@ areas:
   - id: formeln
     title: Formeln
     summary: Berechnete Felder mit exakter Arithmetik, Aggregaten über Verknüpfungen und Live-Prüfung.
-    status: offen
+    status: katalogisiert
     groups:
       - { id: formeln.sprache, title: Formelsprache }
       - { id: formeln.aggregate, title: Aggregate und Bedingungen }

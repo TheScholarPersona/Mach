@@ -78,7 +78,7 @@ features:
         text: Jedes Akzeptanzkriterium braucht einen bestandenen Nachweis; Nachweise ohne covers zählen nicht.
       - id: qualitaet
         kind: regel
-        text: Nachweise ohne Zusicherung, mit reiner Statusprüfung oder ohne Bezug zum Feature werden erkannt.
+        text: Nachweise ohne Zusicherung, mit reiner Statusprüfung oder ohne Bezug zum Feature werden erkannt; der Bezug zählt auch über verwendete Hilfsfunktionen der Testdatei.
       - id: fehlercode
         kind: regel
         text: Der Fehlercode einer Regel muss in einem abdeckenden Test vorkommen.
@@ -100,6 +100,10 @@ features:
       - kind: unit
         file: tools/feature-catalog/test/catalog.test.mjs
         test: erkennt Nachweise ohne Zusicherung, mit reiner Statusprüfung oder ohne Bezug zum Feature
+        covers: [qualitaet]
+      - kind: unit
+        file: tools/feature-catalog/test/catalog.test.mjs
+        test: Bezug über Hilfsfunktionen der Testdatei – auch verschachtelt, aber nur verwendete
         covers: [qualitaet]
       - kind: unit
         file: tools/feature-catalog/test/catalog.test.mjs

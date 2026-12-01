@@ -54,6 +54,7 @@ Prüfcodes: `SCHEMA`, `UNOWNED`, `UNASSIGNED` (Fehler in katalogisierten, Hinwei
 
 ## Stand (2026-12-01)
 
-Zuschnitt vom Anwender bestätigt. Katalogisiert: **Wissen** (7 Features), **Sicherung** (5), **Katalog** (4) – alle nachgewiesen. Die übrigen 11 Bereiche sind zugeordnet, aber noch `offen`.
+Zuschnitt vom Anwender bestätigt. Katalogisiert: **Wissen** (7 Features), **Sicherung** (5), **Katalog** (4), **Daten** (4), **Verknüpfungen** (3), **Studio** (2), **Formeln** (4) – alle 29 nachgewiesen, ohne Warnungen. Die übrigen 7 Bereiche sind zugeordnet, aber noch `offen`.
+Schritt 1 (Daten, Verknüpfungen, Studio, Formeln): Die Bezugsprüfung (N4) liest jetzt auch die Hilfsfunktionen der Testdatei mit, die ein Test verwendet (z. B. `run(…)` → `parseFormula`/`evaluateFormula`) – [FEST] nur für den Bezug, Zusicherungen zählen weiterhin nur im Testkörper. Integrationstests, die ein Feature über Commands oder Abfragen prüfen, nennen diese unter `technical` (z. B. Löschregeln → `record.delete`, Formeln über Verknüpfungen → `query`, `getRecord`).
 Beim Bereich Sicherung nachgeschärft: Der Test „beschädigte SQLite-Datei“ sicherte nur `ok === false` zu und prüft jetzt auch Meldung und fehlende Freigabe.
 Befund beim Pilot: Eine E2E-Prüfung („Filter ‚Angelegt‘ wirkt nicht“) lief nur im Fehlerfall – vom Werkzeug als „kam im Testlauf nicht vor“ erkannt und korrigiert.

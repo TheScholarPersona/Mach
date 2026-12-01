@@ -1,0 +1,120 @@
+# Bereich „Verknüpfungen“.
+area: verknuepfungen
+features:
+  - id: verknuepfungen.n1
+    title: Verknüpfungen zwischen Tabellen (n:1)
+    group: verknuepfungen.n1
+    summary: Ein Eintrag verweist auf einen Eintrag einer anderen Tabelle (z. B. Fahrzeug → Halter); Auswahl im Formular mit Suche, Anzeige mit Namen, Rückwärtsanzeige beim Ziel.
+    usage:
+      - channel: oberflaeche
+        text: Verknüpfungsfeld im Formular wählen; beim Ziel erscheint die Rückwärtsliste.
+      - channel: api
+        text: related, lookupLabels, recordOptions
+    rules:
+      - text: Verweise auf nicht vorhandene Einträge werden abgelehnt.
+        code: record.reference_missing
+      - Verweise auf Einträge im Papierkorb werden abgelehnt.
+    technical:
+      components: [packages/data-engine/src/relations.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/ui/editors.ts]
+      api: [related, lookupLabels, recordOptions]
+      notes: [Fremdschlüssel in SQLite; ADR zu Verknüpfungen siehe Stufe A.]
+    acceptance:
+      - id: speichern
+        kind: effekt
+        text: Die Verknüpfung wird gespeichert, mit dem Namen des Ziels angezeigt, ist in der Auswahl durchsuchbar und erscheint in der Rückwärtsanzeige.
+      - id: ziel
+        kind: regel
+        text: Ein Verweis auf einen fehlenden oder gelöschten Eintrag wird abgelehnt.
+        code: record.reference_missing
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: speichert, löst Anzeigenamen auf und zeigt die Rückwärtsseite
+        covers: [speichern, ziel]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Verweis auf Datensatz im Papierkorb wird abgelehnt
+        covers: [ziel]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verknüpfung nicht gespeichert
+        covers: [speichern]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Rückwärtsanzeige fehlt
+        covers: [speichern]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: verknuepfungen.loeschregeln
+    title: Löschregeln für Verknüpfungen
+    group: verknuepfungen.n1
+    summary: Je Verknüpfung festgelegt – Löschen blockieren, Verweise leeren oder verknüpfte Einträge mitlöschen; alles per Rückgängig umkehrbar.
+    usage:
+      - channel: studio
+        text: Verknüpfungsfeld → Löschregel „blockieren“, „leeren“ oder „mitlöschen“.
+      - channel: oberflaeche
+        text: Beim Löschen eines verwendeten Eintrags erscheint die Begründung.
+    rules:
+      - text: Bei „blockieren“ wird das Löschen eines verwendeten Eintrags mit verständlicher Meldung abgelehnt.
+        code: record.referenced
+    technical:
+      components: [packages/app-service/src/service.ts, packages/data-engine/src/relations.ts]
+      commands: [record.delete]
+    acceptance:
+      - id: blockieren
+        kind: regel
+        text: Ein noch verwendeter Eintrag lässt sich bei „blockieren“ nicht löschen; die Meldung nennt Anzahl und Tabelle.
+        code: record.referenced
+      - id: leeren-mitloeschen
+        kind: effekt
+        text: „Leeren“ entfernt die Verweise, „mitlöschen“ löscht die verknüpften Einträge; Rückgängig stellt beides vollständig wieder her.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: restrict blockiert das Löschen mit verständlicher Meldung
+        covers: [blockieren]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Löschen trotz Verknüpfung nicht blockiert
+        covers: [blockieren]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: set_null leert Verweise, cascade löscht mit – beides per Rückgängig vollständig umkehrbar
+        covers: [leeren-mitloeschen]
+    comparisons: { studio-3.0: besser }
+
+  - id: verknuepfungen.designer
+    title: Verknüpfungen im Studio und Beziehungsdesigner
+    group: verknuepfungen.designer
+    summary: Verknüpfungen werden im Studio als Feld angelegt und veröffentlicht; der Beziehungsdesigner zeigt Tabellen als Karten und Verknüpfungen als Pfeile.
+    usage:
+      - channel: studio
+        text: „+ Feld hinzufügen“ → Typ „Verknüpfung“ → Zieltabelle; „Beziehungen“ zeigt die Grafik.
+    dependsOn: [verknuepfungen.n1]
+    technical:
+      components: [apps/forge-web/src/ui/graph.ts, apps/forge-web/src/ui/studio.ts]
+    acceptance:
+      - id: anlegen
+        kind: effekt
+        text: Eine im Studio angelegte Verknüpfung wird veröffentlicht und ist danach in der App mit Namen des Ziels nutzbar.
+      - id: grafik
+        kind: effekt
+        text: Der Beziehungsdesigner zeigt alle Tabellen und die Verknüpfung als Kante.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verknüpfung im Studio nicht veröffentlicht
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verknüpfung in neuer App nicht angezeigt
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Beziehungsdesigner zeigt keine Verknüpfung
+        covers: [grafik]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Beziehungsdesigner: falsche Anzahl Tabellen'
+        covers: [grafik]
+    comparisons: { studio-3.0: vorhanden }
