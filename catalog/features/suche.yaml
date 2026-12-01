@@ -1,0 +1,174 @@
+# Bereich „Suche und Start“.
+area: suche
+features:
+  - id: suche.nexus
+    title: Nexus-Startseite
+    group: suche.nexus
+    summary: Die Startseite zeigt alle Apps mit Kennzahlen je Tabelle, zuletzt bearbeitete Einträge (ohne Papierkorb), den Systemzustand und eine Einrichtungshilfe für den ersten Start.
+    usage:
+      - channel: oberflaeche
+        text: FORGE öffnen → Nexus; „Zuletzt bearbeitet“ öffnet den Eintrag.
+      - channel: api
+        text: nexus(recentLimit)
+    technical:
+      components: [packages/data-engine/src/nexus.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/nexus.ts]
+      api: [nexus]
+      routes: [nexus]
+    acceptance:
+      - id: uebersicht
+        kind: effekt
+        text: Kennzahlen je App und Tabelle sowie zuletzt bearbeitete Einträge in zeitlicher Reihenfolge, ohne Papierkorb.
+      - id: oeffnen
+        kind: effekt
+        text: Die Startseite erscheint beim Öffnen; ein Klick auf „Zuletzt bearbeitet“ öffnet den Eintrag, der Weg zurück führt zu Nexus.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/nexus.test.ts
+        test: Kennzahlen je App und Tabelle; zuletzt bearbeitet in Reihenfolge, ohne Papierkorb
+        covers: [uebersicht]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Kennzahlen je Tabelle fehlen
+        covers: [uebersicht]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: „Zuletzt bearbeitet“ ist leer
+        covers: [uebersicht]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Nexus-Startseite fehlt
+        covers: [oeffnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: „Zuletzt bearbeitet“ öffnet den Eintrag nicht
+        covers: [oeffnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: zurück zu Nexus fehlgeschlagen
+        covers: [oeffnen]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: suche.einrichtung
+    title: Einrichtungshilfe (erste Schritte)
+    group: suche.nexus
+    summary: Beim ersten Start führt eine Checkliste durch die ersten Schritte (Eintrag anlegen, eigene App, Sicherung, Speicherschutz bzw. Home-Bildschirm); erledigte Schritte haken sich selbst ab, die Hilfe lässt sich ausblenden.
+    usage:
+      - channel: oberflaeche
+        text: Nexus → „Erste Schritte“; „Ausblenden“ merkt sich der Arbeitsbereich.
+      - channel: api
+        text: setOnboardingDismissed(true), settings()
+    technical:
+      components: [packages/view-model/src/onboarding.ts, apps/forge-web/src/ui/nexus.ts]
+      api: [setOnboardingDismissed, settings]
+    acceptance:
+      - id: abhaken
+        kind: effekt
+        text: Schritte haken sich anhand der Fakten ab; auf iPhone/iPad wird der Home-Bildschirm statt Speicherschutz empfohlen.
+      - id: ausblenden
+        kind: effekt
+        text: Ausblenden wird im Arbeitsbereich gespeichert.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/onboarding.test.ts
+        test: Schritte haken sich anhand der Fakten ab
+        covers: [abhaken]
+      - kind: unit
+        file: packages/view-model/test/onboarding.test.ts
+        test: 'iPhone/iPad: Home-Bildschirm statt Speicherschutz; ohne Storage-API kein Schutz-Schritt'
+        covers: [abhaken]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Einrichtungshilfe beim ersten Start fehlt
+        covers: [abhaken]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Schritt „Ersten Eintrag anlegen“ nicht abgehakt
+        covers: [abhaken]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Schritt „Eigene App“ nicht abgehakt
+        covers: [abhaken]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Einrichtungshilfe nicht ausgeblendet
+        covers: [ausblenden]
+      - kind: integration
+        file: packages/app-service/test/health.test.ts
+        test: erkennt fehlenden Suchindex, Papierkorb und Entwürfe; Reparatur baut den Index neu auf
+        covers: [ausblenden]
+    comparisons: { studio-3.0: neu }
+
+  - id: suche.volltext
+    title: Volltextsuche
+    group: suche.volltext
+    summary: Volltextsuche je App und über alle Apps – nach Wortanfängen, mit Umlauten und Auswahlbezeichnungen, mit markiertem Auszug; der Index folgt jeder Änderung und wird bei Migrationen neu aufgebaut.
+    usage:
+      - channel: oberflaeche
+        text: Suchfeld in der App bzw. auf Nexus → Treffer anklicken.
+      - channel: api
+        text: search(appId, text), searchAll(text)
+    rules:
+      - Eingaben werden als Phrasen behandelt; Suchsyntax der Datenbank wirkt nicht.
+      - Einträge im Papierkorb werden nicht gefunden.
+    technical:
+      components: [packages/data-engine/src/search.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/nexus.ts, apps/forge-web/src/ui/app.ts]
+      api: [search, searchAll]
+    acceptance:
+      - id: finden
+        kind: effekt
+        text: Wortanfänge, Umlaute und Auswahlbezeichnungen werden gefunden, mehrere Wörter mit UND; ohne Treffer erscheint ein Hinweis.
+      - id: sicher
+        kind: effekt
+        text: Sonderzeichen und Suchsyntax in der Eingabe haben keine Wirkung.
+      - id: aktuell
+        kind: effekt
+        text: Der Index folgt Ändern, Papierkorb, Wiederherstellen, endgültigem Löschen und Strukturänderungen; fehlt er, wird er beim Laden aufgebaut.
+      - id: alle-apps
+        kind: effekt
+        text: Die Suche über alle Apps liefert Treffer aus allen Tabellen mit markiertem Auszug; ein Treffer öffnet den Eintrag.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/search.test.ts
+        test: Wortanfänge, Umlaute, Auswahlbezeichnungen, UND, Teilstring-Rückfall
+        covers: [finden]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Volltextsuche findet Wortanfang nicht
+        covers: [finden]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Suche ohne Treffer zeigt keinen Hinweis
+        covers: [finden]
+      - kind: integration
+        file: packages/app-service/test/search.test.ts
+        test: Eingaben werden als Phrasen gequotet – FTS-Syntax wirkt nicht
+        covers: [sicher]
+      - kind: integration
+        file: packages/app-service/test/search.test.ts
+        test: Index folgt Ändern, Papierkorb, Wiederherstellen und endgültigem Löschen
+        covers: [aktuell]
+      - kind: integration
+        file: packages/app-service/test/search.test.ts
+        test: 'Migration baut den Index neu auf: neues Feld, archiviertes Feld, neue Auswahlbezeichnung'
+        covers: [aktuell]
+      - kind: integration
+        file: packages/app-service/test/search.test.ts
+        test: bestehende Arbeitsbereiche ohne Index erhalten ihn beim ersten Laden
+        covers: [aktuell]
+      - kind: integration
+        file: packages/app-service/test/search.test.ts
+        test: 'App-weite Suche: Treffer aus allen Tabellen mit Auszug (Markierung als Steuerzeichen)'
+        covers: [alle-apps]
+      - kind: integration
+        file: packages/app-service/test/nexus.test.ts
+        test: Suche über alle Apps
+        covers: [alle-apps]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Suche über alle Apps ohne markierten Treffer
+        covers: [alle-apps]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Treffer öffnet den Eintrag nicht
+        covers: [alle-apps]
+    comparisons: { studio-3.0: besser }

@@ -60,8 +60,11 @@ for (const colorScheme of ['light', 'dark']) {
   await page.waitForSelector('body[data-ready="true"]', { timeout: 30_000 });
   const checks = await page.evaluate(() => globalThis.__forgeSelfTest);
   for (const c of checks) check(c.status === 'ok', `${tag} Selbsttest ${c.name}: ${c.detail}`);
+  // Feste Meldung als Nachweis im Feature-Katalog (Details stehen in den Einzelprüfungen davor)
+  check(checks.length >= 7 && checks.every((c) => c.status === 'ok'), `${tag} Selbsttest beim Start nicht bestanden`);
   const info = await page.evaluate(() => globalThis.__forgeInfo);
-  check(info?.persistent === true, `${tag} keine dauerhafte Speicherung: ${JSON.stringify(info)}`);
+  if (info?.persistent !== true) console.error(`${tag} Speicher-Info: ${JSON.stringify(info)}`);
+  check(info?.persistent === true, `${tag} keine dauerhafte Speicherung`);
   // Startseite ist Nexus (Stufe E2)
   check(await appears(page, '.nexus .app-card:has-text("Fahrzeugverwaltung")'), `${tag} Nexus-Startseite fehlt`);
   check(await appears(page, '[data-role="onboarding"] [data-step="record"]:not(.done)'), `${tag} Einrichtungshilfe beim ersten Start fehlt`);
@@ -844,8 +847,11 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   check(!overflow, `${tag} horizontales Scrollen bei 390 px`);
-  check(!foreign.length, `${tag} Netzwerkanfragen: ${foreign.join(', ')}`);
-  check(!consoleErrors.length, `${tag} Konsolenfehler: ${consoleErrors.join(' | ')}`);
+  // Feste Meldungen (Nachweise im Feature-Katalog); Einzelheiten im Log
+  if (foreign.length) console.error(`${tag} Netzwerkanfragen: ${foreign.join(', ')}`);
+  check(!foreign.length, `${tag} Netzwerkanfragen nach außen`);
+  if (consoleErrors.length) console.error(`${tag} Konsolenfehler: ${consoleErrors.join(' | ')}`);
+  check(!consoleErrors.length, `${tag} Konsolenfehler aufgetreten`);
   console.log(`${tag} durchlaufen`);
   await ctx.close();
 }

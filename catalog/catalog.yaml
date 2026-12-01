@@ -56,7 +56,7 @@ areas:
   - id: ansichten
     title: Ansichten und Formulare
     summary: Gespeicherte Ansichten (Tabelle, Kanban, Kalender, Galerie, Zeitleiste) mit Filtern und der Formulardesigner.
-    status: offen
+    status: katalogisiert
     groups:
       - { id: ansichten.typen, title: Ansichtsarten }
       - { id: ansichten.filter, title: Filter und Sortierung }
@@ -65,7 +65,7 @@ areas:
   - id: dashboards
     title: Dashboards
     summary: Kennzahlen und Diagramme mit exakter Auswertung, Filtern und Designer.
-    status: offen
+    status: katalogisiert
     owns:
       api: [dashboardData, widgetPreview]
     groups:
@@ -75,7 +75,7 @@ areas:
   - id: suche
     title: Suche und Start
     summary: Nexus-Startseite, Volltextsuche über alle Apps, zuletzt bearbeitet, erste Schritte.
-    status: offen
+    status: katalogisiert
     owns:
       api: [nexus, searchAll, search, setOnboardingDismissed]
       routes: [nexus]
@@ -137,7 +137,7 @@ areas:
   - id: betrieb
     title: Betrieb
     summary: Start, Speicherung, Systemzustand, Selbsttest, Integrität und Suchindex.
-    status: offen
+    status: katalogisiert
     owns:
       api: [init, storageInfo, settings, systemHealth, rebuildSearch, checkIntegrity]
       routes: [health]

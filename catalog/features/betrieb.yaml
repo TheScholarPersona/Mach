@@ -1,0 +1,181 @@
+# Bereich „Betrieb“.
+area: betrieb
+features:
+  - id: betrieb.start
+    title: Start, Selbsttest und dauerhafte Speicherung
+    group: betrieb.speicher
+    summary: FORGE startet als einzelne Datei ohne Server, prüft sich beim Start selbst (Validator ohne eval, exakte Dezimalrechnung, strikte CSP …) und speichert dauerhaft in SQLite über OPFS; ohne OPFS erscheint eine Warnung.
+    usage:
+      - channel: oberflaeche
+        text: forge.html öffnen; Selbsttest und Speicher unter „Daten & Sicherung“ bzw. Systemzustand.
+      - channel: api
+        text: init(wasm), storageInfo()
+    rules:
+      - Eine Datenbank einer neueren FORGE-Version wird nicht geöffnet.
+      - Transaktionen werden serialisiert; bei Fehlern wird vollständig zurückgerollt.
+    technical:
+      components: [apps/forge-web/src/main.ts, apps/forge-web/src/selftest.ts, packages/adapter-sqlite-wasm/src/index.ts, packages/data-engine/src/workspace.ts]
+      api: [init, storageInfo]
+    acceptance:
+      - id: selbsttest
+        kind: effekt
+        text: Alle Selbsttests sind beim Start bestanden.
+      - id: dauerhaft
+        kind: effekt
+        text: Die Daten liegen dauerhaft im Browser-Speicher (OPFS) und überstehen ein Neuladen.
+      - id: workspace
+        kind: effekt
+        text: Schema, Arbeitsbereich und Gerät werden beim ersten Start angelegt und beim erneuten Öffnen erkannt; neuere Datenbanken werden abgelehnt; die Uhr läuft nie hinter das Journal zurück.
+      - id: speicher
+        kind: effekt
+        text: Der Speicher führt Transaktionen mit Parametern (auch BigInt) aus, rollt bei Fehlern zurück, übersetzt Constraint-Fehler und serialisiert gleichzeitige Zugriffe.
+      - id: plattform
+        kind: effekt
+        text: Plattform-Migrationen erhalten Journal und Arbeitsbereich und legen vorher einen Schnappschuss an.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Selbsttest beim Start nicht bestanden
+        covers: [selbsttest]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: keine dauerhafte Speicherung
+        covers: [dauerhaft]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datensatz nach Neuladen verloren
+        covers: [dauerhaft]
+      - kind: integration
+        file: packages/data-engine/test/workspace.test.ts
+        test: legt Schema, Workspace und lokales Gerät an und erkennt sie beim erneuten Öffnen
+        covers: [workspace]
+      - kind: integration
+        file: packages/data-engine/test/workspace.test.ts
+        test: öffnet keine Datenbank einer neueren FORGE-Version
+        covers: [workspace]
+      - kind: integration
+        file: packages/data-engine/test/workspace.test.ts
+        test: setzt die HLC hinter den letzten Journal-Eintrag (auch bei zurückgestellter Uhr)
+        covers: [workspace]
+      - kind: integration
+        file: packages/adapter-sqlite-wasm/test/adapter.test.ts
+        test: führt Transaktionen aus und bindet Parameter inkl. BigInt
+        covers: [speicher]
+      - kind: integration
+        file: packages/adapter-sqlite-wasm/test/adapter.test.ts
+        test: rollt bei Fehlern zurück und übersetzt Constraint-Fehler
+        covers: [speicher]
+      - kind: integration
+        file: packages/adapter-sqlite-wasm/test/adapter.test.ts
+        test: serialisiert gleichzeitige Transaktionen
+        covers: [speicher]
+      - kind: integration
+        file: packages/data-engine/test/workspace.test.ts
+        test: erhält Journal und Workspace, ergänzt client_op_id und Entwurfstabelle, legt Schnappschuss an
+        covers: [plattform]
+    comparisons: { studio-3.0: anders }
+
+  - id: betrieb.offline
+    title: Offline und ohne fremde Inhalte
+    group: betrieb.speicher
+    summary: FORGE stellt keine Netzwerkanfragen, lädt keine fremden Ressourcen, läuft ohne Konsolenfehler und ist bis 390 px Breite ohne horizontales Scrollen bedienbar.
+    usage:
+      - channel: oberflaeche
+        text: Funktioniert vollständig ohne Netz – auch auf dem Smartphone.
+    rules:
+      - Der Build ist eine einzelne Datei ohne externe Ressourcen (ADR-0021); CI prüft das.
+    technical:
+      components: [tools/build/forge-single-file.ts, tools/check-singlefile.mjs]
+    acceptance:
+      - id: netz
+        kind: effekt
+        text: Während eines vollständigen Durchlaufs gehen keine Anfragen nach außen.
+      - id: fehlerfrei
+        kind: effekt
+        text: Während des Durchlaufs treten keine Konsolenfehler auf.
+      - id: mobil
+        kind: effekt
+        text: Bei 390 px Breite entsteht kein horizontales Scrollen.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Netzwerkanfragen nach außen
+        covers: [netz]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Konsolenfehler aufgetreten
+        covers: [fehlerfrei]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: horizontales Scrollen bei 390 px
+        covers: [mobil]
+    comparisons: { studio-3.0: anders }
+
+  - id: betrieb.systemzustand
+    title: Systemzustand und Reparatur
+    group: betrieb.zustand
+    summary: Eine Seite bewertet Sicherung, Speicher, Integrität, Plattformschema, Suchindex, Entwürfe, Papierkorb und Selbsttest mit Ampel und bietet Reparaturen an (z. B. Suchindex neu aufbauen).
+    usage:
+      - channel: oberflaeche
+        text: Nexus → Systemzustand; Aktion je Punkt (z. B. „Index neu aufbauen“, „Studio öffnen“).
+      - channel: api
+        text: systemHealth(browser), checkIntegrity(), rebuildSearch()
+    technical:
+      components: [packages/app-service/src/health.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/health.ts]
+      api: [systemHealth, checkIntegrity, rebuildSearch]
+      routes: [health]
+    acceptance:
+      - id: bewertung
+        kind: effekt
+        text: Alter und Umfang der Sicherung, Speicherart und -füllstand, Integrität, Plattform, Suchindex, Entwürfe, Papierkorb und Selbsttest ergeben die richtige Stufe.
+      - id: erkennen
+        kind: effekt
+        text: Ein fehlender Suchindex, Einträge im Papierkorb und offene Entwürfe werden erkannt; die Reparatur baut den Index neu auf.
+      - id: integritaet
+        kind: effekt
+        text: Die Integritätsprüfung meldet leere Pflichtfelder in Altdaten.
+      - id: anzeige
+        kind: effekt
+        text: Der Systemzustand ist auf Nexus sichtbar; Integrität, Suchindex und Plattformschema sind im Normalfall in Ordnung.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: alles in Ordnung
+        covers: [bewertung]
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: 'Backup: Alter und Datenmenge bestimmen die Stufe'
+        covers: [bewertung]
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: 'Speicher: nur Arbeitsspeicher, nicht geschützt, fast voll, unbekannt'
+        covers: [bewertung]
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: Integrität, Plattform, Suchindex, Entwürfe, Papierkorb, Selbsttest
+        covers: [bewertung]
+      - kind: integration
+        file: packages/app-service/test/health.test.ts
+        test: erkennt fehlenden Suchindex, Papierkorb und Entwürfe; Reparatur baut den Index neu auf
+        covers: [erkennen]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Entwurf → Plan → Veröffentlichen; Entwurf verschwindet, Ereignis folgt; Altdaten ohne neues Pflichtfeld bleiben änderbar
+        covers: [integritaet]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Systemzustand auf Nexus fehlt
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Integrität nicht in Ordnung
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Suchindex nicht in Ordnung
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Plattform-Schema nicht aktuell
+        covers: [anzeige]
+    comparisons: { studio-3.0: besser }
