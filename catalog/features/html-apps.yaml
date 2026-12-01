@@ -140,6 +140,90 @@ features:
         covers: [oberflaeche]
     comparisons: { studio-3.0: neu }
 
+  - id: html-apps.bruecke
+    title: Datenbrücke – FORGE-Daten in HTML-Apps
+    group: html-apps.ausfuehren
+    summary: Nach Freigabe je Tabelle (lesen oder lesen und schreiben) erreichen HTML-Apps FORGE-Daten über window.forge – Einträge auflisten, suchen, filtern, anlegen, ändern und löschen. Jede Änderung läuft über die normalen Commands mit Journal und Rückgängig; ohne Freigabe gibt es keinen Zugriff.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App → „Datenzugriff …“ → je Tabelle „Kein Zugriff“, „Lesen“ oder „Lesen und schreiben“.
+      - channel: api
+        text: setHtmlGrants(id, grants), htmlBridge(id, call); in der HTML-App window.forge.tables/list/get/create/update/remove.
+    rules:
+      - text: Ohne Freigabe kein Zugriff.
+        code: bridge.not_granted
+      - text: Mit Lesefreigabe kein Schreiben.
+        code: bridge.read_only
+      - text: Aufrufe aus der HTML-App werden auf Form und Grenzen geprüft.
+        code: bridge.invalid
+      - Beträge und Dezimalzahlen als exakter Text, nie Gleitkomma; Auswahl als Bezeichnung.
+      - Akteur im Journal ist die HTML-App (html:<ID>), Rolle user – keine Strukturänderungen.
+    dependsOn: [html-apps.ausfuehren]
+    technical:
+      components: [packages/app-service/src/html-bridge.ts, packages/app-service/src/service.ts, packages/data-engine/src/html-apps.ts, apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [setHtmlGrants, htmlBridge]
+      notes: [ADR-0042]
+    acceptance:
+      - id: freigabe
+        kind: regel
+        text: Ohne Freigabe wird jeder Datenzugriff abgelehnt; Freigaben setzt nur der Designer, nur für vorhandene Tabellen und ohne Doppel.
+        code: bridge.not_granted
+      - id: nur-lesen
+        kind: regel
+        text: Bei Lesefreigabe wird Schreiben abgelehnt.
+        code: bridge.read_only
+      - id: pruefung
+        kind: regel
+        text: Ungültige Aufrufe (Methode, Tabelle, ID, Werte, Grenzen) werden abgelehnt.
+        code: bridge.invalid
+      - id: werte
+        kind: effekt
+        text: Auswahl per Bezeichnung, Beträge exakt als Text in beide Richtungen, Zahlen und deutsche Schreibweise ohne Gleitkomma; unbekannte, falsche und berechnete Felder werden abgelehnt.
+      - id: commands
+        kind: effekt
+        text: Anlegen, Ändern mit Konfliktprüfung, Filtern, Suchen und Löschen laufen über die Commands; das Journal nennt die HTML-App als Akteur, Rückgängig wirkt.
+      - id: oberflaeche
+        kind: effekt
+        text: In der laufenden HTML-App ist der Zugriff ohne Freigabe gesperrt; nach Freigabe liest sie und legt einen Eintrag an, der in FORGE erscheint.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Freigaben: nur Designer, nur vorhandene Tabellen, ohne Doppel; im Journal; ohne Freigabe kein Zugriff'
+        covers: [freigabe, nur-lesen]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Lesen und Schreiben über Commands: Auswahl per Bezeichnung, Beträge exakt als Text, Filter, Konflikt, Journal mit Akteur der HTML-App'
+        covers: [werte, commands, pruefung]
+      - kind: property
+        file: packages/app-service/test/html-bridge.test.ts
+        test: 'Eigenschaft: Beträge laufen exakt hin und zurück – als Text, nie als Gleitkomma'
+        covers: [werte]
+      - kind: unit
+        file: packages/app-service/test/html-bridge.test.ts
+        test: Aufrufe werden auf Form und Grenzen geprüft
+        covers: [pruefung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbrücke ohne Freigabe nicht gesperrt
+        covers: [oberflaeche, freigabe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Freigabe nicht gespeichert
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbrücke liest nach Freigabe nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbrücke legt keinen Eintrag an
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: über die Datenbrücke angelegter Eintrag fehlt in FORGE
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }
+
   - id: html-apps.ausfuehren
     title: Isoliert ausführen und Zustand speichern
     group: html-apps.ausfuehren

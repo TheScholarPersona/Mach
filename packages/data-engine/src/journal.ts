@@ -22,6 +22,7 @@ export type JournalKind =
   | 'html.state'
   /** HTML-App abgelöst (in eine FORGE-App umgewandelt, Stufe K1b) bzw. wieder aktiviert. */
   | 'html.archive'
+  | 'html.grant'
   /** Markiert eine Rückgängig-Transaktion; payload.undoOf = rückgängig gemachte Transaktion. */
   | 'tx.undo';
 

@@ -6,8 +6,8 @@
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
 import { err, forgeError, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
-import { cleanFileName, encodeFileRef, isSha256, MAX_FILE_BYTES } from '@forge/field-types';
-import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
+import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type FieldSpec } from '@forge/field-types';
+import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
@@ -15,6 +15,7 @@ import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionRepor
 import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
 import { bundleHtml, type BundleFile } from './html-bundle.ts';
+import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
 import {
   addHtmlVersion,
   applyHtmlState,
@@ -28,6 +29,9 @@ import {
   renameHtmlApp as renameHtmlAppRow,
   setHtmlAppArchived,
   isHtmlAppArchived,
+  htmlGrants,
+  setHtmlGrants,
+  type HtmlGrant,
   type HtmlAppSummary,
   type HtmlVersionInfo,
 } from '@forge/data-engine';
@@ -560,6 +564,104 @@ export class SessionService {
       insertHtmlApp(tx, ctx, { id, name, content: input.bytes, sha256: sha256HexBytes(input.bytes), fileName: input.fileName ?? null, analysis: c.value.analysis }),
     );
     return r.ok ? ok({ id, name, analysis: c.value.analysis, inlined: w.value.inlined }) : r;
+  }
+
+  // ================= Datenbrücke für HTML-Apps (Stufe K2b, ADR-0042) =================
+
+  /** Freigaben ersetzen: welche FORGE-Tabellen die HTML-App lesen bzw. schreiben darf (nur Designer). */
+  async setHtmlGrants(id: string, grants: HtmlGrant[]): Promise<Result<HtmlGrant[]>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    if (!Array.isArray(grants) || grants.length > 100) return err(forgeError('bridge.invalid', 'Freigaben ungültig'));
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    const clean: HtmlGrant[] = [];
+    for (const g of grants) {
+      if (!g || typeof g.appId !== 'string' || typeof g.tableId !== 'string' || (g.mode !== 'read' && g.mode !== 'write')) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
+      if (clean.some((c) => c.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Tabelle doppelt freigegeben'));
+      if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
+      clean.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
+    }
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlGrants(tx, ctx, id, clean));
+    if (!r.ok) return r;
+    return r.value ? ok(clean) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  /**
+   * Aufruf der Datenbrücke aus einer HTML-App. Fremde Eingabe: Form wird geprüft, Zugriff nur auf freigegebene Tabellen,
+   * Schreiben nur mit Schreibfreigabe und nur über die normalen Commands (Transaktion, Journal, Rückgängig) –
+   * als Akteur „html:<ID>“ mit Rolle „user“ (keine Strukturänderungen).
+   */
+  async htmlBridge(id: string, input: unknown): Promise<Result<unknown>> {
+    const parsed = parseBridgeCall(input);
+    if (!parsed.ok) return parsed;
+    const call = parsed.value;
+    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
+    if (!meta.grants) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const granted: { g: HtmlGrant; t: TableDef }[] = [];
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    for (const g of meta.grants) {
+      if (!apps.has(g.appId)) continue;
+      const t = (await this.svc.model(g.appId)).def.tables.find((x) => x.id === g.tableId && !x.archived);
+      if (t) granted.push({ g, t });
+    }
+    if (call.method === 'tables') return ok(granted.map(({ g, t }) => ({ key: t.key, name: t.name, mode: g.mode, fields: bridgeFields(t) })));
+    const wanted = call.table!.toLowerCase();
+    const hit = granted.find(({ t }) => t.id === call.table || t.key.toLowerCase() === wanted || t.name.toLowerCase() === wanted);
+    if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – in FORGE bei der HTML-App unter „Datenzugriff …“ freigeben`));
+    const { g, t } = hit;
+    const writes = call.method === 'create' || call.method === 'update' || call.method === 'remove';
+    if (writes && g.mode !== 'write') return err(forgeError('bridge.read_only', `„${t.name}“ ist nur zum Lesen freigegeben`));
+    if (writes && meta.archived) return err(forgeError('html.archived', 'Die HTML-App ist abgelöst und darf nichts mehr ändern'));
+    const bridge = this.svc.session({ actor: `html:${id}`, role: 'user', origin: 'integration' });
+    const failed = (r: Extract<CommandResult, { ok: false }>) => err(forgeError(r.error.code, r.fieldIssues?.length ? `${r.error.message}: ${r.fieldIssues.map((i) => i.message).join('; ')}` : r.error.message));
+    try {
+      switch (call.method) {
+        case 'list': {
+          const o = call.options ?? {};
+          const conds: Filter[] = [];
+          for (const [k, v] of Object.entries(o.filter ?? {})) {
+            const f = findBridgeField(t, k);
+            if (!f) return err(forgeError('bridge.field', `Unbekanntes Feld „${k.slice(0, 60)}“ in „${t.name}“`));
+            const c = fromBridgeValue(f, v);
+            if (!c.ok) return c;
+            conds.push(c.value === null ? { op: 'is_empty', field: f.id } : { op: 'eq', field: f.id, value: fieldType(f.type).toJson(c.value, f as unknown as FieldSpec) });
+          }
+          const res = await bridge.query(g.appId, {
+            tableId: t.id,
+            limit: Math.min(o.limit ?? 100, BRIDGE_MAX_LIMIT),
+            ...(o.offset ? { offset: o.offset } : {}),
+            ...(o.search ? { search: o.search } : {}),
+            ...(conds.length ? { where: conds.length === 1 ? conds[0]! : { op: 'and', args: conds } } : {}),
+          });
+          return ok({ total: res.total, records: res.records.map((r) => toBridgeRecord(t, r)) });
+        }
+        case 'get': {
+          const r = await bridge.getRecord(g.appId, t.id, call.id!);
+          return ok(r && !r.deletedAt ? toBridgeRecord(t, r) : null);
+        }
+        case 'create': {
+          const values = fromBridgeValues(t, call.values!);
+          if (!values.ok) return values;
+          const r = await bridge.execute({ type: 'record.create', appId: g.appId, tableId: t.id, values: values.value });
+          return r.ok ? ok(toBridgeRecord(t, (await bridge.getRecord(g.appId, t.id, r.record!.id)) ?? r.record!)) : failed(r);
+        }
+        case 'update': {
+          const patch = fromBridgeValues(t, call.values!);
+          if (!patch.ok) return patch;
+          const cur = await bridge.getRecord(g.appId, t.id, call.id!);
+          if (!cur || cur.deletedAt) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+          const r = await bridge.execute({ type: 'record.update', appId: g.appId, tableId: t.id, recordId: cur.id, patch: patch.value, expectedVersion: call.options?.version ?? cur.version });
+          return r.ok ? ok(toBridgeRecord(t, (await bridge.getRecord(g.appId, t.id, cur.id)) ?? cur)) : failed(r);
+        }
+        case 'remove': {
+          const r = await bridge.execute({ type: 'record.delete', appId: g.appId, tableId: t.id, recordId: call.id! });
+          return r.ok ? ok(true) : failed(r);
+        }
+      }
+    } catch (e) {
+      return err(forgeError((e as { code?: string }).code ?? 'bridge.failed', (e as Error).message ?? String(e)));
+    }
+    return err(forgeError('bridge.invalid', 'Unbekannte Methode'));
   }
 
   /**

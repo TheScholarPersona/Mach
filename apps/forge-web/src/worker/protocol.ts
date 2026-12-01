@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, BackupProtectionSetting, BundleFile, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, BackupProtectionSetting, BundleFile, HtmlGrant, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -60,6 +60,9 @@ export interface ForgeApi {
   importHtmlApp(input: { bytes: Uint8Array; fileName?: string; name?: string; files?: BundleFile[] }): Promise<Result<{ id: string; name: string; analysis: HtmlAnalysis; inlined: string[] }>>;
   /** Fehlende Begleitdateien einbetten (Stufe K2a). */
   addHtmlResources(id: string, files: BundleFile[]): Promise<Result<{ version: number | null; inlined: string[]; missing: string[] }>>;
+  /** Datenbrücke (Stufe K2b): Freigaben setzen und Aufrufe aus der HTML-App ausführen. */
+  setHtmlGrants(id: string, grants: HtmlGrant[]): Promise<Result<HtmlGrant[]>>;
+  htmlBridge(id: string, call: unknown): Promise<Result<unknown>>;
   updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
   restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;
   htmlVersions(id: string): Promise<HtmlVersionInfo[]>;

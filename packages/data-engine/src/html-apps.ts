@@ -21,9 +21,18 @@ export interface HtmlAppSummary {
   stateBytes: number;
   /** Abgelöst durch eine FORGE-App (Stufe K1b): nur noch lesend. */
   archived: boolean;
+  /** Datenbrücke (Stufe K2b): freigegebene FORGE-Tabellen. */
+  grants: HtmlGrant[];
   replacedBy: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Freigabe einer FORGE-Tabelle für eine HTML-App (Stufe K2b, ADR-0042). */
+export interface HtmlGrant {
+  appId: string;
+  tableId: string;
+  mode: 'read' | 'write';
 }
 
 export interface HtmlVersionInfo {
@@ -54,6 +63,7 @@ export async function listHtmlApps(tx: SqlTx): Promise<HtmlAppSummary[]> {
     stateBytes: Number(r.b ?? 0),
     archived: (JSON.parse(r.settings) as { archived?: boolean }).archived === true,
     replacedBy: (JSON.parse(r.settings) as { replacedBy?: string }).replacedBy ?? null,
+    grants: grantsOf(r.settings),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
@@ -136,6 +146,25 @@ export async function setHtmlAppArchived(tx: SqlTx, ctx: WriteContext, id: strin
   const settings = { ...(JSON.parse(a.settings) as Record<string, unknown>), archived, ...(archived ? { replacedBy: replacedBy ?? null, archivedAt: ctx.ws.nowIso() } : { replacedBy: null }) };
   await tx.run('UPDATE _forge_html_app SET settings = ?, updated_at = ? WHERE id = ?', [JSON.stringify(settings), ctx.ws.nowIso(), id]);
   await writeJournal(tx, ctx, { kind: 'html.archive', payload: { htmlAppId: id, archived, replacedBy: replacedBy ?? null } });
+  return true;
+}
+
+const grantsOf = (settings: string): HtmlGrant[] =>
+  ((JSON.parse(settings) as { grants?: HtmlGrant[] }).grants ?? []).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write'));
+
+/** Freigaben einer HTML-App; null = App fehlt. */
+export async function htmlGrants(tx: SqlTx, id: string): Promise<HtmlGrant[] | null> {
+  const [a] = await tx.all<{ settings: string }>('SELECT settings FROM _forge_html_app WHERE id = ?', [id]);
+  return a ? grantsOf(a.settings) : null;
+}
+
+/** Freigaben ersetzen (Stufe K2b); im Journal ohne Daten, nur welche Tabellen mit welchem Recht. null = App fehlt. */
+export async function setHtmlGrants(tx: SqlTx, ctx: WriteContext, id: string, grants: HtmlGrant[]): Promise<boolean> {
+  const [a] = await tx.all<{ settings: string }>('SELECT settings FROM _forge_html_app WHERE id = ?', [id]);
+  if (!a) return false;
+  const settings = { ...(JSON.parse(a.settings) as Record<string, unknown>), grants };
+  await tx.run('UPDATE _forge_html_app SET settings = ?, updated_at = ? WHERE id = ?', [JSON.stringify(settings), ctx.ws.nowIso(), id]);
+  await writeJournal(tx, ctx, { kind: 'html.grant', payload: { htmlAppId: id, grants } });
   return true;
 }
 

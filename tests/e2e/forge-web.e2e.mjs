@@ -792,6 +792,29 @@ function show() { document.getElementById('probe').textContent = out.join(' '); 
   check((await multi.locator('#t').textContent()) === 'Grüße', `${tag} Umlaute aus Windows-1252 falsch`);
   check((await multi.locator('#t').evaluate((e) => getComputedStyle(e).color)) === 'rgb(1, 2, 3)', `${tag} Begleit-Stylesheet nicht angewendet`);
 
+  // Stufe K2b: Datenbrücke – ohne Freigabe kein Zugriff, nach Freigabe Lesen und Anlegen über window.forge
+  const BRIDGE = `<!doctype html><title>Flotten-Brücke</title><p id="out">…</p><button id="add">Anlegen</button><script>
+const out = document.getElementById('out');
+forge.list('fahrzeuge').then((r) => { out.textContent = 'Anzahl ' + r.total; }, (e) => { out.textContent = 'Fehler ' + e.code; });
+document.getElementById('add').onclick = () => forge.create('fahrzeuge', { kennzeichen: 'HT-BR 1', hersteller: 'Brücke', kraftstoff: 'elektro', kaufpreis: '1234.50' })
+  .then((r) => { out.textContent = 'Angelegt ' + r.values.kennzeichen + ' ' + r.values.kraftstoff + ' ' + r.values.kaufpreis; }, (e) => { out.textContent = 'Fehler ' + e.code; });
+</script>`;
+  const [chooserBr] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserBr.setFiles({ name: 'bruecke.html', mimeType: 'text/html', buffer: Buffer.from(BRIDGE) });
+  const br = () => page.frameLocator('iframe.html-frame');
+  check(await br().locator('#out:text-is("Fehler bridge.not_granted")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Datenbrücke ohne Freigabe nicht gesperrt`);
+  await page.click('button:has-text("Datenzugriff")');
+  await page.selectOption('dialog[data-role="html-grants-dialog"] select[aria-label="Zugriff auf Fahrzeugverwaltung · Fahrzeuge"]', 'write');
+  await page.click('dialog[data-role="html-grants-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="html-meta"]:has-text("Datenzugriff auf 1 Tabelle")'), `${tag} Freigabe nicht gespeichert`);
+  check(await br().locator('#out:has-text("Anzahl ")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Datenbrücke liest nach Freigabe nicht`);
+  await br().locator('#add').click();
+  check(await br().locator('#out:text-is("Angelegt HT-BR 1 Elektro 1234.50")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Datenbrücke legt keinen Eintrag an`);
+  await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.view-tab >> nth=0');
+  check(await appears(page, '.grid tbody tr:has-text("HT-BR 1")'), `${tag} über die Datenbrücke angelegter Eintrag fehlt in FORGE`);
+
   // Studio-3.0-Kompatibilität: Module erwarten synchron parent.ForgeLeadership (read/write)
   const STUDIO3 = `<!doctype html><title>Studio-Modul</title><p id="v"></p><button id="w" onclick="parent.ForgeLeadership.write({ n: (parent.ForgeLeadership.read() || { n: 0 }).n + 1 }, null); show()">+</button>
 <script>function show() { document.getElementById('v').textContent = String((parent.ForgeLeadership.read() || { n: 0 }).n); } show();</script>`;

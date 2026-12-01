@@ -15,5 +15,8 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf FORGE-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in FORGE und ist Teil des Backups.
 Dafür muss FORGE über http(s) oder localhost geöffnet sein (nicht per Doppelklick/file://).
+Apps aus mehreren Dateien: HTML-Datei samt Skripten, Stilen und Bildern gemeinsam wählen (am Desktop auch „Ordner einlesen“); fehlende Dateien
+oder heruntergeladene Bibliotheken später über „Dateien ergänzen …“. Probleme beim Ausführen zeigt FORGE mit Abhilfe an.
+„Datenzugriff …“ gibt einzelne FORGE-Tabellen frei; die HTML-App erreicht sie dann über `window.forge` (list, get, create, update, remove).
 
 **Vorschau-Status:** Datenmodell kann sich bis 0.1 noch ändern; Backups bleiben lesbar (offenes Format: SQLite + JSON).

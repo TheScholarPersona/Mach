@@ -209,6 +209,48 @@ function installDiagnostics(post: (d: { kind: 'error' | 'rejection' | 'blocked';
   document.addEventListener('securitypolicyviolation', (e) => send({ kind: 'blocked', message: e.effectiveDirective, source: e.blockedURI }));
 }
 
+/**
+ * Datenbrücke (Stufe K2b, ADR-0042): `window.forge` mit asynchronen Methoden. Jeder Aufruf geht als Nachricht an FORGE;
+ * dort prüft der Dienst Freigabe und Werte und führt ihn über die normalen Commands aus. Ohne Freigabe: Fehler „bridge.not_granted“.
+ */
+function installBridge(realParent: Window): void {
+  let seq = 0;
+  const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  window.addEventListener('message', (e) => {
+    if (e.source !== realParent) return;
+    const d = e.data as { type?: string; id?: number; ok?: boolean; value?: unknown; error?: { code?: string; message?: string } } | null;
+    if (d?.type !== 'forge:result' || typeof d.id !== 'number' || !waiting.has(d.id)) return;
+    const w = waiting.get(d.id)!;
+    waiting.delete(d.id);
+    if (d.ok) w.resolve(d.value);
+    else w.reject(Object.assign(new Error(d.error?.message ?? 'Fehler in FORGE'), { code: d.error?.code ?? 'bridge.failed' }));
+  });
+  const call = (method: string, args: Record<string, unknown>) =>
+    new Promise<unknown>((resolve, reject) => {
+      const id = ++seq;
+      waiting.set(id, { resolve, reject });
+      try {
+        realParent.postMessage({ type: 'forge:call', id, call: { method, ...args } }, '*');
+      } catch (e) {
+        waiting.delete(id);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      }
+    });
+  const opt = (o: unknown) => (o === undefined ? {} : { options: o });
+  const api = Object.freeze({
+    /** Freigegebene Tabellen mit Feldern. */
+    tables: () => call('tables', {}),
+    /** Einträge: { search, filter: { feld: wert }, limit, offset } → { total, records }. */
+    list: (table: string, options?: unknown) => call('list', { table, ...opt(options) }),
+    get: (table: string, id: string) => call('get', { table, id }),
+    create: (table: string, values: unknown) => call('create', { table, values }),
+    /** Optional { version } für die Konfliktprüfung; sonst gilt der aktuelle Stand. */
+    update: (table: string, id: string, values: unknown, options?: unknown) => call('update', { table, id, values, ...opt(options) }),
+    remove: (table: string, id: string) => call('remove', { table, id }),
+  });
+  Object.defineProperty(window, 'forge', { value: api, configurable: false, writable: false, enumerable: true });
+}
+
 export function startRunner(): void {
   document.body.textContent = 'HTML-App wird geladen …';
   const realParent = window.parent;
@@ -246,6 +288,7 @@ export function startRunner(): void {
     // Nach document.open() (entfernt Listener), vor dem Schreiben: Fehler der App von Anfang an melden
     installDiagnostics((d) => realParent.postMessage({ type: 'forge:diag', ...d }, '*'));
     installCookieJar();
+    installBridge(realParent);
     // Einzige erlaubte Stelle (ADR-0035): fremdes HTML nur im Runner – opake Sandbox, eigene CSP ohne Netzwerk, kein Zugriff auf FORGE-Daten.
     // eslint-disable-next-line no-restricted-syntax -- Zweck des Runners, Isolation siehe oben und tools/check-singlefile.mjs
     document.write(html);

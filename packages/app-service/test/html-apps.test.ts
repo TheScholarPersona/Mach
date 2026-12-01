@@ -93,3 +93,80 @@ describe('HTML-Apps robuster laden (Stufe K2a)', () => {
     expect((await user.listHtmlApps())[0]!.analysis).toMatchObject({ external: [], local: [] });
   }, 30_000);
 });
+
+describe('Datenbrücke für HTML-Apps (Stufe K2b)', () => {
+  const APP = 'app_4f8k2m9q1x';
+  const FZ = 'tbl_8k2m4q7x1p';
+  const HA = 'tbl_1z3x5c7v9b';
+  async function withApp() {
+    const s = await setup();
+    const def = JSON.parse((await import('node:fs')).readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
+    unwrap(await s.designer.installApp(def));
+    const { id } = unwrap(await s.designer.importHtmlApp({ bytes: enc('<!doctype html><title>Flotte</title><p>x</p>') }));
+    return { ...s, id };
+  }
+
+  it('Freigaben: nur Designer, nur vorhandene Tabellen, ohne Doppel; im Journal; ohne Freigabe kein Zugriff', async () => {
+    const { designer, user, id } = await withApp();
+    expect((await designer.htmlBridge(id, { method: 'list', table: 'fahrzeuge' })).ok).toBe(false);
+    const none = await designer.htmlBridge(id, { method: 'list', table: 'fahrzeuge' });
+    expect(!none.ok && none.error.code).toBe('bridge.not_granted');
+    expect((await user.setHtmlGrants(id, [{ appId: APP, tableId: FZ, mode: 'read' }])).ok).toBe(false);
+    const missing = await designer.setHtmlGrants(id, [{ appId: APP, tableId: 'tbl_gibtsnicht', mode: 'read' }]);
+    expect(!missing.ok && missing.error.code).toBe('bridge.table_missing');
+    expect((await designer.setHtmlGrants(id, [{ appId: APP, tableId: FZ, mode: 'read' }, { appId: APP, tableId: FZ, mode: 'write' }])).ok).toBe(false);
+    unwrap(await designer.setHtmlGrants(id, [{ appId: APP, tableId: FZ, mode: 'write' }, { appId: APP, tableId: HA, mode: 'read' }]));
+    expect((await user.listHtmlApps())[0]!.grants).toEqual([{ appId: APP, tableId: FZ, mode: 'write' }, { appId: APP, tableId: HA, mode: 'read' }]);
+    const tables = unwrap(await designer.htmlBridge(id, { method: 'tables' })) as { key: string; mode: string; fields: { key: string; choices?: string[]; readOnly: boolean }[] }[];
+    expect(tables.map((t) => [t.key, t.mode])).toEqual([['fahrzeuge', 'write'], ['halter', 'read']]);
+    expect(tables[0]!.fields.find((f) => f.key === 'kraftstoff')!.choices).toEqual(['Benzin', 'Diesel', 'Elektro', 'Hybrid']);
+    expect(tables[0]!.fields.find((f) => f.key === 'preis_pro_km')!.readOnly).toBe(true);
+    // Nur Lesen: Schreiben wird abgelehnt
+    const ro = await designer.htmlBridge(id, { method: 'create', table: 'Halter', values: { name: 'X' } });
+    expect(!ro.ok && ro.error.code).toBe('bridge.read_only');
+  }, 30_000);
+
+  it('Lesen und Schreiben über Commands: Auswahl per Bezeichnung, Beträge exakt als Text, Filter, Konflikt, Journal mit Akteur der HTML-App', async () => {
+    const { designer, user, id } = await withApp();
+    unwrap(await designer.setHtmlGrants(id, [{ appId: APP, tableId: FZ, mode: 'write' }]));
+    const call = (c: unknown) => designer.htmlBridge(id, c);
+    const a = unwrap(await call({ method: 'create', table: 'fahrzeuge', values: { kennzeichen: 'B-HT 1', Hersteller: 'VW', kaufpreis: '12345.67', kraftstoff: 'diesel', kilometerstand: 1000, kaufdatum: '2026-05-04', aktiv: true } })) as { id: string; version: number; values: Record<string, unknown> };
+    expect(a.values).toMatchObject({ kennzeichen: 'B-HT 1', hersteller: 'VW', kaufpreis: '12345.67', kraftstoff: 'Diesel', kilometerstand: 1000, kaufdatum: '2026-05-04', aktiv: true, preis_pro_km: '12.35' });
+    // Zahl als Betrag: über den Text, nie Gleitkomma; deutsche Schreibweise geht auch
+    const b = unwrap(await call({ method: 'create', table: 'Fahrzeuge', values: { kennzeichen: 'B-HT 2', hersteller: 'Opel', kaufpreis: '9.999,50' } })) as { id: string; values: Record<string, unknown> };
+    expect(b.values.kaufpreis).toBe('9999.50');
+    expect(unwrap(await call({ method: 'create', table: 'fahrzeuge', values: { kennzeichen: 'B-HT 3', hersteller: 'Kia', kaufpreis: 19.9 } })) as { values: Record<string, unknown> }).toMatchObject({ values: { kaufpreis: '19.90' } });
+    // Fehler: unbekanntes Feld, falsche Auswahl, Pflichtfeld, berechnetes Feld
+    const bad = async (values: Record<string, unknown>) => {
+      const r = await call({ method: 'create', table: 'fahrzeuge', values });
+      return r.ok ? 'ok' : r.error.code;
+    };
+    expect(await bad({ kennzeichen: 'X', hersteller: 'Y', farbe: 'rot' })).toBe('bridge.field');
+    expect(await bad({ kennzeichen: 'X', hersteller: 'Y', kraftstoff: 'Wasserstoff' })).toBe('bridge.choice');
+    expect(await bad({ kennzeichen: 'X' })).toBe('record.invalid');
+    expect(await bad({ kennzeichen: 'X', hersteller: 'Y', preis_pro_km: '1' })).toBe('record.field_readonly');
+    // Liste mit Filter und Suche
+    const list = unwrap(await call({ method: 'list', table: 'fahrzeuge', options: { filter: { kraftstoff: 'Diesel' } } })) as { total: number; records: { values: { kennzeichen: string } }[] };
+    expect([list.total, list.records[0]!.values.kennzeichen]).toEqual([1, 'B-HT 1']);
+    expect((unwrap(await call({ method: 'list', table: 'fahrzeuge', options: { search: 'opel' } })) as { total: number }).total).toBe(1);
+    // Ändern mit Konfliktprüfung
+    const upd = unwrap(await call({ method: 'update', table: 'fahrzeuge', id: a.id, values: { kilometerstand: 2000 }, options: { version: a.version } })) as { version: number; values: { kilometerstand: number } };
+    expect([upd.version, upd.values.kilometerstand]).toEqual([2, 2000]);
+    const conflict = await call({ method: 'update', table: 'fahrzeuge', id: a.id, values: { kilometerstand: 3000 }, options: { version: 1 } });
+    expect(!conflict.ok && conflict.error.code).toBe('record.version_conflict');
+    // Löschen → Papierkorb; get liefert null
+    expect(unwrap(await call({ method: 'remove', table: 'fahrzeuge', id: b.id }))).toBe(true);
+    expect(unwrap(await call({ method: 'get', table: 'fahrzeuge', id: b.id }))).toBeNull();
+    // Journal: Akteur ist die HTML-App; Rückgängig wie bei jeder Änderung
+    const hist = await user.recordHistory(APP, FZ, a.id);
+    expect(hist.entries.map((e) => e.actor)).toEqual([`html:${id}`, `html:${id}`]);
+    const last = (await user.recentTransactions(1))[0]!;
+    unwrap(await user.undo(last.txId));
+    expect(unwrap(await call({ method: 'get', table: 'fahrzeuge', id: b.id })) as { values: { kennzeichen: string } }).toMatchObject({ values: { kennzeichen: 'B-HT 2' } });
+    // Ungültige Aufrufe
+    for (const c of [null, { method: 'drop', table: 'x' }, { method: 'get', table: 'fahrzeuge' }, { method: 'list', table: 'fahrzeuge', options: { limit: -1 } }, { method: 'create', table: 'fahrzeuge', values: [1] }]) {
+      const r = await call(c);
+      expect(!r.ok && r.error.code).toBe('bridge.invalid');
+    }
+  }, 30_000);
+});

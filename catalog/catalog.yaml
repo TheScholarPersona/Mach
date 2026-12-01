@@ -150,7 +150,7 @@ areas:
     summary: Eigene interaktive HTML-Dateien einlesen, isoliert ausführen, Zustand speichern, umwandeln und ablösen.
     status: katalogisiert
     owns:
-      api: [listHtmlApps, importHtmlApp, addHtmlResources, updateHtmlApp, restoreHtmlVersion, htmlVersions, openHtmlApp, htmlFile, saveHtmlState, renameHtmlApp, deleteHtmlApp, htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp]
+      api: [listHtmlApps, importHtmlApp, addHtmlResources, setHtmlGrants, htmlBridge, updateHtmlApp, restoreHtmlVersion, htmlVersions, openHtmlApp, htmlFile, saveHtmlState, renameHtmlApp, deleteHtmlApp, htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp]
       routes: [html]
     groups:
       - { id: html-apps.ausfuehren, title: Einlesen und Ausführen }

@@ -89,7 +89,8 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   page.dataset.htmlApp = id;
   const head = el('header', 'html-app-head');
   const title = el('h1', 'page-title', info.name);
-  const meta = el('p', 'meta', `Fassung ${info.version} · ${kb(info.size)}${info.stateKeys ? ` · gespeicherter Zustand ${kb(info.stateBytes)}` : ''} · läuft isoliert ohne Internet`);
+  const access = info.grants.length ? ` · Datenzugriff auf ${info.grants.length} Tabelle${info.grants.length === 1 ? '' : 'n'}` : '';
+  const meta = el('p', 'meta', `Fassung ${info.version} · ${kb(info.size)}${info.stateKeys ? ` · gespeicherter Zustand ${kb(info.stateBytes)}` : ''}${access} · läuft isoliert ohne Internet`);
   meta.dataset.role = 'html-meta';
   const actions = el('div', 'diag-actions');
   const frameBox = el('div', 'html-frame-box');
@@ -152,6 +153,13 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     if (d?.type === 'forge:ready') {
       clearTimeout(readyTimer);
       void start();
+    } else if (d?.type === 'forge:call') {
+      // Datenbrücke (Stufe K2b): Prüfung und Ausführung im Dienst; Antwort nur an das eigene Runner-Fenster
+      const c = d as { id?: unknown; call?: unknown };
+      const win = frame?.contentWindow;
+      if (typeof c.id !== 'number' || !win) return;
+      const callId = c.id;
+      void api.htmlBridge(id, c.call).then((r) => win.postMessage(r.ok ? { type: 'forge:result', id: callId, ok: true, value: r.value } : { type: 'forge:result', id: callId, ok: false, error: { code: r.error.code, message: r.error.message } }, '*'));
     } else if (d?.type === 'forge:diag') {
       const x = d as { kind?: unknown; message?: unknown; source?: unknown };
       if (typeof x.kind === 'string' && typeof x.message === 'string') addDiag(diagHint({ kind: x.kind, message: x.message.slice(0, 500), ...(typeof x.source === 'string' ? { source: x.source.slice(0, 300) } : {}) }));
@@ -222,6 +230,7 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
       toast(`Fassung ${r.value.version} eingelesen – gespeicherter Zustand bleibt erhalten`);
       await nav.onChanged();
     }),
+    Object.assign(button('Datenzugriff …', 'ghost small', () => openGrants(api, info, nav)), { title: 'FORGE-Tabellen für diese HTML-App freigeben (window.forge)' }),
     Object.assign(button('Dateien ergänzen …', 'ghost small', async () => {
       const files = await pickFiles(RESOURCE_ACCEPT);
       if (!files.length) return;
@@ -252,6 +261,58 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     }),
   );
   mount();
+}
+
+/** Datenzugriff (Stufe K2b): je FORGE-Tabelle kein Zugriff, Lesen oder Lesen und Schreiben. */
+async function openGrants(api: ForgeApi, info: HtmlAppSummary, nav: HtmlAppNav): Promise<void> {
+  const d = el('dialog', 'sheet');
+  d.dataset.role = 'html-grants-dialog';
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  const form = el('form', 'form');
+  form.noValidate = true;
+  form.append(
+    el('h2', undefined, `Datenzugriff für „${info.name}“`),
+    el('p', 'meta', 'Die HTML-App erreicht freigegebene Tabellen über window.forge (tables, list, get, create, update, remove). Änderungen laufen wie jede Eingabe über das Journal und lassen sich rückgängig machen; Struktur und andere Tabellen bleiben unerreichbar.'),
+  );
+  const selects: { appId: string; tableId: string; sel: HTMLSelectElement }[] = [];
+  for (const a of await api.listApps()) {
+    const def = await api.getDefinition(a.id);
+    const fs = el('fieldset', 'form-section');
+    fs.append(el('legend', undefined, a.name));
+    for (const t of def.tables.filter((x) => !x.archived)) {
+      const row = el('label', 'grant-row');
+      const sel = el('select');
+      sel.setAttribute('aria-label', `Zugriff auf ${a.name} · ${t.name}`);
+      sel.dataset.tableId = t.id;
+      for (const [v, l] of [['', 'Kein Zugriff'], ['read', 'Lesen'], ['write', 'Lesen und schreiben']] as const) {
+        const o = el('option', undefined, l);
+        o.value = v;
+        sel.append(o);
+      }
+      sel.value = info.grants.find((g) => g.tableId === t.id)?.mode ?? '';
+      row.append(el('span', undefined, t.name), sel);
+      fs.append(row);
+      selects.push({ appId: a.id, tableId: t.id, sel });
+    }
+    form.append(fs);
+  }
+  const actions = el('div', 'form-actions');
+  const save = el('button', 'primary', 'Speichern');
+  save.type = 'submit';
+  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), save);
+  form.append(actions);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const grants = selects.filter((s) => s.sel.value).map((s) => ({ appId: s.appId, tableId: s.tableId, mode: s.sel.value as 'read' | 'write' }));
+    const r = await api.setHtmlGrants(info.id, grants);
+    if (!r.ok) return void toast(r.error.message, 'bad');
+    d.close();
+    toast(grants.length ? `Datenzugriff auf ${grants.length} Tabelle${grants.length === 1 ? '' : 'n'} freigegeben` : 'Kein Datenzugriff mehr');
+    await nav.onChanged();
+  });
+  d.append(form);
+  d.showModal();
 }
 
 /** Umwandeln und ablösen (Stufe K1b): Vorschau, Name, Daten übernehmen, danach HTML-App archivieren. */
