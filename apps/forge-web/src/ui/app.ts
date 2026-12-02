@@ -6,6 +6,7 @@ import { fieldType, type CanonicalValue } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
 import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
+import { icon, type IconName } from './icons.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
@@ -104,7 +105,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const r = await deliver(await api.exportCsv(state.appId, state.tableId));
     if (r !== 'cancelled') toast('CSV exportiert');
   }, 'Aktuelle Tabelle als CSV exportieren');
-  toolbar.append(search, count, csvBtn, trashBtn, newBtn);
+  // Suche mit Lupe (Stufe U2)
+  const searchWrap = el('div', 'search-wrap');
+  searchWrap.append(icon('search', 'icon search-icon'), search);
+  toolbar.append(searchWrap, count, csvBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -141,7 +145,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         b.dataset.viewId = v.id;
         b.title = VIEW_TYPE_LABELS[v.type] ?? 'Tabelle';
         b.setAttribute('aria-current', String(v.id === state.viewId));
-        b.prepend(el('span', 'view-icon', VIEW_ICONS[rendererOf(v.type)]));
+        b.prepend(icon(VIEW_ICONS[rendererOf(v.type)] ?? 'table', 'icon view-icon'));
         return b;
       }),
     );
@@ -156,7 +160,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         await refresh();
       });
       b.dataset.dashboardId = d.id;
-      b.prepend(el('span', 'view-icon', '◧'));
+      b.prepend(icon('dashboard', 'icon view-icon'));
       b.setAttribute('aria-current', String(active));
       return b;
     });
@@ -675,4 +679,4 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 }
 
-const VIEW_ICONS: Record<string, string> = { table: '▦', gallery: '▤', kanban: '▥', calendar: '▣', timeline: '▬' };
+const VIEW_ICONS: Record<string, IconName> = { table: 'table', gallery: 'gallery', kanban: 'kanban', calendar: 'calendar', timeline: 'gantt', graph: 'mind' };

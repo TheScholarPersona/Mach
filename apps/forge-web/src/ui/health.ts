@@ -40,7 +40,7 @@ export interface HealthNav {
 export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: InitInfo, selfTestFailures: string[], nav: HealthNav): Promise<void> {
   const page = el('div', 'health');
   const head = el('header', 'health-head');
-  head.append(el('h1', 'page-title', 'Systemzustand'));
+  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Systemzustand'));
   const summary = el('p', 'health-summary');
   summary.setAttribute('role', 'status');
   head.append(summary);

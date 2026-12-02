@@ -5,6 +5,7 @@
  * Bearbeitungslogik liegt in @forge/studio-core (rein, getestet); hier nur Darstellung.
  */
 import { conversionClass, fieldType, type FieldType } from '@forge/field-types';
+import { withIcon } from './icons.ts';
 import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';
 import type { MigrationPlan } from '@forge/data-engine';
 import type { Result } from '@forge/foundation';
@@ -192,25 +193,25 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
 
   function renderTables(): void {
     const items = state.draft.tables.map((t) => {
-      const b = button(`${t.name}${t.archived ? ' (archiviert)' : ''}`, `studio-table${t.id === state.tableId && state.panel === 'table' ? ' active' : ''}${t.archived ? ' archived' : ''}`, () => {
+      const b = withIcon(button(`${t.name}${t.archived ? ' (archiviert)' : ''}`, `studio-table${t.id === state.tableId && state.panel === 'table' ? ' active' : ''}${t.archived ? ' archived' : ''}`, () => {
         state.tableId = t.id;
         state.panel = 'table';
         render();
-      });
+      }), 'table');
       if (!activeTable(t.id)) b.append(el('span', 'tag', 'neu'));
       return b;
     });
-    const graphBtn = button('Beziehungen', `studio-table${state.panel === 'graph' ? ' active' : ''}`, () => {
+    const graphBtn = withIcon(button('Beziehungen', `studio-table${state.panel === 'graph' ? ' active' : ''}`, () => {
       state.panel = 'graph';
       render();
-    });
+    }), 'mind');
     graphBtn.dataset.role = 'relations';
     const dashItems = (state.draft.dashboards ?? []).map((d) => {
-      const b = button(d.name, `studio-table${state.panel === 'dashboard' && d.id === state.dashboardId ? ' active' : ''}`, () => {
+      const b = withIcon(button(d.name, `studio-table${state.panel === 'dashboard' && d.id === state.dashboardId ? ' active' : ''}`, () => {
         state.panel = 'dashboard';
         state.dashboardId = d.id;
         render();
-      });
+      }), 'dashboard');
       b.dataset.dashboardId = d.id;
       if (!(state.active.dashboards ?? []).some((x) => x.id === d.id)) b.append(el('span', 'tag', 'neu'));
       return b;

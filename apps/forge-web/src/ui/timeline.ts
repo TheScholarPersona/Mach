@@ -32,7 +32,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: 
 export async function renderTimelinePage(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void, openStudio: (appId: string) => void): Promise<void> {
   const page = el('div', 'timeline-page');
   const head = el('header', 'timeline-head');
-  head.append(el('h1', 'page-title', 'Zeitstrahl'), el('p', 'muted', 'Was wann angelegt, geändert oder gelöscht wurde – aus dem Journal, über alle Apps.'));
+  head.append(el('p', 'eyebrow', 'Arbeitsbereich · Journal'), el('h1', 'page-title', 'Zeitstrahl'), el('p', 'muted', 'Was wann angelegt, geändert oder gelöscht wurde – aus dem Journal, über alle Apps.'));
   const filters = el('div', 'timeline-filters');
   const appSel = el('select');
   appSel.setAttribute('aria-label', 'App');

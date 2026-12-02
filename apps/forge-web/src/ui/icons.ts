@@ -21,6 +21,11 @@ const ICONS = {
   chevron: [['p', 'M9.5 6l6 6-6 6']],
   template: [['p', 'M12 3.5 20 8l-8 4.5L4 8z M4 12.5l8 4.5 8-4.5 M4 16.5 12 21l8-4.5']],
   dashboard: [['r', 4, 4, 16, 16, 2], ['p', 'M8 16v-3 M12 16V9 M16 16v-5']],
+  table: [['r', 4, 5, 16, 14, 2], ['p', 'M4 10h16 M4 14.5h16 M10 10v9']],
+  gallery: [['r', 4, 4, 7, 9, 1.5], ['r', 13, 4, 7, 9, 1.5], ['p', 'M4 17h7 M13 17h7 M4 20h5 M13 20h5']],
+  kanban: [['r', 4, 4, 4.5, 16, 1.5], ['r', 9.75, 4, 4.5, 11, 1.5], ['r', 15.5, 4, 4.5, 7, 1.5]],
+  calendar: [['r', 4, 5.5, 16, 14.5, 2], ['p', 'M4 10h16 M8.5 3.5v4 M15.5 3.5v4']],
+  gantt: [['p', 'M4 4v16h16 M7 7.5h7 M9 11.5h9 M7 15.5h5']],
 } as const satisfies Record<string, readonly Shape[]>;
 
 export type IconName = keyof typeof ICONS;

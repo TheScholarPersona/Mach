@@ -95,7 +95,7 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   const actions = el('div', 'diag-actions');
   const frameBox = el('div', 'html-frame-box');
   const notes = el('div', 'html-notes');
-  head.append(title, meta, actions);
+  head.append(el('p', 'eyebrow', 'HTML-App · isoliert'), title, meta, actions);
   page.append(head, notes, frameBox);
   root.replaceChildren(page);
 

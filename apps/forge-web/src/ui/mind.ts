@@ -39,7 +39,7 @@ export interface MindNav {
 export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: MindNav): Promise<void> {
   const page = el('div', 'mind-page');
   const head = el('header', 'mind-head');
-  head.append(el('h1', 'page-title', 'Mind'), el('p', 'muted', 'Wie Ihre Einträge zusammenhängen: Verknüpfungen und Wiki-Verweise [[…]] über alle Apps.'));
+  head.append(el('p', 'eyebrow', 'Arbeitsbereich · Wissensgraph'), el('h1', 'page-title', 'Mind'), el('p', 'muted', 'Wie Ihre Einträge zusammenhängen: Verknüpfungen und Wiki-Verweise [[…]] über alle Apps.'));
   const controls = el('div', 'mind-controls');
   const appSel = el('select');
   appSel.setAttribute('aria-label', 'App');

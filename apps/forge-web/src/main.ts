@@ -437,7 +437,8 @@ async function boot(): Promise<void> {
     }
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
-      const h = el('h1', 'page-title', 'Daten & Sicherung');
+      const h = el('header', 'page-head');
+      h.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Daten & Sicherung'), el('p', 'muted', 'Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.'));
       const restored = async (i?: InitInfo) => {
         if (i) info = i;
         const apps = await api.listApps();
