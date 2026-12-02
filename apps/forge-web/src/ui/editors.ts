@@ -212,6 +212,7 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       input.type = 'file';
       input.id = id;
       input.className = 'visually-hidden';
+      input.tabIndex = -1; // bedient wird die Beschriftung „+ Foto hinzufügen“ (ein Tabulator-Halt)
       if (f.type === 'image') input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/avif';
       const maxFiles = typeof f.options?.maxFiles === 'number' ? f.options.maxFiles : DEFAULT_MAX_FILES;
       const maxBytes = (typeof f.options?.maxSizeMB === 'number' ? f.options.maxSizeMB : DEFAULT_MAX_FILE_MB) * 1024 * 1024;

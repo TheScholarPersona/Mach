@@ -1,4 +1,4 @@
-/* global document, window, getComputedStyle, fetch */
+/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement */
 // E2E: öffnet dist/forge.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
@@ -52,6 +52,56 @@ process.on('exit', () => {
   writeFileSync(new URL('e2e-junit.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="e2e"><testsuite name="tests/e2e/forge-web.e2e.mjs" tests="${results.size}" failures="${failed}">\n${cases.join('\n')}\n</testsuite></testsuites>\n`);
 });
 
+
+// Stufe S1b: Barrierefreiheit – nach jedem Klick werden die sichtbaren Bedienelemente geprüft (ohne Zusatzbibliothek):
+// zugänglicher Name (aria-labelledby, aria-label, <label>, Text, alt, title), Dialoge mit Namen, Bilder mit alt,
+// eindeutige IDs, Sprache des Dokuments, Mindestgröße für Fingerbedienung (24 × 24 px, WCAG 2.2 AA 2.5.8).
+const a11yAudit = () => {
+  const vis = (el) => {
+    const st = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return st.visibility !== 'hidden' && st.display !== 'none' && r.width > 0 && r.height > 0;
+  };
+  const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const name = (el) => {
+    const lb = el.getAttribute('aria-labelledby');
+    if (lb) return lb.split(/\s+/).map((id) => text(document.getElementById(id))).join(' ').trim();
+    const al = el.getAttribute('aria-label')?.trim();
+    if (al) return al;
+    if (el.labels?.length) {
+      const t = [...el.labels].map(text).join(' ').trim();
+      if (t) return t;
+    }
+    if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return el.value.trim();
+    if (!['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) {
+      const t = text(el) || [...el.querySelectorAll('img[alt]')].map((i) => i.alt).join(' ').trim();
+      if (t) return t;
+    }
+    return (el.getAttribute('title') ?? el.getAttribute('placeholder') ?? '').trim();
+  };
+  const snip = (el) => el.outerHTML.replace(/\s+/g, ' ').slice(0, 160);
+  const out = { name: [], dialog: [], img: [], ids: [], lang: [], target: [] };
+  const sel = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=checkbox], [role=switch], [role=menuitem], [tabindex]:not([tabindex="-1"])';
+  for (const el of document.querySelectorAll(sel)) {
+    if (!vis(el) || el.closest('[inert], [aria-hidden="true"]')) continue;
+    if (!name(el)) out.name.push(snip(el));
+    const r = el.getBoundingClientRect();
+    // Ausgenommen (WCAG 2.5.8): Links im Fließtext, Kästchen mit Beschriftung (die Beschriftung ist Zielfläche), deaktivierte und
+    // unsichtbare Dateifelder, reine Fokusziele ohne Rolle (z. B. Balken mit Wert-Hinweis) und Diagramme in SVG (zoombar, Eintrag auch über die Liste erreichbar)
+    const exempt = (el.tagName === 'A' && getComputedStyle(el).display === 'inline') || (['checkbox', 'radio'].includes(el.type) && el.labels?.length) || el.disabled || el.classList.contains('visually-hidden')
+      || el instanceof SVGElement || (el.hasAttribute('tabindex') && !el.hasAttribute('role') && !el.matches('button, a, input, select, textarea, summary'));
+    if (!exempt && (r.width < 24 || r.height < 24)) out.target.push(`${Math.round(r.width)}×${Math.round(r.height)} ${snip(el)}`);
+  }
+  for (const d of document.querySelectorAll('dialog[open]')) if (!name(d) && !d.querySelector('h1, h2, h3')) out.dialog.push(snip(d));
+  for (const img of document.querySelectorAll('img:not([alt])')) if (vis(img)) out.img.push(snip(img));
+  const ids = new Map();
+  for (const e of document.querySelectorAll('[id]')) ids.set(e.id, (ids.get(e.id) ?? 0) + 1);
+  for (const [id, n] of ids) if (n > 1) out.ids.push(`id="${id}" ${n}×`);
+  if (!/^de\b/.test(document.documentElement.lang)) out.lang.push(`lang="${document.documentElement.lang}"`);
+  return out;
+};
+const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog ohne Namen', img: 'Bild ohne Alternativtext', ids: 'doppelte IDs', lang: 'Dokumentsprache nicht Deutsch', target: 'Bedienelement kleiner als 24 × 24 px' };
+
 const browser = await chromium.launch();
 for (const colorScheme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
@@ -71,6 +121,18 @@ for (const colorScheme of ['light', 'dark']) {
   page.on('console', (m) => m.type() === 'error' && !(/Content Security Policy|Refused to connect/.test(m.text()) && /example\.org/.test(m.text())) && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
   const tag = `[${colorScheme}]`;
+  // Barrierefreiheit (Stufe S1b): Prüfung nach jedem Klick, Funde gesammelt und am Ende je Regel gemeldet
+  const a11y = Object.fromEntries(Object.keys(A11Y).map((k) => [k, new Map()]));
+  const audit = async (after) => {
+    const found = await page.evaluate(a11yAudit).catch(() => null); // Seite lädt gerade neu
+    for (const [k, list] of Object.entries(found ?? {})) for (const f of list) if (!a11y[k].has(f)) a11y[k].set(f, after);
+  };
+  const click = page.click.bind(page);
+  page.click = async (selector, opts) => {
+    const r = await click(selector, opts);
+    await audit(selector);
+    return r;
+  };
 
   await page.goto(url);
   await page.waitForSelector('body[data-ready="true"]', { timeout: 30_000 });
@@ -85,6 +147,22 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.nexus .app-card:has-text("Fahrzeugverwaltung")'), `${tag} Nexus-Startseite fehlt`);
   check(await appears(page, '[data-role="onboarding"] [data-step="record"]:not(.done)'), `${tag} Einrichtungshilfe beim ersten Start fehlt`);
   check(await appears(page, '[data-role="health-summary"]'), `${tag} Systemzustand auf Nexus fehlt`);
+  // Barrierefreiheit (Stufe S1b): mit der Tabulatortaste erreichbare Elemente zeigen einen sichtbaren Fokusrahmen
+  const noFocusRing = [];
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Tab');
+    const f = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      const st = getComputedStyle(el);
+      const ring = (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0) || st.boxShadow !== 'none';
+      return ring ? null : el.outerHTML.replace(/\s+/g, ' ').slice(0, 120);
+    });
+    if (f) noFocusRing.push(f);
+  }
+  if (noFocusRing.length) console.error(`${tag} ohne Fokusrahmen: ${noFocusRing.join(' | ')}`);
+  check(!noFocusRing.length, `${tag} Barrierefreiheit: Fokus mit der Tastatur nicht sichtbar`);
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   const openApp = () => page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   await openApp();
   check(await appears(page, 'text=Noch keine Fahrzeuge.'), `${tag} leere Liste nicht angezeigt`);
@@ -1078,6 +1156,16 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(!foreign.length, `${tag} Netzwerkanfragen nach außen`);
   if (consoleErrors.length) console.error(`${tag} Konsolenfehler: ${consoleErrors.join(' | ')}`);
   check(!consoleErrors.length, `${tag} Konsolenfehler aufgetreten`);
+  const a11yOk = (k) => {
+    if (a11y[k].size) console.error(`${tag} ${A11Y[k]} (${a11y[k].size}):\n${[...a11y[k]].map(([f, after]) => `  ${f}\n    nach Klick auf ${after}`).join('\n')}`);
+    return !a11y[k].size;
+  };
+  check(a11yOk('name'), `${tag} Barrierefreiheit: Bedienelement ohne zugänglichen Namen`);
+  check(a11yOk('dialog'), `${tag} Barrierefreiheit: Dialog ohne Namen`);
+  check(a11yOk('img'), `${tag} Barrierefreiheit: Bild ohne Alternativtext`);
+  check(a11yOk('ids'), `${tag} Barrierefreiheit: doppelte IDs`);
+  check(a11yOk('lang'), `${tag} Barrierefreiheit: Dokumentsprache nicht Deutsch`);
+  check(a11yOk('target'), `${tag} Barrierefreiheit: Bedienelement kleiner als 24 × 24 px`);
   console.log(`${tag} durchlaufen`);
   await ctx.close();
 }

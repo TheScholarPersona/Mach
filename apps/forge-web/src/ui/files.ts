@@ -28,6 +28,13 @@ export async function deliver(f: FileOut): Promise<'shared' | 'downloaded' | 'ca
   return 'downloaded';
 }
 
+/** Unsichtbares Dateifeld, das nur per Skript geöffnet wird: benannt, aber kein eigener Tabulator-Halt (Stufe S1b). */
+function hiddenPicker(input: HTMLInputElement, label: string): void {
+  input.className = 'visually-hidden';
+  input.tabIndex = -1;
+  input.setAttribute('aria-label', label);
+}
+
 /** Mehrere Dateien oder einen Ordner wählen (Ordner nur, wo der Browser es kann – nicht auf iPhone/iPad). */
 export function pickFiles(accept: string, opts: { directory?: boolean } = {}): Promise<File[]> {
   return new Promise((resolve) => {
@@ -36,7 +43,7 @@ export function pickFiles(accept: string, opts: { directory?: boolean } = {}): P
     input.multiple = true;
     if (opts.directory) input.webkitdirectory = true;
     else input.accept = accept;
-    input.className = 'visually-hidden';
+    hiddenPicker(input, opts.directory ? 'Ordner wählen' : 'Dateien wählen');
     input.dataset.role = opts.directory ? 'folder-picker' : 'files-picker';
     input.addEventListener('change', () => {
       resolve([...(input.files ?? [])]);
@@ -59,7 +66,7 @@ export function pickFile(accept: string): Promise<File | null> {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    input.className = 'visually-hidden';
+    hiddenPicker(input, 'Datei wählen');
     input.dataset.role = 'file-picker';
     input.addEventListener('change', () => {
       resolve(input.files?.[0] ?? null);

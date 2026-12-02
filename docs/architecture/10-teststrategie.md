@@ -24,7 +24,7 @@ Getestet wird nach **Schaden bei Fehlern**, nicht nach Codezeilen. Höchste Prio
 | Persistenz | Playwright + manuelle Geräteprüfung | OPFS | Neuladen, Browser-Neustart, Speicher voll, zwei Tabs |
 | Leistung | Vitest-Bench | `data-engine` | 100 000 Datensätze: Abfrage mit Filter + Sortierung < 100 ms auf MacBook; Scrollen ohne Ruckeln (virtuell) |
 | Sicherheit | Vitest + Lint | Parser, Renderer | bösartige Labels (`"; DROP TABLE`, `<script>`), riesige Eingaben, ReDoS-Muster, CSV-Injection |
-| Barrierefreiheit | `axe-core` in Playwright | Hauptseiten | keine Verstöße der Stufe „serious" |
+| Barrierefreiheit | eigene Prüfung im E2E nach jedem Klick (Stufe S1b, ohne Zusatzbibliothek); [OFFEN] `axe-core` als Ergänzung, falls die Abhängigkeit begründet wird | alle im Durchlauf erreichten Seiten und Dialoge | zugängliche Namen, Dialog- und Bildnamen, eindeutige IDs, `lang`, Zielgröße ≥ 24 px (WCAG 2.2 AA 2.5.8), sichtbarer Tastaturfokus |
 
 **Hinweis [ANNAHME]:** Playwright-WebKit entspricht nicht exakt Safari auf iOS. Deshalb gibt es zusätzlich eine **manuelle Geräte-Checkliste** (iPhone, iPad, MacBook) pro Release, siehe §4.
 

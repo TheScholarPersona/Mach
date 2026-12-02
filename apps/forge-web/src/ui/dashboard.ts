@@ -196,7 +196,7 @@ function line(d: WidgetData, w: WidgetDef, tip: Tip): HTMLElement {
     const cross = svg('line', { y1: m.t, y2: H - m.b, class: 'cross', visibility: 'hidden' });
     const focus = svg('circle', { r: 4, class: 'dot', visibility: 'hidden' });
     root.append(cross, focus);
-    const hit = svg('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, class: 'hit', tabindex: 0 });
+    const hit = svg('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, class: 'hit', tabindex: 0, role: 'img', 'aria-label': 'Verlauf – Pfeiltasten zeigen die einzelnen Werte' });
     const at = (i: number, cx: number, cy: number) => {
       const p = pts[i]!;
       const v = vals[i] ?? null;

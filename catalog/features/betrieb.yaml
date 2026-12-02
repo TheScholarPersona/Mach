@@ -111,6 +111,63 @@ features:
         covers: [mobil]
     comparisons: { studio-3.0: anders }
 
+  - id: betrieb.barrierefreiheit
+    title: Barrierefreiheit (automatisch geprüft)
+    group: betrieb.speicher
+    summary: Alle Bedienelemente haben einen zugänglichen Namen für Bildschirmleser, Dialoge und Bilder sind benannt, Ziele für Finger sind mindestens 24 × 24 px groß (WCAG 2.2 AA, 2.5.8) und der Tastaturfokus ist sichtbar. Der E2E-Durchlauf prüft das nach jedem Klick auf jeder erreichten Seite, ohne Zusatzbibliothek.
+    usage:
+      - channel: oberflaeche
+        text: Bedienung mit Tastatur (Tabulator, Eingabe, Leertaste; Alt + Pfeiltasten zum Verschieben) und mit VoiceOver.
+    rules:
+      - Unsichtbare Dateifelder sind benannt und kein eigener Tabulator-Halt; bedient werden die sichtbaren Knöpfe.
+      - Karten und Kalendereinträge, die einen Eintrag öffnen, sind als Schaltfläche ausgezeichnet.
+      - Ausgenommen von der Mindestgröße sind Links im Fließtext, beschriftete Kästchen und Diagramme in SVG.
+    technical:
+      components: [tests/e2e/forge-web.e2e.mjs, apps/forge-web/src/style.css, apps/forge-web/src/ui/files.ts, apps/forge-web/src/ui/views.ts]
+    acceptance:
+      - id: namen
+        kind: effekt
+        text: Kein sichtbares Bedienelement ist ohne zugänglichen Namen; geöffnete Dialoge haben einen Namen oder eine Überschrift; Bilder haben Alternativtext.
+      - id: dokument
+        kind: effekt
+        text: Das Dokument ist als Deutsch ausgezeichnet und IDs sind eindeutig.
+      - id: zielgroesse
+        kind: effekt
+        text: Bedienelemente sind mindestens 24 × 24 px groß.
+      - id: fokus
+        kind: effekt
+        text: Elemente, die mit der Tabulatortaste erreicht werden, zeigen einen sichtbaren Fokusrahmen.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Barrierefreiheit: Bedienelement ohne zugänglichen Namen'
+        covers: [namen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Barrierefreiheit: Dialog ohne Namen'
+        covers: [namen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Barrierefreiheit: Bild ohne Alternativtext'
+        covers: [namen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Barrierefreiheit: Dokumentsprache nicht Deutsch'
+        covers: [dokument]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Barrierefreiheit: doppelte IDs'
+        covers: [dokument]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Barrierefreiheit: Bedienelement kleiner als 24 × 24 px'
+        covers: [zielgroesse]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Barrierefreiheit: Fokus mit der Tastatur nicht sichtbar'
+        covers: [fokus]
+    comparisons: { studio-3.0: neu }
+
   - id: betrieb.systemzustand
     title: Systemzustand und Reparatur
     group: betrieb.zustand

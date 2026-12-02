@@ -86,6 +86,7 @@ let dragEndedAt = 0;
 
 function activate(node: HTMLElement, fn: () => void): void {
   node.tabIndex = 0;
+  if (!node.hasAttribute('role')) node.setAttribute('role', 'button');
   node.addEventListener('click', () => {
     if (Date.now() - dragEndedAt < 400) return;
     fn();
