@@ -905,3 +905,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 /* Mehrfachbearbeitung (Stufe M1) */
 .bulk-preview { min-height: 24px; }
 .bulk-summary { font-weight: 600; margin: 4px 0; }
+
+/* Automationen im Studio (ADR-0051) */
+.assign-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.assign-row > select { min-width: 0; flex: 1 1 140px; }
+.assign-value { flex: 2 1 200px; min-width: 0; }
+.assign-value .field { margin: 0; }
+.automations .field-main { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; }
+.run-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.run-list .run { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.9rem; }
+.automation-runs { margin-top: 18px; }

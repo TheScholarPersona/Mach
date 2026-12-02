@@ -34,6 +34,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• „Neue App“ startet aus einer Vorlage, einer Vorlagendatei oder leer. „Studio“ oben rechts öffnet Felder, Ansichten, Formular und Dashboards.',
     '• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt FORGE, was mit den vorhandenen Daten geschieht.',
     '• Felder werden archiviert statt gelöscht; ihre Werte bleiben erhalten.',
+    '• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange FORGE offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.',
   ]],
   ['Bedienung mit Tastatur', [
     '• Tabulator wechselt zwischen Bedienelementen, Eingabe oder Leertaste löst sie aus, Escape schließt Dialoge.',

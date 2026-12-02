@@ -1,0 +1,73 @@
+{
+  "format": "forge.app",
+  "formatVersion": 1,
+  "app": { "id": "app_aufgaben0001", "key": "aufgaben", "name": "Aufgaben", "revision": 1 },
+  "tables": [
+    {
+      "id": "tbl_aufgaben0001",
+      "key": "aufgaben",
+      "name": "Aufgaben",
+      "primaryFieldId": "fld_titel000001",
+      "fields": [
+        { "id": "fld_titel000001", "key": "titel", "label": "Titel", "type": "text", "required": true },
+        { "id": "fld_status00001", "key": "status", "label": "Status", "type": "single_select", "options": { "choices": [
+          { "id": "opt_offen000001", "label": "Offen" }, { "id": "opt_erledigt001", "label": "Erledigt" }, { "id": "opt_ueberfaell1", "label": "Überfällig" }
+        ] } },
+        { "id": "fld_faellig0001", "key": "faellig", "label": "Fällig", "type": "date" },
+        { "id": "fld_erledigt001", "key": "erledigt_am", "label": "Erledigt am", "type": "date" }
+      ]
+    },
+    {
+      "id": "tbl_protokoll01",
+      "key": "protokoll",
+      "name": "Protokoll",
+      "primaryFieldId": "fld_eintrag0001",
+      "fields": [
+        { "id": "fld_eintrag0001", "key": "eintrag", "label": "Eintrag", "type": "text", "required": true },
+        { "id": "fld_zeit0000001", "key": "zeit", "label": "Zeit", "type": "datetime" },
+        { "id": "fld_aufgabe0001", "key": "aufgabe", "label": "Aufgabe", "type": "reference", "options": { "relationId": "rel_protaufg001" } }
+      ]
+    }
+  ],
+  "relations": [
+    { "id": "rel_protaufg001", "kind": "many_to_one", "from": { "tableId": "tbl_protokoll01", "fieldId": "fld_aufgabe0001" }, "to": { "tableId": "tbl_aufgaben0001" }, "onDelete": "set_null" }
+  ],
+  "automations": [
+    {
+      "id": "aut_erledigt001",
+      "name": "Erledigt-Datum setzen und protokollieren",
+      "tableId": "tbl_aufgaben0001",
+      "trigger": { "kind": "record_updated", "fields": ["fld_status00001"] },
+      "condition": { "op": "eq", "field": "fld_status00001", "value": "opt_erledigt001" },
+      "actions": [
+        { "kind": "set_fields", "values": [{ "fieldId": "fld_erledigt001", "special": "today" }] },
+        { "kind": "create_record", "tableId": "tbl_protokoll01", "values": [
+          { "fieldId": "fld_eintrag0001", "fromField": "fld_titel000001" },
+          { "fieldId": "fld_zeit0000001", "special": "now" },
+          { "fieldId": "fld_aufgabe0001", "special": "trigger" }
+        ] },
+        { "kind": "webhook", "url": "http://localhost:1880/forge/erledigt" }
+      ]
+    },
+    {
+      "id": "aut_ueberfaell1",
+      "name": "Überfällige markieren",
+      "enabled": false,
+      "tableId": "tbl_aufgaben0001",
+      "trigger": { "kind": "schedule", "every": "day", "at": "06:30" },
+      "condition": { "op": "and", "args": [
+        { "op": "lt", "field": "fld_faellig0001", "value": { "rel": "today" } },
+        { "op": "eq", "field": "fld_status00001", "value": "opt_offen000001" }
+      ] },
+      "actions": [{ "kind": "set_fields", "values": [{ "fieldId": "fld_status00001", "value": "opt_ueberfaell1" }] }]
+    },
+    {
+      "id": "aut_neu00000001",
+      "name": "Neue Aufgaben sind offen",
+      "tableId": "tbl_aufgaben0001",
+      "trigger": { "kind": "record_created" },
+      "condition": { "op": "is_empty", "field": "fld_status00001" },
+      "actions": [{ "kind": "set_fields", "values": [{ "fieldId": "fld_status00001", "value": "opt_offen000001" }] }]
+    }
+  ]
+}

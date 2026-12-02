@@ -22,6 +22,10 @@ mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Eintr
 **Mehrere Einträge gemeinsam ändern:** Einträge links in der Liste markieren → „Bearbeiten (n) …“: ein Feld setzen oder leeren,
 in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Mit Vorschau, als Ganzes rückgängig.
 
+**Automationen:** Im Studio unter „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine
+Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED unter `http://localhost:1880`).
+Wirksam nach dem Veröffentlichen; laufen, solange FORGE geöffnet ist. Protokoll mit „Rückgängig“ je Lauf.
+
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt FORGE offline.
 Eigene REST-API: `node forge-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in FORGE unter

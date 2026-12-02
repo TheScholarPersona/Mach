@@ -39,6 +39,16 @@ async function gunzip(gz: Uint8Array): Promise<Uint8Array> {
   return gunzipSync(gz);
 }
 
+/**
+ * Nach einer Änderung kurz auf die ausgelösten Automationen warten (ADR-0051), damit die Liste ihre Wirkung gleich zeigt.
+ * Höchstens 3 s – ein langsamer Webhook hält die Bedienung nicht auf.
+ */
+async function settled<T>(p: Promise<T>): Promise<T> {
+  const r = await p;
+  await Promise.race([rt().automationsIdle(), new Promise((done) => setTimeout(done, 3_000))]);
+  return r;
+}
+
 const api: ForgeApi = {
   async init(wasmGz) {
     if (info) return info;
@@ -58,7 +68,7 @@ const api: ForgeApi = {
       // REST-Verbindungen (Stufe R1): fetch im Worker; die Netzwerkregel (CSP) lässt nur freigegebene Adressen zu
       http: {
         async request(req) {
-          const res = await fetch(req.url, { method: req.method, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+          const res = await fetch(req.url, { method: req.method, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
           return { status: res.status, contentType: res.headers.get('content-type') ?? '', text: await res.text() };
         },
       },
@@ -71,6 +81,10 @@ const api: ForgeApi = {
     });
     runtime = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
     designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
+    // Zeitgesteuerte Automationen (ADR-0051): beim Start (Verpasstes einmal nachholen) und danach jede Minute – nur solange FORGE offen ist
+    const tick = () => void runtime!.runDueAutomations().catch(() => {});
+    setTimeout(tick, 2_000);
+    setInterval(tick, 60_000);
     const si = await opened.storage.info();
     info = {
       sqliteVersion: si.version,
@@ -86,8 +100,8 @@ const api: ForgeApi = {
   getDefinition: (appId) => rt().getDefinition(appId),
   query: (appId, spec) => rt().query(appId, spec),
   getRecord: (appId, tableId, recordId) => rt().getRecord(appId, tableId, recordId),
-  create: (appId, tableId, values, clientOpId) => rt().execute({ type: 'record.create', appId, tableId, values, clientOpId }),
-  update: (appId, tableId, recordId, patch, expectedVersion, clientOpId) => rt().execute({ type: 'record.update', appId, tableId, recordId, patch, expectedVersion, clientOpId }),
+  create: (appId, tableId, values, clientOpId) => settled(rt().execute({ type: 'record.create', appId, tableId, values, clientOpId })),
+  update: (appId, tableId, recordId, patch, expectedVersion, clientOpId) => settled(rt().execute({ type: 'record.update', appId, tableId, recordId, patch, expectedVersion, clientOpId })),
   remove: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.delete', appId, tableId, recordId, clientOpId }),
   restore: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.restore', appId, tableId, recordId, clientOpId }),
   undo: (txId) => rt().undo(txId),
@@ -184,7 +198,9 @@ const api: ForgeApi = {
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'application/json' };
   },
   importData: (appId, input, opts) => rt().importData(appId, input, opts),
-  bulkEdit: (appId, tableId, recordIds, op, opts) => rt().bulkEdit(appId, tableId, recordIds, op, opts),
+  bulkEdit: (appId, tableId, recordIds, op, opts) => settled(rt().bulkEdit(appId, tableId, recordIds, op, opts)),
+  automationRuns: (appId) => rt().automationRuns(appId),
+  runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),
   async exportMarkdown(appId, opts) {
     const { text, fileName } = await rt().exportMarkdown(appId, opts);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/markdown' };

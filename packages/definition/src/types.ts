@@ -22,7 +22,7 @@ export interface AppDefinition extends Extensions {
   forms?: FormDef[];
   navigation?: { items: NavItem[] };
   dashboards?: DashboardDef[];
-  automations?: Record<string, unknown>[];
+  automations?: AutomationDef[];
 }
 
 export interface AppInfo extends Extensions {
@@ -194,4 +194,35 @@ export interface NavItem {
   label: string;
   icon?: string;
   target: { type: 'view' | 'form' | 'dashboard' | 'page'; id: string };
+}
+
+// ---------- Automationen (ADR-0051) ----------
+
+/** Auslöser: Eintrag angelegt, Eintrag geändert (optional nur bei bestimmten Feldern), zeitgesteuert (stündlich oder täglich um HH:MM). */
+export type AutomationTrigger = { kind: 'record_created' } | { kind: 'record_updated'; fields?: string[] } | { kind: 'schedule'; every: 'hour' | 'day'; at?: string };
+
+/** Ein Feld bekommt genau eine Quelle: festen Wert (JSON-Form), Wert eines Felds des auslösenden Eintrags oder einen besonderen Wert. */
+export interface AutomationAssignment {
+  fieldId: string;
+  value?: unknown;
+  fromField?: string;
+  special?: 'today' | 'now' | 'trigger';
+}
+
+export type AutomationAction =
+  | { kind: 'set_fields'; values: AutomationAssignment[] }
+  | { kind: 'create_record'; tableId: string; values: AutomationAssignment[] }
+  | { kind: 'webhook'; url: string };
+
+export interface AutomationDef extends Extensions {
+  id: string;
+  name: string;
+  description?: string;
+  /** Standard: eingeschaltet. */
+  enabled?: boolean;
+  tableId: string;
+  trigger: AutomationTrigger;
+  /** Bedingung über die Felder des auslösenden Eintrags (Filter-AST, relative Datumswerte erlaubt). */
+  condition?: Filter;
+  actions: AutomationAction[];
 }

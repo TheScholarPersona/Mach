@@ -43,7 +43,7 @@ AppDefinition
 │                   source { tableId, filter? }, measure { fn: count|sum|avg|min|max, fieldId? },
 │                   groupBy? { fieldId, bucket?: day|week|month|quarter|year }, sort?, limit? },
 │                   filters?[] { id, kind: period|choice, label, tableId, fieldId, defaultPeriod? } }   (Stufe D, ADR-0024)
-├─ automations[]  (ab 0.8, im Schema reserviert)
+├─ automations[]  { id, name, enabled?, tableId, trigger, condition?, actions[] } (ADR-0051)
 └─ x-*            Erweiterungen
 ```
 

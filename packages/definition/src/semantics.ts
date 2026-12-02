@@ -6,6 +6,7 @@ import { KEY_PATTERN } from '@forge/foundation';
 import { fieldType, type FieldSpec, type FieldType } from '@forge/field-types';
 import type { DefinitionIssue, Severity } from './issues.ts';
 import { filterProblems, widgetProblems } from './dashboards.ts';
+import { AUTOMATION_LIMITS, automationProblems } from './automations.ts';
 import { isRelativeDate, RELATIVE_DATE_OPS } from './relative-dates.ts';
 import type { AppDefinition, FieldDef, Filter, FormulaNode, RelationDef, TableDef } from './types.ts';
 
@@ -43,6 +44,7 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
   const views = def.views ?? [];
   const forms = def.forms ?? [];
   const dashboards = def.dashboards ?? [];
+  const automations = def.automations ?? [];
 
   // ---------- Grenzen ----------
   if (tables.length > LIMITS.tables) c.error('limit.tables', '/tables', `Höchstens ${LIMITS.tables} Tabellen`);
@@ -77,6 +79,7 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
     d.widgets.forEach((w, wi) => claim(w.id, `/dashboards/${i}/widgets/${wi}/id`));
     d.filters?.forEach((f, fi) => claim(f.id, `/dashboards/${i}/filters/${fi}/id`));
   });
+  automations.forEach((a, i) => claim(a.id, `/automations/${i}/id`));
 
   // ---------- Nachschlagetabellen ----------
   const tableById = new Map(tables.map((t) => [t.id, t] as const));
@@ -253,6 +256,15 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
       for (const p of filterProblems(f, field, relations)) c.error(p.code, `${fp}${p.at}`, p.message);
       if (!d.widgets.some((w) => w.source.tableId === f.tableId)) c.warn('filter.unused', fp, `Filter „${f.label}“ wirkt auf kein Widget (keines nutzt „${t.name}“)`);
     });
+  });
+
+  // ---------- Automationen (ADR-0051) ----------
+  if (automations.length > AUTOMATION_LIMITS.automations) c.error('limit.automations', '/automations', `Höchstens ${AUTOMATION_LIMITS.automations} Automationen`);
+  automations.forEach((a, ai) => {
+    const ap = `/automations/${ai}`;
+    const t = tableById.get(a.tableId);
+    if (t && a.condition) validateFilter(c, a.condition, t, `${ap}/condition`, fieldOf);
+    for (const p of automationProblems(def, a)) c.add(p.severity, p.code, `${ap}${p.at}`, p.message);
   });
 
   // ---------- Navigation ----------

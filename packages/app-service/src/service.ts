@@ -7,7 +7,7 @@
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type FieldSpec } from '@forge/field-types';
-import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
+import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
@@ -18,6 +18,7 @@ import { bundleHtml, type BundleFile } from './html-bundle.ts';
 import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
+import { AUTOMATION_ORIGINS, enabledAutomations, isDue, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
 import {
@@ -117,6 +118,7 @@ import {
   type QueryResult,
   type QuerySpec,
   type RecordData,
+  type StoredJournalEntry,
   type SchemaReport,
   type TableModel,
   type Workspace,
@@ -159,6 +161,7 @@ const denied = (role: Role): ForgeError => forgeError('auth.role', role === 'use
 export class ForgeService {
   private readonly models = new Map<string, AppModel>();
   private readonly bus = new EventBus();
+  private autoQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private ws: Workspace,
@@ -203,6 +206,17 @@ export class ForgeService {
   async emitTx(txId: string, origin: Session['origin']): Promise<void> {
     const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), 'read');
     this.bus.publish(eventsFromJournal(entries, origin));
+    // Automationen (ADR-0051): nur auf Änderungen von Menschen und Integrationen, nie auf eigene – keine Schleifen.
+    // Läuft nach dem Commit in einer eigenen Warteschlange; der Aufrufer wartet nicht darauf.
+    if (AUTOMATION_ORIGINS.has(origin) && entries.some((e) => e.kind === 'record.insert' || e.kind === 'record.update')) {
+      const engine = this.session({ actor: 'automation:engine', role: 'user', origin: 'automation' });
+      this.autoQueue = this.autoQueue.then(() => engine.handleAutomationTx(entries)).catch(() => {});
+    }
+  }
+
+  /** @internal Wartet auf die Warteschlange der Automationen. */
+  automationsIdle(): Promise<void> {
+    return this.autoQueue;
   }
 
   /** @internal */
@@ -1164,6 +1178,155 @@ export class SessionService {
   private async getRecordAny(appId: string, tableId: string, recordId: string): Promise<RecordData | null> {
     const tm = requireTable(await this.svc.model(appId), tableId);
     return this.ws.storage.transaction((tx) => getRecord(tx, tm, recordId, { includeDeleted: true }), 'read');
+  }
+
+  // ================= Automationen (ADR-0051) =================
+
+  /** Protokoll der letzten Läufe (neueste zuerst), optional nur einer App. */
+  async automationRuns(appId?: string): Promise<AutomationRun[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const runs = Array.isArray(s.automationRuns) ? (s.automationRuns as AutomationRun[]) : [];
+    return appId ? runs.filter((r) => r.appId === appId) : runs;
+  }
+
+  /** Wartet, bis alle angestoßenen Automationen gelaufen sind (Tests, Oberfläche nach einer Änderung). */
+  automationsIdle(): Promise<void> {
+    return this.svc.automationsIdle();
+  }
+
+  /**
+   * @internal Von ForgeService nach jeder Transaktion mit Herkunft „ui“ oder „integration“ aufgerufen:
+   * findet passende Automationen (angelegt/geändert, Bedingung, beobachtete Felder) und führt sie aus.
+   */
+  async handleAutomationTx(entries: readonly StoredJournalEntry[]): Promise<void> {
+    for (const e of entries) {
+      if ((e.kind !== 'record.insert' && e.kind !== 'record.update') || !e.appId || !e.tableId || !e.recordId) continue;
+      let model: AppModel;
+      try {
+        model = await this.svc.model(e.appId);
+      } catch {
+        continue; // App inzwischen gelöscht
+      }
+      const autos = enabledAutomations(model.def).filter((a) => a.tableId === e.tableId && a.trigger.kind === (e.kind === 'record.insert' ? 'record_created' : 'record_updated'));
+      if (!autos.length) continue;
+      const t = model.def.tables.find((x) => x.id === e.tableId)!;
+      const after = await this.getRecord(e.appId, e.tableId, e.recordId);
+      if (!after) continue;
+      const changed = Object.keys((e.payload.values as Record<string, unknown> | undefined) ?? {});
+      const before = e.kind === 'record.update' ? valuesBefore(t, after, (e.payload.before as Record<string, unknown> | undefined) ?? {}) : null;
+      for (const a of autos) {
+        if (!shouldFire(a, t, e.kind, after, before, changed, this.today())) continue;
+        const r = await this.runAutomationActions(model, a, [after]);
+        await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), ...r });
+      }
+    }
+  }
+
+  /** Fällige zeitgesteuerte Automationen aller Apps ausführen (die Laufzeit ruft das regelmäßig auf, z. B. jede Minute). */
+  async runDueAutomations(): Promise<AutomationRun[]> {
+    const now = this.ws.clock.nowMs();
+    const s = await getWorkspaceSettings(this.ws);
+    const last = (s.automationLastRun && typeof s.automationLastRun === 'object' ? s.automationLastRun : {}) as Record<string, string>;
+    const out: AutomationRun[] = [];
+    for (const app of await this.listApps()) {
+      let model: AppModel;
+      try {
+        model = await this.svc.model(app.id);
+      } catch {
+        continue;
+      }
+      for (const a of enabledAutomations(model.def)) {
+        if (!isDue(a.trigger, last[a.id] ? Date.parse(last[a.id]!) : null, now)) continue;
+        // Erst vermerken, dann laufen: ein langer Lauf startet nicht doppelt
+        last[a.id] = new Date(now).toISOString();
+        await updateWorkspaceSettings(this.ws, { automationLastRun: { ...last } });
+        const run = await this.runScheduled(model, a, 'schedule', false);
+        if (run) out.push(run);
+      }
+    }
+    return out;
+  }
+
+  /** Zeitgesteuerte Automation sofort ausführen (Studio „Jetzt ausführen“, nur Designer, nur veröffentlichte Automationen). */
+  async runAutomationNow(appId: string, automationId: string): Promise<Result<AutomationRun>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const model = await this.svc.model(appId);
+    const a = (model.def.automations ?? []).find((x) => x.id === automationId);
+    if (!a) return err(forgeError('automation.missing', 'Automation nicht gefunden – erst veröffentlichen'));
+    if (a.trigger.kind !== 'schedule') return err(forgeError('automation.not_schedule', 'Nur zeitgesteuerte Automationen lassen sich von Hand starten'));
+    return ok((await this.runScheduled(model, a, 'manual', true))!);
+  }
+
+  /** Alle Einträge, die die Bedingung erfüllen (höchstens SCHEDULE_BATCH), mit den Aktionen bearbeiten. */
+  private async runScheduled(model: AppModel, a: AutomationDef, trigger: AutomationRun['trigger'], logEmpty: boolean): Promise<AutomationRun | null> {
+    const appId = model.def.app.id;
+    const res = await this.query(appId, { tableId: a.tableId, ...(a.condition ? { where: a.condition } : {}), limit: SCHEDULE_BATCH });
+    if (!res.records.length && !logEmpty) return null;
+    const r = res.records.length ? await this.runAutomationActions(model, a, res.records) : { ok: true, message: 'Kein Eintrag erfüllt die Bedingung', txIds: [] };
+    return this.logAutomationRun({ appId, a, trigger, records: res.records.length, ...r });
+  }
+
+  /** Aktionen für jeden Eintrag nacheinander; jede Datenänderung ist ein eigener Command (Journal, Akteur automation:<id>). */
+  private async runAutomationActions(model: AppModel, a: AutomationDef, records: readonly RecordData[]): Promise<{ ok: boolean; message: string; txIds: string[] }> {
+    const actor = this.svc.session({ actor: `automation:${a.id}`, role: 'user', origin: 'automation' });
+    const appId = model.def.app.id;
+    const t = model.def.tables.find((x) => x.id === a.tableId)!;
+    const txIds: string[] = [];
+    const done = { set: 0, created: 0, sent: 0 };
+    const clock = { nowIso: this.ws.nowIso(), today: this.today() };
+    const failed = (rec: RecordData, msg: string) => ({ ok: false, message: `${records.length > 1 ? `Eintrag ${rec.id.slice(-6)}: ` : ''}${msg}`, txIds });
+    for (const rec of records) {
+      let current: RecordData = rec;
+      for (const act of a.actions) {
+        if (act.kind === 'set_fields') {
+          const values = resolveAssignments(t, t, act.values, rec, clock);
+          if (!values.ok) return failed(rec, values.error.message);
+          const fresh = await actor.getRecord(appId, t.id, rec.id);
+          if (!fresh) return failed(rec, 'Eintrag gibt es nicht mehr');
+          const r = await actor.execute({ type: 'record.update', appId, tableId: t.id, recordId: rec.id, patch: values.value as FieldValues, expectedVersion: fresh.version });
+          if (!r.ok) return failed(rec, r.fieldIssues?.[0] ? `${t.fields.find((f) => f.id === r.fieldIssues![0]!.fieldId)?.label ?? ''}: ${r.fieldIssues[0].message}` : r.error.message);
+          if (r.record && r.record.version !== fresh.version) txIds.push(r.txId);
+          current = (await actor.getRecord(appId, t.id, rec.id)) ?? current;
+          done.set++;
+        } else if (act.kind === 'create_record') {
+          const target = model.def.tables.find((x) => x.id === act.tableId);
+          if (!target) return failed(rec, 'Zieltabelle gibt es nicht mehr');
+          const values = resolveAssignments(target, t, act.values, rec, clock);
+          if (!values.ok) return failed(rec, values.error.message);
+          const r = await actor.execute({ type: 'record.create', appId, tableId: target.id, values: values.value as FieldValues });
+          if (!r.ok) return failed(rec, r.fieldIssues?.[0] ? `„${target.name}“, ${target.fields.find((f) => f.id === r.fieldIssues![0]!.fieldId)?.label ?? ''}: ${r.fieldIssues[0].message}` : r.error.message);
+          txIds.push(r.txId);
+          done.created++;
+        } else if (act.kind === 'webhook') {
+          const http = this.svc.options.http;
+          if (!http) return failed(rec, 'Webhooks sind in dieser Umgebung nicht verfügbar');
+          if (!isAllowed(act.url, await this.networkAllow())) return failed(rec, `${new URL(act.url).origin} ist nicht freigegeben – unter „Integrationen → Netz-Freigaben“ hinzufügen`);
+          const body = { event: a.trigger.kind, at: clock.nowIso, automation: { id: a.id, name: a.name }, app: { id: appId, key: model.def.app.key, name: model.def.app.name }, table: { id: t.id, key: t.key, name: t.name }, record: toBridgeRecord(t, current) };
+          try {
+            const res = await http.request({ method: 'POST', url: act.url, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            if (res.status < 200 || res.status >= 300) return failed(rec, `Webhook: ${new URL(act.url).origin} antwortet mit ${res.status}`);
+          } catch (e) {
+            return failed(rec, `Webhook: keine Antwort von ${new URL(act.url).origin} (${(e as Error).message})`);
+          }
+          done.sent++;
+        }
+      }
+    }
+    const parts = [done.set && `${done.set}× Felder gesetzt`, done.created && `${done.created}× angelegt`, done.sent && `${done.sent}× Webhook gesendet`].filter(Boolean);
+    return { ok: true, message: parts.join(', ') || 'Nichts zu tun', txIds };
+  }
+
+  private async recordLabel(model: AppModel, tableId: string, id: string): Promise<string> {
+    const tm = requireTable(model, tableId);
+    return (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [id]), 'read'))[id] ?? '';
+  }
+
+  private async logAutomationRun(r: { appId: string; a: AutomationDef; trigger: AutomationRun['trigger']; records: number; label?: string; ok: boolean; message: string; txIds: string[] }): Promise<AutomationRun> {
+    const run: AutomationRun = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: r.appId, automationId: r.a.id, name: r.a.name, trigger: r.trigger, records: r.records, ...(r.label ? { label: r.label } : {}), ok: r.ok, message: r.message, txIds: r.txIds };
+    const prev = await this.automationRuns();
+    await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
+    return run;
   }
 
   // ================= Rückgängig =================

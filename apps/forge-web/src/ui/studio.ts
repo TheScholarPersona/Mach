@@ -46,6 +46,7 @@ import { checkbox, input, labeled } from './controls.ts';
 import { relationGraph } from './graph.ts';
 import { formPanel, viewsPanel, type DesignerContext } from './studio-views.ts';
 import { dashboardPanel } from './studio-dashboards.ts';
+import { automationsPanel } from './studio-automations.ts';
 import { openSaveTemplateDialog } from './templates.ts';
 
 interface StudioState {
@@ -56,7 +57,7 @@ interface StudioState {
   tableId: string;
   errors: string[];
   /** Feldliste einer Tabelle oder Beziehungsübersicht. */
-  panel: 'table' | 'graph' | 'dashboard';
+  panel: 'table' | 'graph' | 'dashboard' | 'automations';
   /** Gewähltes Dashboard (panel = 'dashboard'). */
   dashboardId: string | null;
   /** Unterbereich einer Tabelle (Stufe C). */
@@ -150,6 +151,11 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
           dash,
         ),
       );
+    } else if (state.panel === 'automations') {
+      main.replaceChildren(
+        el('h2', undefined, 'Automationen'),
+        automationsPanel({ draft: () => state.draft, active: () => state.active, apply: (fn, pick) => apply(fn, pick), dialog, confirm: confirmDialog, api, appId: state.appId }),
+      );
     } else renderTable();
   }
 
@@ -212,6 +218,11 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       render();
     }), 'mind');
     graphBtn.dataset.role = 'relations';
+    const autoBtn = withIcon(button(`Automationen${(state.draft.automations ?? []).length ? ` (${state.draft.automations!.length})` : ''}`, `studio-table${state.panel === 'automations' ? ' active' : ''}`, () => {
+      state.panel = 'automations';
+      render();
+    }), 'bolt');
+    autoBtn.dataset.role = 'studio-automations';
     const dashItems = (state.draft.dashboards ?? []).map((d) => {
       const b = withIcon(button(d.name, `studio-table${state.panel === 'dashboard' && d.id === state.dashboardId ? ' active' : ''}`, () => {
         state.panel = 'dashboard';
@@ -237,6 +248,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     );
     tablesNav.replaceChildren(
       graphBtn,
+      autoBtn,
       el('div', 'side-label', 'Dashboards'),
       ...dashItems,
       addDash,

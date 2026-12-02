@@ -28,6 +28,7 @@ const ICONS = {
   calendar: [['r', 4, 5.5, 16, 14.5, 2], ['p', 'M4 10h16 M8.5 3.5v4 M15.5 3.5v4']],
   gantt: [['p', 'M4 4v16h16 M7 7.5h7 M9 11.5h9 M7 15.5h5']],
   edit: [['p', 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4']],
+  bolt: [['p', 'M13 3 5 13.5h6L10 21l8-10.5h-6z']],
   help: [['c', 12, 12, 8.5], ['p', 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6 M12 17.2v.3']],
 } as const satisfies Record<string, readonly Shape[]>;
 

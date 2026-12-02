@@ -1180,6 +1180,32 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, '[data-role="snapshot"]:has-text("Vor dem Löschen der App „Haushalt“")'), `${tag} Schnappschuss vor dem Löschen fehlt`);
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0051: Automation im Studio anlegen (angelegt → Feld setzen), veröffentlichen, wirkt beim Anlegen, steht im Protokoll
+  await openApp();
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  await page.click('[data-role="automation-add"]');
+  await page.fill('form[data-role="automation-dialog"] input[type="text"] >> nth=0', 'Hersteller vorbelegen');
+  await page.selectOption('[data-role="automation-trigger"]', 'record_created');
+  await page.click('[data-role="automation-add-set"]');
+  await page.selectOption('.action-box .assign-row select[aria-label="Feld"]', { label: 'Hersteller' }); // „Modell“ ist hier schon eine Ganzzahl
+  await page.fill('.action-box .assign-value input', 'Automatisch');
+  await page.click('form[data-role="automation-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="automations"] .field-row:has-text("Hersteller vorbelegen"):has-text("Neuer Eintrag in „Fahrzeuge“")'), `${tag} Automation nicht angelegt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Automation nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-AU 1');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Ford');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 1"):has-text("Automatisch")'), `${tag} Automation wirkt beim Anlegen nicht`);
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("HH-AU 1")'), `${tag} Lauf der Automation fehlt im Protokoll`);
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

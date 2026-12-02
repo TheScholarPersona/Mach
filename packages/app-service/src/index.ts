@@ -15,3 +15,4 @@ export type { HtmlAppSummary, HtmlVersionInfo } from '@forge/data-engine';
 export { parseStudio3Schemas, studio3Template, studio3Data, type ConversionReport, type S3Schema } from './studio3.ts';
 export { findCandidates, genericTemplate, parseStructure, inferType, parseNumber, parseDate, type PageStructure, type Candidate } from './html-structure.ts';
 export type { ConversionPreview } from './service.ts';
+export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, type AutomationRun } from './automation-engine.ts';

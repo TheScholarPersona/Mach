@@ -11,6 +11,7 @@ import { formulaUsages } from './formula.ts';
 export * from './formula.ts';
 export * from './views.ts';
 export * from './dashboards.ts';
+export * from './automations.ts';
 
 export interface StudioContext {
   random?: RandomSource;

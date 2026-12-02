@@ -18,7 +18,7 @@
     "forms": { "type": "array", "items": { "$ref": "#/$defs/form" }, "default": [] },
     "navigation": { "$ref": "#/$defs/navigation" },
     "dashboards": { "type": "array", "items": { "$ref": "#/$defs/dashboard" }, "default": [] },
-    "automations": { "type": "array", "description": "Reserviert für FORGE 0.8.", "items": { "type": "object" } }
+    "automations": { "type": "array", "description": "Automationen (ADR-0051): Auslöser → Bedingung → Aktionen.", "maxItems": 100, "items": { "$ref": "#/$defs/automation" } }
   },
   "$defs": {
     "id": {
@@ -278,6 +278,54 @@
       ]
     },
 
+    "automation": {
+      "type": "object",
+      "description": "Automation (ADR-0051). Läuft lokal, solange FORGE geöffnet ist; Änderungen durch Automationen lösen keine weiteren Automationen aus.",
+      "required": ["id", "name", "tableId", "trigger", "actions"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^aut_[0-9a-z]{10,26}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "enabled": { "type": "boolean", "default": true },
+        "tableId": { "$ref": "#/$defs/tableId" },
+        "trigger": { "$ref": "#/$defs/automationTrigger" },
+        "condition": { "$ref": "#/$defs/filter" },
+        "actions": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/automationAction" } }
+      }
+    },
+    "automationTrigger": {
+      "oneOf": [
+        { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": { "kind": { "const": "record_created" } } },
+        { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": { "kind": { "const": "record_updated" }, "fields": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/fieldId" } } } },
+        { "type": "object", "required": ["kind", "every"], "additionalProperties": false, "properties": { "kind": { "const": "schedule" }, "every": { "enum": ["hour", "day"] }, "at": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" } } }
+      ]
+    },
+    "automationAction": {
+      "oneOf": [
+        { "type": "object", "required": ["kind", "values"], "additionalProperties": false, "properties": { "kind": { "const": "set_fields" }, "values": { "$ref": "#/$defs/automationAssignments" } } },
+        { "type": "object", "required": ["kind", "tableId", "values"], "additionalProperties": false, "properties": { "kind": { "const": "create_record" }, "tableId": { "$ref": "#/$defs/tableId" }, "values": { "$ref": "#/$defs/automationAssignments" } } },
+        { "type": "object", "required": ["kind", "url"], "additionalProperties": false, "properties": { "kind": { "const": "webhook" }, "url": { "type": "string", "pattern": "^https?://", "maxLength": 2000 } } }
+      ]
+    },
+    "automationAssignments": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "description": "Ein Feld bekommt einen festen Wert (`value`, JSON-Form des Feldtyps), den Wert eines Felds des auslösenden Eintrags (`fromField`) oder einen besonderen Wert (`special`: today, now, trigger = Verweis auf den auslösenden Eintrag).",
+        "required": ["fieldId"],
+        "additionalProperties": false,
+        "properties": {
+          "fieldId": { "$ref": "#/$defs/fieldId" },
+          "value": true,
+          "fromField": { "$ref": "#/$defs/fieldId" },
+          "special": { "enum": ["today", "now", "trigger"] }
+        },
+        "oneOf": [{ "required": ["value"], "properties": { "value": true } }, { "required": ["fromField"], "properties": { "fromField": true } }, { "required": ["special"], "properties": { "special": true } }]
+      }
+    },
     "dashboard": {
       "type": "object",
       "description": "Dashboard (Stufe D, ADR-0024): Widgets in Reihenfolge auf einem Raster mit 4 Spalten. Werte entstehen aus Aggregations-Abfragen der Data Engine.",

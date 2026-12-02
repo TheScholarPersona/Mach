@@ -169,6 +169,16 @@ areas:
       - { id: integrationen.rest-abruf, title: REST-Dienste abrufen }
       - { id: integrationen.rest-api, title: Eigene REST-API }
 
+  - id: automationen
+    title: Automationen
+    summary: Wenn … dann … – Auslöser (angelegt, geändert, zeitgesteuert), Bedingung und Aktionen (Felder setzen, Eintrag anlegen, Webhook) als Teil der App-Definition (ADR-0051).
+    status: katalogisiert
+    owns:
+      api: [automationRuns, runAutomationNow]
+    groups:
+      - { id: automationen.ablauf, title: Auslöser und Aktionen }
+      - { id: automationen.studio, title: Gestalten und Protokoll }
+
   - id: katalog
     title: Feature-Katalog
     summary: Dieser Katalog selbst – Datenmodell, Abgleich mit dem Code, Nachweise aus dem Testlauf, Ansicht.

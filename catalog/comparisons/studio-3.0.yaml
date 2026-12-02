@@ -8,7 +8,7 @@ gaps:
     planned: Stufe H
   - id: node-red
     title: Node-RED-Anbindung mit Beispielflows
-    summary: Ereignisse und Daten über Node-RED automatisieren; Beispielflows für Dokumente, Mind, Agenten. Vorhanden – Ereignisse im Kern, REST-API über das lokale Relay (ADR-0047) und Abruf von REST-Diensten (ADR-0046); offen – Ereignisse an Node-RED senden und Beispielflows.
+    summary: Ereignisse und Daten über Node-RED automatisieren; Beispielflows für Dokumente, Mind, Agenten. Vorhanden – Ereignisse im Kern, REST-API über das lokale Relay (ADR-0047), Abruf von REST-Diensten (ADR-0046) und Webhooks aus Automationen an Node-RED (ADR-0051); offen – Beispielflows.
     planned: Stufe H
   - id: lokale-ki
     title: Lokale KI, RAG und semantische Suche

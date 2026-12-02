@@ -8,3 +8,4 @@ export { evaluateFilter, type FilterContext } from './filter-eval.ts';
 export { isRelativeDate, resolveRelativeDates, resolveRelativeDate, hasRelativeDates, relativeDateLabel, addDaysIso, RELATIVE_DATE_OPS, type RelativeDate } from './relative-dates.ts';
 export { MEASURE_FIELD_TYPES, GROUP_FIELD_TYPES, DATE_GROUP_TYPES, WIDGET_TYPES, CHOICE_FILTER_TYPES, PERIOD_PRESETS, widgetProblems, filterProblems, dashboardFieldIds, type WidgetProblem } from './dashboards.ts';
 export * from './templates.ts';
+export { automationProblems, automationWritable, assignableFrom, referenceTarget, triggerLabel, AUTOMATION_LIMITS, type AutomationProblem } from './automations.ts';
