@@ -123,16 +123,17 @@ areas:
 
   - id: sicherung
     title: Sicherung
-    summary: Backups (auch verschlüsselt), Prüfung und Wiederherstellung, Schnappschüsse, CSV-Export.
+    summary: Backups (auch verschlüsselt), Prüfung und Wiederherstellung, Schnappschüsse, Export als CSV, JSON und Markdown, JSON-Import.
     status: katalogisiert
     owns:
-      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, listSnapshots, downloadSnapshot, restoreSnapshot]
+      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, exportData, importData, exportMarkdown, listSnapshots, downloadSnapshot, restoreSnapshot]
       events: [workspace]
       routes: [settings]
     groups:
       - { id: sicherung.backup, title: Backup und Wiederherstellung }
       - { id: sicherung.verschluesselung, title: Verschlüsselung }
       - { id: sicherung.export, title: Export und Schnappschüsse }
+      - { id: sicherung.austausch, title: "Datenaustausch (JSON, Markdown)" }
 
   - id: betrieb
     title: Betrieb

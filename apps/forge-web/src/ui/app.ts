@@ -6,7 +6,8 @@ import { fieldType, type CanonicalValue } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
 import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
-import { icon, type IconName } from './icons.ts';
+import { icon, withIcon, type IconName } from './icons.ts';
+import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
@@ -36,6 +37,8 @@ interface State {
   total: number;
   /** Anzeigenamen verknüpfter Datensätze: fieldId → recordId → Name. */
   labels: Record<string, Record<string, string>>;
+  /** Markierte Einträge (Stufe E6) – für Export der Auswahl. */
+  selected: Set<string>;
 }
 
 const PAGE = 500;
@@ -63,6 +66,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     records: [],
     total: 0,
     labels: {},
+    selected: new Set(),
   };
   const files = createFileApi(api);
   const viewsOf = (tableId: string): ViewDef[] => (def.views ?? []).filter((v) => v.tableId === tableId);
@@ -105,10 +109,34 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const r = await deliver(await api.exportCsv(state.appId, state.tableId));
     if (r !== 'cancelled') toast('CSV exportiert');
   }, 'Aktuelle Tabelle als CSV exportieren');
+  // Export und Import (Stufe E5/E6): JSON hin und zurück, Markdown nur hinaus
+  const exchange = (): ExchangeContext => ({
+    appId: state.appId,
+    def,
+    table: table(),
+    viewName: currentView()?.name ?? null,
+    spec: () => {
+      const r = renderer();
+      const range = visibleRange();
+      const extraWhere: Filter | undefined = range && (r.kind === 'calendar' || r.kind === 'timeline') ? rangeFilter(r.start, r.end, range.from, range.to) : undefined;
+      const q = viewQuery(table(), currentView(), { sort: state.sort, ...(extraWhere ? { extraWhere } : {}) });
+      return { tableId: state.tableId, ...(state.search ? { search: state.search } : {}), ...(q.where ? { where: q.where } : {}), orderBy: q.orderBy };
+    },
+    columns: () => columns(table()).map((f) => f.id),
+    selected: () => [...state.selected],
+    onImported: async (txId, message) => {
+      toast(message, 'ok', txId ? undoAction(txId) : undefined);
+      await refresh();
+    },
+  });
+  const exportBtn = withIcon(button('Export …', 'ghost', () => openExportDialog(api, exchange()), 'Als JSON, Markdown oder CSV exportieren'), 'download');
+  exportBtn.dataset.role = 'export';
+  const importBtn = withIcon(button('Import …', 'ghost', () => openImportDialog(api, exchange()), 'JSON-Daten importieren (mit Vorschau)'), 'upload');
+  importBtn.dataset.role = 'import';
   // Suche mit Lupe (Stufe U2)
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
-  toolbar.append(searchWrap, count, csvBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -298,12 +326,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     await refresh();
   }
 
+  function updateCount(): void {
+    const range = visibleRange();
+    const sel = state.selected.size ? ` · ${state.selected.size} markiert` : '';
+    count.textContent = `${state.total} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${state.total > PAGE ? ` (erste ${PAGE})` : ''}${sel}`;
+  }
+
   function renderList(): void {
     const t = table();
     const cols = columns(t);
     const r = renderer();
     const range = visibleRange();
-    count.textContent = `${state.total} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${state.total > PAGE ? ` (erste ${PAGE})` : ''}`;
+    updateCount();
     newBtn.disabled = state.scope === 'trash';
     listWrap.className = `list-wrap view-${r.kind}`;
     if (r.kind !== 'table') {
@@ -351,6 +385,25 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const tbl = el('table', 'grid');
     const thead = el('thead');
     const hr = el('tr');
+    // Auswahl (Stufe E6): Kästchen je Zeile, im Kopf „alle“
+    const selectable = state.scope === 'alive';
+    for (const id of [...state.selected]) if (!state.records.some((r) => r.id === id)) state.selected.delete(id);
+    const all = el('input');
+    if (selectable) {
+      const th = el('th', 'sel');
+      all.type = 'checkbox';
+      all.setAttribute('aria-label', 'Alle Einträge markieren');
+      all.checked = state.records.length > 0 && state.records.every((r) => state.selected.has(r.id));
+      all.addEventListener('change', () => {
+        for (const r of state.records) {
+          if (all.checked) state.selected.add(r.id);
+          else state.selected.delete(r.id);
+        }
+        renderList();
+      });
+      th.append(all);
+      hr.append(th);
+    }
     for (const f of cols) {
       const th = el('th');
       const sorted = state.sort?.fieldId === f.id ? state.sort.dir : null;
@@ -377,6 +430,26 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     for (const r of state.records) {
       const tr = el('tr');
       tr.tabIndex = 0;
+      if (selectable) {
+        const td = el('td', 'sel');
+        const cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = state.selected.has(r.id);
+        cb.setAttribute('aria-label', 'Eintrag markieren');
+        cb.dataset.role = 'select-record';
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          if (cb.checked) state.selected.add(r.id);
+          else state.selected.delete(r.id);
+          all.checked = state.records.every((x) => state.selected.has(x.id));
+          tr.classList.toggle('selected', cb.checked);
+          updateCount();
+        });
+        td.addEventListener('click', (e) => e.stopPropagation());
+        td.append(cb);
+        tr.classList.toggle('selected', cb.checked);
+        tr.append(td);
+      }
       for (const f of cols) {
         const v = r.values[f.id] ?? null;
         const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
@@ -608,9 +681,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       hist.dataset.role = 'record-history';
       const mind = button('Im Graph', 'ghost', () => document.dispatchEvent(new CustomEvent<MindFocus>(MIND_EVENT, { detail: { appId: state.appId, tableId: t.id, recordId: record.id } })));
       mind.dataset.role = 'record-mind';
+      const mdBtn = button('Als Markdown', 'ghost', () => exportRecordMarkdown(api, state.appId, t.id, record.id));
+      mdBtn.dataset.role = 'record-markdown';
       actions.append(
         hist,
         mind,
+        mdBtn,
         button('In den Papierkorb', 'danger', async () => {
           const res = await api.remove(state.appId, state.tableId, record.id, opId);
           if (!res.ok) return void (formError.textContent = res.error.message);

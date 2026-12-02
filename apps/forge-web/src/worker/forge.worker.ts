@@ -161,6 +161,15 @@ const api: ForgeApi = {
     const pre = r.preRestore;
     return { ok: true, value: { preRestore: { bytes: pre.bytes, fileName: pre.fileName.replace('.forgebackup', '-vor-wiederherstellung.forgebackup'), mime: MIME_BACKUP }, info: info! } };
   },
+  async exportData(appId, opts) {
+    const { text, fileName } = await rt().exportData(appId, opts);
+    return { bytes: new TextEncoder().encode(text), fileName, mime: 'application/json' };
+  },
+  importData: (appId, input, opts) => rt().importData(appId, input, opts),
+  async exportMarkdown(appId, opts) {
+    const { text, fileName } = await rt().exportMarkdown(appId, opts);
+    return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/markdown' };
+  },
   async exportCsv(appId, tableId) {
     const { text, fileName } = await rt().exportCsv(appId, tableId);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/csv' };

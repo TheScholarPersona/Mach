@@ -295,3 +295,154 @@ features:
         test: Semikolon, deutsche Werte, BOM und Schutz vor Formel-Injektion
         covers: [format, injektion]
     comparisons: { studio-3.0: vorhanden }
+
+  - id: sicherung.json-austausch
+    title: JSON-Export und -Import mit Vorschau
+    group: sicherung.austausch
+    summary: Daten einer Ansicht, markierter Einträge, einer Tabelle oder der ganzen App als JSON (forge.data) exportieren und wieder einlesen – auch Listen aus anderen Werkzeugen. Der Import zeigt vorher, was neu, geändert, unverändert oder fehlerhaft ist, und läuft in einer Transaktion, als Ganzes rückgängig zu machen.
+    usage:
+      - channel: oberflaeche
+        text: App → „Export …“ → Format JSON, Umfang wählen; „Import …“ → Datei → Modus, Zuordnung, Vorschau → „Importieren“.
+      - channel: dateien
+        text: "*.forgedata.json (Format forge.data, Version 1) oder eine JSON-Liste von Objekten."
+      - channel: api
+        text: exportData(appId, { tableId | query, recordIds }), importData(appId, datei, { mode, match, target, dryRun, confirmRemove })
+    rules:
+      - text: Der Abgleich (sync) legt fehlende Einträge nur nach ausdrücklicher Bestätigung in den Papierkorb.
+        code: command.confirm
+      - text: Fremde oder neuere Dateiformate werden abgelehnt.
+        code: import.format
+      - text: Tabellen der Datei müssen in der App vorhanden sein; eine Liste braucht eine Zieltabelle.
+        code: import.table
+      - Mit Fehlern (Umwandlung, Pflicht, Regeln, Dubletten, nicht eindeutige Zuordnung) wird nichts importiert; Fehler nennen die Zeile.
+      - Werte wie in der Datenbrücke – Beträge als exakter Text; berechnete und nicht schreibbare Felder werden nicht importiert.
+      - Gültige, unbenutzte IDs aus der Datei bleiben erhalten.
+    technical:
+      components: [packages/app-service/src/data-exchange.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts, apps/forge-web/src/ui/app.ts]
+      api: [exportData, importData]
+      notes: [ADR-0044]
+    acceptance:
+      - id: export
+        kind: effekt
+        text: Export der App, einer Tabelle oder einer Ansicht mit Filter – Werte nach Schlüssel, Auswahl als Bezeichnung, Beträge exakt; Rundlauf in einen leeren Arbeitsbereich mit gleichen IDs und Verknüpfungen.
+      - id: vorschau-upsert
+        kind: effekt
+        text: Die Vorschau zählt neu, geändert und unverändert; ausgeführt wird in einer Transaktion, Rückgängig nimmt den ganzen Import zurück.
+      - id: abgleich
+        kind: regel
+        text: Der Abgleich legt fehlende Einträge erst nach Bestätigung in den Papierkorb.
+        code: command.confirm
+      - id: fehler
+        kind: effekt
+        text: Fehlerhafte Zeilen werden mit Nummer gemeldet und verhindern jede Änderung.
+      - id: format
+        kind: regel
+        text: Fremde Formate werden abgelehnt.
+        code: import.format
+      - id: tabelle
+        kind: regel
+        text: Unbekannte Tabellen und Listen ohne Ziel werden abgelehnt.
+        code: import.table
+      - id: rundlauf
+        kind: effekt
+        text: Export und Import in einen leeren Arbeitsbereich ergeben für beliebige Daten denselben Export.
+      - id: oberflaeche
+        kind: effekt
+        text: In der App funktionieren JSON-Export, Import mit Vorschau und Rückgängig des ganzen Imports.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Export: ganze App, Tabelle oder Ansicht – Werte nach Schlüssel, Auswahl als Bezeichnung, Beträge exakt; Rundlauf in einen leeren Arbeitsbereich mit gleichen IDs'
+        covers: [export]
+      - kind: integration
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Upsert über ein Feld: Vorschau zählt neu/geändert/unverändert, Ausführung in einer Transaktion, Rückgängig als Ganzes'
+        covers: [vorschau-upsert]
+      - kind: integration
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Abgleich: fehlende Einträge gehen nur nach Bestätigung in den Papierkorb; Fehler mit Zeilennummer verhindern jede Änderung'
+        covers: [abgleich, fehler, format, tabelle]
+      - kind: property
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Eigenschaft: Export und Import in einen leeren Arbeitsbereich ergeben denselben Export'
+        covers: [rundlauf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: JSON-Export ohne Eintrag oder Betrag nicht exakt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Import-Vorschau zählt nicht 1 neu und 1 geändert
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Import nicht ausgeführt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: importierter Eintrag fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Import nicht als Ganzes rückgängig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.markdown
+    title: Gezielter Markdown-Export
+    group: sicherung.austausch
+    summary: Einen Eintrag, markierte Einträge, die aktuelle Ansicht oder die ganze App als Markdown – als Tabelle oder als Abschnitt je Eintrag, optional mit YAML-Kopf (Obsidian). Werte wie in der Oberfläche, Verknüpfungen mit Namen, Wiki-Inhalte unverändert.
+    usage:
+      - channel: oberflaeche
+        text: App → Einträge markieren → „Export …“ → Markdown, Umfang und Darstellung wählen; im Formular „Als Markdown“.
+      - channel: api
+        text: exportMarkdown(appId, { tableId | query, recordIds, columns, layout, frontmatter })
+    rules:
+      - Nur Export – Markdown verliert Typen und Beträge, ein Rückweg wäre unzuverlässig.
+      - Tabellenzellen werden maskiert („|“, Zeilenumbrüche), Fließtext ebenso; Markdown-Felder bleiben unverändert, ihre Überschriften rücken eine Ebene tiefer.
+    technical:
+      components: [packages/app-service/src/markdown-export.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts, apps/forge-web/src/ui/app.ts]
+      api: [exportMarkdown]
+      notes: [ADR-0044]
+    acceptance:
+      - id: tabelle
+        kind: effekt
+        text: Markdown-Tabelle mit Kopf, Zahlen rechtsbündig, maskierten Zellen; YAML-Kopf auf Wunsch.
+      - id: abschnitte
+        kind: effekt
+        text: Abschnitt je Eintrag mit Feldliste; Wiki-Inhalt mit [[Verweisen]] unverändert, Überschriften tiefer gestuft.
+      - id: sicher
+        kind: effekt
+        text: Keine Zelle kann die Tabelle brechen.
+      - id: auswahl
+        kind: effekt
+        text: Einzelner Eintrag, markierte Einträge mit Spalten, Ansicht mit Filter und ganze App; Verknüpfungen mit Namen.
+      - id: oberflaeche
+        kind: effekt
+        text: In der App lassen sich Einträge markieren und als Markdown-Abschnitte exportieren.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Tabelle: Kopf, Ausrichtung für Zahlen, „|“ und Zeilenumbrüche maskiert; YAML-Kopf optional'
+        covers: [tabelle]
+      - kind: unit
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Abschnitte: Überschrift je Eintrag, Feldliste, Wiki-Inhalt unverändert mit [[Verweisen]] und tiefer gestuften Überschriften'
+        covers: [abschnitte]
+      - kind: property
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Eigenschaft: eine Tabellenzelle bricht die Markdown-Tabelle nie'
+        covers: [sicher]
+      - kind: integration
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Dienst: einzelner Eintrag, markierte Einträge, Ansicht mit Spalten, ganze App; Verknüpfungen mit Namen'
+        covers: [auswahl]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Markieren eines Eintrags wirkt nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Markdown der markierten Einträge falsch
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }

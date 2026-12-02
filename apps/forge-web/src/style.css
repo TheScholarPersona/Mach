@@ -859,3 +859,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .data-panel { border-radius: var(--radius-lg); padding: 18px; }
 .data-panel h2 { font-size: 1.02rem; margin-bottom: 10px; }
 .form-section .computed-value, .form-section .related-list { background: var(--panel); border: 1px dashed var(--line); }
+
+/* Export und Import (Stufe E5/E6) */
+.grid th.sel, .grid td.sel { width: 40px; padding: 0 0 0 12px; text-align: center; }
+.grid th.sel input, .grid td.sel input { width: 18px; height: 18px; margin: 0; vertical-align: middle; cursor: pointer; }
+.grid tbody tr.selected { background: var(--accent-soft); }
+.radio-group .check { margin-top: 4px; min-height: 34px; }
+.radio-group .check input { width: 18px; height: 18px; }
+.import-preview { margin: 4px 0 8px; display: grid; gap: 8px; }
+.import-summary th { text-align: left; font-size: 0.78rem; color: var(--muted); padding: 4px; }
+.import-summary td { font-variant-numeric: tabular-nums; }
+.import-errors { margin: 0; padding-left: 18px; color: var(--bad); font-size: 0.85rem; }

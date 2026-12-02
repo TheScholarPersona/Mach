@@ -146,6 +146,31 @@ for (const colorScheme of ['light', 'dark']) {
   const csv = readFileSync(await csvDl.path(), 'utf8');
   check(csv.includes('M-AB 1234') && csv.includes('24.999,90'), `${tag} CSV-Inhalt: ${csv.slice(0, 120)}`);
 
+  // Stufe E5/E6: JSON-Export, Markdown der markierten Einträge, Import mit Vorschau und Rückgängig
+  await page.click('[data-role="export"]');
+  const [jsonDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const exported = JSON.parse(readFileSync(await jsonDl.path(), 'utf8'));
+  const exRec = exported.tables?.[0]?.records?.find((r) => r.values?.kennzeichen === 'M-AB 1234');
+  check(exported.format === 'forge.data' && exRec?.values?.kaufpreis === '24999.90', `${tag} JSON-Export ohne Eintrag oder Betrag nicht exakt`);
+  await page.click('.grid tbody tr:has-text("M-AB 1234") [data-role="select-record"]');
+  check(await appears(page, '.toolbar .count:has-text("1 markiert")'), `${tag} Markieren eines Eintrags wirkt nicht`);
+  await page.click('[data-role="export"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="markdown"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="layout"][value="sections"]');
+  const [mdDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const md = readFileSync(await mdDl.path(), 'utf8');
+  check(mdDl.suggestedFilename() === 'm-ab-1234.md' && md.startsWith('# M-AB 1234') && md.includes('- **Hersteller:** Volkswagen'), `${tag} Markdown der markierten Einträge falsch`);
+  await page.click('.grid tbody tr:has-text("M-AB 1234") [data-role="select-record"]');
+  const IMPORT = JSON.stringify([{ kennzeichen: 'M-AB 1234', modell: 'Golf 8' }, { kennzeichen: 'HH-IM 1', hersteller: 'Ford', kraftstoff: 'elektro' }]);
+  const [chooserImp] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
+  await chooserImp.setFiles({ name: 'flotte.json', mimeType: 'application/json', buffer: Buffer.from(IMPORT) });
+  check(await appears(page, '[data-role="import-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(2):text-is("1")') && await appears(page, '[data-role="import-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(3):text-is("1")'), `${tag} Import-Vorschau zählt nicht 1 neu und 1 geändert`);
+  await page.click('dialog[data-role="import-dialog"] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Importiert: 1 neu, 1 geändert")'), `${tag} Import nicht ausgeführt`);
+  check(await appears(page, '.grid tbody tr:has-text("HH-IM 1")'), `${tag} importierter Eintrag fehlt`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("HH-IM 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Import nicht als Ganzes rückgängig`);
+
   // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
   await page.click('.grid tbody tr');
   await page.click('dialog button:has-text("In den Papierkorb")');

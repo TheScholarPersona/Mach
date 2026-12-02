@@ -5,7 +5,7 @@
  * - Studio: Entwürfe speichern, Plan ansehen, veröffentlichen (über den Migrationsplaner).
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
-import { err, forgeError, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
+import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type FieldSpec } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
 import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
@@ -15,6 +15,8 @@ import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionRepor
 import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
 import { bundleHtml, type BundleFile } from './html-bundle.ts';
+import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
+import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
 import {
   addHtmlVersion,
@@ -1255,6 +1257,145 @@ export class SessionService {
     const tm = requireTable(await this.svc.model(appId), tableId);
     const { records } = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId, limit: 10_000, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] }), 'read');
     return { text: toCsv(tm, records, { locale }), fileName: `${tm.table.key}-${this.ws.nowIso().slice(0, 10)}.csv` };
+  }
+
+  // ================= JSON-Export und -Import (Stufe E5, ADR-0044) =================
+
+  /** Alle Einträge einer Abfrage (seitenweise, mit berechneten Formeln). */
+  private async allRecords(model: AppModel, tm: TableModel, spec?: QuerySpec): Promise<RecordData[]> {
+    const out: RecordData[] = [];
+    const base: QuerySpec = spec ?? { tableId: tm.table.id, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] };
+    const where = base.where ? resolveRelativeDates(base.where, this.today()) : undefined;
+    for (let offset = 0; offset < 200_000; offset += 1000) {
+      const page = await this.ws.storage.transaction(async (tx) => {
+        const r = await runQuery(tx, tm, { ...base, ...(where ? { where } : {}), scope: 'alive', limit: 1000, offset });
+        return computeFormulas(tx, model, tm, r.records, this.today());
+      }, 'read');
+      out.push(...page);
+      if (page.length < 1000) break;
+    }
+    return out;
+  }
+
+  /**
+   * Daten als JSON (Format „forge.data“): ganze App, eine Tabelle oder die aktuelle Ansicht (Abfrage mit Filter, Suche, Sortierung).
+   * Werte wie in der Datenbrücke – nach Feldschlüssel, Auswahl als Bezeichnung, Beträge als exakter Text.
+   */
+  async exportData(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[] } = {}): Promise<{ text: string; fileName: string }> {
+    const model = await this.svc.model(appId);
+    const tables = opts.query ? [requireTable(model, opts.query.tableId)] : opts.tableId ? [requireTable(model, opts.tableId)] : [...model.tables.values()].filter((tm) => !tm.table.archived);
+    const data: { table: TableDef; records: RecordData[] }[] = [];
+    const only = opts.recordIds ? new Set(opts.recordIds) : null;
+    for (const tm of tables) data.push({ table: tm.table, records: (await this.allRecords(model, tm, opts.query)).filter((r) => !only || only.has(r.id)) });
+    const file = buildDataFile(model.def, data, this.ws.nowIso());
+    const name = tables.length === 1 ? `${model.def.app.key}-${tables[0]!.table.key}` : model.def.app.key;
+    return { text: `${JSON.stringify(file, null, 2)}\n`, fileName: `${name}-${this.ws.nowIso().slice(0, 10)}.forgedata.json` };
+  }
+
+  /**
+   * Daten aus JSON importieren – erst planen (Vorschau), dann alles in EINER Transaktion: neue Einträge, Änderungen und
+   * (Modus „sync“) Papierkorb für fehlende. Mit Fehlern wird nichts ausgeführt. Als Ganzes per Rückgängig umkehrbar.
+   */
+  async importData(appId: string, input: unknown, opts: ImportOptions & { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<{ executed: boolean; txId?: string; tables: (Omit<TablePlan, 'create' | 'update' | 'remove'> & { create: number; update: number; remove: number; removeSample: string[] })[] }>> {
+    if (!['add', 'upsert', 'sync'].includes(opts.mode)) return err(forgeError('import.mode', 'Unbekannter Importmodus'));
+    const parsed = parseImport(input);
+    if (!parsed.ok) return parsed;
+    const model = await this.svc.model(appId);
+    const plans: { tm: TableModel; plan: TablePlan }[] = [];
+    for (const t of parsed.value.tables) {
+      const ref = t.ref ?? opts.target;
+      const table = ref ? resolveImportTable(model.def, ref) : undefined;
+      if (!table) return err(forgeError('import.table', t.ref ? `Tabelle „${t.name}“ gibt es in „${model.def.app.name}“ nicht` : 'Bitte eine Zieltabelle wählen'));
+      const tm = requireTable(model, table.id);
+      const all = await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read');
+      const plan = planTableImport(table, all.filter((r) => !r.deletedAt), t.rows, { mode: opts.mode, match: opts.match?.[table.id] ?? opts.match?.[table.key] ?? 'id', writable: (fid) => tm.fields.get(fid)?.writable === true });
+      // IDs aus der Datei nur übernehmen, wenn sie gültig und hier unbenutzt sind (auch nicht im Papierkorb)
+      const used = new Set(all.map((r) => r.id));
+      for (const c of plan.create) if (c.id && (!isUuidV7(c.id) || used.has(c.id))) delete c.id;
+      // Fachliche Prüfung wie bei jedem Command
+      for (const c of plan.create) {
+        const issues = validateValues(tm, withDefaults(tm, c.values), 'create');
+        if (issues.length) plan.errors.push({ row: c.row, message: issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ') });
+      }
+      for (const u of plan.update) {
+        const issues = validateValues(tm, u.patch, 'update');
+        if (issues.length) plan.errors.push({ row: u.row, message: issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ') });
+      }
+      plan.errors.sort((a, b) => a.row - b.row);
+      plans.push({ tm, plan });
+    }
+    const summary = plans.map(({ plan }) => ({
+      tableId: plan.tableId,
+      name: plan.name,
+      create: plan.create.length,
+      update: plan.update.length,
+      remove: plan.remove.length,
+      removeSample: plan.remove.slice(0, 10).map((r) => r.label),
+      skipped: plan.skipped,
+      unchanged: plan.unchanged,
+      errors: plan.errors.slice(0, 100),
+    }));
+    const removes = plans.reduce((n, p) => n + p.plan.remove.length, 0);
+    if (opts.dryRun || plans.some((p) => p.plan.errors.length)) return ok({ executed: false, tables: summary });
+    if (removes && !opts.confirmRemove) return err(forgeError('command.confirm', `Der Abgleich legt ${removes} Einträge in den Papierkorb – bitte ausdrücklich bestätigen`));
+    if (!plans.some((p) => p.plan.create.length || p.plan.update.length || p.plan.remove.length)) return ok({ executed: true, tables: summary });
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        // Zieltabellen von Verknüpfungen zuerst
+        const order = [...plans].sort((a, b) => Number([...model.relations.values()].some((rel) => rel.from.tableId === a.tm.table.id && rel.to.tableId === b.tm.table.id)) - Number([...model.relations.values()].some((rel) => rel.from.tableId === b.tm.table.id && rel.to.tableId === a.tm.table.id)));
+        for (const { tm, plan } of order) {
+          for (const c of plan.create) await createRecord(tx, ctx, tm, withDefaults(tm, c.values), c.id ? { id: c.id } : {});
+          for (const u of plan.update) await updateRecord(tx, ctx, tm, u.id, u.patch, u.version);
+        }
+        for (const { tm, plan } of order) for (const d of plan.remove) await deleteWithReferences(tx, ctx, model, tm, d.id, new Set());
+      },
+      plans.length === 1 ? plans[0]!.tm : undefined,
+      { txId },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(txId, 'import');
+    return ok({ executed: true, txId, tables: summary });
+  }
+
+  /**
+   * Markdown-Export (Stufe E6): ganze App, Tabelle, aktuelle Ansicht (Abfrage), markierte oder einzelne Einträge –
+   * als Tabelle oder Abschnitt je Eintrag, optional mit YAML-Kopf. Nur lesend.
+   */
+  async exportMarkdown(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[]; columns?: string[]; layout: MarkdownLayout; frontmatter?: boolean; title?: string }): Promise<{ text: string; fileName: string }> {
+    const model = await this.svc.model(appId);
+    const tableId = opts.query?.tableId ?? opts.tableId;
+    const tms = tableId ? [requireTable(model, tableId)] : [...model.tables.values()].filter((tm) => !tm.table.archived);
+    const parts: { table: TableDef; records: RecordData[]; fields?: TableDef['fields'] }[] = [];
+    for (const tm of tms) {
+      let records: RecordData[];
+      if (opts.recordIds) {
+        const wanted = opts.recordIds.slice(0, 5000);
+        records = (await Promise.all(wanted.map((id) => this.getRecord(appId, tm.table.id, id)))).filter((r): r is RecordData => !!r && !r.deletedAt);
+      } else records = await this.allRecords(model, tm, opts.query);
+      const cols = tms.length === 1 && opts.columns?.length ? opts.columns.map((id) => tm.table.fields.find((f) => f.id === id && !f.archived)).filter((f): f is TableDef['fields'][number] => !!f) : undefined;
+      if (cols && !cols.some((f) => f.id === tm.table.primaryFieldId)) cols.unshift(tm.table.fields.find((f) => f.id === tm.table.primaryFieldId)!);
+      parts.push({ table: tm.table, records, ...(cols ? { fields: cols } : {}) });
+    }
+    // Namen verknüpfter Einträge
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const p of parts)
+        for (const f of (p.fields ?? p.table.fields).filter((x) => x.type === 'reference' && !x.archived)) {
+          const rel = [...model.relations.values()].find((r) => r.from.tableId === p.table.id && r.from.fieldId === f.id);
+          const target = rel ? model.tables.get(rel.to.tableId) : undefined;
+          const ids = [...new Set(p.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
+          if (target && ids.length) labels[f.id] = { ...(labels[f.id] ?? {}), ...(await recordLabels(tx, target, ids)) };
+        }
+    }, 'read');
+    const single = opts.recordIds?.length === 1 && parts[0]?.records.length === 1 ? parts[0] : null;
+    const primaryOf = (t: TableDef, r: RecordData) => String(r.values[t.primaryFieldId] ?? '').trim();
+    const title = opts.title?.trim() || (single ? primaryOf(single.table, single.records[0]!) || single.table.name : parts.length === 1 ? `${model.def.app.name} – ${parts[0]!.table.name}` : model.def.app.name);
+    const text = toMarkdown(parts, { layout: opts.layout, frontmatter: !!opts.frontmatter, title, app: { key: model.def.app.key, name: model.def.app.name }, exportedAt: this.ws.nowIso(), labels });
+    const slug = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'export';
+    return { text, fileName: `${slug(title)}.md` };
   }
 
   async listSnapshots(): Promise<SnapshotInfo[]> {
