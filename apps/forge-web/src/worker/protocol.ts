@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppSummary, BackupProtectionSetting, BundleFile, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AppSummary, BackupProtectionSetting, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -76,6 +76,14 @@ export interface ForgeApi {
   /** Datenbrücke (Stufe K2b): Freigaben setzen und Aufrufe aus der HTML-App ausführen. */
   setHtmlGrants(id: string, grants: HtmlGrant[]): Promise<Result<HtmlGrant[]>>;
   htmlBridge(id: string, call: unknown): Promise<Result<unknown>>;
+  /** Netz-Freigaben und REST-Verbindungen (Stufe R1). */
+  networkAllow(): Promise<string[]>;
+  setNetworkAllow(list: string[]): Promise<Result<string[]>>;
+  listConnections(): Promise<Connection[]>;
+  saveConnection(c: unknown): Promise<Result<Connection>>;
+  deleteConnection(id: string): Promise<Result<true>>;
+  probeConnection(c: unknown): Promise<Result<{ status: number; listPaths: string[]; fields: string[]; count: number }>>;
+  runConnection(id: string, opts?: { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary & { fetched: number }>>;
   updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
   restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;
   htmlVersions(id: string): Promise<HtmlVersionInfo[]>;

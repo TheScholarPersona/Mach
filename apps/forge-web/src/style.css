@@ -870,3 +870,17 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .import-summary th { text-align: left; font-size: 0.78rem; color: var(--muted); padding: 4px; }
 .import-summary td { font-variant-numeric: tabular-nums; }
 .import-errors { margin: 0; padding-left: 18px; color: var(--bad); font-size: 0.85rem; }
+
+/* Integrationen: Netz-Freigaben und REST-Verbindungen (Stufe R1) */
+.allow-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.allow-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.allow-list code { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; overflow-wrap: anywhere; }
+.allow-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.allow-add input { flex: 1 1 240px; width: auto; }
+.conn-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 6px; background: var(--panel-2); }
+.conn-title { display: flex; align-items: center; gap: 8px; }
+.conn-url { font-size: 0.85rem; overflow-wrap: anywhere; color: var(--muted); }
+.conn-card .meta { margin: 0; }
+.form-grid .field.wide { grid-column: 1 / -1; }
+.probe-out { margin: 10px 0 0; }
+.probe-out .meta { margin: 2px 0; overflow-wrap: anywhere; }

@@ -11,6 +11,14 @@ import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 
 const html = readFileSync(new URL('../../apps/forge-web/dist/forge.html', import.meta.url));
+// Stufe R1: kleiner REST-Dienst auf 127.0.0.1 (CORS erlaubt) – vom Standard der Netz-Freigaben (localhost) gedeckt
+const api = createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+  res.end(JSON.stringify({ items: [{ plate: 'HH-RE 1', make: 'Tesla', price: '39990.00' }, { plate: 'HH-RE 2', make: 'BYD', price: '1.234,50' }] }));
+}).listen(0, '127.0.0.1');
+await new Promise((r) => api.once('listening', r));
+const API_URL = `http://127.0.0.1:${api.address().port}/flotte`;
+
 const server = createServer((req, res) => {
   if (req.url === '/forge.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
   else res.writeHead(404).end();
@@ -46,7 +54,8 @@ for (const colorScheme of ['light', 'dark']) {
   // Absichtliche Proben der Test-HTML-App (Stufe K1) gehen an *.example.org und MÜSSEN von der Runner-CSP blockiert werden:
   // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
   const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
-  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && foreign.push(r.url()));
+  // Abrufe des Test-REST-Dienstes (Stufe R1) sind gewollt und freigegeben
+  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && foreign.push(r.url()));
   page.on('requestfailed', (r) => {
     if (!PROBE.test(r.url())) return;
     const i = foreign.indexOf(r.url());
@@ -187,6 +196,32 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.grid tbody tr:has-text("HH-CS 1"):has-text("1.234,56")'), `${tag} CSV-Import fehlt oder Betrag falsch`);
   await page.click('.toast button:has-text("Rückgängig")');
   check(await page.locator('.grid tbody tr:has-text("HH-CS 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} CSV-Import nicht rückgängig`);
+
+  // Stufe R1: REST-Verbindung – Freigaben (Standard localhost), nicht freigegebene Adresse abgelehnt, Testen, Vorschau, Übernahme, Rückgängig
+  await page.click('[data-role="integrations-link"]');
+  check(await appears(page, '[data-role="network-allow"] li[data-origin="http://127.0.0.1:*"] .tag:has-text("aktiv")'), `${tag} Standard-Freigabe localhost nicht aktiv`);
+  await page.click('[data-role="connection-add"]');
+  const cd = 'dialog[data-role="connection-dialog"]';
+  await page.fill(`${cd} input[aria-label="Name"]`, 'Flotte (REST)');
+  await page.fill(`${cd} input[aria-label="Adresse"]`, 'https://example.org/flotte');
+  await page.selectOption(`${cd} select[aria-label="Zieltabelle"]`, { label: 'Fahrzeugverwaltung · Fahrzeuge' });
+  await page.click(`${cd} button[type="submit"]`);
+  check(await appears(page, '.toast:has-text("nicht freigegeben")'), `${tag} nicht freigegebene Adresse nicht abgelehnt`);
+  await page.fill(`${cd} input[aria-label="Adresse"]`, API_URL);
+  await page.fill(`${cd} input[aria-label="Pfad zur Liste"]`, 'items');
+  await page.fill(`${cd} textarea[aria-label="Feldzuordnung"]`, 'Kennzeichen = plate\nHersteller = make\nKaufpreis = price');
+  await page.click(`${cd} [data-role="connection-probe"]`);
+  check(await appears(page, `${cd} [data-role="probe-result"]:has-text("2 Elemente")`), `${tag} Testen der Verbindung zeigt die Antwort nicht`);
+  await page.click(`${cd} button[type="submit"]`);
+  await page.click('[data-role="connection-run"]');
+  check(await appears(page, '[data-role="connection-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(2):text-is("2")'), `${tag} Vorschau der Verbindung zählt nicht 2 neu`);
+  await page.click('dialog[data-role="connection-run-dialog"] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Übernommen: 2 neu")'), `${tag} Übernahme aus der Verbindung fehlgeschlagen`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} Übernahme aus der Verbindung nicht rückgängig`);
+  await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
+  check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
 
   // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
   await page.click('.grid tbody tr');
@@ -994,6 +1029,7 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
 }
 await browser.close();
 server.close();
+api.close();
 if (failures.length) {
   console.error('E2E FEHLGESCHLAGEN:\n- ' + failures.join('\n- '));
   process.exit(1);

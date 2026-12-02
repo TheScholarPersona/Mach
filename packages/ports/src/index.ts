@@ -93,3 +93,22 @@ export interface SnapshotPort {
   get(ref: string): Promise<Uint8Array | null>;
   delete(ref: string): Promise<void>;
 }
+
+/**
+ * HTTP-Zugang für Verbindungen zu fremden REST-Diensten (Stufe R1, ADR-0046). Der Kern ruft das Netz nie selbst auf;
+ * die Laufzeit (Worker) setzt diesen Port mit fetch um. Die Netzwerkregel (CSP) begrenzt ihn zusätzlich auf freigegebene Adressen.
+ */
+export interface HttpRequest {
+  method: 'GET' | 'POST';
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+export interface HttpResponse {
+  status: number;
+  contentType: string;
+  text: string;
+}
+export interface HttpPort {
+  request(req: HttpRequest): Promise<HttpResponse>;
+}

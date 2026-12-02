@@ -8,7 +8,7 @@
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type FieldSpec } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef } from '@forge/definition';
-import type { BlobPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
+import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
@@ -17,6 +17,7 @@ import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_
 import { bundleHtml, type BundleFile } from './html-bundle.ts';
 import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
+import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
 import {
@@ -132,6 +133,8 @@ export interface ServiceOptions {
   snapshots?: SnapshotPort;
   /** Blob-Store für Datei- und Bildfelder (Stufe F1). Ohne Store sind Uploads nicht möglich. */
   blobs?: BlobPort;
+  /** HTTP für REST-Verbindungen (Stufe R1). Ohne Port gibt es keine Verbindungen. */
+  http?: HttpPort;
 }
 
 export interface AppSummary {
@@ -1550,6 +1553,99 @@ export class SessionService {
   }
 
   /** Einrichtungshilfe ausgeblendet? (Arbeitsbereichs-Einstellung, Teil des Backups) */
+  // ================= REST-Verbindungen und Netz-Freigaben (Stufe R1, ADR-0046) =================
+
+  /** Freigegebene Herkünfte für Netzzugriffe von FORGE (Standard: localhost). */
+  async networkAllow(): Promise<string[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    return Array.isArray(s.networkAllow) ? (s.networkAllow as unknown[]).filter((x): x is string => typeof x === 'string' && normalizeOrigin(x) === x) : [...DEFAULT_NETWORK_ALLOW];
+  }
+
+  /** Freigaben ersetzen (nur Designer). Ungültige Einträge werden abgelehnt; wirksam nach dem Neuladen (Netzwerkregel). */
+  async setNetworkAllow(list: string[]): Promise<Result<string[]>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const out: string[] = [];
+    for (const raw of list.slice(0, 50)) {
+      const n = normalizeOrigin(String(raw));
+      if (!n) return err(forgeError('network.invalid', `„${String(raw).slice(0, 80)}“ ist keine gültige Adresse (z. B. https://api.example.org oder http://localhost:1880)`));
+      if (!out.includes(n)) out.push(n);
+    }
+    await updateWorkspaceSettings(this.ws, { networkAllow: out });
+    return ok(out);
+  }
+
+  async listConnections(): Promise<Connection[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    return Array.isArray(s.connections) ? (s.connections as Connection[]) : [];
+  }
+
+  /** Verbindung anlegen oder ändern (nur Designer); Adresse muss freigegeben, Zieltabelle vorhanden sein. */
+  async saveConnection(input: unknown): Promise<Result<Connection>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const c = parseConnection(input, await this.networkAllow());
+    if (!c.ok) return c;
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    if (!apps.has(c.value.target.appId) || !(await this.svc.model(c.value.target.appId)).def.tables.some((t) => t.id === c.value.target.tableId && !t.archived)) return err(forgeError('connection.target', 'Zieltabelle nicht gefunden'));
+    const list = await this.listConnections();
+    const conn: Connection = { ...c.value, id: c.value.id && list.some((x) => x.id === c.value.id) ? c.value.id : newId('con', this.ws.random) };
+    const next = list.some((x) => x.id === conn.id) ? list.map((x) => (x.id === conn.id ? conn : x)) : [...list, conn];
+    await updateWorkspaceSettings(this.ws, { connections: next });
+    return ok(conn);
+  }
+
+  async deleteConnection(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    await updateWorkspaceSettings(this.ws, { connections: (await this.listConnections()).filter((c) => c.id !== id) });
+    return ok(true);
+  }
+
+  /** Abruf über den HTTP-Port: nur freigegebene Adressen, nur JSON, Größe begrenzt. */
+  private async fetchJson(c: Pick<Connection, 'method' | 'url' | 'headers' | 'body'>): Promise<Result<{ status: number; json: unknown }>> {
+    const http = this.svc.options.http;
+    if (!http) return err(forgeError('connection.unavailable', 'Verbindungen sind in dieser Umgebung nicht verfügbar'));
+    if (!isAllowed(c.url, await this.networkAllow())) return err(forgeError('connection.not_allowed', 'Die Adresse ist nicht (mehr) freigegeben'));
+    let res;
+    try {
+      res = await http.request({ method: c.method, url: c.url, headers: Object.fromEntries(c.headers.map((h) => [h.name, h.value])), ...(c.body ? { body: c.body } : {}) });
+    } catch (e) {
+      return err(forgeError('connection.network', `Keine Antwort von ${new URL(c.url).origin}: ${(e as Error).message}. Läuft der Dienst, erlaubt er Zugriffe von FORGE (CORS), und hat FORGE nach dem Freigeben neu geladen?`));
+    }
+    if (res.text.length > MAX_RESPONSE_BYTES) return err(forgeError('connection.too_large', 'Die Antwort ist zu groß'));
+    if (res.status < 200 || res.status >= 300) return err(forgeError('connection.status', `Der Dienst antwortet mit ${res.status}: ${res.text.slice(0, 200)}`));
+    try {
+      return ok({ status: res.status, json: JSON.parse(res.text) as unknown });
+    } catch {
+      return err(forgeError('connection.json', `Die Antwort ist kein JSON (${res.contentType || 'ohne Typ'})`));
+    }
+  }
+
+  /** Probeabruf für den Dialog: Listen in der Antwort, Feldpfade der ersten Elemente, Anzahl. */
+  async probeConnection(input: unknown): Promise<Result<{ status: number; listPaths: string[]; fields: string[]; count: number }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const c = parseConnection(input, await this.networkAllow());
+    if (!c.ok) return c;
+    const r = await this.fetchJson(c.value);
+    if (!r.ok) return r;
+    const rows = responseRows(r.value.json, { path: c.value.path, mapping: [] });
+    return ok({ status: r.value.status, listPaths: listPaths(r.value.json), fields: samplePaths(r.value.json, c.value.path), count: rows.ok ? rows.value.length : 0 });
+  }
+
+  /** Verbindung abrufen und über den Importplan übernehmen (Vorschau mit dryRun). */
+  async runConnection(id: string, opts: { dryRun?: boolean; confirmRemove?: boolean } = {}): Promise<Result<Awaited<ReturnType<SessionService['importData']>> extends Result<infer T> ? T & { fetched: number } : never>> {
+    const c = (await this.listConnections()).find((x) => x.id === id);
+    if (!c) return err(forgeError('connection.missing', 'Verbindung nicht gefunden'));
+    const r = await this.fetchJson(c);
+    if (!r.ok) return r;
+    const rows = responseRows(r.value.json, c);
+    if (!rows.ok) return rows;
+    const res = await this.importData(c.target.appId, rows.value.map((x) => x.values), { mode: c.mode, target: c.target.tableId, match: { [c.target.tableId]: c.match }, ...opts });
+    return res.ok ? ok({ ...res.value, fetched: rows.value.length }) : res;
+  }
+
   async setOnboardingDismissed(dismissed: boolean): Promise<void> {
     await updateWorkspaceSettings(this.ws, { onboardingDismissed: dismissed });
   }

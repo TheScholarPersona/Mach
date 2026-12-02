@@ -22,7 +22,7 @@ if (external.length) errors.push(`externe Verweise: ${external.join(', ')}`);
 // CSP kommt aus dem Boot-Skript (erstes Element im <head>, ADR-0035): strikt für FORGE, eigene für den HTML-App-Runner
 const head = html.slice(0, html.indexOf('</head>'));
 const boot = /<head>\s*<script>([\s\S]*?)<\/script>/.exec(head)?.[1] ?? '';
-const pol = /var S=("(?:[^"\\]|\\.)*"),R=("(?:[^"\\]|\\.)*");/.exec(boot);
+const pol = /var S=("(?:[^"\\]|\\.)*"),R=("(?:[^"\\]|\\.)*")[,;]/.exec(boot);
 if (!boot || !pol) errors.push('Boot-Skript mit CSP fehlt (muss erstes Element im <head> sein)');
 else {
   const strict = JSON.parse(pol[1]);
@@ -32,6 +32,9 @@ else {
   for (const d of ["default-src 'none'", "connect-src 'none'", "frame-src 'none'", "worker-src 'none'", "form-action 'none'", "base-uri 'none'"]) if (!runner.includes(d)) errors.push(`Runner-CSP ohne ${d}`);
   if (/https?:|\*|'self'/.test(runner)) errors.push(`Runner-CSP erlaubt Netzwerk/Herkunft: ${runner}`);
   if (!boot.includes("self.origin==='null'") || !boot.includes('window.parent!==window')) errors.push('Boot-Skript prüft die opake Sandbox nicht');
+  // Netz-Freigaben (ADR-0046): Standard ist „connect-src 'none'“; das Boot-Skript ersetzt es nur durch geprüfte Einträge und nie im Runner
+  if (!strict.includes("connect-src 'none'")) errors.push("strikte CSP muss standardmäßig connect-src 'none' enthalten");
+  if (!/if\(!r\)\{var a=D;/.test(boot) || !boot.includes('P.test(a[i])')) errors.push('Boot-Skript übernimmt Netz-Freigaben ungeprüft oder auch im Runner');
   if (/<meta[^>]+http-equiv="Content-Security-Policy"/i.test(html)) errors.push('zusätzliche statische CSP gefunden – nur das Boot-Skript setzt sie');
   // Jeder echte <script>/<style>-Block (wie der Parser ihn liest) muss mit seinem Hash in der strikten CSP stehen
   const hash = (t) => `'sha256-${createHash('sha256').update(t, 'utf8').digest('base64')}'`;

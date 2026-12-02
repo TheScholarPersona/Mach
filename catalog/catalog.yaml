@@ -157,6 +157,17 @@ areas:
       - { id: html-apps.ausfuehren, title: Einlesen und Ausführen }
       - { id: html-apps.umwandeln, title: Umwandeln und Ablösen }
 
+  - id: integrationen
+    title: Integrationen
+    summary: Netz-Freigaben und REST-Verbindungen zu fremden Diensten; später die eigene REST-API.
+    status: katalogisiert
+    owns:
+      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection]
+      routes: [integrations]
+    groups:
+      - { id: integrationen.netz, title: Netz-Freigaben }
+      - { id: integrationen.rest-abruf, title: REST-Dienste abrufen }
+
   - id: katalog
     title: Feature-Katalog
     summary: Dieser Katalog selbst – Datenmodell, Abgleich mit dem Code, Nachweise aus dem Testlauf, Ansicht.

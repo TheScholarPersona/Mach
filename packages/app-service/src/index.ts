@@ -9,6 +9,7 @@ export { parseBridgeCall, bridgeFields, toBridgeRecord, fromBridgeValues, BRIDGE
 export type { HtmlGrant } from '@forge/data-engine';
 export { buildDataFile, parseImport, planTableImport, DATA_FORMAT, type DataFile, type ImportMode, type ImportOptions, type TablePlan } from './data-exchange.ts';
 export { toMarkdown, displayValue, type MarkdownLayout, type MarkdownOptions } from './markdown-export.ts';
+export { DEFAULT_NETWORK_ALLOW, NETWORK_ALLOW_KEY, ORIGIN_PATTERN, isAllowed, normalizeOrigin, responseRows, valueAt, type Connection } from './connections.ts';
 export { bundleHtml, decodeHtml, detectCharset, missingResources, type BundleFile, type BundleReport } from './html-bundle.ts';
 export type { HtmlAppSummary, HtmlVersionInfo } from '@forge/data-engine';
 export { parseStudio3Schemas, studio3Template, studio3Data, type ConversionReport, type S3Schema } from './studio3.ts';

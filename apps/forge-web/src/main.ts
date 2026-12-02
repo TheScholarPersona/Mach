@@ -21,6 +21,7 @@ import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import { startRunner } from './runner.ts';
 import { canImportFolder, importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
+import { mirrorNetworkAllow, renderIntegrationsPage } from './ui/integrations.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
@@ -183,7 +184,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
 
 const EXAMPLE_APP = 'app_4f8k2m9q1x';
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -333,6 +334,7 @@ async function boot(): Promise<void> {
       el('div', 'side-label', 'System'),
       navItem('Systemzustand', 'health', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }), 'health-link'),
       navItem('Daten & Sicherung', 'data', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }), 'settings-link'),
+      navItem('Integrationen', 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
       pill,
     );
     side.replaceChildren(brand, list, bottom);
@@ -346,6 +348,7 @@ async function boot(): Promise<void> {
     else if (route.kind === 'mind') crumbs.push('Mind');
     else if (route.kind === 'health') crumbs.push('Systemzustand');
     else if (route.kind === 'settings') crumbs.push('Daten & Sicherung');
+    else if (route.kind === 'integrations') crumbs.push('Integrationen');
     else if (route.kind === 'html') {
       const id = route.id;
       crumbs.push('HTML-Apps', htmlApps.find((h) => h.id === id)?.name ?? 'HTML-App');
@@ -435,6 +438,13 @@ async function boot(): Promise<void> {
       content.append(again);
       return;
     }
+    if (route.kind === 'integrations') {
+      await renderIntegrationsPage(content, api, async (txId) => {
+        const r = await api.undo(txId);
+        toast(r.ok ? 'Rückgängig gemacht' : r.error.message, r.ok ? 'ok' : 'bad');
+      });
+      return;
+    }
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
       const h = el('header', 'page-head');
@@ -455,6 +465,8 @@ async function boot(): Promise<void> {
     if (r.open) route = { kind: 'app', appId: r.appId, mode: r.mode }; // Einstieg nur einmal anwenden
   }
 
+  // Netz-Freigaben für das Boot-Skript spiegeln (wirksam nach dem Neuladen, Stufe R1)
+  if (mirrorNetworkAllow(await api.networkAllow())) toast('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen');
   await render();
   if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung', 'bad');
 }

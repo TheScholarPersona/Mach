@@ -1,0 +1,139 @@
+# Bereich „Integrationen“ (Stufe R1, ADR-0046).
+area: integrationen
+features:
+  - id: integrationen.netz
+    title: Netz-Freigaben
+    group: integrationen.netz
+    summary: FORGE greift nur auf ausdrücklich freigegebene Adressen zu; ab Werk ist nur localhost freigegeben. Die Freigaben werden beim Laden als Netzwerkregel (CSP) gesetzt – alles andere blockiert der Browser.
+    usage:
+      - channel: oberflaeche
+        text: Integrationen → „Netz-Freigaben“ → Adresse freigeben oder entfernen; Hinweis „nach Neuladen“, bis FORGE neu geladen ist.
+      - channel: api
+        text: networkAllow(), setNetworkAllow(liste)
+    rules:
+      - text: Nur Schema, Host und Port („*“ = jeder Port) – keine Pfade, Platzhalter oder Sonderzeichen; Ungültiges wird abgelehnt.
+        code: network.invalid
+      - Das Boot-Skript übernimmt nur Einträge, die demselben Muster genügen, und nie im Runner (HTML-Apps bleiben ohne Netz).
+      - Nur das Studio (Designer) ändert Freigaben.
+    technical:
+      components: [packages/app-service/src/connections.ts, tools/build/forge-single-file.ts, apps/forge-web/src/ui/integrations.ts, tools/check-singlefile.mjs]
+      api: [networkAllow, setNetworkAllow]
+      routes: [integrations]
+      notes: [ADR-0046]
+    acceptance:
+      - id: gleich
+        kind: effekt
+        text: Muster und Standard sind in Boot-Skript und Dienst gleich; das Boot-Skript setzt Freigaben nur außerhalb des Runners.
+      - id: pruefen
+        kind: effekt
+        text: Freigaben werden normalisiert; Adressen passen nur bei gleichem Schema, Host und Port.
+      - id: sicher
+        kind: effekt
+        text: Keine zulässige Freigabe kann weitere CSP-Anweisungen einschleusen.
+      - id: ungueltig
+        kind: regel
+        text: Ungültige Freigaben werden abgelehnt; nur Designer ändern sie.
+        code: network.invalid
+      - id: aktiv
+        kind: effekt
+        text: In der laufenden Seite ist die Standardfreigabe localhost aktiv.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/connections.test.ts
+        test: Muster und Standard sind im Boot-Skript und im Dienst gleich; das Boot-Skript setzt sie nur außerhalb des Runners
+        covers: [gleich]
+      - kind: unit
+        file: packages/app-service/test/connections.test.ts
+        test: 'Freigaben normalisieren und Adressen prüfen: Schema, Host und Port (auch „*“); alles andere abgelehnt'
+        covers: [pruefen]
+      - kind: property
+        file: packages/app-service/test/connections.test.ts
+        test: 'Eigenschaft: was das Muster zulässt, ist eine einzelne CSP-Quelle ohne Leerzeichen, Semikolon oder Anführungszeichen'
+        covers: [sicher]
+      - kind: integration
+        file: packages/app-service/test/connections.test.ts
+        test: 'Freigaben: Standard localhost, nur Designer, ungültige abgelehnt; Verbindung nur zu freigegebenen Adressen'
+        covers: [ungueltig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Standard-Freigabe localhost nicht aktiv
+        covers: [aktiv]
+    comparisons: { studio-3.0: anders }
+
+  - id: integrationen.rest-abruf
+    title: REST-Dienste abrufen
+    group: integrationen.rest-abruf
+    summary: Verbindungen rufen JSON von REST-Diensten ab (GET oder POST, eigene Kopfzeilen) und übernehmen es über den Importplan in eine Tabelle – mit Probeabruf, Pfad zur Liste, Feldzuordnung, Vorschau, drei Modi und Rückgängig.
+    usage:
+      - channel: oberflaeche
+        text: Integrationen → „+ Verbindung“ → Adresse, Pfad zur Liste, Zieltabelle, Feldzuordnung („Feld = Pfad“) → „Testen“ → Speichern; „Abrufen …“ → Vorschau → „Übernehmen“.
+      - channel: api
+        text: saveConnection, probeConnection, runConnection(id, { dryRun, confirmRemove }), listConnections, deleteConnection
+    rules:
+      - text: Nur freigegebene Adressen – beim Speichern und bei jedem Abruf geprüft.
+        code: connection.not_allowed
+      - text: Antworten außerhalb von 2xx werden mit Status und Auszug gemeldet.
+        code: connection.status
+      - Nur JSON, Antwortgröße begrenzt; Kopfzeilen liegen im Arbeitsbereich (und damit in Backups).
+      - Der Kern ruft das Netz nie selbst auf – über den HTTP-Port der Laufzeit.
+    dependsOn: [integrationen.netz, sicherung.json-austausch]
+    technical:
+      components: [packages/app-service/src/connections.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, apps/forge-web/src/worker/forge.worker.ts, apps/forge-web/src/ui/integrations.ts]
+      api: [listConnections, saveConnection, deleteConnection, probeConnection, runConnection]
+      notes: [ADR-0046]
+    acceptance:
+      - id: zeilen
+        kind: effekt
+        text: Pfad zur Liste, einzelnes Objekt und Feldzuordnung mit verschachtelten Pfaden ergeben Zeilen; nicht passende Pfade werden gemeldet.
+      - id: ablauf
+        kind: effekt
+        text: Probeabruf zeigt Listen und Felder; Vorschau und Übernahme laufen über den Importplan (neu, geändert, unverändert), Kopfzeilen werden gesendet.
+      - id: freigabe
+        kind: regel
+        text: Ohne Freigabe weder speichern noch abrufen.
+        code: connection.not_allowed
+      - id: status
+        kind: regel
+        text: Fehlerantworten des Dienstes werden verständlich gemeldet.
+        code: connection.status
+      - id: oberflaeche
+        kind: effekt
+        text: In der App wird eine nicht freigegebene Adresse abgelehnt; Testen, Vorschau, Übernahme und Rückgängig funktionieren mit einem echten Dienst auf localhost.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/connections.test.ts
+        test: Pfad zur Liste, einzelnes Objekt, Feldzuordnung mit verschachtelten Pfaden; nicht passende Pfade gemeldet
+        covers: [zeilen]
+      - kind: integration
+        file: packages/app-service/test/connections.test.ts
+        test: Probeabruf, Vorschau und Übernahme über den Importplan; Kopfzeilen werden gesendet; Fehler des Dienstes verständlich
+        covers: [ablauf, freigabe, status]
+      - kind: integration
+        file: packages/app-service/test/connections.test.ts
+        test: 'Freigaben: Standard localhost, nur Designer, ungültige abgelehnt; Verbindung nur zu freigegebenen Adressen'
+        covers: [freigabe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: nicht freigegebene Adresse nicht abgelehnt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Testen der Verbindung zeigt die Antwort nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau der Verbindung zählt nicht 2 neu
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Übernahme aus der Verbindung fehlgeschlagen
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Übernahme aus der Verbindung nicht rückgängig
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: rückgängig gemachte Übernahme noch sichtbar
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: teilweise }

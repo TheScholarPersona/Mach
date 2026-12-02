@@ -55,6 +55,13 @@ const api: ForgeApi = {
     svc = new ForgeService(ws, {
       snapshots,
       blobs,
+      // REST-Verbindungen (Stufe R1): fetch im Worker; die Netzwerkregel (CSP) lässt nur freigegebene Adressen zu
+      http: {
+        async request(req) {
+          const res = await fetch(req.url, { method: req.method, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+          return { status: res.status, contentType: res.headers.get('content-type') ?? '', text: await res.text() };
+        },
+      },
       forgeVersion: __FORGE_VERSION__,
       openTempStorage: async () => {
         const temp = new SqliteWasmStorage(await loadSqlite());
@@ -93,6 +100,13 @@ const api: ForgeApi = {
   updateHtmlApp: (id, input) => ds().updateHtmlApp(id, input),
   addHtmlResources: (id, files) => ds().addHtmlResources(id, files),
   setHtmlGrants: (id, grants) => ds().setHtmlGrants(id, grants),
+  networkAllow: () => ds().networkAllow(),
+  setNetworkAllow: (list) => ds().setNetworkAllow(list),
+  listConnections: () => ds().listConnections(),
+  saveConnection: (c) => ds().saveConnection(c),
+  deleteConnection: (id) => ds().deleteConnection(id),
+  probeConnection: (c) => ds().probeConnection(c),
+  runConnection: (id, opts) => ds().runConnection(id, opts),
   htmlBridge: (id, call) => ds().htmlBridge(id, call),
   restoreHtmlVersion: (id, version) => ds().restoreHtmlVersion(id, version),
   htmlVersions: (id) => rt().htmlVersions(id),
