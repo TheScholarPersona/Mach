@@ -29,7 +29,7 @@ jobs:
         run: pnpm typecheck
       - name: Unit- und Property-Tests
         run: pnpm test
-      - name: Build (forge.html)
+      - name: Build (cuong-os.html)
         run: pnpm build
       - name: Single-File-Prüfung inkl. reproduzierbarem Build
         run: pnpm check:singlefile

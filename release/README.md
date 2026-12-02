@@ -1,12 +1,16 @@
 # CUONG OS – Vorschau als einzelne HTML-Datei
 
-`forge.html` ist der reproduzierbare Build aus `apps/forge-web` (`pnpm build`); Prüfsumme in `SHA256SUMS`.
+`cuong-os.html` ist der reproduzierbare Build aus `apps/forge-web` (`pnpm build`); Prüfsumme in `SHA256SUMS`.
+
+**Umstieg von `forge.html`:** Die Datei heißt seit ADR-0053 `cuong-os.html`. Die Daten liegen im Browserspeicher der **Adresse (Herkunft)**,
+nicht der Datei – unter derselben Adresse (z. B. `http://localhost:3000/` oder derselbe Webspace) sind nach dem Umstieg alle Daten da.
+Zur Sicherheit vorher ein Backup erstellen. Die alte `forge.html` danach löschen und das Home-Bildschirm-Symbol neu anlegen.
 
 **Version 0.1.0** – erste Version mit Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
 Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
 
 **So nutzen:**
-- **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/forge.html` in Safari öffnen.
+- **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/cuong-os.html` in Safari öffnen.
 - **iPhone/iPad:** Datei auf einen HTTPS-Webspace legen, in Safari öffnen, „Teilen → Zum Home-Bildschirm“.
 - Per Doppelklick (`file://`) läuft CUONG OS nur im Arbeitsspeicher – Daten gehen beim Schließen verloren.
 
@@ -28,7 +32,7 @@ Wirksam nach dem Veröffentlichen; laufen, solange CUONG OS geöffnet ist. Proto
 
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt CUONG OS offline.
-Eigene REST-API: `node forge-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter
+Eigene REST-API: `node cuong-os-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter
 „Integrationen → REST-API“ eintragen, Tabellen freigeben, einschalten. Dann z. B.
 `curl -H "Authorization: Bearer <Schlüssel>" http://127.0.0.1:8787/api/fahrzeuge` – funktioniert, solange CUONG OS geöffnet ist.
 

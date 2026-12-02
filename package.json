@@ -16,7 +16,7 @@
     "gen": "pnpm -r --if-present run gen",
     "gen:check": "pnpm -r --if-present run gen:check",
     "build": "pnpm --filter @forge/web run build",
-    "check:singlefile": "node tools/check-singlefile.mjs apps/forge-web/dist forge.html",
+    "check:singlefile": "node tools/check-singlefile.mjs apps/forge-web/dist cuong-os.html",
     "e2e": "node tests/e2e/forge-web.e2e.mjs",
     "verify": "pnpm gen:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:singlefile && pnpm e2e && pnpm catalog:build",
     "catalog:check": "node tools/feature-catalog/cli.mjs check --reports reports",

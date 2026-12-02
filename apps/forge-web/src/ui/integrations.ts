@@ -275,7 +275,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     const apps = await api.listApps();
     apiPanel.replaceChildren(
       el('h2', undefined, 'REST-API (für andere Programme)'),
-      el('p', 'muted', 'Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale CUONG-OS-Relay – solange CUONG OS geöffnet ist. Relay starten: „node forge-relay.mjs“ (liegt neben forge.html), dann Adresse und Zugangsschlüssel hier eintragen.'),
+      el('p', 'muted', 'Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale CUONG-OS-Relay – solange CUONG OS geöffnet ist. Relay starten: „node cuong-os-relay.mjs“ (liegt neben cuong-os.html), dann Adresse und Zugangsschlüssel hier eintragen.'),
     );
     const st = el('p', 'relay-status');
     st.dataset.role = 'relay-status';

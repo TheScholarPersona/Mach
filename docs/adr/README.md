@@ -24,7 +24,7 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0018](0018-ki-als-optionaler-adapter.md) | KI nur als austauschbarer Adapter für Entwürfe | Akzeptiert | [FEST]/[EMPFEHLUNG] | gering |
 | [0019](0019-query-ast-statt-sql.md) | Abfragen als JSON-AST, SQL nur in der Data Engine | Akzeptiert | [EMPFEHLUNG] | mittel |
 | [0020](0020-node-red-integration.md) | Node-RED als externe Integrations-/Hintergrundplattform über öffentliche API | Vorgeschlagen | [FEST]/[EMPFEHLUNG]/[OFFEN] | gering |
-| [0021](0021-single-file-build.md) | Vite-Build erzeugt eine einzelne HTML-Datei `forge.html` | Akzeptiert | [FEST]/[ANNAHME] | gering |
+| [0021](0021-single-file-build.md) | Vite-Build erzeugt eine einzelne HTML-Datei `forge.html` | Akzeptiert (Dateiname abgelöst durch 0053) | [FEST]/[ANNAHME] | gering |
 | [0022](0022-vorkompilierter-schema-validator.md) | JSON-Schema-Validator wird beim Build vorkompiliert (kein eval zur Laufzeit) | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0023](0023-formelsyntax-eckige-klammern.md) | Formelsyntax `[Feld]` (wie Studio 3.0), `{Feld}` weiterhin lesbar; gespeichert wird der AST | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0024](0024-dashboards-deklarativ.md) | Dashboards als deklarative Widgets (Kennzahl, Gruppierung), ausgewertet exakt in der Data Engine, SVG ohne Bibliothek | Akzeptiert | [EMPFEHLUNG] | gering |
@@ -56,3 +56,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0050](0050-mehrfachbearbeitung.md) | Mehrfachbearbeitung markierter Einträge: Feld setzen/leeren, Papierkorb, Wiederherstellen – Vorschau, eine Transaktion, als Ganzes rückgängig | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0051](0051-automationen.md) | Eingebaute Automationen in der App-Definition: angelegt/geändert/zeitgesteuert → Bedingung → Felder setzen, Eintrag anlegen, Webhook; keine Schleifen, Protokoll mit Rückgängig | Akzeptiert | [EMPFEHLUNG] | mittel |
 | [0052](0052-produktname-cuong-os.md) | Produktname „CUONG OS“ (Logo „C“); technische Bezeichner (forge.*-Formate, window.forge, @forge/*, forge.html) bleiben | Akzeptiert | [FEST] | gering |
+| [0053](0053-dateiname-cuong-os-html.md) | Ausgelieferte Datei `cuong-os.html`, Relay `cuong-os-relay.mjs` (löst den Dateinamen aus ADR-0021 ab); Daten bleiben, da an die Herkunft gebunden | Akzeptiert | [FEST] | gering |

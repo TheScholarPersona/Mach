@@ -241,7 +241,7 @@ features:
     technical:
       components: [apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts, tools/build/forge-single-file.ts, packages/app-service/src/html-apps.ts, packages/data-engine/src/html-apps.ts]
       api: [openHtmlApp, htmlFile, saveHtmlState]
-      notes: [ADR-0035; Runner über forge.html#forge-runner, nur aktiv bei self.origin === 'null'.]
+      notes: [ADR-0035; Runner über cuong-os.html#forge-runner, nur aktiv bei self.origin === 'null'.]
     acceptance:
       - id: isoliert
         kind: effekt

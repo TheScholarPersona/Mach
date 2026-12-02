@@ -1,6 +1,6 @@
 # NEXUS / FORGE – Architekturdokumentation
 
-> **Produktname seit 2026-12-02: CUONG OS** ([ADR-0052](adr/0052-produktname-cuong-os.md)). „FORGE“ in diesem Dokumentensatz meint dasselbe Produkt; technische Bezeichner (`forge.*`-Formate, `window.forge`, `forge.html`) bleiben.
+> **Produktname seit 2026-12-02: CUONG OS** ([ADR-0052](adr/0052-produktname-cuong-os.md)). „FORGE“ in diesem Dokumentensatz meint dasselbe Produkt; technische Bezeichner (`forge.*`-Formate, `window.forge`) bleiben. Die ausgelieferte Datei heißt seit ADR-0053 `cuong-os.html` (in älteren Dokumenten `forge.html`).
 
 Stand: 2026-11-28 · Status: **Entwurf zur Entscheidung** · Gilt für: FORGE 0.1 bis 1.0
 

@@ -144,7 +144,7 @@ features:
     summary: Andere Programme (Node-RED, Skripte, Excel) lesen und schreiben freigegebene Tabellen per HTTP. Ein kleines lokales Relay (Node, ohne Abhängigkeiten) nimmt die Aufrufe an; die geöffnete CUONG-OS-Seite holt sie ab und führt sie über den Dienst aus – mit Freigaben je Tabelle, Commands, Journal und Rückgängig.
     usage:
       - channel: dateien
-        text: Relay starten – node forge-relay.mjs (liegt neben forge.html); es gibt Adresse und Zugangsschlüssel aus.
+        text: Relay starten – node cuong-os-relay.mjs (liegt neben cuong-os.html); es gibt Adresse und Zugangsschlüssel aus.
       - channel: oberflaeche
         text: Integrationen → „REST-API“ → Adresse und Zugangsschlüssel eintragen, Tabellen freigeben, einschalten → Status „Verbunden“.
       - channel: api

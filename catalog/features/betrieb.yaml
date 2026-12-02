@@ -7,7 +7,7 @@ features:
     summary: CUONG OS startet als einzelne Datei ohne Server, prüft sich beim Start selbst (Validator ohne eval, exakte Dezimalrechnung, strikte CSP …) und speichert dauerhaft in SQLite über OPFS; ohne OPFS erscheint eine Warnung.
     usage:
       - channel: oberflaeche
-        text: forge.html öffnen; Selbsttest und Speicher unter „Daten & Sicherung“ bzw. Systemzustand.
+        text: cuong-os.html öffnen; Selbsttest und Speicher unter „Daten & Sicherung“ bzw. Systemzustand.
       - channel: api
         text: init(wasm), storageInfo()
     rules:

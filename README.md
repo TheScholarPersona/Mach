@@ -1,6 +1,6 @@
-# NEXUS / FORGE
+# CUONG OS
 
-Persönliche, langfristig erweiterbare Softwareplattform. **FORGE** ist ein metadatengetriebener App-Baukasten: Anwendungen werden als versionierte Definitionen beschrieben und von der FORGE Runtime ausgeführt – lokal, offline, mit eigener Datenhoheit. Ausgeliefert wird FORGE als **eine einzelne HTML-Datei** (`forge.html`).
+Persönliche, langfristig erweiterbare Softwareplattform. **CUONG OS** (intern NEXUS/FORGE, ADR-0052) ist ein metadatengetriebener App-Baukasten: Anwendungen werden als versionierte Definitionen beschrieben und von der Runtime ausgeführt – lokal, offline, mit eigener Datenhoheit. Ausgeliefert wird CUONG OS als **eine einzelne HTML-Datei** (`cuong-os.html`).
 
 **Stand:** Architekturkonzept steht; Phase 1 (Fundament) umgesetzt; Spikes zu SQLite/OPFS auf Apple-Geräten laufen.
 
@@ -12,14 +12,14 @@ Persönliche, langfristig erweiterbare Softwareplattform. **FORGE** ist ein meta
 | `packages/ports` | Schnittstellen zu Speicher, Sync, Blobs, KI |
 | `packages/field-types` | Feldtypen: Eingabe, Speicherung, Anzeige, Validierung, Konvertierung |
 | `packages/definition` | Laden, Hochstufen und Validieren von App-Definitionen |
-| `apps/forge-web` | Browser-Hülle → `dist/forge.html` |
+| `apps/forge-web` | Browser-Hülle → `dist/cuong-os.html` |
 | `spikes/` | Wegwerf-Experimente mit Ergebnissen |
 
 ```sh
 corepack enable          # einmalig: pnpm in der Version aus package.json
 pnpm install
 pnpm run verify          # komplette Prüfkette wie in CI
-pnpm build               # → apps/forge-web/dist/forge.html
+pnpm build               # → apps/forge-web/dist/cuong-os.html
 ```
 
 Regeln für die Weiterentwicklung (Menschen und LLMs): [`AGENTS.md`](AGENTS.md).

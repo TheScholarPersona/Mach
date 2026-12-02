@@ -1,6 +1,6 @@
 /**
  * HTML-Apps (Stufe K1, ADR-0035): eingelesene interaktive HTML-Dateien in CUONG OS ausführen.
- * Die Datei läuft im Runner (dieselbe forge.html mit #forge-runner) in einem Iframe mit sandbox="allow-scripts …"
+ * Die Datei läuft im Runner (dieselbe cuong-os.html mit #forge-runner) in einem Iframe mit sandbox="allow-scripts …"
  * OHNE allow-same-origin: opake Herkunft, kein Zugriff auf CUONG-OS-Seite, -Speicher oder Netzwerk. Der Zustand
  * (Ersatz-localStorage) wird über Nachrichten in CUONG OS gespeichert.
  */

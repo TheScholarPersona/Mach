@@ -1,5 +1,5 @@
 /* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement */
-// E2E: öffnet dist/forge.html in Chromium (über localhost) und prüft echte Bedienung:
+// E2E: öffnet dist/cuong-os.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
 
-const html = readFileSync(new URL('../../apps/forge-web/dist/forge.html', import.meta.url));
+const html = readFileSync(new URL('../../apps/forge-web/dist/cuong-os.html', import.meta.url));
 // Stufe R1: kleiner REST-Dienst auf 127.0.0.1 (CORS erlaubt) – vom Standard der Netz-Freigaben (localhost) gedeckt
 const api = createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
@@ -27,11 +27,11 @@ const RELAY_URL = `http://127.0.0.1:${relay.address().port}`;
 const relayCall = (path, init = {}) => fetch(`${RELAY_URL}${path}`, { ...init, headers: { authorization: `Bearer ${RELAY_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
 
 const server = createServer((req, res) => {
-  if (req.url === '/forge.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+  if (req.url === '/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
   else res.writeHead(404).end();
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const url = `http://localhost:${server.address().port}/forge.html`;
+const url = `http://localhost:${server.address().port}/cuong-os.html`;
 const failures = [];
 const appears = (page, sel) => page.waitForSelector(sel, { timeout: 5000 }).then(() => true, () => false);
 // Jede Prüfung wird mit Ergebnis protokolliert (JUnit-Bericht für den Feature-Katalog, docs/feature-katalog.md):
@@ -1108,7 +1108,7 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, '.grid tbody tr:has-text("Steuer"):has-text("20.12.2026")'), `${tag} allgemeine Umwandlung: Daten fehlen oder Datum falsch`);
   check((await page.$$('.tabs button')).length === 1, `${tag} abgewählter Kandidat wurde trotzdem angelegt`);
 
-  // Angriffsprobe: fremde Herkunft bettet forge.html#forge-runner OHNE Sandbox ein → kein Runner-Modus, kein fremder Code
+  // Angriffsprobe: fremde Herkunft bettet cuong-os.html#forge-runner OHNE Sandbox ein → kein Runner-Modus, kein fremder Code
   const evil = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><body><iframe id="f" src="${url}#forge-runner"></iframe><script>

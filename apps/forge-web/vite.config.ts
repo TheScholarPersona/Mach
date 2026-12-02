@@ -8,7 +8,7 @@ const version = JSON.parse(readFileSync(new URL('../../package.json', import.met
 
 export default defineConfig({
   define: { __FORGE_VERSION__: JSON.stringify(version) },
-  plugins: [patchSqliteAssetUrls(), embeddedSqliteWasm(new URL('.', import.meta.url).pathname), viteSingleFile({ removeViteModuleLoader: true }), forgeSingleFile({ fileName: 'forge.html' })],
+  plugins: [patchSqliteAssetUrls(), embeddedSqliteWasm(new URL('.', import.meta.url).pathname), viteSingleFile({ removeViteModuleLoader: true }), forgeSingleFile({ fileName: 'cuong-os.html' })],
   // Klassischer Worker: Modul-Worker aus Blob-URLs werden z. B. unter file:// blockiert (Spike S6, B2).
   worker: { format: 'iife', plugins: () => [patchSqliteAssetUrls()] },
   build: {

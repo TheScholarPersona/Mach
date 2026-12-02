@@ -3,7 +3,7 @@
 Playwright prüft FORGE nur in Chromium. Safari auf iPhone, iPad und Mac verhält sich bei Speicher, Dateien und Teilen-Dialog anders.
 Diese Liste ist **einmal pro Release** auf echten Geräten abzuhaken (docs/architecture/10 §4). [OFFEN] Für 0.1 steht sie beim Anwender aus.
 
-**Vorbereitung:** `release/forge.html` über HTTPS bereitstellen (oder am Mac `npx serve release`), in Safari öffnen.
+**Vorbereitung:** `release/cuong-os.html` über HTTPS bereitstellen (oder am Mac `npx serve release`), in Safari öffnen.
 Ergebnis je Punkt notieren: ✅ / ❌ mit kurzer Beschreibung, Gerät und iOS-Version.
 
 ## A. Start und Speicher (Spike S2)
