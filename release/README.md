@@ -13,8 +13,8 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 (Format age, `.forgebackup.age`). Passwort bzw. Schlüssel sicher aufbewahren – ohne sie ist ein Backup nicht lesbar.
 
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
-mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON
-mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.
+mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
+(auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.
 
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf FORGE-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in FORGE und ist Teil des Backups.

@@ -57,7 +57,7 @@ function dialog(role: string): { d: HTMLDialogElement; form: HTMLFormElement } {
 export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const { d, form } = dialog('export-dialog');
   const n = ctx.selected().length;
-  const format = radios('fmt', 'Format', [['json', 'JSON – zum Austausch und Wiedereinlesen'], ['markdown', 'Markdown – zum Lesen, für Berichte und Notizen'], ['csv', 'CSV – für Tabellenkalkulationen (ganze Tabelle)']] as const, 'json');
+  const format = radios('fmt', 'Format', [['json', 'JSON – zum Austausch und Wiedereinlesen'], ['markdown', 'Markdown – zum Lesen, für Berichte und Notizen'], ['csv', 'CSV – für Excel, Numbers und andere Tabellenkalkulationen']] as const, 'json');
   const scope = radios<Scope>('scope', 'Umfang', [['view', `Aktuelle Ansicht${ctx.viewName ? ` („${ctx.viewName}“)` : ''} mit Filter und Suche`], ['selected', `Markierte Einträge (${n})`, n === 0], ['table', `Ganze Tabelle „${ctx.table.name}“`], ['app', 'Ganze App (alle Tabellen)']], n ? 'selected' : 'view');
   const layout = radios('layout', 'Darstellung (Markdown)', [['table', 'Tabelle – kompakt, eine Zeile je Eintrag'], ['sections', 'Abschnitte – Überschrift und Feldliste je Eintrag']] as const, 'table');
   const fmLab = el('label', 'check');
@@ -65,10 +65,24 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   fm.type = 'checkbox';
   fmLab.append(fm, el('span', 'field-label', 'YAML-Kopf (z. B. für Obsidian)'));
   layout.box.append(fmLab);
+  // CSV: Spalte „ID“ zum Wiedereinlesen (Zuordnung über die ID)
+  const csvBox = el('fieldset', 'form-section');
+  csvBox.append(el('legend', undefined, 'CSV'));
+  const idLab = el('label', 'check');
+  const idCol = el('input');
+  idCol.type = 'checkbox';
+  idCol.checked = true;
+  idCol.name = 'idColumn';
+  idLab.append(idCol, el('span', 'field-label', 'Spalte „ID“ mitschreiben (zum Wiedereinlesen)'));
+  csvBox.append(el('p', 'meta', 'Semikolon als Trennzeichen, Werte wie angezeigt (z. B. „24.999,90 €“), Verknüpfungen mit Namen.'), idLab);
+  const appOption = scope.box.querySelector<HTMLInputElement>('input[value="app"]')!;
   const sync = () => {
     const f = format.get();
     layout.box.hidden = f !== 'markdown';
-    scope.box.hidden = f === 'csv';
+    csvBox.hidden = f !== 'csv';
+    // CSV kennt nur eine Tabelle
+    appOption.disabled = f === 'csv';
+    if (f === 'csv' && appOption.checked) scope.box.querySelector<HTMLInputElement>('input[value="table"]')!.checked = true;
   };
   form.addEventListener('change', sync);
   sync();
@@ -76,13 +90,13 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const go = el('button', 'primary', 'Exportieren');
   go.type = 'submit';
   actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
-  form.append(el('h2', undefined, 'Exportieren'), format.box, scope.box, layout.box, actions);
+  form.append(el('h2', undefined, 'Exportieren'), format.box, scope.box, layout.box, csvBox, actions);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const s = scope.get();
     const where = s === 'view' ? { query: ctx.spec() } : s === 'selected' ? { tableId: ctx.table.id, recordIds: ctx.selected() } : s === 'table' ? { tableId: ctx.table.id } : {};
     let out;
-    if (format.get() === 'csv') out = await api.exportCsv(ctx.appId, ctx.table.id);
+    if (format.get() === 'csv') out = await api.exportCsv(ctx.appId, ctx.table.id, { ...(s === 'view' ? { query: ctx.spec() } : s === 'selected' ? { recordIds: ctx.selected() } : {}), idColumn: idCol.checked });
     else if (format.get() === 'json') out = await api.exportData(ctx.appId, where);
     else out = await api.exportMarkdown(ctx.appId, { ...where, layout: layout.get(), frontmatter: fm.checked, ...(s === 'view' || s === 'selected' ? { columns: ctx.columns() } : {}), ...(s === 'view' && ctx.viewName ? { title: `${ctx.table.name} – ${ctx.viewName}` } : {}) });
     d.close();
@@ -101,15 +115,20 @@ export async function exportRecordMarkdown(api: ForgeApi, appId: string, tableId
 
 /** Import: Datei wählen, Ziel, Modus und Zuordnung festlegen, Vorschau ansehen, dann ausführen. */
 export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Promise<void> {
-  const file = await pickFile('.json,application/json');
+  const file = await pickFile('.json,.csv,.tsv,.txt,application/json,text/csv');
   if (!file) return;
-  let input: unknown;
-  try {
-    input = JSON.parse(await file.text());
-  } catch {
-    return void toast('Die Datei ist kein gültiges JSON', 'bad');
+  // CSV (Stufe E7): Datei geht unverändert an den Dienst (Zeichensatz, Trennzeichen, Anführungszeichen dort)
+  const isCsv = /\.(csv|tsv|txt)$/i.test(file.name) || file.type === 'text/csv';
+  const csvBytes = isCsv ? new Uint8Array(await file.arrayBuffer()) : null;
+  let input: unknown = null;
+  if (!isCsv) {
+    try {
+      input = JSON.parse(await file.text());
+    } catch {
+      return void toast('Die Datei ist weder gültiges JSON noch CSV', 'bad');
+    }
   }
-  const isList = Array.isArray(input);
+  const isList = isCsv || Array.isArray(input);
   const fileTables: TableDef[] = isList
     ? [ctx.table]
     : ((input as { tables?: { id?: string; key?: string; name?: string }[] }).tables ?? []).map((t) => ctx.def.tables.find((x) => !x.archived && (x.id === t.id || x.key === t.key || x.name === t.name))).filter((t): t is TableDef => !!t);
@@ -131,7 +150,7 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
       target = sel.value;
       void preview();
     });
-    box.append(el('p', 'meta', 'Die Datei ist eine Liste von Objekten – Feldnamen oder Bezeichnungen als Schlüssel.'), sel);
+    box.append(el('p', 'meta', isCsv ? 'CSV-Tabelle – die Kopfzeile nennt Felder (Bezeichnung oder Schlüssel), optional eine Spalte „ID“.' : 'Die Datei ist eine Liste von Objekten – Feldnamen oder Bezeichnungen als Schlüssel.'), sel);
     form.append(box);
   }
   const mode = radios('mode', 'Modus', [['add', 'Nur hinzufügen – vorhandene Einträge bleiben unberührt'], ['upsert', 'Hinzufügen und aktualisieren'], ['sync', 'Abgleich – wie oben, und Einträge, die in der Datei fehlen, gehen in den Papierkorb']] as const, 'upsert');
@@ -183,10 +202,17 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
   actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
   form.append(actions);
   const opts = () => ({ mode: mode.get(), ...(isList ? { target } : {}), match: Object.fromEntries([...matchSel].map(([id, s]) => [id, s.value])) });
+  const zoneOffsetMinutes = -new Date().getTimezoneOffset();
+  const run = (extra: { dryRun?: boolean; confirmRemove?: boolean }) => {
+    if (!csvBytes) return api.importData(ctx.appId, input, { ...opts(), ...extra });
+    const { target: _t, ...rest } = opts();
+    // Kopie: die RPC-Schicht überträgt Bytes an den Worker (Transfer) – das Original bliebe danach leer
+    return api.importCsv(ctx.appId, target, csvBytes.slice(), { ...rest, zoneOffsetMinutes, ...extra });
+  };
   let removes = 0;
   async function preview(): Promise<void> {
     if (isList) renderMatch();
-    const r = await api.importData(ctx.appId, input, { ...opts(), dryRun: true });
+    const r = await run({ dryRun: true });
     result.replaceChildren();
     if (!r.ok) {
       result.append(el('p', 'form-error', r.error.message));
@@ -208,6 +234,8 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
       removes += t.remove;
     }
     result.append(tbl);
+    const ignored = (r.value as { ignoredColumns?: string[] }).ignoredColumns ?? [];
+    if (ignored.length) result.append(el('p', 'meta', `Ohne passendes Feld, wird ignoriert: ${ignored.map((c) => `„${c}“`).join(', ')}`));
     const errs = r.value.tables.flatMap((t) => t.errors.map((e) => `${t.name}, Zeile ${e.row || '–'}: ${e.message}`));
     if (errs.length) {
       const ul = el('ul', 'import-errors');
@@ -226,7 +254,12 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (removes && !confirm.checked) return void toast('Bitte das Verschieben in den Papierkorb bestätigen', 'bad');
-    const r = await api.importData(ctx.appId, input, { ...opts(), ...(removes ? { confirmRemove: true } : {}) });
+    let r: Awaited<ReturnType<typeof run>>;
+    try {
+      r = await run(removes ? { confirmRemove: true } : {});
+    } catch (err) {
+      return void toast(`Import fehlgeschlagen: ${(err as Error).message}`, 'bad');
+    }
     if (!r.ok) return void toast(r.error.message, 'bad');
     if (!r.value.executed) return void (await preview());
     d.close();

@@ -170,8 +170,9 @@ const api: ForgeApi = {
     const { text, fileName } = await rt().exportMarkdown(appId, opts);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/markdown' };
   },
-  async exportCsv(appId, tableId) {
-    const { text, fileName } = await rt().exportCsv(appId, tableId);
+  importCsv: (appId, tableId, bytes, opts) => rt().importCsv(appId, tableId, bytes, opts),
+  async exportCsv(appId, tableId, opts) {
+    const { text, fileName } = await rt().exportCsv(appId, tableId, opts);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/csv' };
   },
   async getDraft(appId) {

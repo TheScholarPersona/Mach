@@ -171,6 +171,23 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.toast button:has-text("Rückgängig")');
   check(await page.locator('.grid tbody tr:has-text("HH-IM 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Import nicht als Ganzes rückgängig`);
 
+  // Stufe E7: CSV-Export mit ID-Spalte über den Dialog, CSV-Import (Werte wie angezeigt) mit Vorschau und Rückgängig
+  await page.click('[data-role="export"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="csv"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="scope"][value="table"]');
+  const [csvDl2] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const csv2 = readFileSync(await csvDl2.path(), 'utf8').replace(/^\uFEFF/, '');
+  check(csv2.startsWith('ID;Kennzeichen;') && csv2.includes('M-AB 1234'), `${tag} CSV-Export mit ID-Spalte fehlt`);
+  const CSVIN = 'Kennzeichen;Hersteller;Kaufpreis;Unbekannt\r\nHH-CS 1;Ford;1.234,56 €;x\r\n';
+  const [chooserCsv] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
+  await chooserCsv.setFiles({ name: 'flotte.csv', mimeType: 'text/csv', buffer: Buffer.from(CSVIN) });
+  check(await appears(page, '[data-role="import-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(2):text-is("1")'), `${tag} CSV-Vorschau zählt den neuen Eintrag nicht`);
+  check(await appears(page, '[data-role="import-preview"] :text("„Unbekannt“")'), `${tag} ignorierte CSV-Spalte nicht gemeldet`);
+  await page.click('dialog[data-role="import-dialog"] button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-CS 1"):has-text("1.234,56")'), `${tag} CSV-Import fehlt oder Betrag falsch`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("HH-CS 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} CSV-Import nicht rückgängig`);
+
   // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
   await page.click('.grid tbody tr');
   await page.click('dialog button:has-text("In den Papierkorb")');

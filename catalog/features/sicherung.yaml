@@ -446,3 +446,82 @@ features:
         test: Markdown der markierten Einträge falsch
         covers: [oberflaeche]
     comparisons: { studio-3.0: neu }
+
+  - id: sicherung.csv-austausch
+    title: CSV-Import und erweiterter CSV-Export
+    group: sicherung.austausch
+    summary: CSV aus Excel, Numbers oder dem eigenen Export einlesen – mit derselben Vorschau, denselben Modi und derselben Zuordnung wie JSON. Der Export schreibt Verknüpfungen mit Namen, optional eine Spalte „ID“, und gilt für Ansicht, markierte Einträge oder die ganze Tabelle.
+    usage:
+      - channel: oberflaeche
+        text: „Export …“ → CSV, Umfang, „Spalte ID mitschreiben“; „Import …“ → CSV-Datei → Zieltabelle, Modus, Zuordnung, Vorschau.
+      - channel: dateien
+        text: CSV mit Semikolon, Komma oder Tab; UTF-8 (mit/ohne BOM) oder Windows-1252; Kopfzeile mit Bezeichnungen oder Schlüsseln.
+      - channel: api
+        text: exportCsv(appId, tableId, { query, recordIds, idColumn }), importCsv(appId, tableId, bytes, { mode, match, dryRun, confirmRemove, zoneOffsetMinutes })
+    rules:
+      - Werte wie angezeigt werden verstanden („24.999,90 €“, „01.05.2026“, „Ja“, lokale Zeitpunkte); Mehrfachauswahl durch Komma getrennt.
+      - Verknüpfungen über die ID oder den eindeutigen Namen des Ziels; fehlende oder mehrdeutige Namen sind Fehler je Zeile.
+      - Spalten ohne passendes Feld werden ignoriert und in der Vorschau genannt; der Formelschutz (') aus dem Export wird beim Einlesen entfernt.
+    dependsOn: [sicherung.json-austausch, sicherung.csv]
+    technical:
+      components: [packages/app-service/src/csv-import.ts, packages/vault/src/csv.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts]
+      api: [importCsv, exportCsv]
+      notes: [ADR-0045]
+    acceptance:
+      - id: lesen
+        kind: effekt
+        text: Trennzeichen werden erkannt; Anführungszeichen, doppelte Anführungszeichen, Zeilenumbrüche in Zellen, BOM, CRLF und leere Zeilen werden richtig gelesen; beliebige Zellen überstehen den Rundlauf.
+      - id: spalten
+        kind: effekt
+        text: Spalten per Bezeichnung oder Schlüssel, Spalte „ID“, unbekannte Spalten gemeldet, Formelschutz entfernt, Mehrfachauswahl und lokale Zeitpunkte umgerechnet.
+      - id: dienst
+        kind: effekt
+        text: Export mit Namen der Verknüpfungen und ID-Spalte; Import in Windows-1252 mit Komma, Namen statt IDs und angezeigten Werten; unbekannte Namen als Fehler mit Zeile.
+      - id: rundlauf
+        kind: effekt
+        text: CSV-Export mit ID-Spalte und Abgleich-Import in einen leeren Arbeitsbereich ergeben für beliebige Daten dieselben Daten.
+      - id: oberflaeche
+        kind: effekt
+        text: In der App funktionieren CSV-Export mit ID-Spalte, CSV-Import mit Vorschau und Hinweis auf ignorierte Spalten sowie Rückgängig.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/csv-import.test.ts
+        test: Trennzeichen erkennen; Anführungszeichen, doppelte Anführungszeichen, Zeilenumbrüche in Zellen, BOM, CRLF, leere Zeilen
+        covers: [lesen]
+      - kind: property
+        file: packages/app-service/test/csv-import.test.ts
+        test: 'Eigenschaft: was parseCsv liest, kann ein RFC-4180-Schreiber erzeugt haben (Rundlauf beliebiger Zellen)'
+        covers: [lesen]
+      - kind: unit
+        file: packages/app-service/test/csv-import.test.ts
+        test: Spalten per Bezeichnung oder Schlüssel, Spalte „ID“, unbekannte Spalten gemeldet, Formelschutz entfernt, Mehrfachauswahl und lokale Zeitpunkte
+        covers: [spalten]
+      - kind: integration
+        file: packages/app-service/test/csv-import.test.ts
+        test: Export mit Namen der Verknüpfungen und Spalte „ID“; Import über Namen und Werte wie angezeigt; Windows-1252; Vorschau und Ausführung
+        covers: [dienst]
+      - kind: property
+        file: packages/app-service/test/csv-import.test.ts
+        test: 'Eigenschaft: CSV-Export mit ID-Spalte und Abgleich-Import in einen leeren Arbeitsbereich ergeben dieselben Daten'
+        covers: [rundlauf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Export mit ID-Spalte fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Vorschau zählt den neuen Eintrag nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: ignorierte CSV-Spalte nicht gemeldet
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Import fehlt oder Betrag falsch
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Import nicht rückgängig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }

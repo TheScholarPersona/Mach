@@ -19,6 +19,13 @@ export interface InitInfo {
 
 export type WriteResult = CommandResult;
 
+/** Ergebnis von Vorschau bzw. Ausführung eines Imports (JSON und CSV). */
+export interface ImportSummary {
+  executed: boolean;
+  txId?: string;
+  tables: { tableId: string; name: string; create: number; update: number; remove: number; removeSample: string[]; skipped: number; unchanged: number; errors: { row: number; message: string }[] }[];
+}
+
 export interface FileOut {
   bytes: Uint8Array;
   fileName: string;
@@ -51,10 +58,12 @@ export interface ForgeApi {
   /** Prüft ein Backup; bei Erfolg wird es im Worker vorgehalten und über `token` wiederhergestellt. */
   verifyBackup(bytes: Uint8Array, secret?: BackupSecret): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite' | 'blobs'>; needsSecret?: 'passphrase' | 'key' }>;
   restoreBackup(token: string, opts?: { passphrase?: string }): Promise<Result<{ preRestore: FileOut; info: InitInfo }>>;
-  exportCsv(appId: string, tableId: string): Promise<FileOut>;
+  exportCsv(appId: string, tableId: string, opts?: { query?: QuerySpec; recordIds?: string[]; idColumn?: boolean }): Promise<FileOut>;
+  /** CSV-Import (Stufe E7): gleicher Plan wie JSON; Spalten ohne Feld werden ignoriert. */
+  importCsv(appId: string, tableId: string, bytes: Uint8Array, opts: Omit<ImportOptions, 'target'> & { dryRun?: boolean; confirmRemove?: boolean; zoneOffsetMinutes?: number }): Promise<Result<ImportSummary & { ignoredColumns: string[] }>>;
   /** JSON-Export und -Import (Stufe E5) und Markdown-Export (Stufe E6). */
   exportData(appId: string, opts?: { tableId?: string; query?: QuerySpec; recordIds?: string[] }): Promise<FileOut>;
-  importData(appId: string, input: unknown, opts: ImportOptions & { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<{ executed: boolean; txId?: string; tables: { tableId: string; name: string; create: number; update: number; remove: number; removeSample: string[]; skipped: number; unchanged: number; errors: { row: number; message: string }[] }[] }>>;
+  importData(appId: string, input: unknown, opts: ImportOptions & { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary>>;
   exportMarkdown(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[]; columns?: string[]; layout: MarkdownLayout; frontmatter?: boolean; title?: string }): Promise<FileOut>;
   lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;

@@ -13,6 +13,10 @@ export interface CsvOptions {
   locale: string;
   separator?: ';' | ',' | '\t';
   escapeFormulas?: boolean;
+  /** Namen verknüpfter Einträge (Feld-ID → Eintrags-ID → Name); ohne: die ID (Stufe E7). */
+  labels?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** Erste Spalte „ID“ – zum Wiedereinlesen mit Zuordnung über die ID (Stufe E7). */
+  idColumn?: boolean;
 }
 
 export function toCsv(tm: TableModel, records: readonly RecordData[], opts: CsvOptions): string {
@@ -24,15 +28,17 @@ export function toCsv(tm: TableModel, records: readonly RecordData[], opts: CsvO
     if (escapeFormulas && !numeric && /^[=+\-@\t\r]/.test(v)) v = `'${v}`;
     return /["\n\r]/.test(v) || v.includes(sep) ? `"${v.replace(/"/g, '""')}"` : v;
   };
-  const lines = [fields.map((m) => cell(m.field.label, false)).join(sep)];
+  const lines = [[...(opts.idColumn ? ['ID'] : []), ...fields.map((m) => cell(m.field.label, false))].join(sep)];
   for (const r of records) {
     lines.push(
-      fields
-        .map((m) => {
+      [
+        ...(opts.idColumn ? [r.id] : []),
+        ...fields.map((m) => {
           const v = (r.values[m.field.id] ?? null) as CanonicalValue | null;
+          if (m.field.type === 'reference' && typeof v === 'string' && opts.labels?.[m.field.id]?.[v]) return cell(opts.labels[m.field.id]![v]!, false);
           return cell(m.module.format(v, m.spec, { locale: opts.locale }), NUMERIC.has(m.field.type));
-        })
-        .join(sep),
+        }),
+      ].join(sep),
     );
   }
   return '﻿' + lines.join('\r\n') + '\r\n';

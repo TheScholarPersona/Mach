@@ -16,6 +16,7 @@ import { findCandidates, genericTemplate, parseStructure } from './html-structur
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
 import { bundleHtml, type BundleFile } from './html-bundle.ts';
 import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
+import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
 import {
@@ -1253,10 +1254,37 @@ export class SessionService {
   }
 
   /** CSV der lebenden Datensätze einer Tabelle (Sicherheitskonzept T6). */
-  async exportCsv(appId: string, tableId: string, locale = 'de-DE'): Promise<{ text: string; fileName: string }> {
-    const tm = requireTable(await this.svc.model(appId), tableId);
-    const { records } = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId, limit: 10_000, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] }), 'read');
-    return { text: toCsv(tm, records, { locale }), fileName: `${tm.table.key}-${this.ws.nowIso().slice(0, 10)}.csv` };
+  /**
+   * CSV-Export: ganze Tabelle, aktuelle Ansicht oder markierte Einträge (Stufe E7). Verknüpfungen mit Namen;
+   * optional mit Spalte „ID“ zum Wiedereinlesen.
+   */
+  async exportCsv(appId: string, tableId: string, opts: { query?: QuerySpec; recordIds?: string[]; idColumn?: boolean; locale?: string } = {}): Promise<{ text: string; fileName: string }> {
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, opts.query?.tableId ?? tableId);
+    const only = opts.recordIds ? new Set(opts.recordIds) : null;
+    const records = (await this.allRecords(model, tm, opts.query)).filter((r) => !only || only.has(r.id));
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === tm.table.id)) {
+        const target = model.tables.get(rel.to.tableId);
+        const ids = [...new Set(records.map((r) => r.values[rel.from.fieldId]).filter((v): v is string => typeof v === 'string'))];
+        if (target && ids.length) labels[rel.from.fieldId] = await recordLabels(tx, target, ids);
+      }
+    }, 'read');
+    return { text: toCsv(tm, records, { locale: opts.locale ?? 'de-DE', labels, ...(opts.idColumn ? { idColumn: true } : {}) }), fileName: `${tm.table.key}-${this.ws.nowIso().slice(0, 10)}.csv` };
+  }
+
+  /**
+   * CSV-Import (Stufe E7): Datei lesen, Spalten den Feldern zuordnen, dann derselbe Plan wie beim JSON-Import
+   * (Vorschau, Modi, Zuordnung, eine Transaktion). Spalten ohne passendes Feld werden ignoriert und gemeldet.
+   */
+  async importCsv(appId: string, tableId: string, bytes: Uint8Array, opts: Omit<ImportOptions, 'target'> & { dryRun?: boolean; confirmRemove?: boolean; zoneOffsetMinutes?: number }): Promise<Result<Awaited<ReturnType<SessionService['importData']>> extends Result<infer T> ? T & { ignoredColumns: string[] } : never>> {
+    if (bytes.length > MAX_CSV_BYTES) return err(forgeError('import.format', `Die Datei ist größer als ${MAX_CSV_BYTES / 1024 / 1024} MB`));
+    const table = requireTable(await this.svc.model(appId), tableId).table;
+    const rows = csvToRows(table, parseCsv(csvText(bytes)), { zoneOffsetMinutes: opts.zoneOffsetMinutes ?? 0 });
+    if (!rows.ok) return rows;
+    const r = await this.importData(appId, rows.value.rows.map((x) => ({ ...(x.id ? { id: x.id } : {}), ...x.values })), { ...opts, target: tableId });
+    return r.ok ? ok({ ...r.value, ignoredColumns: rows.value.unknown }) : r;
   }
 
   // ================= JSON-Export und -Import (Stufe E5, ADR-0044) =================
@@ -1275,6 +1303,46 @@ export class SessionService {
       if (page.length < 1000) break;
     }
     return out;
+  }
+
+  /**
+   * Verknüpfungen im Import dürfen statt der ID den Namen des Ziels enthalten (CSV, Listen aus anderen Werkzeugen):
+   * eindeutige Namen werden durch die ID ersetzt (in `rows`), fehlende oder mehrdeutige als Fehler je Zeile gemeldet.
+   */
+  private async resolveReferenceNames(model: AppModel, t: TableDef, rows: { values: Record<string, unknown> }[]): Promise<{ row: number; message: string }[]> {
+    const errors: { row: number; message: string }[] = [];
+    const looksLikeId = (x: string): boolean => isUuidV7(x);
+    for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === t.id)) {
+      const f = t.fields.find((x) => x.id === rel.from.fieldId && !x.archived);
+      const target = model.tables.get(rel.to.tableId);
+      if (!f || !target) continue;
+      const keyOf = (values: Record<string, unknown>) => Object.keys(values).find((k) => findBridgeField(t, k)?.id === f.id);
+      const wanted = rows.some((r) => {
+        const k = keyOf(r.values);
+        return k !== undefined && typeof r.values[k] === 'string' && r.values[k] !== '';
+      });
+      if (!wanted) continue;
+      const { ids, byName } = await this.ws.storage.transaction(async (tx) => {
+        const alive = (await listRecordsForExport(tx, target)).filter((r) => !r.deletedAt).map((r) => r.id);
+        const labels = await recordLabels(tx, target, alive);
+        const byName = new Map<string, string[]>();
+        for (const id of alive) {
+          const n = (labels[id] ?? '').trim().toLowerCase();
+          if (n) byName.set(n, [...(byName.get(n) ?? []), id]);
+        }
+        return { ids: new Set(alive), byName };
+      }, 'read');
+      rows.forEach((r, i) => {
+        const k = keyOf(r.values);
+        const v = k === undefined ? undefined : r.values[k];
+        // IDs (auch von Einträgen, die derselbe Import erst anlegt) bleiben; nur Namen werden aufgelöst
+        if (typeof v !== 'string' || !v || ids.has(v) || looksLikeId(v)) return;
+        const hits = byName.get(v.trim().toLowerCase()) ?? [];
+        if (hits.length === 1) r.values[k!] = hits[0];
+        else errors.push({ row: i + 1, message: `„${f.label}“: ${hits.length ? `„${v.slice(0, 60)}“ ist in „${target.table.name}“ nicht eindeutig` : `„${v.slice(0, 60)}“ gibt es in „${target.table.name}“ nicht`}` });
+      });
+    }
+    return errors;
   }
 
   /**
@@ -1308,6 +1376,7 @@ export class SessionService {
       if (!table) return err(forgeError('import.table', t.ref ? `Tabelle „${t.name}“ gibt es in „${model.def.app.name}“ nicht` : 'Bitte eine Zieltabelle wählen'));
       const tm = requireTable(model, table.id);
       const all = await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read');
+      const refErrors = await this.resolveReferenceNames(model, table, t.rows);
       const plan = planTableImport(table, all.filter((r) => !r.deletedAt), t.rows, { mode: opts.mode, match: opts.match?.[table.id] ?? opts.match?.[table.key] ?? 'id', writable: (fid) => tm.fields.get(fid)?.writable === true });
       // IDs aus der Datei nur übernehmen, wenn sie gültig und hier unbenutzt sind (auch nicht im Papierkorb)
       const used = new Set(all.map((r) => r.id));
@@ -1321,6 +1390,7 @@ export class SessionService {
         const issues = validateValues(tm, u.patch, 'update');
         if (issues.length) plan.errors.push({ row: u.row, message: issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ') });
       }
+      plan.errors.push(...refErrors.filter((e) => !plan.errors.some((x) => x.row === e.row)));
       plan.errors.sort((a, b) => a.row - b.row);
       plans.push({ tm, plan });
     }
