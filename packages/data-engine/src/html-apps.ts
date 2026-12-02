@@ -19,16 +19,16 @@ export interface HtmlAppSummary {
   analysis: unknown;
   stateKeys: number;
   stateBytes: number;
-  /** Abgelöst durch eine FORGE-App (Stufe K1b): nur noch lesend. */
+  /** Abgelöst durch eine CUONG-OS-App (Stufe K1b): nur noch lesend. */
   archived: boolean;
-  /** Datenbrücke (Stufe K2b): freigegebene FORGE-Tabellen. */
+  /** Datenbrücke (Stufe K2b): freigegebene CUONG-OS-Tabellen. */
   grants: HtmlGrant[];
   replacedBy: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-/** Freigabe einer FORGE-Tabelle für eine HTML-App (Stufe K2b, ADR-0042). */
+/** Freigabe einer CUONG-OS-Tabelle für eine HTML-App (Stufe K2b, ADR-0042). */
 export interface HtmlGrant {
   appId: string;
   tableId: string;

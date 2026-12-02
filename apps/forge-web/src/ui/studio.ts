@@ -1,5 +1,5 @@
 /**
- * FORGE Studio (Phase 4, erster Ausbau): Tabellen und Felder einer App bearbeiten.
+ * CUONG OS Studio (Phase 4, erster Ausbau): Tabellen und Felder einer App bearbeiten.
  * Jede Bearbeitung ändert nur den ENTWURF (sofort gespeichert); Fachdaten ändern sich erst beim Veröffentlichen
  * über den Migrationsplan mit Vorschau und Bestätigung (docs/architecture/08, ADR-0009).
  * Bearbeitungslogik liegt in @forge/studio-core (rein, getestet); hier nur Darstellung.
@@ -785,7 +785,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
   render();
 }
 
-/** Dialog „App löschen“ (Stufe A2, ADR-0048): Name eintippen, dann löschen; vorher legt FORGE einen Schnappschuss an. */
+/** Dialog „App löschen“ (Stufe A2, ADR-0048): Name eintippen, dann löschen; vorher legt CUONG OS einen Schnappschuss an. */
 function openDeleteApp(api: ForgeApi, appId: string, name: string, onDeleted: () => Promise<void>): void {
   const d = el('dialog', 'sheet');
   d.dataset.role = 'app-delete-dialog';
@@ -813,7 +813,7 @@ function openDeleteApp(api: ForgeApi, appId: string, name: string, onDeleted: ()
     el('h2', undefined, `App „${name}“ löschen?`),
     el('p', undefined, 'Gelöscht werden:'),
     ul,
-    el('p', 'notice-text', 'Vorher legt FORGE automatisch einen Schnappschuss an – unter „Daten & Sicherung → Schnappschüsse“ lässt sich der Stand vor dem Löschen wiederherstellen.'),
+    el('p', 'notice-text', 'Vorher legt CUONG OS automatisch einen Schnappschuss an – unter „Daten & Sicherung → Schnappschüsse“ lässt sich der Stand vor dem Löschen wiederherstellen.'),
     lab,
     actions,
   );

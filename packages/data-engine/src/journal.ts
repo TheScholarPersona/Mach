@@ -20,7 +20,7 @@ export type JournalKind =
   | 'html.rename'
   | 'html.delete'
   | 'html.state'
-  /** HTML-App abgelöst (in eine FORGE-App umgewandelt, Stufe K1b) bzw. wieder aktiviert. */
+  /** HTML-App abgelöst (in eine CUONG-OS-App umgewandelt, Stufe K1b) bzw. wieder aktiviert. */
   | 'html.archive'
   | 'html.grant'
   | 'app.delete'

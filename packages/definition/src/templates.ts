@@ -37,7 +37,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 export function parseTemplate(input: unknown, byteLength?: number): Result<AppTemplate> {
   if (byteLength !== undefined && byteLength > MAX_TEMPLATE_BYTES) return fail('too_large', 'Vorlage größer als 8 MB');
   if (!isObj(input)) return fail('not_object', 'Keine gültige Vorlage (JSON-Objekt erwartet)');
-  if (input.format !== TEMPLATE_FORMAT) return fail('format', 'Keine FORGE-Vorlage (format ≠ forge.template)');
+  if (input.format !== TEMPLATE_FORMAT) return fail('format', 'Keine CUONG-OS-Vorlage (format ≠ forge.template)');
   if (input.formatVersion !== TEMPLATE_FORMAT_VERSION) return fail('version', `Vorlagenformat ${String(input.formatVersion)} wird nicht unterstützt`);
   const t = input.template;
   if (!isObj(t) || typeof t.name !== 'string' || !t.name.trim() || t.name.length > 200) return fail('meta', 'Vorlage ohne gültigen Namen');

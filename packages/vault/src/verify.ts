@@ -39,17 +39,17 @@ export async function verifyBackup(bytes: Uint8Array, opts: VerifyOptions): Prom
     return fail(`Datei ist kein lesbares Backup (ZIP): ${(e as Error).message}`);
   }
   const manifestBytes = files['manifest.json'];
-  if (!manifestBytes) return fail('manifest.json fehlt – keine FORGE-Sicherung');
+  if (!manifestBytes) return fail('manifest.json fehlt – keine CUONG-OS-Sicherung');
   let manifest: BackupManifest;
   try {
     manifest = JSON.parse(fromText(manifestBytes)) as BackupManifest;
   } catch {
     return fail('manifest.json ist kein gültiges JSON');
   }
-  if (manifest.format !== BACKUP_FORMAT) return fail('Keine FORGE-Sicherung (format ≠ forge.backup)');
-  if (manifest.formatVersion > BACKUP_FORMAT_VERSION) return fail(`Backup-Format ${manifest.formatVersion} ist neuer als diese FORGE-Version – bitte FORGE aktualisieren`);
+  if (manifest.format !== BACKUP_FORMAT) return fail('Keine CUONG-OS-Sicherung (format ≠ forge.backup)');
+  if (manifest.formatVersion > BACKUP_FORMAT_VERSION) return fail(`Backup-Format ${manifest.formatVersion} ist neuer als diese CUONG-OS-Version – bitte CUONG OS aktualisieren`);
   if (manifest.encryption !== null) return fail('Verschlüsselte Backups werden von dieser Version noch nicht unterstützt');
-  if (manifest.platformSchemaVersion > PLATFORM_SCHEMA_VERSION) return fail('Backup stammt von einer neueren FORGE-Version – bitte FORGE aktualisieren');
+  if (manifest.platformSchemaVersion > PLATFORM_SCHEMA_VERSION) return fail('Backup stammt von einer neueren CUONG-OS-Version – bitte CUONG OS aktualisieren');
 
   for (const [path, meta] of Object.entries(manifest.files ?? {})) {
     const f = files[path];

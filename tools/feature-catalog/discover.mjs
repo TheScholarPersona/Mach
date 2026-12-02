@@ -1,4 +1,4 @@
-// Erkennung der Bestandteile von FORGE (statisch über den TypeScript-AST, ohne die App zu verändern):
+// Erkennung der Bestandteile von CUONG OS (statisch über den TypeScript-AST, ohne die App zu verändern):
 // - api:      Methoden der Dienst-Schnittstelle ForgeApi (apps/forge-web/src/worker/protocol.ts)
 // - commands: Command-Arten (packages/app-service/src/types.ts, type Command)
 // - events:   Ereignisarten (packages/app-service/src/types.ts, type DomainEvent)

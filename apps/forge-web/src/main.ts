@@ -1,5 +1,5 @@
 /**
- * FORGE-Hülle (Vorschau): eine HTML-Datei mit SQLite-WASM (OPFS) im Worker, Data Engine und Runtime-Oberfläche.
+ * CUONG-OS-Hülle (Vorschau): eine HTML-Datei mit SQLite-WASM (OPFS) im Worker, Data Engine und Runtime-Oberfläche.
  * Beim ersten Start wird die Beispiel-App „Fahrzeugverwaltung“ installiert.
  */
 import './style.css';
@@ -64,7 +64,7 @@ async function insertSamples(api: ForgeApi, appId: string): Promise<number> {
 
 function diagnostics(api: ForgeApi | null, info: InitInfo | null, appId: string | null, onChange: () => Promise<void>): HTMLElement {
   const d = el('details', 'diagnostics');
-  d.append(el('summary', undefined, `Diagnose · FORGE ${__FORGE_VERSION__}`));
+  d.append(el('summary', undefined, `Diagnose · CUONG OS ${__FORGE_VERSION__}`));
   const t = el('table', 'kv');
   const row = (k: string, v: string, status?: Check['status']) => {
     const tr = el('tr');
@@ -190,7 +190,7 @@ type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: Nexus
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
-  s.append(el('h2', undefined, 'Schnappschüsse'), el('p', 'muted', 'Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt FORGE automatisch einen Schnappschuss an (die letzten 5).'));
+  s.append(el('h2', undefined, 'Schnappschüsse'), el('p', 'muted', 'Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt CUONG OS automatisch einen Schnappschuss an (die letzten 5).'));
   const list = el('div', 'snapshot-list');
   s.append(list);
   void api.listSnapshots().then((items) => {
@@ -296,7 +296,7 @@ async function boot(): Promise<void> {
     const age = backupAge(lastBackupAt);
     const brand = el('div', 'brand-row');
     const names = el('div', 'brand-names');
-    names.append(el('span', 'brand', 'FORGE'), el('span', 'brand-sub', `Studio · ${__FORGE_VERSION__}`));
+    names.append(el('span', 'brand', 'CUONG OS'), el('span', 'brand-sub', `Studio · ${__FORGE_VERSION__}`));
     brand.append(logoMark(), names);
     const list = el('nav', 'app-nav');
     list.setAttribute('aria-label', 'Navigation');
@@ -485,7 +485,7 @@ async function boot(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  root.replaceChildren(el('p', 'loading', 'FORGE wird gestartet …'));
+  root.replaceChildren(el('p', 'loading', 'CUONG OS wird gestartet …'));
   const run = async () => {
     try {
       await boot();
@@ -498,7 +498,7 @@ async function main(): Promise<void> {
   if (!('locks' in navigator)) return run();
   await navigator.locks.request('forge-db', { ifAvailable: true }, async (lock) => {
     if (!lock) {
-      root.replaceChildren(message('FORGE ist bereits geöffnet', 'FORGE läuft schon in einem anderen Tab oder Fenster dieser Adresse. Bitte dort weiterarbeiten oder den anderen Tab schließen und diese Seite neu laden.'));
+      root.replaceChildren(message('CUONG OS ist bereits geöffnet', 'CUONG OS läuft schon in einem anderen Tab oder Fenster dieser Adresse. Bitte dort weiterarbeiten oder den anderen Tab schließen und diese Seite neu laden.'));
       document.body.dataset.ready = 'true';
       return;
     }

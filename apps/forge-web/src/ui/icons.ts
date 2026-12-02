@@ -71,10 +71,11 @@ export function logoMark(): SVGSVGElement {
   s.setAttribute('aria-hidden', 'true');
   const bg = document.createElementNS(NS, 'rect');
   for (const [k, v] of [['x', '0'], ['y', '0'], ['width', '40'], ['height', '40'], ['rx', '11'], ['class', 'logo-bg']] as const) bg.setAttribute(k, v);
-  const f = document.createElementNS(NS, 'path');
-  f.setAttribute('d', 'M14.5 11h12 M14.5 11v18 M14.5 20h9');
-  f.setAttribute('class', 'logo-f');
-  s.append(bg, f);
+  // „C“ für CUONG OS: offener Bogen um die Mitte (20/20), Öffnung nach rechts
+  const c = document.createElementNS(NS, 'path');
+  c.setAttribute('d', 'M26.4 13.6A9 9 0 1 0 26.4 26.4');
+  c.setAttribute('class', 'logo-c');
+  s.append(bg, c);
   return s;
 }
 

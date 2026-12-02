@@ -1,7 +1,7 @@
 /**
  * Verschlüsselte Backups (Stufe F3, ADR-0029): das unveränderte Backup-Paket im offenen Format age (v1).
- * Entschlüsseln ohne FORGE mit jedem age-Werkzeug (age, rage, pyrage). Zwei Schutzarten:
- * Passwort (scrypt nach age-Standard) oder Schlüssel (X25519; FORGE speichert nur den öffentlichen Teil).
+ * Entschlüsseln ohne CUONG OS mit jedem age-Werkzeug (age, rage, pyrage). Zwei Schutzarten:
+ * Passwort (scrypt nach age-Standard) oder Schlüssel (X25519; CUONG OS speichert nur den öffentlichen Teil).
  */
 import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient } from 'age-encryption';
 import { err, forgeError, ok, type Result } from '@forge/foundation';

@@ -4,7 +4,7 @@
  *  - Zeichensatz erkennen: BOM (UTF-8/UTF-16), <meta charset>, sonst UTF-8 und bei ungültigem UTF-8 Windows-1252.
  *  - Begleitdateien einbetten: Skripte, Stylesheets, Bilder, Schriften und Medien, auf die die HTML-Datei verweist
  *    (relativ wie „js/app.js“ oder als Internetadresse), werden in die Datei übernommen – als Inline-Skript/-Stil bzw.
- *    data:-Adresse. So laufen auch Apps aus mehreren Dateien und Apps mit Bibliotheken aus dem Netz, ohne dass FORGE je
+ *    data:-Adresse. So laufen auch Apps aus mehreren Dateien und Apps mit Bibliotheken aus dem Netz, ohne dass CUONG OS je
  *    auf das Netz zugreift (ADR-0035: Netzwerk „nie“).
  */
 

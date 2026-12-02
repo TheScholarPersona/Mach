@@ -1,4 +1,4 @@
-// Erzeugt die Kompatibilitäts-Fixtures von FORGE 0.1 (ADR-0049) – EINMALIG, nur auf Anforderung:
+// Erzeugt die Kompatibilitäts-Fixtures von CUONG OS 0.1 (ADR-0049) – EINMALIG, nur auf Anforderung:
 //   FORGE_MAKE_COMPAT=1 pnpm vitest run packages/app-service/test/compat/generate-0.1.gen.test.ts
 // Die erzeugten Dateien unter test/fixtures/compat-0.1/ werden danach NIE geändert oder gelöscht (Projektregel 8);
 // das Skript bleibt nur als Nachweis, wie sie entstanden sind. Vorhandene Dateien überschreibt es nicht.

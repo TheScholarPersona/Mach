@@ -116,7 +116,7 @@ export function notYetSupported(type: FieldType, column: ReturnType<FieldTypeMod
     supported: false,
     system: type === 'formula' || type === 'rollup' || type === 'autonumber',
     sqlColumn: () => column,
-    parse: () => invalid('unsupported', `Feldtyp ${type} wird ab FORGE ${since} unterstützt`),
+    parse: () => invalid('unsupported', `Feldtyp ${type} wird ab CUONG OS ${since} unterstützt`),
     toSql: () => null,
     fromSql: (v) => (v === null || v === undefined ? ok(null) : typeof v === 'string' || typeof v === 'number' ? ok(v) : invalid('sql', 'Unerwarteter Wert')),
     format: (v) => (v === null ? '' : String(v)),

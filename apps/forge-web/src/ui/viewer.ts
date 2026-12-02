@@ -55,7 +55,7 @@ export async function openViewer(api: ForgeApi, files: FileApi, ref: FileRef): P
   body.append(
     el('div', 'viewer-none', ref.mime === 'application/pdf'
       ? 'PDF-Dateien öffnen sich im Systembetrachter („Öffnen / Teilen“). Auf iPhone/iPad erscheint die Vorschau direkt im Teilen-Dialog.'
-      : 'Für dieses Format gibt es keine Vorschau in FORGE. „Öffnen / Teilen“ übergibt die Datei an eine passende App.'),
+      : 'Für dieses Format gibt es keine Vorschau in CUONG OS. „Öffnen / Teilen“ übergibt die Datei an eine passende App.'),
   );
 }
 

@@ -1,7 +1,7 @@
 import { forgeError, type ForgeError } from '@forge/foundation';
 import type { TableModel } from './model.ts';
 
-/** Übersetzt Engine-Fehler in stabile FORGE-Fehlercodes; unbekannte Fehler werden weitergeworfen. */
+/** Übersetzt Engine-Fehler in stabile CUONG-OS-Fehlercodes; unbekannte Fehler werden weitergeworfen. */
 export function mapSqlError(e: unknown, tm?: TableModel): ForgeError {
   const codeName = (e as { codeName?: string }).codeName ?? '';
   const msg = (e as Error).message ?? String(e);

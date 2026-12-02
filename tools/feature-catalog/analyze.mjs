@@ -1,4 +1,4 @@
-// Prüfregeln (Leitfaden Abschnitt 5.1, auf FORGE übertragen). Die Prüfung legt nie selbst Features an – sie meldet nur.
+// Prüfregeln (Leitfaden Abschnitt 5.1, auf CUONG OS übertragen). Die Prüfung legt nie selbst Features an – sie meldet nur.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { KINDS, owns } from './discover.mjs';

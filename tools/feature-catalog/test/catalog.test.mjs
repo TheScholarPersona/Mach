@@ -57,7 +57,7 @@ features:
 const codes = (r, level) => r.issues.filter((i) => !level || i.level === level).map((i) => i.code);
 
 describe('Feature-Katalog (Werkzeug)', () => {
-  it('hat keine Fehler: der echte FORGE-Katalog besteht die statische Prüfung', () => {
+  it('hat keine Fehler: der echte CUONG-OS-Katalog besteht die statische Prüfung', () => {
     const r = run(ROOT);
     expect(r.issues.filter((i) => i.level === 'error')).toEqual([]);
     expect(r.loaded.features.length).toBeGreaterThan(0);

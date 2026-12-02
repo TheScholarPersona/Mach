@@ -4,10 +4,10 @@ features:
   - id: integrationen.netz
     title: Netz-Freigaben
     group: integrationen.netz
-    summary: FORGE greift nur auf ausdrücklich freigegebene Adressen zu; ab Werk ist nur localhost freigegeben. Die Freigaben werden beim Laden als Netzwerkregel (CSP) gesetzt – alles andere blockiert der Browser.
+    summary: CUONG OS greift nur auf ausdrücklich freigegebene Adressen zu; ab Werk ist nur localhost freigegeben. Die Freigaben werden beim Laden als Netzwerkregel (CSP) gesetzt – alles andere blockiert der Browser.
     usage:
       - channel: oberflaeche
-        text: Integrationen → „Netz-Freigaben“ → Adresse freigeben oder entfernen; Hinweis „nach Neuladen“, bis FORGE neu geladen ist.
+        text: Integrationen → „Netz-Freigaben“ → Adresse freigeben oder entfernen; Hinweis „nach Neuladen“, bis CUONG OS neu geladen ist.
       - channel: api
         text: networkAllow(), setNetworkAllow(liste)
     rules:
@@ -141,7 +141,7 @@ features:
   - id: integrationen.rest-api
     title: Eigene REST-API über das lokale Relay
     group: integrationen.rest-api
-    summary: Andere Programme (Node-RED, Skripte, Excel) lesen und schreiben freigegebene Tabellen per HTTP. Ein kleines lokales Relay (Node, ohne Abhängigkeiten) nimmt die Aufrufe an; die geöffnete FORGE-Seite holt sie ab und führt sie über den Dienst aus – mit Freigaben je Tabelle, Commands, Journal und Rückgängig.
+    summary: Andere Programme (Node-RED, Skripte, Excel) lesen und schreiben freigegebene Tabellen per HTTP. Ein kleines lokales Relay (Node, ohne Abhängigkeiten) nimmt die Aufrufe an; die geöffnete CUONG-OS-Seite holt sie ab und führt sie über den Dienst aus – mit Freigaben je Tabelle, Commands, Journal und Rückgängig.
     usage:
       - channel: dateien
         text: Relay starten – node forge-relay.mjs (liegt neben forge.html); es gibt Adresse und Zugangsschlüssel aus.
@@ -155,7 +155,7 @@ features:
       - text: Zugangsschlüssel nötig (mindestens 16 Zeichen); ohne oder mit falschem Schlüssel antwortet das Relay mit 401.
         code: restapi.token
       - Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk localhost); es speichert keine Daten und führt nichts selbst aus.
-      - Ist FORGE nicht geöffnet, antwortet das Relay mit 503; Akteur im Journal ist „api:relay“, Rolle „user“.
+      - Ist CUONG OS nicht geöffnet, antwortet das Relay mit 503; Akteur im Journal ist „api:relay“, Rolle „user“.
     dependsOn: [integrationen.netz, html-apps.bruecke]
     technical:
       components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, apps/forge-web/src/ui/integrations.ts, packages/app-service/src/service.ts]
@@ -164,10 +164,10 @@ features:
     acceptance:
       - id: relay-schutz
         kind: effekt
-        text: Ohne oder mit falschem Schlüssel 401, CORS-Vorabfrage erlaubt, ohne geöffnetes FORGE 503.
+        text: Ohne oder mit falschem Schlüssel 401, CORS-Vorabfrage erlaubt, ohne geöffnetes CUONG OS 503.
       - id: relay-ablauf
         kind: effekt
-        text: REST-Aufrufe werden zu Aufträgen für FORGE (Liste mit Filter, Eintrag, Anlegen mit 201, Ändern mit If-Match, Löschen); Fehlercodes werden zu HTTP-Status.
+        text: REST-Aufrufe werden zu Aufträgen für CUONG OS (Liste mit Filter, Eintrag, Anlegen mit 201, Ändern mit If-Match, Löschen); Fehlercodes werden zu HTTP-Status.
       - id: einstellungen
         kind: regel
         text: Adresse muss freigegeben sein, Schlüssel nötig, Freigaben geprüft; ausgeschaltet kein Zugriff.
@@ -181,15 +181,15 @@ features:
         text: Eingeschaltet wird gelesen und geschrieben (Beträge exakt), im Journal als „api:relay“.
       - id: oberflaeche
         kind: effekt
-        text: Mit einem echten Relay verbindet sich FORGE nach dem Einschalten; Lesen, Anlegen und Löschen über HTTP funktionieren, nicht freigegebene Tabellen antworten 403, Ausschalten trennt.
+        text: Mit einem echten Relay verbindet sich CUONG OS nach dem Einschalten; Lesen, Anlegen und Löschen über HTTP funktionieren, nicht freigegebene Tabellen antworten 403, Ausschalten trennt.
     evidence:
       - kind: integration
         file: tools/forge-relay/test/relay.test.mjs
-        test: ohne oder mit falschem Schlüssel 401; CORS-Vorabfrage erlaubt; ohne geöffnetes FORGE 503
+        test: ohne oder mit falschem Schlüssel 401; CORS-Vorabfrage erlaubt; ohne geöffnetes CUONG OS 503
         covers: [relay-schutz]
       - kind: integration
         file: tools/forge-relay/test/relay.test.mjs
-        test: 'REST-Aufrufe werden zu Aufträgen für FORGE: Liste mit Filter, Eintrag, Anlegen (201), Ändern mit If-Match, Löschen; Fehlercodes als HTTP-Status'
+        test: 'REST-Aufrufe werden zu Aufträgen für CUONG OS: Liste mit Filter, Eintrag, Anlegen (201), Ändern mit If-Match, Löschen; Fehlercodes als HTTP-Status'
         covers: [relay-ablauf]
       - kind: integration
         file: packages/app-service/test/connections.test.ts
@@ -197,11 +197,11 @@ features:
         covers: [einstellungen, zugriff, ausfuehrung]
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
-        test: Relay meldet geschlossenes FORGE nicht
+        test: Relay meldet geschlossenes CUONG OS nicht
         covers: [oberflaeche]
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
-        test: FORGE verbindet sich nicht mit dem Relay
+        test: CUONG OS verbindet sich nicht mit dem Relay
         covers: [oberflaeche]
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs

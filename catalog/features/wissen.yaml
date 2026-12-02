@@ -7,7 +7,7 @@ features:
     group: wissen.wiki
     summary: Langtext-Felder im Format Markdown zeigen formatierte Seiten mit Überschriften, Listen, Aufgaben, Zitaten, Code und Links; „Bearbeiten“ schaltet auf die Texteingabe.
     description: |
-      Ein Wiki ist in FORGE eine gewöhnliche App, deren Tabelle ein Markdown-Feld hat (Vorlage „Wiki“).
+      Ein Wiki ist in CUONG OS eine gewöhnliche App, deren Tabelle ein Markdown-Feld hat (Vorlage „Wiki“).
       Bestehender Inhalt öffnet in der Ansicht, leerer im Bearbeiten.
     usage:
       - channel: oberflaeche
@@ -172,7 +172,7 @@ features:
   - id: wissen.umbenennen
     title: Verweise beim Umbenennen mitändern
     group: wissen.wiki
-    summary: Wird eine Seite umbenannt, bietet FORGE an, die Verweise anderer Seiten auf den neuen Titel zu ändern – je Seite rückgängig machbar.
+    summary: Wird eine Seite umbenannt, bietet CUONG OS an, die Verweise anderer Seiten auf den neuen Titel zu ändern – je Seite rückgängig machbar.
     usage:
       - channel: oberflaeche
         text: Titel ändern und speichern → „Verweise mitändern?“ bestätigen.

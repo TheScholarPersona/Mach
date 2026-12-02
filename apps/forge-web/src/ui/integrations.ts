@@ -30,13 +30,13 @@ export function effectiveConnectSrc(): string[] {
 function reloadHint(): HTMLElement {
   const box = el('div', 'notice-box');
   box.dataset.role = 'reload-hint';
-  box.append(el('p', undefined, 'Geänderte Freigaben gelten nach dem Neuladen von FORGE.'), button('Jetzt neu laden', 'primary small', () => location.reload()));
+  box.append(el('p', undefined, 'Geänderte Freigaben gelten nach dem Neuladen von CUONG OS.'), button('Jetzt neu laden', 'primary small', () => location.reload()));
   return box;
 }
 
 export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, onUndo: (txId: string) => Promise<void>): Promise<void> {
   const head = el('header', 'page-head');
-  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Integrationen'), el('p', 'muted', 'Verbindungen zu REST-Diensten. FORGE greift nur auf ausdrücklich freigegebene Adressen zu – alles andere bleibt blockiert.'));
+  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Integrationen'), el('p', 'muted', 'Verbindungen zu REST-Diensten. CUONG OS greift nur auf ausdrücklich freigegebene Adressen zu – alles andere bleibt blockiert.'));
   const allowPanel = el('section', 'data-panel');
   allowPanel.dataset.role = 'network-allow';
   const connPanel = el('section', 'data-panel');
@@ -49,7 +49,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
   async function renderAllow(): Promise<void> {
     const list = await api.networkAllow();
     const active = new Set(effectiveConnectSrc());
-    allowPanel.replaceChildren(el('h2', undefined, 'Netz-Freigaben'), el('p', 'muted', 'Adressen, die FORGE abrufen darf – z. B. https://api.example.org oder http://localhost:1880 (Node-RED). „*“ als Port erlaubt jeden Port.'));
+    allowPanel.replaceChildren(el('h2', undefined, 'Netz-Freigaben'), el('p', 'muted', 'Adressen, die CUONG OS abrufen darf – z. B. https://api.example.org oder http://localhost:1880 (Node-RED). „*“ als Port erlaubt jeden Port.'));
     const ul = el('ul', 'allow-list');
     for (const a of list) {
       const li = el('li');
@@ -58,7 +58,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       li.append(button('Entfernen', 'ghost small', async () => save(list.filter((x) => x !== a))));
       ul.append(li);
     }
-    if (!list.length) ul.append(el('li', 'muted', 'Keine – FORGE bleibt ganz ohne Netz.'));
+    if (!list.length) ul.append(el('li', 'muted', 'Keine – CUONG OS bleibt ganz ohne Netz.'));
     const row = el('form', 'inline-row allow-add');
     const input = el('input');
     input.type = 'text';
@@ -275,7 +275,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     const apps = await api.listApps();
     apiPanel.replaceChildren(
       el('h2', undefined, 'REST-API (für andere Programme)'),
-      el('p', 'muted', 'Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale FORGE-Relay – solange FORGE geöffnet ist. Relay starten: „node forge-relay.mjs“ (liegt neben forge.html), dann Adresse und Zugangsschlüssel hier eintragen.'),
+      el('p', 'muted', 'Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale CUONG-OS-Relay – solange CUONG OS geöffnet ist. Relay starten: „node forge-relay.mjs“ (liegt neben forge.html), dann Adresse und Zugangsschlüssel hier eintragen.'),
     );
     const st = el('p', 'relay-status');
     st.dataset.role = 'relay-status';

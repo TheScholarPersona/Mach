@@ -36,8 +36,8 @@ export const RUNNER_CSP = [
 /**
  * Erstes Element im <head>: setzt die CSP, bevor irgendetwas anderes geladen oder ausgeführt wird.
  * Runner-Modus NUR, wenn (1) die Adresse auf #forge-runner endet, (2) die Seite eingebettet ist und
- * (3) die Herkunft opak ist ("null" = Sandbox ohne allow-same-origin). Bettet eine fremde Seite FORGE ohne Sandbox ein,
- * gilt die strikte Richtlinie – fremder Code bekäme sonst Zugriff auf die FORGE-Daten dieser Herkunft.
+ * (3) die Herkunft opak ist ("null" = Sandbox ohne allow-same-origin). Bettet eine fremde Seite CUONG OS ohne Sandbox ein,
+ * gilt die strikte Richtlinie – fremder Code bekäme sonst Zugriff auf die CUONG-OS-Daten dieser Herkunft.
  */
 export function bootScript(strictCsp: string): string {
   // Netz-Freigaben (Stufe R1, ADR-0046): connect-src aus der Liste im localStorage – nur Einträge, die dem Muster genügen;

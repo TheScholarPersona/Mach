@@ -120,7 +120,7 @@ function local(ms: number): { day: string; minute: number; hour: string } {
 
 /**
  * Ist eine zeitgesteuerte Automation fällig? Stündlich: einmal je angefangener Stunde. Täglich: einmal am Tag, sobald die Uhrzeit erreicht ist.
- * Verpasste Läufe (FORGE war geschlossen) werden beim nächsten Öffnen einmal nachgeholt, nicht mehrfach.
+ * Verpasste Läufe (CUONG OS war geschlossen) werden beim nächsten Öffnen einmal nachgeholt, nicht mehrfach.
  */
 export function isDue(trigger: AutomationDef['trigger'], lastRunMs: number | null, nowMs: number): boolean {
   if (trigger.kind !== 'schedule') return false;

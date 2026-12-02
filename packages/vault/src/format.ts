@@ -29,10 +29,10 @@ export interface BackupManifest {
   files: Record<string, { sha256: string; size: number }>;
 }
 
-export const README_TEXT = `FORGE-Backup (Format forge.backup, Version 1)
+export const README_TEXT = `CUONG-OS-Backup (Format forge.backup, Version 1)
 ================================================
 
-Dieses ZIP-Archiv enthält einen vollständigen FORGE-Workspace in zwei unabhängigen, offenen Formaten:
+Dieses ZIP-Archiv enthält einen vollständigen CUONG-OS-Workspace in zwei unabhängigen, offenen Formaten:
 
 1. workspace.sqlite
    Eine normale SQLite-Datenbank (https://sqlite.org). Öffnen z. B. mit „DB Browser for SQLite“,
@@ -46,5 +46,5 @@ Dieses ZIP-Archiv enthält einen vollständigen FORGE-Workspace in zwei unabhän
 
 manifest.json enthält SHA-256-Prüfsummen aller Dateien. Prüfen z. B. mit „sha256sum <datei>“.
 
-Wiederherstellen: In FORGE unter „Daten“ → „Backup wiederherstellen“.
+Wiederherstellen: In CUONG OS unter „Daten“ → „Backup wiederherstellen“.
 `;

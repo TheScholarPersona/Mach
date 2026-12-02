@@ -19,4 +19,4 @@ export const F = {
   telefon: 'fld_3v5b7n9m1q',
   rueckwaerts: 'fld_9n1m3q5w7e',
 } as const;
-export const COMPAT_PASSPHRASE = 'FORGE-0.1-Kompatibilitaet-Testdaten';
+export const COMPAT_PASSPHRASE = 'FORGE-0.1-Kompatibilitaet-Testdaten'; // unveränderlich: damit wurde die Fixture verschlüsselt

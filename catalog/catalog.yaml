@@ -1,4 +1,4 @@
-# FORGE – Feature-Katalog: Bereiche, Gruppen und Zuständigkeiten (einzige Quelle; Ansicht wird erzeugt).
+# CUONG OS – Feature-Katalog: Bereiche, Gruppen und Zuständigkeiten (einzige Quelle; Ansicht wird erzeugt).
 # Aufbau, Regeln und Pflege: docs/feature-katalog.md
 # owns: api = Methoden der Dienst-Schnittstelle (exakt), commands/events = Präfix bis zum Punkt, routes = Seiten der Oberfläche.
 schemaVersion: 1

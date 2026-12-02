@@ -53,7 +53,7 @@ export function automationsPanel(ctx: AutomationContext): HTMLElement {
   const draft = ctx.draft();
   const active = ctx.active();
   box.append(
-    el('p', 'muted', 'Wenn … dann …: Automationen ändern Einträge, legen neue an oder melden Änderungen per Webhook (z. B. an Node-RED). Sie laufen, solange FORGE geöffnet ist, und wirken erst nach dem Veröffentlichen. Änderungen durch Automationen und Importe lösen keine Automationen aus.'),
+    el('p', 'muted', 'Wenn … dann …: Automationen ändern Einträge, legen neue an oder melden Änderungen per Webhook (z. B. an Node-RED). Sie laufen, solange CUONG OS geöffnet ist, und wirken erst nach dem Veröffentlichen. Änderungen durch Automationen und Importe lösen keine Automationen aus.'),
   );
   const add = button('+ Automation', 'primary', () => openAutomationDialog(ctx, null));
   add.dataset.role = 'automation-add';
@@ -295,7 +295,7 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
       const sync = () => (atWrap.hidden = every.value !== 'day');
       every.addEventListener('change', sync);
       sync();
-      trigOpts.append(labeled('Wie oft', every), atWrap, el('p', 'field-help', 'Bearbeitet alle Einträge, die die Bedingung erfüllen (höchstens 500 je Lauf). War FORGE zur Zeit geschlossen, wird der Lauf beim nächsten Öffnen einmal nachgeholt.'));
+      trigOpts.append(labeled('Wie oft', every), atWrap, el('p', 'field-help', 'Bearbeitet alle Einträge, die die Bedingung erfüllen (höchstens 500 je Lauf). War CUONG OS zur Zeit geschlossen, wird der Lauf beim nächsten Öffnen einmal nachgeholt.'));
       readTrigger = () => (every.value === 'day' ? { kind: 'schedule', every: 'day', at: at.value || '07:00' } : { kind: 'schedule', every: 'hour' });
     }
   };

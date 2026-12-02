@@ -281,7 +281,7 @@ features:
     summary: Nur ein Tab darf die Datenbank öffnen; ein zweiter Tab zeigt einen Hinweis statt still Daten zu überschreiben.
     usage:
       - channel: oberflaeche
-        text: FORGE in einem zweiten Tab öffnen → Hinweis „FORGE ist bereits geöffnet“.
+        text: CUONG OS in einem zweiten Tab öffnen → Hinweis „CUONG OS ist bereits geöffnet“.
     technical:
       components: [apps/forge-web/src/main.ts]
     acceptance:

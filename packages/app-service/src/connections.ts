@@ -2,7 +2,7 @@
  * REST-Verbindungen (Stufe R1, ADR-0046) – rein, ohne Netz und Speicher.
  *
  *  - Netz-Freigaben: Liste erlaubter Herkünfte („https://api.example.org“, „http://localhost:*“). Dasselbe Muster prüft das
- *    Boot-Skript, bevor es die Netzwerkregel (CSP connect-src) setzt; ohne Freigabe bleibt FORGE offline.
+ *    Boot-Skript, bevor es die Netzwerkregel (CSP connect-src) setzt; ohne Freigabe bleibt CUONG OS offline.
  *  - Verbindung: Adresse, Methode, Kopfzeilen, Pfad zur Liste in der Antwort, Zieltabelle, Feldzuordnung, Importmodus.
  *    Die Antwort wird zu Zeilen für denselben Importplan wie JSON und CSV (ADR-0044/0045).
  */

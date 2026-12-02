@@ -81,7 +81,7 @@ const api: ForgeApi = {
     });
     runtime = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
     designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
-    // Zeitgesteuerte Automationen (ADR-0051): beim Start (Verpasstes einmal nachholen) und danach jede Minute – nur solange FORGE offen ist
+    // Zeitgesteuerte Automationen (ADR-0051): beim Start (Verpasstes einmal nachholen) und danach jede Minute – nur solange CUONG OS offen ist
     const tick = () => void runtime!.runDueAutomations().catch(() => {});
     setTimeout(tick, 2_000);
     setInterval(tick, 60_000);

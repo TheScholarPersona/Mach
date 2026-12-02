@@ -180,11 +180,11 @@ export async function preRestorePassphrase(api: ForgeApi): Promise<{ passphrase?
 
 const KEY_FILE = (identity: string, recipient: string, workspace: string) =>
   [
-    '# FORGE Backup-Schlüssel (Format age) – SICHER AUFBEWAHREN',
+    '# CUONG OS Backup-Schlüssel (Format age) – SICHER AUFBEWAHREN',
     `# Arbeitsbereich: ${workspace.replace(/[\r\n]/g, ' ')}`,
     `# Erstellt: ${new Date().toISOString()}`,
-    '# Ohne diesen Schlüssel lassen sich die verschlüsselten Backups NICHT öffnen – auch nicht von FORGE.',
-    '# Entschlüsseln ohne FORGE (z. B. mit https://age-encryption.org):',
+    '# Ohne diesen Schlüssel lassen sich die verschlüsselten Backups NICHT öffnen – auch nicht von CUONG OS.',
+    '# Entschlüsseln ohne CUONG OS (z. B. mit https://age-encryption.org):',
     '#   age -d -i forge-backup-schluessel.txt backup.forgebackup.age > backup.forgebackup',
     `# Öffentlicher Teil: ${recipient}`,
     identity,
@@ -205,7 +205,7 @@ export function protectionPanel(api: ForgeApi, workspaceName: string, onChange: 
       p.kind === 'none'
         ? 'Aus – Backups sind unverschlüsselt. Wer eine Backup-Datei findet, kann sie lesen.'
         : p.kind === 'passphrase'
-          ? 'Mit Passwort – bei jedem Backup wird ein Passwort abgefragt. FORGE speichert es nicht.'
+          ? 'Mit Passwort – bei jedem Backup wird ein Passwort abgefragt. CUONG OS speichert es nicht.'
           : `Mit Schlüssel – Backups werden ohne Eingabe verschlüsselt. Öffentlicher Teil: ${p.recipient.slice(0, 12)}…${p.recipient.slice(-6)}`;
     actions.replaceChildren(
       ...(p.kind !== 'passphrase' ? [button('Passwort verwenden', 'ghost', () => setupPassphrase())] : []),
@@ -216,7 +216,7 @@ export function protectionPanel(api: ForgeApi, workspaceName: string, onChange: 
   const refresh = async () => render(await api.backupProtection());
 
   async function setupPassphrase() {
-    const pw = await askPassphrase('Backups mit Passwort verschlüsseln', 'Ab jetzt fragt FORGE bei jedem Backup nach einem Passwort. Vergessene Passwörter lassen sich nicht wiederherstellen – das Backup ist dann verloren.', { confirm: true, suggest: true });
+    const pw = await askPassphrase('Backups mit Passwort verschlüsseln', 'Ab jetzt fragt CUONG OS bei jedem Backup nach einem Passwort. Vergessene Passwörter lassen sich nicht wiederherstellen – das Backup ist dann verloren.', { confirm: true, suggest: true });
     if (!pw) return;
     const r = await api.setBackupProtection({ kind: 'passphrase', passphrase: pw, repeat: pw });
     toast(r.ok ? 'Backups werden ab jetzt mit Passwort verschlüsselt' : r.error.message, r.ok ? 'ok' : 'bad');
@@ -231,7 +231,7 @@ export function protectionPanel(api: ForgeApi, workspaceName: string, onChange: 
     form.noValidate = true;
     form.append(
       el('h2', undefined, 'Backup-Schlüssel aufbewahren'),
-      el('p', 'meta', 'Schritt 1: Diesen Schlüssel sicher aufbewahren – als Datei (z. B. in iCloud Drive oder auf einem USB-Stick), im Passwortmanager oder ausgedruckt. FORGE behält ihn NICHT; ohne ihn lassen sich die Backups nicht öffnen.'),
+      el('p', 'meta', 'Schritt 1: Diesen Schlüssel sicher aufbewahren – als Datei (z. B. in iCloud Drive oder auf einem USB-Stick), im Passwortmanager oder ausgedruckt. CUONG OS behält ihn NICHT; ohne ihn lassen sich die Backups nicht öffnen.'),
     );
     const shown = el('textarea', 'key-input');
     shown.readOnly = true;

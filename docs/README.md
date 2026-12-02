@@ -1,5 +1,7 @@
 # NEXUS / FORGE – Architekturdokumentation
 
+> **Produktname seit 2026-12-02: CUONG OS** ([ADR-0052](adr/0052-produktname-cuong-os.md)). „FORGE“ in diesem Dokumentensatz meint dasselbe Produkt; technische Bezeichner (`forge.*`-Formate, `window.forge`, `forge.html`) bleiben.
+
 Stand: 2026-11-28 · Status: **Entwurf zur Entscheidung** · Gilt für: FORGE 0.1 bis 1.0
 
 Diese Dokumentation ist das Architekturkonzept für FORGE, den metadatengetriebenen App-Baukasten der Plattform NEXUS. Sie soll dauerhaft im Repository gepflegt werden und für Menschen wie für LLMs ohne Vorwissen verständlich sein.

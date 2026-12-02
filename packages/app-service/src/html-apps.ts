@@ -1,6 +1,6 @@
 /**
  * HTML-Apps (Stufe K1, ADR-0035): Prüfung und Analyse eingelesener HTML-Dateien – rein, ohne DOM.
- * Die Datei wird nie in FORGE selbst ausgeführt, sondern nur im isolierten Runner (opake Sandbox, eigene CSP).
+ * Die Datei wird nie in CUONG OS selbst ausgeführt, sondern nur im isolierten Runner (opake Sandbox, eigene CSP).
  */
 
 export const MAX_HTML_BYTES = 20 * 1024 * 1024;

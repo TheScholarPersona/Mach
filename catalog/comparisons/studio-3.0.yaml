@@ -1,5 +1,5 @@
-# Vergleich mit „FORGE Studio 3.0“ (docs/vergleich/forge-studio-3.0.md): Funktionen, die Studio 3.0 hat und FORGE (noch) nicht hat (status: fehlt, Standard) oder bewusst anders löst (status: bewusst-anders).
-# Die Einstufung der FORGE-Features steht je Feature unter comparisons.studio-3.0 (vorhanden | besser | teilweise | anders | neu).
+# Vergleich mit „FORGE Studio 3.0“ (docs/vergleich/forge-studio-3.0.md): Funktionen, die Studio 3.0 hat und CUONG OS (noch) nicht hat (status: fehlt, Standard) oder bewusst anders löst (status: bewusst-anders).
+# Die Einstufung der CUONG-OS-Features steht je Feature unter comparisons.studio-3.0 (vorhanden | besser | teilweise | anders | neu).
 system: studio-3.0
 gaps:
   - id: server-sync
@@ -31,7 +31,7 @@ gaps:
     planned: Stufe H
   - id: apple-huelle
     title: Apple-Hülle (WKWebView, Keychain, Face ID)
-    summary: Native iOS/macOS-Hülle um die Web-Oberfläche. FORGE läuft als Einzeldatei im Browser bzw. als Home-Bildschirm-App; eine Hülle nur, falls Spike S2 sie erfordert (ADR-0012).
+    summary: Native iOS/macOS-Hülle um die Web-Oberfläche. CUONG OS läuft als Einzeldatei im Browser bzw. als Home-Bildschirm-App; eine Hülle nur, falls Spike S2 sie erfordert (ADR-0012).
     status: bewusst-anders
   - id: arbeitsbereich-tresor
     title: Arbeitsbereich-Tresor (lokale Verschlüsselung)

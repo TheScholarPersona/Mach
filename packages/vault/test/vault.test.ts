@@ -79,7 +79,7 @@ describe('Backup', () => {
     expect((await verifyBackup(zipSync(noManifest), opts)).errors[0]).toMatch(/manifest.json fehlt/);
     const future = unzipSync(b.bytes);
     future['manifest.json'] = new TextEncoder().encode(JSON.stringify({ ...JSON.parse(strFromU8(future['manifest.json']!)), formatVersion: 99 }));
-    expect((await verifyBackup(zipSync(future), opts)).errors[0]).toMatch(/neuer als diese FORGE-Version/);
+    expect((await verifyBackup(zipSync(future), opts)).errors[0]).toMatch(/neuer als diese CUONG-OS-Version/);
   });
 
   it('erkennt eine beschädigte SQLite-Datei auch bei passender Prüfsumme', async () => {

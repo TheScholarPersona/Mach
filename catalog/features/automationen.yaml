@@ -70,7 +70,7 @@ features:
   - id: automationen.ausfuehrung
     title: Automationen ausführen
     group: automationen.ablauf
-    summary: Nach einer Änderung (Oberfläche, HTML-Apps, REST-API) laufen passende Automationen – bei „geändert“ mit Bedingung nur beim Übergang. Jede Datenänderung ist ein eigener Command mit Akteur automation:<id> im Journal; Webhooks senden den Eintrag als JSON an freigegebene Adressen (z. B. Node-RED). Zeitgesteuerte laufen jede Minute geprüft, solange FORGE offen ist; Verpasstes wird einmal nachgeholt.
+    summary: Nach einer Änderung (Oberfläche, HTML-Apps, REST-API) laufen passende Automationen – bei „geändert“ mit Bedingung nur beim Übergang. Jede Datenänderung ist ein eigener Command mit Akteur automation:<id> im Journal; Webhooks senden den Eintrag als JSON an freigegebene Adressen (z. B. Node-RED). Zeitgesteuerte laufen jede Minute geprüft, solange CUONG OS offen ist; Verpasstes wird einmal nachgeholt.
     usage:
       - channel: oberflaeche
         text: Läuft von selbst; Ergebnis im Studio unter „Automationen → Protokoll“, dort auch „Rückgängig“ je Lauf.

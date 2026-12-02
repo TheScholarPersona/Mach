@@ -59,7 +59,7 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
   const add = (i: HealthItem) => items.push(i);
 
   // Speicherung
-  if (!browser.opfs) add({ id: 'storage', title: 'Speicherung', status: 'bad', detail: 'Daten liegen nur im Arbeitsspeicher und gehen beim Schließen verloren. Bitte FORGE über eine https://-Adresse oder http://localhost öffnen.', action: null });
+  if (!browser.opfs) add({ id: 'storage', title: 'Speicherung', status: 'bad', detail: 'Daten liegen nur im Arbeitsspeicher und gehen beim Schließen verloren. Bitte CUONG OS über eine https://-Adresse oder http://localhost öffnen.', action: null });
   else if (browser.persisted === false) add({ id: 'storage', title: 'Speicherung', status: 'warn', detail: 'Daten liegen dauerhaft im Browser, aber der Browser darf sie bei Platzmangel löschen. Dauerhaften Speicher anfordern (auf iPhone/iPad: Zum Home-Bildschirm hinzufügen).', action: 'persist' });
   else add({ id: 'storage', title: 'Speicherung', status: 'ok', detail: browser.persisted ? 'Dauerhaft im Browser gespeichert und vor automatischem Löschen geschützt.' : 'Dauerhaft im Browser gespeichert.', action: null });
 

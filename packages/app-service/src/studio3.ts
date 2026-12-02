@@ -1,5 +1,5 @@
 /**
- * Umwandlung von Studio-3.0-Modulen in FORGE-Apps (Stufe K1b, ADR-0036).
+ * Umwandlung von Studio-3.0-Modulen in CUONG-OS-Apps (Stufe K1b, ADR-0036).
  *
  * Studio-3.0-Module beschreiben ihre Register deklarativ:
  *   const F=(key,label,type='text',options=null)=>({…}), project=F('projectId','Projekt','ref','projects'), …;
@@ -218,7 +218,7 @@ const isEur = (label: string) => /\bEUR\b|€|budget|forecast|kosten/i.test(labe
 
 type DataSet = Record<string, unknown>;
 
-/** Baut eine FORGE-Vorlage (Definition + Daten) aus Registern und gespeicherten Studio-3.0-Daten. */
+/** Baut eine CUONG-OS-Vorlage (Definition + Daten) aus Registern und gespeicherten Studio-3.0-Daten. */
 export function studio3Template(schemas: readonly S3Schema[], name: string, data: DataSet | null): { template: AppTemplate; report: ConversionReport } {
   const skipped: string[] = [];
   const keys = new Set(schemas.map((s) => s.key));

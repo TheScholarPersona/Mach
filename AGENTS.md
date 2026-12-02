@@ -1,6 +1,6 @@
 # Regeln für die Weiterentwicklung (Menschen und LLMs)
 
-Dieses Repository enthält NEXUS/FORGE. Vor jeder Änderung lesen: [`docs/README.md`](docs/README.md) und [`docs/architecture/00-ueberblick.md`](docs/architecture/00-ueberblick.md).
+Dieses Repository enthält NEXUS/FORGE, angezeigt als **CUONG OS** (ADR-0052: Anzeigename umbenannt, technische Bezeichner wie `forge.*`-Formate, `window.forge`, `@forge/*` und `forge.html` bleiben). Vor jeder Änderung lesen: [`docs/README.md`](docs/README.md) und [`docs/architecture/00-ueberblick.md`](docs/architecture/00-ueberblick.md).
 
 1. **Architekturentscheidungen nur über ADRs** (`docs/adr/`). Bestehende ADRs nicht umschreiben, sondern ersetzen.
 2. **Aussagen kennzeichnen:** [FEST], [EMPFEHLUNG], [ANNAHME], [OFFEN].

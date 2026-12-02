@@ -147,11 +147,11 @@ export async function computePlan(tx: SqlTx, from: AppModel, to: AppDefinition):
       continue;
     }
     if (old.kind !== r.kind || old.from.fieldId !== r.from.fieldId || old.to.tableId !== r.to.tableId) {
-      errors.push({ code: 'migration.relation_change', message: 'Änderungen an bestehenden Beziehungen werden ab FORGE 0.3 unterstützt' });
+      errors.push({ code: 'migration.relation_change', message: 'Änderungen an bestehenden Beziehungen werden ab CUONG OS 0.3 unterstützt' });
     }
   }
   for (const old of fromDef.relations ?? []) {
-    if (!(to.relations ?? []).some((r) => r.id === old.id)) errors.push({ code: 'migration.relation_change', message: 'Entfernen von Beziehungen wird ab FORGE 0.3 unterstützt' });
+    if (!(to.relations ?? []).some((r) => r.id === old.id)) errors.push({ code: 'migration.relation_change', message: 'Entfernen von Beziehungen wird ab CUONG OS 0.3 unterstützt' });
   }
 
   // ---------- Indizes je Tabelle (deklarativer Abgleich bei der Ausführung) ----------
@@ -251,7 +251,7 @@ async function diffFields(
       continue;
     }
     if (old.type === 'reference') {
-      errors.push({ code: 'migration.storage_change', message: `Referenzfeld „${old.label}“ kann erst ab FORGE 0.3 gelöscht werden` });
+      errors.push({ code: 'migration.storage_change', message: `Referenzfeld „${old.label}“ kann erst ab CUONG OS 0.3 gelöscht werden` });
       continue;
     }
     const n = await count(tx, `SELECT count(*) AS n FROM ${table} WHERE ${q(colOf(om))} IS NOT NULL`);

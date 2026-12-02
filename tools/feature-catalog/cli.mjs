@@ -1,4 +1,4 @@
-// Feature-Katalog für FORGE: node tools/feature-catalog/cli.mjs check|build|discover [--reports DIR] [--out DIR]
+// Feature-Katalog für CUONG OS: node tools/feature-catalog/cli.mjs check|build|discover [--reports DIR] [--out DIR]
 // YAML unter catalog/ ist die einzige Quelle; Ansicht und JSON werden erzeugt. Siehe docs/feature-katalog.md.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -30,7 +30,7 @@ export function viewData(r) {
   const comparisons = (loaded.catalog.comparisons ?? []).map((c) => ({ id: c.id, title: c.title, gaps: loaded.comparisons[c.id]?.gaps ?? [] }));
   const errs = issues.filter((i) => i.level === 'error').length;
   return {
-    title: 'FORGE – Feature-Katalog',
+    title: 'CUONG OS – Feature-Katalog',
     subtitle: `${r.results ? 'Mit Testergebnissen' : 'Nur statisch geprüft (ohne Testberichte)'} · ${errs} Fehler, ${issues.filter((i) => i.level === 'warning').length} Warnungen, ${issues.filter((i) => i.level === 'hint').length} Hinweise`,
     stats: [
       ['Bereiche', areas.length],

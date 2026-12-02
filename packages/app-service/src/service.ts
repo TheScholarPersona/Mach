@@ -617,7 +617,7 @@ export class SessionService {
 
   // ================= Datenbrücke für HTML-Apps (Stufe K2b, ADR-0042) =================
 
-  /** Freigaben ersetzen: welche FORGE-Tabellen die HTML-App lesen bzw. schreiben darf (nur Designer). */
+  /** Freigaben ersetzen: welche CUONG-OS-Tabellen die HTML-App lesen bzw. schreiben darf (nur Designer). */
   async setHtmlGrants(id: string, grants: HtmlGrant[]): Promise<Result<HtmlGrant[]>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
@@ -643,7 +643,7 @@ export class SessionService {
   async htmlBridge(id: string, input: unknown): Promise<Result<unknown>> {
     const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
     if (!meta.grants) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
-    return this.bridgeCall(input, meta.grants, { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in FORGE bei der HTML-App unter „Datenzugriff …“ freigeben' });
+    return this.bridgeCall(input, meta.grants, { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in CUONG OS bei der HTML-App unter „Datenzugriff …“ freigeben' });
   }
 
   // ================= Eigene REST-API über das lokale Relay (Stufe R2, ADR-0047) =================
@@ -683,8 +683,8 @@ export class SessionService {
   /** Auftrag aus dem Relay ausführen – mit den Freigaben der REST-API, als Akteur „api:relay“. */
   async apiBridge(input: unknown): Promise<Result<unknown>> {
     const s = await this.restApiSettings();
-    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in FORGE ausgeschaltet'));
-    return this.bridgeCall(input, s.grants, { actor: 'api:relay', readOnlyReason: null, grantHint: 'in FORGE unter „Integrationen → REST-API“ freigeben' });
+    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
+    return this.bridgeCall(input, s.grants, { actor: 'api:relay', readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben' });
   }
 
   /**
@@ -831,7 +831,7 @@ export class SessionService {
     return r.ok ? ok({ bytes: r.value }) : r;
   }
 
-  /** Kann die HTML-App in eine FORGE-App umgewandelt werden? Vorschau mit Tabellen, Einträgen und Hinweisen (Stufe K1b). */
+  /** Kann die HTML-App in eine CUONG-OS-App umgewandelt werden? Vorschau mit Tabellen, Einträgen und Hinweisen (Stufe K1b). */
   /**
    * Vorschau der Umwandlung: Studio-3.0-Module über ihre Register (K1b), sonst allgemein über Formulare/Tabellen der laufenden
    * Seite (`structure`, vom Runner – unvertraut, wird geprüft) und gespeicherte JSON-Listen (K1c).
@@ -856,7 +856,7 @@ export class SessionService {
   }
 
   /**
-   * Umwandeln und ablösen (Stufe K1b, ADR-0036): FORGE-App aus den Registern anlegen, gespeicherte Daten übernehmen
+   * Umwandeln und ablösen (Stufe K1b, ADR-0036): CUONG-OS-App aus den Registern anlegen, gespeicherte Daten übernehmen
    * (geprüft, in einer Transaktion), danach die HTML-App als abgelöst markieren. Schlägt die Datenübernahme fehl,
    * bleibt die HTML-App aktiv und die neue App leer.
    */
@@ -1886,7 +1886,7 @@ export class SessionService {
   /** Einrichtungshilfe ausgeblendet? (Arbeitsbereichs-Einstellung, Teil des Backups) */
   // ================= REST-Verbindungen und Netz-Freigaben (Stufe R1, ADR-0046) =================
 
-  /** Freigegebene Herkünfte für Netzzugriffe von FORGE (Standard: localhost). */
+  /** Freigegebene Herkünfte für Netzzugriffe von CUONG OS (Standard: localhost). */
   async networkAllow(): Promise<string[]> {
     const s = await getWorkspaceSettings(this.ws);
     return Array.isArray(s.networkAllow) ? (s.networkAllow as unknown[]).filter((x): x is string => typeof x === 'string' && normalizeOrigin(x) === x) : [...DEFAULT_NETWORK_ALLOW];
@@ -1942,7 +1942,7 @@ export class SessionService {
     try {
       res = await http.request({ method: c.method, url: c.url, headers: Object.fromEntries(c.headers.map((h) => [h.name, h.value])), ...(c.body ? { body: c.body } : {}) });
     } catch (e) {
-      return err(forgeError('connection.network', `Keine Antwort von ${new URL(c.url).origin}: ${(e as Error).message}. Läuft der Dienst, erlaubt er Zugriffe von FORGE (CORS), und hat FORGE nach dem Freigeben neu geladen?`));
+      return err(forgeError('connection.network', `Keine Antwort von ${new URL(c.url).origin}: ${(e as Error).message}. Läuft der Dienst, erlaubt er Zugriffe von CUONG OS (CORS), und hat CUONG OS nach dem Freigeben neu geladen?`));
     }
     if (res.text.length > MAX_RESPONSE_BYTES) return err(forgeError('connection.too_large', 'Die Antwort ist zu groß'));
     if (res.status < 200 || res.status >= 300) return err(forgeError('connection.status', `Der Dienst antwortet mit ${res.status}: ${res.text.slice(0, 200)}`));

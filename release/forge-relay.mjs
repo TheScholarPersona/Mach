@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// FORGE-REST-Relay (Stufe R2, ADR-0047) – kleiner lokaler Vermittler ohne Abhängigkeiten (nur node:http, node:crypto).
+// CUONG-OS-REST-Relay (Stufe R2, ADR-0047) – kleiner lokaler Vermittler ohne Abhängigkeiten (nur node:http, node:crypto).
 //
 // Fremde Programme (Node-RED, Skripte, Excel/Power Query) rufen die REST-API des Relays auf. Das Relay führt selbst
-// nichts aus und speichert keine Daten: Es stellt jeden Aufruf als Auftrag bereit, die geöffnete FORGE-Seite holt ihn ab
+// nichts aus und speichert keine Daten: Es stellt jeden Aufruf als Auftrag bereit, die geöffnete CUONG-OS-Seite holt ihn ab
 // (lange Abfrage), führt ihn über den Dienst aus (Freigaben je Tabelle, Commands, Journal) und liefert die Antwort zurück.
-// Ist FORGE nicht geöffnet, antwortet das Relay nach kurzer Zeit mit 503.
+// Ist CUONG OS nicht geöffnet, antwortet das Relay nach kurzer Zeit mit 503.
 //
 //   node tools/forge-relay/relay.mjs [--port 8787] [--host 127.0.0.1]
 //   Zugangsschlüssel: Umgebungsvariable FORGE_RELAY_TOKEN, sonst zufällig erzeugt und beim Start ausgegeben.
@@ -26,8 +26,8 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
   if (typeof token !== 'string' || token.length < 16) throw new Error('Zugangsschlüssel muss mindestens 16 Zeichen haben');
   const queue = []; // wartende Aufträge
   const pending = new Map(); // jobId → { resolve, timer }
-  const pollers = []; // wartende Abfragen der FORGE-Seite
-  let lastSeen = 0; // letzter Kontakt der FORGE-Seite
+  const pollers = []; // wartende Abfragen der CUONG-OS-Seite
+  let lastSeen = 0; // letzter Kontakt der CUONG-OS-Seite
   let seq = 0;
 
   const authorized = (req) => {
@@ -55,7 +55,7 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
       req.on('error', reject);
     });
 
-  /** Auftrag an FORGE geben und auf die Antwort warten. */
+  /** Auftrag an CUONG OS geben und auf die Antwort warten. */
   const dispatch = (call) =>
     new Promise((resolve) => {
       const id = `job-${++seq}-${randomBytes(4).toString('hex')}`;
@@ -64,7 +64,7 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
         pending.delete(id);
         const i = queue.findIndex((j) => j.id === id);
         if (i >= 0) queue.splice(i, 1);
-        resolve({ ok: false, status: forgeOnline ? 504 : 503, error: { code: forgeOnline ? 'relay.timeout' : 'relay.offline', message: forgeOnline ? 'FORGE hat nicht rechtzeitig geantwortet' : 'FORGE ist nicht geöffnet oder nicht mit dem Relay verbunden' } });
+        resolve({ ok: false, status: forgeOnline ? 504 : 503, error: { code: forgeOnline ? 'relay.timeout' : 'relay.offline', message: forgeOnline ? 'CUONG OS hat nicht rechtzeitig geantwortet' : 'CUONG OS ist nicht geöffnet oder nicht mit dem Relay verbunden' } });
       }, forgeOnline ? jobTimeoutMs : Math.min(jobTimeoutMs, forgeGoneMs));
       pending.set(id, { resolve, timer });
       const job = { id, call };
@@ -83,7 +83,7 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
     }
     if (!authorized(req)) return send(res, 401, { error: { code: 'relay.unauthorized', message: 'Zugangsschlüssel fehlt oder ist falsch' } });
 
-    // ---------- Seite der FORGE-Anwendung ----------
+    // ---------- Seite der CUONG-OS-Anwendung ----------
     if (url.pathname === '/_forge/hello' && req.method === 'GET') {
       lastSeen = Date.now();
       return send(res, 200, { relay: 'forge', version: 1 });
@@ -179,8 +179,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const host = arg('host', '127.0.0.1');
   const token = process.env.FORGE_RELAY_TOKEN || randomBytes(24).toString('base64url');
   createRelay({ token }).listen(port, host, () => {
-    console.log(`FORGE-Relay läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+    console.log(`CUONG-OS-Relay läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
     console.log(`Zugangsschlüssel: ${token}`);
-    console.log('In FORGE unter „Integrationen → REST-API“ Adresse und Schlüssel eintragen, Tabellen freigeben und verbinden.');
+    console.log('In CUONG OS unter „Integrationen → REST-API“ Adresse und Schlüssel eintragen, Tabellen freigeben und verbinden.');
   });
 }

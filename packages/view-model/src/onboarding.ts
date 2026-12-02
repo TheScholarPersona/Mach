@@ -29,7 +29,7 @@ export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
     { id: 'app', title: 'Eigene App anlegen', hint: 'Über „Neue App“: leer beginnen oder eine Vorlage wählen (Aufgaben, Haushaltsbuch …).', done: f.apps > 1, action: 'new_app' },
     { id: 'backup', title: 'Backup erstellen', hint: 'Ihre Daten liegen nur in diesem Browser. Ein Backup sichert sie als Datei – auf dem iPhone über „In Dateien sichern“.', done: !!f.lastBackupAt, action: 'backup' },
   ];
-  if (f.touch) steps.push({ id: 'home', title: 'Zum Home-Bildschirm hinzufügen', hint: 'In Safari: Teilen → „Zum Home-Bildschirm“. So bleibt FORGE wie eine App erreichbar und der Speicher geschützt.', done: f.standalone, action: 'home_screen' });
+  if (f.touch) steps.push({ id: 'home', title: 'Zum Home-Bildschirm hinzufügen', hint: 'In Safari: Teilen → „Zum Home-Bildschirm“. So bleibt CUONG OS wie eine App erreichbar und der Speicher geschützt.', done: f.standalone, action: 'home_screen' });
   else if (f.persisted !== null) steps.push({ id: 'persist', title: 'Speicher schützen', hint: 'Erlaubt dem Browser nicht, die Daten bei Platzmangel automatisch zu löschen.', done: f.persisted, action: 'persist' });
   return steps;
 }

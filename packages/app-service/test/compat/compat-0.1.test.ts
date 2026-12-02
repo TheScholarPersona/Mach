@@ -1,4 +1,4 @@
-// Kompatibilität mit FORGE 0.1 (ADR-0049): Diese Dateien hat Version 0.1 geschrieben. Jede spätere Version MUSS sie lesen können.
+// Kompatibilität mit CUONG OS 0.1 (ADR-0049): Diese Dateien hat Version 0.1 geschrieben. Jede spätere Version MUSS sie lesen können.
 // Fixtures unter test/fixtures/compat-0.1/ werden nie geändert oder gelöscht (Projektregel 8); dieser Test darf nur strenger werden.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -50,7 +50,7 @@ async function expectData({ user }: Svc, opts: { ids?: boolean; trash?: boolean;
   expect((await user.searchAll('Mustermann', 5)).length).toBeGreaterThan(0);
 }
 
-describe('Kompatibilität mit FORGE 0.1 (ADR-0049)', () => {
+describe('Kompatibilität mit CUONG OS 0.1 (ADR-0049)', () => {
   it('Backup 0.1 (forge.backup v1): prüfen und vollständig wiederherstellen – Werte exakt, Verknüpfung, Datei, Papierkorb, Suche', async () => {
     const s = await fresh();
     const v = await s.designer.verifyBackup(fixture('workspace.forgebackup'));

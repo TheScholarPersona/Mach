@@ -1,14 +1,14 @@
-# FORGE – Vorschau als einzelne HTML-Datei
+# CUONG OS – Vorschau als einzelne HTML-Datei
 
 `forge.html` ist der reproduzierbare Build aus `apps/forge-web` (`pnpm build`); Prüfsumme in `SHA256SUMS`.
 
 **Version 0.1.0** – erste Version mit Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
-Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in FORGE unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
+Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
 
 **So nutzen:**
 - **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/forge.html` in Safari öffnen.
 - **iPhone/iPad:** Datei auf einen HTTPS-Webspace legen, in Safari öffnen, „Teilen → Zum Home-Bildschirm“.
-- Per Doppelklick (`file://`) läuft FORGE nur im Arbeitsspeicher – Daten gehen beim Schließen verloren.
+- Per Doppelklick (`file://`) läuft CUONG OS nur im Arbeitsspeicher – Daten gehen beim Schließen verloren.
 
 **Sicherung:** Oben rechts „Backup“ oder in der Seitenleiste „Daten & Sicherung“ → „Backup erstellen“. Auf iPhone/iPad öffnet sich
 der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten liegen sonst nur im Browserspeicher
@@ -24,19 +24,19 @@ in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Mit Vorschau,
 
 **Automationen:** Im Studio unter „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine
 Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED unter `http://localhost:1880`).
-Wirksam nach dem Veröffentlichen; laufen, solange FORGE geöffnet ist. Protokoll mit „Rückgängig“ je Lauf.
+Wirksam nach dem Veröffentlichen; laufen, solange CUONG OS geöffnet ist. Protokoll mit „Rückgängig“ je Lauf.
 
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
-REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt FORGE offline.
-Eigene REST-API: `node forge-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in FORGE unter
+REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt CUONG OS offline.
+Eigene REST-API: `node forge-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter
 „Integrationen → REST-API“ eintragen, Tabellen freigeben, einschalten. Dann z. B.
-`curl -H "Authorization: Bearer <Schlüssel>" http://127.0.0.1:8787/api/fahrzeuge` – funktioniert, solange FORGE geöffnet ist.
+`curl -H "Authorization: Bearer <Schlüssel>" http://127.0.0.1:8787/api/fahrzeuge` – funktioniert, solange CUONG OS geöffnet ist.
 
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
-auf FORGE-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in FORGE und ist Teil des Backups.
-Dafür muss FORGE über http(s) oder localhost geöffnet sein (nicht per Doppelklick/file://).
+auf CUONG-OS-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in CUONG OS und ist Teil des Backups.
+Dafür muss CUONG OS über http(s) oder localhost geöffnet sein (nicht per Doppelklick/file://).
 Apps aus mehreren Dateien: HTML-Datei samt Skripten, Stilen und Bildern gemeinsam wählen (am Desktop auch „Ordner einlesen“); fehlende Dateien
-oder heruntergeladene Bibliotheken später über „Dateien ergänzen …“. Probleme beim Ausführen zeigt FORGE mit Abhilfe an.
-„Datenzugriff …“ gibt einzelne FORGE-Tabellen frei; die HTML-App erreicht sie dann über `window.forge` (list, get, create, update, remove).
+oder heruntergeladene Bibliotheken später über „Dateien ergänzen …“. Probleme beim Ausführen zeigt CUONG OS mit Abhilfe an.
+„Datenzugriff …“ gibt einzelne CUONG-OS-Tabellen frei; die HTML-App erreicht sie dann über `window.forge` (list, get, create, update, remove).
 
 **Vorschau-Status:** Datenmodell kann sich bis 0.1 noch ändern; Backups bleiben lesbar (offenes Format: SQLite + JSON).

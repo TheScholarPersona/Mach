@@ -81,8 +81,8 @@ export function parseImport(input: unknown): Result<ParsedImport> {
     const rows = rowsOf(input, 'Liste');
     return rows.ok ? ok({ tables: [{ ref: null, name: 'Liste', rows: rows.value }] }) : rows;
   }
-  if (!isPlain(input) || input.format !== DATA_FORMAT) return bad('Keine FORGE-Datendatei (format „forge.data“) und keine Liste von Objekten');
-  if (typeof input.formatVersion !== 'number' || input.formatVersion > DATA_FORMAT_VERSION) return bad('Die Datei stammt von einer neueren FORGE-Version');
+  if (!isPlain(input) || input.format !== DATA_FORMAT) return bad('Keine CUONG-OS-Datendatei (format „forge.data“) und keine Liste von Objekten');
+  if (typeof input.formatVersion !== 'number' || input.formatVersion > DATA_FORMAT_VERSION) return bad('Die Datei stammt von einer neueren CUONG-OS-Version');
   if (!Array.isArray(input.tables)) return bad('„tables“ fehlt');
   const tables: ParsedImport['tables'] = [];
   let total = 0;

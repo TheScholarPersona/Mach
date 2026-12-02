@@ -1,5 +1,5 @@
 /**
- * Operationen auf Definitionsentwürfen für FORGE Studio. Alle Funktionen sind rein: Sie verändern die Eingabe nicht
+ * Operationen auf Definitionsentwürfen für CUONG OS Studio. Alle Funktionen sind rein: Sie verändern die Eingabe nicht
  * und liefern einen neuen Entwurf oder einen Fehler. IDs werden neu erzeugt und nie wiederverwendet (ADR-0006);
  * Keys werden aus Bezeichnungen abgeleitet und bleiben beim Umbenennen unverändert (lesbare Views bleiben stabil).
  */
@@ -132,7 +132,7 @@ export function setTableArchived(def: AppDefinition, tableId: string, archived: 
   const t = tableOf(d, tableId);
   if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
   if (archived && d.tables.filter((x) => !x.archived).length <= 1) return fail('last_table', 'Die letzte aktive Tabelle kann nicht archiviert werden');
-  if (archived && (d.relations ?? []).some((r) => r.to.tableId === tableId || r.from.tableId === tableId)) return fail('table_related', 'Tabellen mit Beziehungen können erst ab FORGE 0.3 archiviert werden');
+  if (archived && (d.relations ?? []).some((r) => r.to.tableId === tableId || r.from.tableId === tableId)) return fail('table_related', 'Tabellen mit Beziehungen können erst ab CUONG OS 0.3 archiviert werden');
   t.archived = archived;
   return ok(d);
 }
@@ -320,7 +320,7 @@ export function setFieldArchived(def: AppDefinition, tableId: string, fieldId: s
   const f = t && fieldOf(t, fieldId);
   if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
   if (archived && f.id === t.primaryFieldId) return fail('primary', 'Das Primärfeld kann nicht archiviert werden');
-  if (archived && f.type === 'reference') return fail('reference', 'Verknüpfungen können erst ab FORGE 0.3 archiviert werden');
+  if (archived && f.type === 'reference') return fail('reference', 'Verknüpfungen können erst ab CUONG OS 0.3 archiviert werden');
   if (archived) {
     f.archived = true;
     delete f.unique;

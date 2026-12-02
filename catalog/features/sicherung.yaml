@@ -133,12 +133,12 @@ features:
   - id: sicherung.verschluesselung
     title: Verschlüsselte Backups (Passwort oder Schlüssel)
     group: sicherung.verschluesselung
-    summary: Backups lassen sich im offenen Format age mit einem Passwort oder einem Schlüssel verschlüsseln; FORGE speichert kein Geheimnis, nur den öffentlichen Teil des Schlüssels.
+    summary: Backups lassen sich im offenen Format age mit einem Passwort oder einem Schlüssel verschlüsseln; CUONG OS speichert kein Geheimnis, nur den öffentlichen Teil des Schlüssels.
     usage:
       - channel: oberflaeche
-        text: „Daten & Sicherung“ → „Backup-Verschlüsselung“ → „Passwort verwenden“ oder „Schlüssel verwenden“ (mit Probe); beim Wiederherstellen fragt FORGE nach Passwort bzw. Schlüssel.
+        text: „Daten & Sicherung“ → „Backup-Verschlüsselung“ → „Passwort verwenden“ oder „Schlüssel verwenden“ (mit Probe); beim Wiederherstellen fragt CUONG OS nach Passwort bzw. Schlüssel.
       - channel: dateien
-        text: .forgebackup.age (mit age/rage auch ohne FORGE zu öffnen); Schlüsseldatei forge-backup-schluessel.txt.
+        text: .forgebackup.age (mit age/rage auch ohne CUONG OS zu öffnen); Schlüsseldatei forge-backup-schluessel.txt.
       - channel: api
         text: backupProtection, setBackupProtection, newBackupKey; createBackup mit passphrase.
     rules:
@@ -232,7 +232,7 @@ features:
   - id: sicherung.schnappschuesse
     title: Schnappschüsse
     group: sicherung.export
-    summary: Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt FORGE automatisch einen Schnappschuss an (die letzten 5); er lässt sich herunterladen oder wiederherstellen.
+    summary: Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt CUONG OS automatisch einen Schnappschuss an (die letzten 5); er lässt sich herunterladen oder wiederherstellen.
     usage:
       - channel: oberflaeche
         text: „Daten & Sicherung“ → „Schnappschüsse“ → „Herunterladen“ / „Wiederherstellen“.
@@ -529,7 +529,7 @@ features:
   - id: sicherung.kompatibilitaet
     title: Stabilitätszusage ab 0.1 (Kompatibilitäts-Fixtures)
     group: sicherung.backup
-    summary: Backups, verschlüsselte Backups, Datenexporte (forge.data), CSV und Vorlagen von FORGE 0.1 bleiben in allen späteren Versionen ohne Verlust lesbar. Unveränderliche Dateien, die 0.1 geschrieben hat, werden in jedem Prüflauf wiederhergestellt bzw. importiert (ADR-0049).
+    summary: Backups, verschlüsselte Backups, Datenexporte (forge.data), CSV und Vorlagen von CUONG OS 0.1 bleiben in allen späteren Versionen ohne Verlust lesbar. Unveränderliche Dateien, die 0.1 geschrieben hat, werden in jedem Prüflauf wiederhergestellt bzw. importiert (ADR-0049).
     usage:
       - channel: oberflaeche
         text: Backups und Exporte aus 0.1 lassen sich in jeder neueren Version über „Backup wiederherstellen“ bzw. „Import …“ einlesen.

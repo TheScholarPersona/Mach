@@ -1,8 +1,8 @@
 /**
- * HTML-Apps (Stufe K1, ADR-0035): eingelesene interaktive HTML-Dateien in FORGE ausführen.
+ * HTML-Apps (Stufe K1, ADR-0035): eingelesene interaktive HTML-Dateien in CUONG OS ausführen.
  * Die Datei läuft im Runner (dieselbe forge.html mit #forge-runner) in einem Iframe mit sandbox="allow-scripts …"
- * OHNE allow-same-origin: opake Herkunft, kein Zugriff auf FORGE-Seite, -Speicher oder Netzwerk. Der Zustand
- * (Ersatz-localStorage) wird über Nachrichten in FORGE gespeichert.
+ * OHNE allow-same-origin: opake Herkunft, kein Zugriff auf CUONG-OS-Seite, -Speicher oder Netzwerk. Der Zustand
+ * (Ersatz-localStorage) wird über Nachrichten in CUONG OS gespeichert.
  */
 import type { BundleFile, HtmlAnalysis, HtmlAppSummary } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
@@ -31,9 +31,9 @@ export function analysisNotes(a: HtmlAnalysis | undefined): string[] {
   if (!a) return [];
   const out: string[] = [];
   if (a.local?.length) out.push(`Verweist auf ${a.local.length} Begleitdatei${a.local.length === 1 ? '' : 'en'} (z. B. ${a.local.slice(0, 3).join(', ')}), die nicht eingebettet ${a.local.length === 1 ? 'ist' : 'sind'}. Abhilfe: „Dateien ergänzen …“ und die Dateien aus dem Ordner der HTML-Datei wählen.`);
-  if (a.external.length) out.push(`Lädt ${a.external.length} externe ${a.external.length === 1 ? 'Datei' : 'Dateien'} (z. B. ${a.external.slice(0, 2).join(', ')}) – in FORGE blockiert (kein Internetzugriff). Abhilfe: die Datei einmal herunterladen und über „Dateien ergänzen …“ einbetten.`);
-  if (a.uses.network) out.push('Nutzt Netzwerkzugriffe (fetch/XMLHttpRequest) – in FORGE blockiert.');
-  if (a.uses.indexedDB) out.push('Nutzt IndexedDB – dort abgelegte Daten bleiben nicht erhalten (nur localStorage wird in FORGE gespeichert).');
+  if (a.external.length) out.push(`Lädt ${a.external.length} externe ${a.external.length === 1 ? 'Datei' : 'Dateien'} (z. B. ${a.external.slice(0, 2).join(', ')}) – in CUONG OS blockiert (kein Internetzugriff). Abhilfe: die Datei einmal herunterladen und über „Dateien ergänzen …“ einbetten.`);
+  if (a.uses.network) out.push('Nutzt Netzwerkzugriffe (fetch/XMLHttpRequest) – in CUONG OS blockiert.');
+  if (a.uses.indexedDB) out.push('Nutzt IndexedDB – dort abgelegte Daten bleiben nicht erhalten (nur localStorage wird in CUONG OS gespeichert).');
   if (a.uses.cookies) out.push('Nutzt Cookies – in der Sandbox nicht verfügbar.');
   return out;
 }
@@ -72,7 +72,7 @@ export function diagHint(d: { kind: string; message: string; source?: string }):
   if (d.kind === 'blocked' && /^(?:https?:)?\/\//i.test(src)) return `Externe Datei blockiert: ${src} – herunterladen und über „Dateien ergänzen …“ einbetten.`;
   if (d.kind === 'blocked' && /^(connect|frame|worker|form-action|child)/.test(d.message)) return `Blockiert (${d.message}): HTML-Apps dürfen kein Netz, keine eingebetteten Seiten und keine Worker nutzen.`;
   if (d.kind === 'blocked') return `Nicht geladen: ${src || d.message} – fehlt die Datei? Über „Dateien ergänzen …“ einbetten.`;
-  if (/indexedDB|IDBFactory|SecurityError/i.test(d.message)) return `${d.message} – IndexedDB und ähnliche Speicher sind in der Sandbox gesperrt; nur localStorage wird in FORGE gespeichert.`;
+  if (/indexedDB|IDBFactory|SecurityError/i.test(d.message)) return `${d.message} – IndexedDB und ähnliche Speicher sind in der Sandbox gesperrt; nur localStorage wird in CUONG OS gespeichert.`;
   return `${d.kind === 'rejection' ? 'Unbehandelter Fehler' : 'Skriptfehler'}: ${d.message}${src ? ` (${src})` : ''}`;
 }
 
@@ -211,12 +211,12 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     diagList.replaceChildren();
     diagBox.hidden = true;
     clearTimeout(readyTimer);
-    readyTimer = setTimeout(() => addDiag('Der Runner hat nicht geantwortet. Wird FORGE in einem eingebetteten Rahmen oder mit einer Erweiterung geöffnet, die Skripte blockiert? FORGE direkt über http(s) oder localhost öffnen.'), 8000);
+    readyTimer = setTimeout(() => addDiag('Der Runner hat nicht geantwortet. Wird CUONG OS in einem eingebetteten Rahmen oder mit einer Erweiterung geöffnet, die Skripte blockiert? CUONG OS direkt über http(s) oder localhost öffnen.'), 8000);
   };
   window.addEventListener('message', onMessage);
 
   if (!info.archived) {
-    const conv = button('In FORGE-App umwandeln …', 'primary small', async () => openConversion(api, id, nav, await inspect()));
+    const conv = button('In CUONG-OS-App umwandeln …', 'primary small', async () => openConversion(api, id, nav, await inspect()));
     conv.dataset.role = 'html-convert';
     actions.append(conv);
   }
@@ -230,7 +230,7 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
       toast(`Fassung ${r.value.version} eingelesen – gespeicherter Zustand bleibt erhalten`);
       await nav.onChanged();
     }),
-    Object.assign(button('Datenzugriff …', 'ghost small', () => openGrants(api, info, nav)), { title: 'FORGE-Tabellen für diese HTML-App freigeben (window.forge)' }),
+    Object.assign(button('Datenzugriff …', 'ghost small', () => openGrants(api, info, nav)), { title: 'CUONG-OS-Tabellen für diese HTML-App freigeben (window.forge)' }),
     Object.assign(button('Dateien ergänzen …', 'ghost small', async () => {
       const files = await pickFiles(RESOURCE_ACCEPT);
       if (!files.length) return;
@@ -263,7 +263,7 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   mount();
 }
 
-/** Datenzugriff (Stufe K2b): je FORGE-Tabelle kein Zugriff, Lesen oder Lesen und Schreiben. */
+/** Datenzugriff (Stufe K2b): je CUONG-OS-Tabelle kein Zugriff, Lesen oder Lesen und Schreiben. */
 async function openGrants(api: ForgeApi, info: HtmlAppSummary, nav: HtmlAppNav): Promise<void> {
   const d = el('dialog', 'sheet');
   d.dataset.role = 'html-grants-dialog';
@@ -329,7 +329,7 @@ async function openConversion(api: ForgeApi, id: string, nav: HtmlAppNav, struct
   const form = el('form', 'form');
   form.noValidate = true;
   form.append(
-    el('h2', undefined, 'In FORGE-App umwandeln'),
+    el('h2', undefined, 'In CUONG-OS-App umwandeln'),
     el(
       'p',
       'meta',

@@ -25,7 +25,7 @@ describe('Workspace und Plattformschema', () => {
     expect(again.hlc.now() > future).toBe(true);
   });
 
-  it('öffnet keine Datenbank einer neueren FORGE-Version', async () => {
+  it('öffnet keine Datenbank einer neueren CUONG-OS-Version', async () => {
     const storage = await createMemoryStorage();
     await storage.transaction((tx) => tx.run('PRAGMA user_version = 999'));
     const r = await openWorkspace(storage);

@@ -110,7 +110,7 @@ export interface ForgeApi {
   saveHtmlState(id: string, diff: unknown): Promise<Result<{ bytes: number }>>;
   renameHtmlApp(id: string, name: string): Promise<Result<true>>;
   deleteHtmlApp(id: string): Promise<Result<true>>;
-  /** Umwandlung in eine FORGE-App (Stufe K1b). */
+  /** Umwandlung in eine CUONG-OS-App (Stufe K1b). */
   htmlConversionPreview(id: string, structure?: unknown): Promise<Result<ConversionPreview>>;
   convertHtmlApp(id: string, opts: { name?: string; withData?: boolean; archive?: boolean; structure?: unknown; include?: string[] }): Promise<Result<{ appId: string; records: number; report: ConversionReport; dataError?: string; archived: boolean }>>;
   unarchiveHtmlApp(id: string): Promise<Result<true>>;

@@ -65,7 +65,7 @@ features:
       - channel: api
         text: importHtmlApp({ bytes, files }), addHtmlResources(id, files)
     rules:
-      - Netzwerk bleibt gesperrt – FORGE lädt nichts herunter; nur gewählte Dateien werden eingebettet.
+      - Netzwerk bleibt gesperrt – CUONG OS lädt nichts herunter; nur gewählte Dateien werden eingebettet.
       - Einbetten erzeugt eine neue Fassung; der gespeicherte Zustand bleibt.
       - Eingebettete Skripte können ihren Block nie vorzeitig schließen.
     dependsOn: [html-apps.einlesen]
@@ -141,9 +141,9 @@ features:
     comparisons: { studio-3.0: neu }
 
   - id: html-apps.bruecke
-    title: Datenbrücke – FORGE-Daten in HTML-Apps
+    title: Datenbrücke – CUONG-OS-Daten in HTML-Apps
     group: html-apps.ausfuehren
-    summary: Nach Freigabe je Tabelle (lesen oder lesen und schreiben) erreichen HTML-Apps FORGE-Daten über window.forge – Einträge auflisten, suchen, filtern, anlegen, ändern und löschen. Jede Änderung läuft über die normalen Commands mit Journal und Rückgängig; ohne Freigabe gibt es keinen Zugriff.
+    summary: Nach Freigabe je Tabelle (lesen oder lesen und schreiben) erreichen HTML-Apps CUONG-OS-Daten über window.forge – Einträge auflisten, suchen, filtern, anlegen, ändern und löschen. Jede Änderung läuft über die normalen Commands mit Journal und Rückgängig; ohne Freigabe gibt es keinen Zugriff.
     usage:
       - channel: oberflaeche
         text: HTML-App → „Datenzugriff …“ → je Tabelle „Kein Zugriff“, „Lesen“ oder „Lesen und schreiben“.
@@ -184,7 +184,7 @@ features:
         text: Anlegen, Ändern mit Konfliktprüfung, Filtern, Suchen und Löschen laufen über die Commands; das Journal nennt die HTML-App als Akteur, Rückgängig wirkt.
       - id: oberflaeche
         kind: effekt
-        text: In der laufenden HTML-App ist der Zugriff ohne Freigabe gesperrt; nach Freigabe liest sie und legt einen Eintrag an, der in FORGE erscheint.
+        text: In der laufenden HTML-App ist der Zugriff ohne Freigabe gesperrt; nach Freigabe liest sie und legt einen Eintrag an, der in CUONG OS erscheint.
     evidence:
       - kind: integration
         file: packages/app-service/test/html-apps.test.ts
@@ -220,14 +220,14 @@ features:
         covers: [oberflaeche]
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
-        test: über die Datenbrücke angelegter Eintrag fehlt in FORGE
+        test: über die Datenbrücke angelegter Eintrag fehlt in CUONG OS
         covers: [oberflaeche]
     comparisons: { studio-3.0: besser }
 
   - id: html-apps.ausfuehren
     title: Isoliert ausführen und Zustand speichern
     group: html-apps.ausfuehren
-    summary: HTML-Apps laufen in einem isolierten Runner (opake Sandbox, strenge CSP, kein Netz, kein Zugriff auf FORGE); ihr localStorage wird durch einen Ersatz in FORGE gespeichert – über Neuladen und Sicherung hinweg.
+    summary: HTML-Apps laufen in einem isolierten Runner (opake Sandbox, strenge CSP, kein Netz, kein Zugriff auf CUONG OS); ihr localStorage wird durch einen Ersatz in CUONG OS gespeichert – über Neuladen und Sicherung hinweg.
     usage:
       - channel: oberflaeche
         text: HTML-App öffnen → bedienen; Daten bleiben erhalten.
@@ -290,10 +290,10 @@ features:
   - id: html-apps.studio3
     title: Studio-3.0-Module umwandeln und ablösen
     group: html-apps.umwandeln
-    summary: Ein eingelesenes Studio-3.0-Modul wird ohne Ausführung gelesen und samt gespeicherter Daten und Verknüpfungen in eine echte FORGE-App umgewandelt; die HTML-App gilt danach als abgelöst.
+    summary: Ein eingelesenes Studio-3.0-Modul wird ohne Ausführung gelesen und samt gespeicherter Daten und Verknüpfungen in eine echte CUONG-OS-App umgewandelt; die HTML-App gilt danach als abgelöst.
     usage:
       - channel: oberflaeche
-        text: HTML-App → „In FORGE-App umwandeln“ → Vorschau → „Umwandeln“.
+        text: HTML-App → „In CUONG-OS-App umwandeln“ → Vorschau → „Umwandeln“.
       - channel: api
         text: htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp
     rules:
@@ -375,10 +375,10 @@ features:
   - id: html-apps.allgemein
     title: Allgemeine Umwandlung beliebiger HTML-Apps
     group: html-apps.umwandeln
-    summary: Aus beliebigen HTML-Apps erkennt FORGE Formulare, Tabellen und gespeicherte Listen als Kandidaten, leitet Feldtypen ab (deutsche Zahlen und Daten) und legt die ausgewählten als App mit Daten an.
+    summary: Aus beliebigen HTML-Apps erkennt CUONG OS Formulare, Tabellen und gespeicherte Listen als Kandidaten, leitet Feldtypen ab (deutsche Zahlen und Daten) und legt die ausgewählten als App mit Daten an.
     usage:
       - channel: oberflaeche
-        text: HTML-App → „In FORGE-App umwandeln“ → Kandidaten auswählen → „Umwandeln“.
+        text: HTML-App → „In CUONG-OS-App umwandeln“ → Kandidaten auswählen → „Umwandeln“.
     rules:
       - Die Strukturbeschreibung aus der Sandbox wird auf Form und Grenzen geprüft.
       - Ein Formular, das nur eine gespeicherte Liste befüllt, wird nicht doppelt vorgeschlagen.

@@ -31,7 +31,7 @@ export async function migratePlatform(
 ): Promise<Result<PlatformMigrationResult>> {
   const current = await storage.transaction(platformVersion, 'read');
   if (current > PLATFORM_SCHEMA_VERSION) {
-    return err(forgeError('platform.too_new', `Workspace stammt von einer neueren FORGE-Version (Schema ${current} > ${PLATFORM_SCHEMA_VERSION}). Nur lesend öffnen.`));
+    return err(forgeError('platform.too_new', `Workspace stammt von einer neueren CUONG-OS-Version (Schema ${current} > ${PLATFORM_SCHEMA_VERSION}). Nur lesend öffnen.`));
   }
   if (current === PLATFORM_SCHEMA_VERSION) return ok({ from: current, to: current });
   const snapshot = (opts.snapshot || opts.beforeMigrate) && current > 0 ? await storage.snapshot() : undefined;

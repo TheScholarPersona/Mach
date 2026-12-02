@@ -185,7 +185,7 @@ body:has(.shell) { padding: 0; }
 .brand-row { display: flex; align-items: center; gap: 12px; padding: 2px 8px 14px; }
 .logo-mark { width: 38px; height: 38px; flex: none; }
 .logo-bg { fill: var(--accent-strong); }
-.logo-f { fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; }
+.logo-c { fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; }
 .brand-names { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .brand-row .brand { font-size: 1.05rem; letter-spacing: 0.14em; color: var(--text); }
 .brand-sub { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }

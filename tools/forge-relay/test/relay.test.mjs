@@ -1,4 +1,4 @@
-// Tests des REST-Relays (Stufe R2) – mit einer nachgebildeten FORGE-Seite, die Aufträge abholt und beantwortet.
+// Tests des REST-Relays (Stufe R2) – mit einer nachgebildeten CUONG-OS-Seite, die Aufträge abholt und beantwortet.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRelay } from '../relay.mjs';
 
@@ -16,7 +16,7 @@ async function start(opts = {}) {
 }
 const auth = { authorization: `Bearer ${TOKEN}` };
 
-/** Nachgebildete FORGE-Seite: holt Aufträge ab, solange `stop` nicht gesetzt ist. */
+/** Nachgebildete CUONG-OS-Seite: holt Aufträge ab, solange `stop` nicht gesetzt ist. */
 function fakeForge(base, answer) {
   const state = { stop: false, calls: [] };
   (async () => {
@@ -32,8 +32,8 @@ function fakeForge(base, answer) {
   return state;
 }
 
-describe('FORGE-REST-Relay (Stufe R2)', () => {
-  it('ohne oder mit falschem Schlüssel 401; CORS-Vorabfrage erlaubt; ohne geöffnetes FORGE 503', async () => {
+describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
+  it('ohne oder mit falschem Schlüssel 401; CORS-Vorabfrage erlaubt; ohne geöffnetes CUONG OS 503', async () => {
     const base = await start({ forgeGoneMs: 200 });
     expect((await fetch(`${base}/api`)).status).toBe(401);
     expect((await fetch(`${base}/api`, { headers: { authorization: 'Bearer falsch-falsch-falsch-xx' } })).status).toBe(401);
@@ -45,7 +45,7 @@ describe('FORGE-REST-Relay (Stufe R2)', () => {
     expect([off.status, (await off.json()).error.code]).toEqual([503, 'relay.offline']);
   });
 
-  it('REST-Aufrufe werden zu Aufträgen für FORGE: Liste mit Filter, Eintrag, Anlegen (201), Ändern mit If-Match, Löschen; Fehlercodes als HTTP-Status', async () => {
+  it('REST-Aufrufe werden zu Aufträgen für CUONG OS: Liste mit Filter, Eintrag, Anlegen (201), Ändern mit If-Match, Löschen; Fehlercodes als HTTP-Status', async () => {
     const base = await start();
     const forge = fakeForge(base, async (call) => {
       if (call.method === 'create' && !call.values.kennzeichen) return { ok: false, error: { code: 'record.invalid', message: 'Pflichtfeld fehlt' } };

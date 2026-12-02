@@ -9,7 +9,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ['Wo liegen meine Daten?', [
     'Alle Daten liegen nur in diesem Browser – genauer: im Speicher dieser Adresse (OPFS). Es gibt keinen Server und keine Anmeldung.',
     'Oben rechts zeigt „OPFS · dauerhaft“, dass gespeichert wird. Steht dort „Nur Arbeitsspeicher“, gehen Änderungen beim Schließen verloren (z. B. bei Öffnen per Doppelklick).',
-    'FORGE schickt nichts ins Internet. Verbindungen nach außen gibt es nur zu Adressen, die Sie unter „Integrationen“ freigeben.',
+    'CUONG OS schickt nichts ins Internet. Verbindungen nach außen gibt es nur zu Adressen, die Sie unter „Integrationen“ freigeben.',
   ]],
   ['Sichern und wiederherstellen', [
     '• „Backup“ oben rechts erstellt eine Datei mit allen Apps, Einträgen, Dateien und dem Verlauf. Auf iPhone und iPad: „In Dateien sichern“.',
@@ -21,7 +21,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.',
     '• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.',
     '• Löschen verschiebt in den Papierkorb; dort lässt sich ein Eintrag wiederherstellen.',
-    '• Mehrere Einträge gemeinsam ändern: links in der Liste markieren, dann „Bearbeiten …“ – ein Feld setzen oder leeren, in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Vorher zeigt FORGE, was sich ändert.',
+    '• Mehrere Einträge gemeinsam ändern: links in der Liste markieren, dann „Bearbeiten …“ – ein Feld setzen oder leeren, in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Vorher zeigt CUONG OS, was sich ändert.',
     '• Fast jede Änderung lässt sich über „Rückgängig“ in der Meldung unten zurücknehmen – auch ein ganzer Import.',
     '• Lange Listen zeigen zuerst 500 Einträge und laden beim Scrollen ans Ende weitere nach.',
   ]],
@@ -32,23 +32,23 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   ['Apps gestalten (Studio)', [
     '• „Neue App“ startet aus einer Vorlage, einer Vorlagendatei oder leer. „Studio“ oben rechts öffnet Felder, Ansichten, Formular und Dashboards.',
-    '• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt FORGE, was mit den vorhandenen Daten geschieht.',
+    '• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt CUONG OS, was mit den vorhandenen Daten geschieht.',
     '• Felder werden archiviert statt gelöscht; ihre Werte bleiben erhalten.',
-    '• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange FORGE offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.',
+    '• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange CUONG OS offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.',
   ]],
   ['Bedienung mit Tastatur', [
     '• Tabulator wechselt zwischen Bedienelementen, Eingabe oder Leertaste löst sie aus, Escape schließt Dialoge.',
     '• In Kalender und Zeitleiste verschieben Alt + ← / → einen Eintrag um einen Tag, Alt + ↑ / ↓ um eine Woche.',
   ]],
   ['Auf iPhone und iPad', [
-    '• In Safari öffnen und „Teilen → Zum Home-Bildschirm“ wählen; dann startet FORGE wie eine App.',
+    '• In Safari öffnen und „Teilen → Zum Home-Bildschirm“ wählen; dann startet CUONG OS wie eine App.',
     '• Regelmäßig ein Backup in iCloud Drive sichern – Safari kann Browserdaten von Websites löschen, die lange nicht geöffnet wurden.',
   ]],
 ];
 
 export function renderHelpPage(root: HTMLElement): void {
   const head = el('header', 'page-head');
-  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Hilfe'), el('p', 'muted', 'Die wichtigsten Abläufe in Kürze. FORGE arbeitet vollständig offline.'));
+  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Hilfe'), el('p', 'muted', 'Die wichtigsten Abläufe in Kürze. CUONG OS arbeitet vollständig offline.'));
   const list = el('div', 'help-topics');
   list.dataset.role = 'help';
   TOPICS.forEach(([title, lines], i) => {

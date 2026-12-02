@@ -89,7 +89,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   const results = el('div', 'nexus-results');
   results.setAttribute('aria-live', 'polite');
   head.append(
-    el('p', 'eyebrow', 'FORGE · Persönlicher Arbeitsbereich'),
+    el('p', 'eyebrow', 'CUONG OS · Persönlicher Arbeitsbereich'),
     el('h1', 'hero-title', 'Dein persönliches Command Center.'),
     el('p', 'hero-sub', 'Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.'),
     chips,

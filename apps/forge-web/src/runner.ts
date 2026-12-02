@@ -2,8 +2,8 @@
  * Runner für eingelesene HTML-Apps (Stufe K1, ADR-0035). Läuft NUR in einer opaken Sandbox (das Boot-Skript prüft
  * #forge-runner, Einbettung und Herkunft "null") mit eigener CSP: fremde Skripte ja, Netzwerk/Frames/Worker nein.
  *
- * Ablauf: Die FORGE-Seite schickt per postMessage { type: 'forge:load', html, state }. Der Runner richtet einen
- * Ersatz für localStorage ein (Werte aus FORGE, Änderungen gehen gebündelt als 'forge:state' zurück) und schreibt
+ * Ablauf: Die CUONG-OS-Seite schickt per postMessage { type: 'forge:load', html, state }. Der Runner richtet einen
+ * Ersatz für localStorage ein (Werte aus CUONG OS, Änderungen gehen gebündelt als 'forge:state' zurück) und schreibt
  * dann das HTML in sein eigenes Dokument. Nachrichten werden nur von der einbettenden Seite angenommen.
  */
 
@@ -76,7 +76,7 @@ export const STUDIO3_LEADERSHIP_KEY = 'forge:studio3:leadership';
 
 /**
  * Kompatibilität mit Fachmodulen aus Studio 3.0: Sie erwarten vom Gastgeber synchron `parent.ForgeLeadership`
- * (read/write/recovery). Im Runner ersetzt ein Objekt im eigenen Fenster `parent`; Daten liegen im FORGE-Zustand der App.
+ * (read/write/recovery). Im Runner ersetzt ein Objekt im eigenen Fenster `parent`; Daten liegen im CUONG-OS-Zustand der App.
  */
 function installStudio3Compat(local: Storage, realParent: Window): void {
   const api = {
@@ -188,8 +188,8 @@ function installCookieJar(): void {
 }
 
 /**
- * Probleme beim Ausführen an FORGE melden (Stufe K2a): Skriptfehler, abgelehnte Promises und von der CSP blockierte
- * Ladeversuche. Höchstens 50 Meldungen; Text gekürzt. FORGE zeigt sie mit Hinweisen zur Abhilfe.
+ * Probleme beim Ausführen an CUONG OS melden (Stufe K2a): Skriptfehler, abgelehnte Promises und von der CSP blockierte
+ * Ladeversuche. Höchstens 50 Meldungen; Text gekürzt. CUONG OS zeigt sie mit Hinweisen zur Abhilfe.
  */
 function installDiagnostics(post: (d: { kind: 'error' | 'rejection' | 'blocked'; message: string; source?: string }) => void): void {
   let n = 0;
@@ -210,7 +210,7 @@ function installDiagnostics(post: (d: { kind: 'error' | 'rejection' | 'blocked';
 }
 
 /**
- * Datenbrücke (Stufe K2b, ADR-0042): `window.forge` mit asynchronen Methoden. Jeder Aufruf geht als Nachricht an FORGE;
+ * Datenbrücke (Stufe K2b, ADR-0042): `window.forge` mit asynchronen Methoden. Jeder Aufruf geht als Nachricht an CUONG OS;
  * dort prüft der Dienst Freigabe und Werte und führt ihn über die normalen Commands aus. Ohne Freigabe: Fehler „bridge.not_granted“.
  */
 function installBridge(realParent: Window): void {
@@ -223,7 +223,7 @@ function installBridge(realParent: Window): void {
     const w = waiting.get(d.id)!;
     waiting.delete(d.id);
     if (d.ok) w.resolve(d.value);
-    else w.reject(Object.assign(new Error(d.error?.message ?? 'Fehler in FORGE'), { code: d.error?.code ?? 'bridge.failed' }));
+    else w.reject(Object.assign(new Error(d.error?.message ?? 'Fehler in CUONG OS'), { code: d.error?.code ?? 'bridge.failed' }));
   });
   const call = (method: string, args: Record<string, unknown>) =>
     new Promise<unknown>((resolve, reject) => {
@@ -258,7 +258,7 @@ export function startRunner(): void {
     if (e.source !== realParent || !isLoad(e.data)) return;
     window.removeEventListener('message', onMessage);
     const { html, state } = e.data;
-    // Änderungen bündeln und an FORGE melden (dort gespeichert, im Backup)
+    // Änderungen bündeln und an CUONG OS melden (dort gespeichert, im Backup)
     let pending: { set: Record<string, string>; remove: Set<string>; clear: boolean } | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
@@ -289,7 +289,7 @@ export function startRunner(): void {
     installDiagnostics((d) => realParent.postMessage({ type: 'forge:diag', ...d }, '*'));
     installCookieJar();
     installBridge(realParent);
-    // Einzige erlaubte Stelle (ADR-0035): fremdes HTML nur im Runner – opake Sandbox, eigene CSP ohne Netzwerk, kein Zugriff auf FORGE-Daten.
+    // Einzige erlaubte Stelle (ADR-0035): fremdes HTML nur im Runner – opake Sandbox, eigene CSP ohne Netzwerk, kein Zugriff auf CUONG-OS-Daten.
     // eslint-disable-next-line no-restricted-syntax -- Zweck des Runners, Isolation siehe oben und tools/check-singlefile.mjs
     document.write(html);
     document.close();

@@ -7,7 +7,7 @@ features:
     summary: Die Startseite zeigt alle Apps mit Kennzahlen je Tabelle, zuletzt bearbeitete Einträge (ohne Papierkorb), den Systemzustand und eine Einrichtungshilfe für den ersten Start.
     usage:
       - channel: oberflaeche
-        text: FORGE öffnen → Nexus; „Zuletzt bearbeitet“ öffnet den Eintrag.
+        text: CUONG OS öffnen → Nexus; „Zuletzt bearbeitet“ öffnet den Eintrag.
       - channel: api
         text: nexus(recentLimit)
     technical:

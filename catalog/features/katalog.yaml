@@ -20,7 +20,7 @@ features:
     evidence:
       - kind: unit
         file: tools/feature-catalog/test/catalog.test.mjs
-        test: 'hat keine Fehler: der echte FORGE-Katalog besteht die statische Prüfung'
+        test: 'hat keine Fehler: der echte CUONG-OS-Katalog besteht die statische Prüfung'
         covers: [besteht]
       - kind: unit
         file: tools/feature-catalog/test/catalog.test.mjs

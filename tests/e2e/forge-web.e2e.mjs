@@ -19,7 +19,7 @@ const api = createServer((req, res) => {
 }).listen(0, '127.0.0.1');
 await new Promise((r) => api.once('listening', r));
 const API_URL = `http://127.0.0.1:${api.address().port}/flotte`;
-// Stufe R2: echtes FORGE-REST-Relay (ohne Abhängigkeiten) auf 127.0.0.1
+// Stufe R2: echtes CUONG-OS-REST-Relay (ohne Abhängigkeiten) auf 127.0.0.1
 const RELAY_TOKEN = 'e2e-relay-token-0123456789';
 const relay = createRelay({ token: RELAY_TOKEN, forgeGoneMs: 1500 }).listen(0, '127.0.0.1');
 await new Promise((r) => relay.once('listening', r));
@@ -195,7 +195,7 @@ for (const colorScheme of ['light', 'dark']) {
   const second = await ctx.newPage();
   await second.goto(url);
   await second.waitForSelector('body[data-ready="true"]');
-  check(await appears(second, 'text=FORGE ist bereits geöffnet'), `${tag} zweiter Tab ohne Hinweis`);
+  check(await appears(second, 'text=CUONG OS ist bereits geöffnet'), `${tag} zweiter Tab ohne Hinweis`);
   await second.close();
 
   // Neuladen: Daten bleiben erhalten
@@ -349,14 +349,14 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} Übernahme aus der Verbindung nicht rückgängig`);
 
   // Stufe R2: eigene REST-API über das Relay – ohne Verbindung 503; nach Einschalten und Freigabe lesen, anlegen, löschen
-  check((await relayCall('/api')).status === 503, `${tag} Relay meldet geschlossenes FORGE nicht`);
+  check((await relayCall('/api')).status === 503, `${tag} Relay meldet geschlossenes CUONG OS nicht`);
   const rp = '[data-role="rest-api"]';
   await page.fill(`${rp} input[aria-label="Adresse des Relays"]`, RELAY_URL);
   await page.fill(`${rp} input[aria-label="Zugangsschlüssel"]`, RELAY_TOKEN);
   await page.check(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.selectOption(`${rp} select[aria-label="API-Zugriff auf Fahrzeugverwaltung · Fahrzeuge"]`, 'write');
   await page.click(`${rp} [data-role="rest-api-save"]`);
-  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} FORGE verbindet sich nicht mit dem Relay`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} CUONG OS verbindet sich nicht mit dem Relay`);
   const apiList = await relayCall('/api/fahrzeuge?search=1234');
   const apiListJson = await apiList.json();
   check(apiList.status === 200 && apiListJson.records?.some((r) => r.values?.kennzeichen === 'M-AB 1234'), `${tag} REST-API liefert die Einträge nicht`);
@@ -965,7 +965,7 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog button:has-text("Abbrechen")');
   await page.click('[data-role="mode-data"]');
 
-  // ---------- Stufe K1: interaktive HTML-Apps (isoliert, Zustand in FORGE) ----------
+  // ---------- Stufe K1: interaktive HTML-Apps (isoliert, Zustand in CUONG OS) ----------
   const TOOL = `<!doctype html><html><head><title>Zähler-Tool</title><script src="https://cdn.example.org/lib.js"></script></head><body>
 <p id="n">0</p><button id="plus" onclick="inc()">+1</button><p id="probe"></p>
 <script>
@@ -1039,7 +1039,7 @@ document.getElementById('add').onclick = () => forge.create('fahrzeuge', { kennz
   await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   await page.click('.tabs button:has-text("Fahrzeuge")');
   await page.click('.view-tab >> nth=0');
-  check(await appears(page, '.grid tbody tr:has-text("HT-BR 1")'), `${tag} über die Datenbrücke angelegter Eintrag fehlt in FORGE`);
+  check(await appears(page, '.grid tbody tr:has-text("HT-BR 1")'), `${tag} über die Datenbrücke angelegter Eintrag fehlt in CUONG OS`);
 
   // Studio-3.0-Kompatibilität: Module erwarten synchron parent.ForgeLeadership (read/write)
   const STUDIO3 = `<!doctype html><title>Studio-Modul</title><p id="v"></p><button id="w" onclick="parent.ForgeLeadership.write({ n: (parent.ForgeLeadership.read() || { n: 0 }).n + 1 }, null); show()">+</button>
@@ -1051,7 +1051,7 @@ document.getElementById('add').onclick = () => forge.create('fahrzeuge', { kennz
   await page.click('button:has-text("Neu starten")');
   check(await page.frameLocator('iframe.html-frame').locator('#v:text-is("1")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Studio-3.0-Modul: Daten über parent.ForgeLeadership nicht gespeichert`);
 
-  // Stufe K1b: Studio-3.0-Modul in FORGE-App umwandeln und ablösen
+  // Stufe K1b: Studio-3.0-Modul in CUONG-OS-App umwandeln und ablösen
   const MODUL = `<!doctype html><title>Mini-OS</title><button id="seed">Daten anlegen</button><script>
 (()=>{const F=(key,label,type='text',options=null)=>({key,label,type,options}),project=F('projectId','Projekt','ref','projects');
 const schemas={projects:{label:'Projekte',fields:[F('name','Projektname'),F('health','Status','select',['Grün','Gelb','Rot']),F('budget','Budget EUR','number')]},
@@ -1102,9 +1102,9 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, '[data-role="convert-candidates"] li:has-text("Fällig am (Datum)"):has-text("Priorität (Auswahl)"):has-text("Erledigt (Ja/Nein)")'), `${tag} Feldtypen des Formulars falsch`);
   check(await appears(page, '[data-role="convert-candidates"] li:has-text("gespeicherte Daten"):has-text("Priorität (Auswahl)")'), `${tag} gespeicherte Liste übernimmt Typ des Formularfelds nicht`);
   check(!(await page.isChecked('[data-role="convert-candidates"] li:has-text("Neue Aufgabe – Formular") input')), `${tag} Formular-Doppel der gespeicherten Liste vorausgewählt`);
-  await page.fill('#convert-name', 'Todos FORGE');
+  await page.fill('#convert-name', 'Todos CUONG OS');
   await page.click('[data-role="html-convert-dialog"] button[type="submit"]');
-  check(await appears(page, '[data-role="app-link"].active:has-text("Todos FORGE")'), `${tag} allgemeine Umwandlung: App nicht angelegt`);
+  check(await appears(page, '[data-role="app-link"].active:has-text("Todos CUONG OS")'), `${tag} allgemeine Umwandlung: App nicht angelegt`);
   check(await appears(page, '.grid tbody tr:has-text("Steuer"):has-text("20.12.2026")'), `${tag} allgemeine Umwandlung: Daten fehlen oder Datum falsch`);
   check((await page.$$('.tabs button')).length === 1, `${tag} abgewählter Kandidat wurde trotzdem angelegt`);
 

@@ -1,5 +1,5 @@
 /**
- * Verbindung zum lokalen REST-Relay (Stufe R2, ADR-0047): Solange FORGE geöffnet und die REST-API eingeschaltet ist,
+ * Verbindung zum lokalen REST-Relay (Stufe R2, ADR-0047): Solange CUONG OS geöffnet und die REST-API eingeschaltet ist,
  * holt diese Schleife Aufträge beim Relay ab (lange Abfrage), lässt sie vom Dienst ausführen (Freigaben, Commands, Journal)
  * und liefert die Antwort zurück. Netzwerkregel: Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk: localhost).
  */
@@ -26,7 +26,7 @@ export function onRelayStatus(fn: (s: RelayStatus) => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** (Neu) starten bzw. stoppen – nach dem Speichern der Einstellungen und beim Start von FORGE. */
+/** (Neu) starten bzw. stoppen – nach dem Speichern der Einstellungen und beim Start von CUONG OS. */
 export async function restartRelayClient(api: ForgeApi): Promise<void> {
   const my = ++generation;
   // Offene lange Abfrage der vorigen Verbindung abbrechen – sonst nähme das Relay noch Aufträge für sie an
