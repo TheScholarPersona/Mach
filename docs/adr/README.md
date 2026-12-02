@@ -51,3 +51,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0045](0045-csv-import.md) | CSV-Import über denselben Plan wie JSON (Zeichensatz, Trennzeichen, Werte wie angezeigt, Verknüpfungen über Namen); CSV-Export mit Umfang, Namen und ID-Spalte | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0046](0046-netz-freigaben-und-rest-verbindungen.md) | Netz-Freigaben (CSP connect-src aus geprüfter Liste, Standard localhost) und REST-Verbindungen über HttpPort und Importplan | Akzeptiert | [EMPFEHLUNG] | mittel |
 | [0047](0047-rest-api-ueber-lokales-relay.md) | Eigene REST-API über ein lokales Relay (Node, ohne Abhängigkeiten): FORGE holt Aufträge ab, Ausführung wie die Datenbrücke mit Freigaben, Schlüssel | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0048](0048-app-loeschen.md) | Apps endgültig löschen: Name als Bestätigung, Schnappschuss vorher, alles der App in einer Transaktion (inkl. Journal), Verweise bereinigt | Akzeptiert | [EMPFEHLUNG] | gering |

@@ -108,6 +108,7 @@ const api: ForgeApi = {
   probeConnection: (c) => ds().probeConnection(c),
   runConnection: (id, opts) => ds().runConnection(id, opts),
   restApiSettings: () => ds().restApiSettings(),
+  deleteApp: (appId, opts) => ds().deleteApp(appId, opts),
   setRestApiSettings: (s) => ds().setRestApiSettings(s),
   apiBridge: (call) => ds().apiBridge(call),
   htmlBridge: (id, call) => ds().htmlBridge(id, call),

@@ -185,3 +185,67 @@ features:
         test: Runtime darf keine Struktur ändern
         covers: [rolle]
     comparisons: { studio-3.0: besser }
+
+  - id: studio.app-loeschen
+    title: App löschen
+    group: studio.struktur
+    summary: Eine App lässt sich im Studio endgültig löschen – mit dem Namen als Bestätigung und einem automatischen Schnappschuss vorher. Entfernt werden Daten, Struktur, Entwurf und der Verlauf der App; Freigaben und Verbindungen auf sie werden bereinigt.
+    usage:
+      - channel: studio
+        text: Studio → „App löschen …“ → Namen der App eintippen → „Endgültig löschen“; Wiederherstellen über „Daten & Sicherung → Schnappschüsse“.
+      - channel: api
+        text: deleteApp(appId, { confirmName })
+    rules:
+      - text: Nur mit dem genauen Namen der App als Bestätigung; nur das Studio (Designer).
+        code: command.confirm
+      - text: Rückgängig über das Journal gibt es nicht – zurück kommt die App über den Schnappschuss.
+        code: undo.not_supported
+      - Alles in einer Transaktion; im Journal bleibt nur ein Löschvermerk ohne Daten.
+    technical:
+      components: [packages/data-engine/src/delete-app.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/studio.ts]
+      api: [deleteApp]
+      notes: [ADR-0048]
+    acceptance:
+      - id: bestaetigung
+        kind: regel
+        text: Ohne genauen Namen oder als Runtime wird nicht gelöscht.
+        code: command.confirm
+      - id: vollstaendig
+        kind: effekt
+        text: Danach gibt es keine Tabelle, keinen View, keinen Suchindex, keine Revision und keinen Journal-Eintrag der App mehr; nur den Löschvermerk. Freigaben und Verbindungen sind bereinigt, die Integrität ist in Ordnung, die App lässt sich neu installieren.
+      - id: kein-undo
+        kind: regel
+        text: Rückgängig über das Journal wird abgelehnt.
+        code: undo.not_supported
+      - id: schnappschuss
+        kind: effekt
+        text: Der Schnappschuss vor dem Löschen stellt die App mit ihren Daten wieder her.
+      - id: oberflaeche
+        kind: effekt
+        text: Im Studio ist Löschen erst mit vollständigem Namen möglich; danach fehlt die App in der Navigation, der Schnappschuss steht unter „Daten & Sicherung“.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/delete-app.test.ts
+        test: nur Designer und nur mit dem Namen als Bestätigung; danach ist alles der App entfernt, Verweise bereinigt, Schnappschuss vorhanden
+        covers: [bestaetigung, vollstaendig, kein-undo]
+      - kind: integration
+        file: packages/app-service/test/delete-app.test.ts
+        test: Schnappschuss vor dem Löschen stellt die App mit ihren Daten wieder her
+        covers: [schnappschuss]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Löschen ohne vollständigen Namen möglich
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: App nicht gelöscht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gelöschte App noch in der Navigation
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Schnappschuss vor dem Löschen fehlt
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: vorhanden }

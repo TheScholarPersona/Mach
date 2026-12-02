@@ -65,7 +65,7 @@ interface StudioState {
 
 const SEVERITY_LABEL = { safe: 'sicher', lossy: 'verlustbehaftet', destructive: 'destruktiv' } as const;
 
-export async function startStudio(root: HTMLElement, api: ForgeApi, appId: string, onPublished: () => Promise<void>): Promise<void> {
+export async function startStudio(root: HTMLElement, api: ForgeApi, appId: string, onPublished: () => Promise<void>, onDeleted?: () => Promise<void>): Promise<void> {
   const { definition, isDraft } = await api.getDraft(appId);
   const active = await api.getDefinition(appId);
   const state: StudioState = {
@@ -166,6 +166,12 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       ),
       button('Als Vorlage …', 'ghost', () => openSaveTemplateDialog(api, state.appId, state.active.app.name, state.isDraft)),
     );
+    // App endgültig löschen (Stufe A2): Bestätigung durch den Namen, vorher Schnappschuss
+    if (onDeleted) {
+      const del = button('App löschen …', 'ghost danger', () => openDeleteApp(api, state.appId, state.active.app.name, onDeleted));
+      del.dataset.role = 'app-delete';
+      actions.append(del);
+    }
     if (state.isDraft) {
       actions.append(
         button('Entwurf verwerfen', 'ghost danger', async () => {
@@ -765,4 +771,53 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
   }
 
   render();
+}
+
+/** Dialog „App löschen“ (Stufe A2, ADR-0048): Name eintippen, dann löschen; vorher legt FORGE einen Schnappschuss an. */
+function openDeleteApp(api: ForgeApi, appId: string, name: string, onDeleted: () => Promise<void>): void {
+  const d = el('dialog', 'sheet');
+  d.dataset.role = 'app-delete-dialog';
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  const form = el('form', 'form');
+  form.noValidate = true;
+  const input = el('input');
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', 'Name der App zur Bestätigung');
+  const go = el('button', 'danger solid', 'Endgültig löschen');
+  go.type = 'submit';
+  go.disabled = true;
+  input.addEventListener('input', () => {
+    go.disabled = input.value.trim() !== name;
+  });
+  const lab = el('label', 'field');
+  lab.append(el('span', 'field-label', `Zur Bestätigung „${name}“ eintippen`), input);
+  const actions = el('div', 'form-actions');
+  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
+  const ul = el('ul');
+  for (const t of ['alle Einträge, Dateiverweise und Verknüpfungen der App', 'Tabellen, Ansichten, Formulare, Dashboards und den Entwurf', 'den Verlauf der App im Journal', 'Freigaben von HTML-Apps und REST-API sowie Verbindungen auf diese App']) ul.append(el('li', undefined, t));
+  form.append(
+    el('h2', undefined, `App „${name}“ löschen?`),
+    el('p', undefined, 'Gelöscht werden:'),
+    ul,
+    el('p', 'notice-text', 'Vorher legt FORGE automatisch einen Schnappschuss an – unter „Daten & Sicherung → Schnappschüsse“ lässt sich der Stand vor dem Löschen wiederherstellen.'),
+    lab,
+    actions,
+  );
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    const r = await api.deleteApp(appId, { confirmName: input.value });
+    if (!r.ok) {
+      go.disabled = false;
+      return void toast(r.error.message, 'bad');
+    }
+    d.close();
+    toast(`App „${r.value.name}“ gelöscht (${r.value.records} ${r.value.records === 1 ? 'Eintrag' : 'Einträge'})${r.value.snapshot ? ' – Schnappschuss unter „Daten & Sicherung“' : ''}`);
+    await onDeleted();
+  });
+  d.append(form);
+  d.showModal();
+  input.focus();
 }

@@ -93,6 +93,8 @@ export interface ForgeApi {
   runConnection(id: string, opts?: { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary & { fetched: number }>>;
   /** Eigene REST-API über das lokale Relay (Stufe R2). */
   restApiSettings(): Promise<RestApiSettings>;
+  /** App endgültig löschen (Stufe A2): Bestätigung durch den Namen, vorher Schnappschuss. */
+  deleteApp(appId: string, opts: { confirmName: string }): Promise<Result<{ appId: string; key: string; name: string; tables: number; records: number; snapshot: string | null }>>;
   setRestApiSettings(s: RestApiSettings): Promise<Result<RestApiSettings>>;
   apiBridge(call: unknown): Promise<Result<unknown>>;
   updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;

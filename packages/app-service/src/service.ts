@@ -36,6 +36,8 @@ import {
   htmlGrants,
   setHtmlGrants,
   type HtmlGrant,
+  deleteApp as deleteAppTx,
+  type DeletedApp,
   type HtmlAppSummary,
   type HtmlVersionInfo,
 } from '@forge/data-engine';
@@ -262,6 +264,33 @@ export class SessionService {
     const txId = await this.lastTx();
     if (txId) await this.svc.emitTx(txId, this.session.origin);
     return ok(r.value.model.def.app.id);
+  }
+
+  /**
+   * App endgültig löschen (Stufe A2, ADR-0048, nur Designer): Bestätigung durch den Namen der App, vorher ein Schnappschuss
+   * (wiederherstellbar unter „Daten & Sicherung“), dann alles in einer Transaktion – Daten, Struktur, Journal der App.
+   * Freigaben von HTML-Apps und REST-API sowie Verbindungen auf diese App werden bereinigt.
+   */
+  async deleteApp(appId: string, opts: { confirmName: string }): Promise<Result<DeletedApp & { snapshot: string | null }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const app = (await this.listApps()).find((a) => a.id === appId);
+    if (!app) return err(forgeError('app.missing', 'App nicht gefunden'));
+    if (String(opts.confirmName ?? '').trim() !== app.name) return err(forgeError('command.confirm', `Zur Bestätigung den Namen der App „${app.name}“ eintippen`));
+    let snapshot: string | null = null;
+    if (this.svc.options.snapshots) snapshot = (await this.svc.options.snapshots.put(await this.ws.storage.snapshot(), { reason: `Vor dem Löschen der App „${app.name}“`, createdAt: this.ws.nowIso() })).ref;
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => deleteAppTx(tx, ctx, appId));
+    if (!r.ok) return r;
+    this.svc.invalidate(appId);
+    // Verweise anderer Bereiche auf die gelöschte App entfernen
+    for (const h of await this.listHtmlApps()) {
+      if (h.grants.some((g) => g.appId === appId)) await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlGrants(tx, ctx, h.id, h.grants.filter((g) => g.appId !== appId)));
+    }
+    const rest = await this.restApiSettings();
+    if (rest.grants.some((g) => g.appId === appId)) await updateWorkspaceSettings(this.ws, { restApi: { ...rest, grants: rest.grants.filter((g) => g.appId !== appId) } });
+    const conns = await this.listConnections();
+    if (conns.some((c) => c.target.appId === appId)) await updateWorkspaceSettings(this.ws, { connections: conns.filter((c) => c.target.appId !== appId) });
+    return ok({ ...r.value, snapshot });
   }
 
   // ================= Studio: Entwurf → Plan → Veröffentlichen =================
@@ -1152,6 +1181,7 @@ export class SessionService {
     if (!entries.length) return err(forgeError('undo.not_found', 'Transaktion nicht gefunden'));
     if (entries.some((e) => e.kind === 'definition.publish')) return err(forgeError('undo.not_supported', 'Strukturänderungen werden über die Wiederherstellung des Schnappschusses zurückgenommen'));
     if (entries.some((e) => e.kind.startsWith('html.'))) return err(forgeError('undo.not_supported', 'Änderungen an HTML-Apps werden über deren Fassungen zurückgenommen'));
+    if (entries.some((e) => e.kind === 'app.delete')) return err(forgeError('undo.not_supported', 'Eine gelöschte App kommt über den Schnappschuss „Vor dem Löschen der App …“ unter „Daten & Sicherung“ zurück'));
     if (entries.some((e) => e.kind === 'record.purge' || e.kind === 'tx.undo' || e.payload.purged)) return err(forgeError('undo.not_supported', 'Endgültig gelöschte Daten und Rückgängig-Schritte können nicht rückgängig gemacht werden'));
 
     const newTx = this.ws.uuid.next();

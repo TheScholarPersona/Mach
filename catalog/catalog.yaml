@@ -38,7 +38,7 @@ areas:
     summary: Apps, Tabellen und Felder gestalten; Entwurf, Migrationsplan mit Vorschau, Veröffentlichen.
     status: katalogisiert
     owns:
-      api: [listApps, installApp, getDefinition, getDraft, saveDraft, discardDraft, planPublish, publish, createNewApp]
+      api: [listApps, installApp, getDefinition, getDraft, saveDraft, discardDraft, planPublish, publish, createNewApp, deleteApp]
       events: [definition]
       routes: [app:studio]
     groups:

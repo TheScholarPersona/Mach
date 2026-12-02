@@ -1045,6 +1045,20 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.grid tbody tr:has-text("Wocheneinkauf"):has-text("Lebensmittel")'), `${tag} Verknüpfung in neuer App nicht angezeigt`);
 
+  // Stufe A2: App löschen – nur mit Namen als Bestätigung, vorher Schnappschuss, danach weg
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="app-delete"]');
+  const dd = 'dialog[data-role="app-delete-dialog"]';
+  await page.fill(`${dd} input[aria-label="Name der App zur Bestätigung"]`, 'Haus');
+  check(await page.isDisabled(`${dd} button[type="submit"]`), `${tag} Löschen ohne vollständigen Namen möglich`);
+  await page.fill(`${dd} input[aria-label="Name der App zur Bestätigung"]`, 'Haushalt');
+  await page.click(`${dd} button[type="submit"]`);
+  check(await appears(page, '.toast:has-text("App „Haushalt“ gelöscht")'), `${tag} App nicht gelöscht`);
+  check(await appears(page, '.nexus') && !(await page.$('[data-role="app-link"]:has-text("Haushalt")')), `${tag} gelöschte App noch in der Navigation`);
+  await page.click('[data-role="settings-link"]');
+  check(await appears(page, '[data-role="snapshot"]:has-text("Vor dem Löschen der App „Haushalt“")'), `${tag} Schnappschuss vor dem Löschen fehlt`);
+  await page.click('[data-role="nexus-link"]');
+
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   check(!overflow, `${tag} horizontales Scrollen bei 390 px`);
   // Feste Meldungen (Nachweise im Feature-Katalog); Einzelheiten im Log
