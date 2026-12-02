@@ -86,12 +86,19 @@ export interface NumberSymbols {
 }
 
 /** Ermittelt Dezimal- und Gruppentrennzeichen einer Locale über Intl. */
+const SYMBOLS = new Map<string, NumberSymbols>();
+
+/** Dezimal- und Gruppenzeichen des Gebietsschemas – zwischengespeichert (Intl-Formatierer sind teuer, Stufe S1). */
 export function numberSymbols(locale: string): NumberSymbols {
+  const hit = SYMBOLS.get(locale);
+  if (hit) return hit;
   const parts = new Intl.NumberFormat(locale).formatToParts(12345.6);
-  return {
+  const sym = {
     decimal: parts.find((p) => p.type === 'decimal')?.value ?? '.',
     group: parts.find((p) => p.type === 'group')?.value ?? ',',
   };
+  if (SYMBOLS.size < 50) SYMBOLS.set(locale, sym);
+  return sym;
 }
 
 /** Formatiert lokalisiert, exakt (ohne Umweg über Gleitkomma). */

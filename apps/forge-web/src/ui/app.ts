@@ -39,6 +39,9 @@ interface State {
   labels: Record<string, Record<string, string>>;
   /** Markierte Einträge (Stufe E6) – für Export der Auswahl. */
   selected: Set<string>;
+  /** Abfrage der aktuellen Liste – für „Weitere laden“ (Stufe S1). */
+  spec: QuerySpec | null;
+  loadingMore: boolean;
 }
 
 const PAGE = 500;
@@ -67,6 +70,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     total: 0,
     labels: {},
     selected: new Set(),
+    spec: null,
+    loadingMore: false,
   };
   const files = createFileApi(api);
   const viewsOf = (tableId: string): ViewDef[] => (def.views ?? []).filter((v) => v.tableId === tableId);
@@ -283,17 +288,61 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       orderBy: q.orderBy,
     };
     const res = await api.query(state.appId, spec);
+    state.spec = spec;
     state.records = res.records;
     state.total = res.total;
     state.labels = {};
+    await loadLabels(res.records);
+    renderList();
+  }
+
+  /** Namen verknüpfter Einträge für die angezeigten Datensätze nachladen (ergänzt state.labels). */
+  async function loadLabels(records: RecordData[]): Promise<void> {
     // Graph-Ansicht braucht die Namen aller Verknüpfungsziele, sonst nur die der angezeigten Spalten
-    const labelFields = r.kind === 'graph' ? table().fields.filter((x) => !x.archived) : [...columns(table()), table().fields.find((x) => x.id === table().primaryFieldId)!];
+    const labelFields = renderer().kind === 'graph' ? table().fields.filter((x) => !x.archived) : [...columns(table()), table().fields.find((x) => x.id === table().primaryFieldId)!];
     for (const f of labelFields.filter((x) => x.type === 'reference')) {
       const target = targetOf(f);
-      const ids = [...new Set(res.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
-      if (target && ids.length) state.labels[f.id] = await api.lookupLabels(state.appId, target, ids);
+      const known = state.labels[f.id] ?? {};
+      const ids = [...new Set(records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string' && !(v in known)))];
+      if (target && ids.length) state.labels[f.id] = { ...known, ...(await api.lookupLabels(state.appId, target, ids)) };
     }
-    renderList();
+  }
+
+  /** Nächste Seite der aktuellen Liste laden (Stufe S1) – per Knopf oder beim Scrollen ans Ende. */
+  async function loadMore(): Promise<void> {
+    if (!state.spec || state.loadingMore || state.records.length >= state.total) return;
+    state.loadingMore = true;
+    try {
+      const spec = state.spec;
+      const res = await api.query(state.appId, { ...spec, offset: state.records.length });
+      if (spec !== state.spec) return; // inzwischen neu gefiltert
+      const seen = new Set(state.records.map((r) => r.id));
+      const fresh = res.records.filter((r) => !seen.has(r.id));
+      state.records = [...state.records, ...fresh];
+      state.total = res.total;
+      await loadLabels(fresh);
+      renderList();
+    } finally {
+      state.loadingMore = false;
+    }
+  }
+
+  /** „Weitere laden“ unter der Liste; lädt auch automatisch, sobald er sichtbar wird. */
+  function moreNode(): HTMLElement | null {
+    if (state.records.length >= state.total) return null;
+    const rest = state.total - state.records.length;
+    const b = button(`Weitere ${Math.min(PAGE, rest).toLocaleString(LOCALE)} laden (${rest.toLocaleString(LOCALE)} offen)`, 'ghost load-more', () => loadMore());
+    b.dataset.role = 'load-more';
+    if ('IntersectionObserver' in globalThis) {
+      const io = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          void loadMore();
+        }
+      }, { rootMargin: '400px' });
+      queueMicrotask(() => b.isConnected && io.observe(b));
+    }
+    return b;
   }
 
   /** Formatierter Zellwert (Verknüpfungsnamen, Ja/Nein, Formelfehler). */
@@ -329,7 +378,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   function updateCount(): void {
     const range = visibleRange();
     const sel = state.selected.size ? ` · ${state.selected.size} markiert` : '';
-    count.textContent = `${state.total} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${state.total > PAGE ? ` (erste ${PAGE})` : ''}${sel}`;
+    const n = (x: number) => x.toLocaleString(LOCALE);
+    count.textContent = `${state.records.length < state.total ? `${n(state.records.length)} von ${n(state.total)}` : n(state.total)} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${sel}`;
   }
 
   function renderList(): void {
@@ -366,8 +416,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         } else state.tlFrom = delta === 0 ? addDays(todayIso(), -14) : addDays(state.tlFrom, delta * 30);
         void refresh();
       };
-      if (r.kind === 'gallery') listWrap.replaceChildren(state.records.length ? renderGallery(ctx) : emptyNode(t));
-      else if (r.kind === 'kanban') listWrap.replaceChildren(renderKanban(ctx, r.group, (rec, col) => void moveTo(rec, r.group.id, col.key, col.label)));
+      if (r.kind === 'gallery') listWrap.replaceChildren(...(state.records.length ? [renderGallery(ctx), moreNode()].filter((x): x is HTMLElement => !!x) : [emptyNode(t)]));
+      else if (r.kind === 'kanban') listWrap.replaceChildren(...[renderKanban(ctx, r.group, (rec, col) => void moveTo(rec, r.group.id, col.key, col.label)), moreNode()].filter((x): x is HTMLElement => !!x));
       else if (r.kind === 'graph') {
         const refs = t.fields.filter((f) => f.type === 'reference' && !f.archived).flatMap((f) => {
           const target = targetOf(f);
@@ -494,7 +544,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       tbody.append(tr);
     }
     tbl.append(thead, tbody);
-    listWrap.replaceChildren(tbl);
+    listWrap.replaceChildren(...[tbl, moreNode()].filter((x): x is HTMLElement => !!x));
   }
 
   function emptyNode(t: TableDef): HTMLElement {

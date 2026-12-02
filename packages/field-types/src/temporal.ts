@@ -1,5 +1,6 @@
 import { ok } from '@forge/foundation';
 import { ORDERED_OPS, binaryCompare, defineType, invalid, isBlank, nullable } from './base.ts';
+import { dateTimeFormat } from './intl-cache.ts';
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -39,7 +40,7 @@ export const date = defineType({
     const [y, m, d] = (v as string).split('-').map(Number);
     const dt = new Date(Date.UTC(2000, m! - 1, d!));
     dt.setUTCFullYear(y!);
-    return new Intl.DateTimeFormat(ctx.locale, { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(dt);
+    return dateTimeFormat(ctx.locale, { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(dt);
   },
   compare: (a, b) => binaryCompare(a as string, b as string),
   operators: ORDERED_OPS,
@@ -91,7 +92,7 @@ export const datetime = defineType({
   format(v, spec, ctx) {
     if (v === null) return '';
     const timeZone = spec.options?.display === 'utc' ? 'UTC' : ctx.timeZone;
-    return new Intl.DateTimeFormat(ctx.locale, { dateStyle: 'medium', timeStyle: 'short', ...(timeZone ? { timeZone } : {}) }).format(new Date(v as string));
+    return dateTimeFormat(ctx.locale, { dateStyle: 'medium', timeStyle: 'short', ...(timeZone ? { timeZone } : {}) }).format(new Date(v as string));
   },
   compare: (a, b) => binaryCompare(a as string, b as string),
   operators: ORDERED_OPS,

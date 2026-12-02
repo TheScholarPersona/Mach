@@ -1377,13 +1377,15 @@ export class SessionService {
     const out: RecordData[] = [];
     const base: QuerySpec = spec ?? { tableId: tm.table.id, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] };
     const where = base.where ? resolveRelativeDates(base.where, this.today()) : undefined;
-    for (let offset = 0; offset < 200_000; offset += 1000) {
+    // Große Seiten: OFFSET wird mit jeder Seite teurer (Stufe S1, Lasttest)
+    const PAGE_ALL = 5000;
+    for (let offset = 0; offset < 500_000; offset += PAGE_ALL) {
       const page = await this.ws.storage.transaction(async (tx) => {
-        const r = await runQuery(tx, tm, { ...base, ...(where ? { where } : {}), scope: 'alive', limit: 1000, offset });
+        const r = await runQuery(tx, tm, { ...base, ...(where ? { where } : {}), scope: 'alive', limit: PAGE_ALL, offset });
         return computeFormulas(tx, model, tm, r.records, this.today());
       }, 'read');
       out.push(...page);
-      if (page.length < 1000) break;
+      if (page.length < PAGE_ALL) break;
     }
     return out;
   }
@@ -1500,7 +1502,7 @@ export class SessionService {
         // Zieltabellen von Verknüpfungen zuerst
         const order = [...plans].sort((a, b) => Number([...model.relations.values()].some((rel) => rel.from.tableId === a.tm.table.id && rel.to.tableId === b.tm.table.id)) - Number([...model.relations.values()].some((rel) => rel.from.tableId === b.tm.table.id && rel.to.tableId === a.tm.table.id)));
         for (const { tm, plan } of order) {
-          for (const c of plan.create) await createRecord(tx, ctx, tm, withDefaults(tm, c.values), c.id ? { id: c.id } : {});
+          for (const c of plan.create) await createRecord(tx, ctx, tm, withDefaults(tm, c.values), { reload: false, ...(c.id ? { id: c.id } : {}) });
           for (const u of plan.update) await updateRecord(tx, ctx, tm, u.id, u.patch, u.version);
         }
         for (const { tm, plan } of order) for (const d of plan.remove) await deleteWithReferences(tx, ctx, model, tm, d.id, new Set());

@@ -114,7 +114,8 @@ async function checkReferences(tx: SqlTx, cells: { m: FieldModel; sql: SqlValue 
   }
 }
 
-export async function createRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel, values: FieldValues, opts: { id?: string } = {}): Promise<RecordData> {
+/** `reload: false` (Massenimport): den Eintrag nicht noch einmal lesen, sondern aus den geschriebenen Werten zurückgeben. */
+export async function createRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel, values: FieldValues, opts: { id?: string; reload?: boolean } = {}): Promise<RecordData> {
   const cells = prepare(tm, values);
   await checkReferences(tx, cells);
   const id = opts.id ?? ctx.ws.uuid.next();
@@ -125,6 +126,7 @@ export async function createRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel,
   const params: SqlValue[] = [id, now, now, ctx.actor, ctx.actor, hlc, JSON.stringify(fieldHlc), ...cells.map((c) => c.sql)];
   await tx.run(`INSERT INTO ${q(tm.sqlName)} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, params);
   await writeJournal(tx, ctx, { appId: tm.appId, kind: 'record.insert', tableId: tm.table.id, recordId: id, payload: { values: Object.fromEntries(cells.map((c) => [c.m.field.id, c.json])) } }, hlc);
+  if (opts.reload === false) return { id, version: 1, createdAt: now, updatedAt: now, deletedAt: null, hlc, values: { ...values } };
   return (await loadRow(tx, tm, id))!;
 }
 

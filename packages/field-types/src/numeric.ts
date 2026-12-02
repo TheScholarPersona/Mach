@@ -12,13 +12,14 @@ import {
 } from '@forge/foundation';
 import { ORDERED_OPS, defineType, invalid, isBlank, issue } from './base.ts';
 import type { CanonicalValue, FieldSpec, ParseContext, ValueIssue } from './types.ts';
+import { numberFormat } from './intl-cache.ts';
 
 const scaleOf = (spec: FieldSpec, fallback: number): number => (typeof spec.options?.scale === 'number' ? spec.options.scale : fallback);
 
 /** Nachkommastellen je Währung (ISO 4217); Standard 2. */
 export function currencyScale(currency: string): number {
   try {
-    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+    return numberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
     return 2;
   }
@@ -154,7 +155,7 @@ export const currency = defineType({
   fromJson: (v, spec) => fromJsonDecimal(currencyScaleOf(spec))(v),
   format(v, spec, ctx) {
     if (v === null) return '';
-    const parts = new Intl.NumberFormat(ctx.locale, { style: 'currency', currency: currencyCode(spec) }).formatToParts(1);
+    const parts = numberFormat(ctx.locale, { style: 'currency', currency: currencyCode(spec) }).formatToParts(1);
     const symbol = parts.find((p) => p.type === 'currency')?.value ?? currencyCode(spec);
     const amount = formatLocalizedDecimal(v as bigint, currencyScaleOf(spec), ctx.locale);
     const symbolFirst = parts.findIndex((p) => p.type === 'currency') < parts.findIndex((p) => p.type === 'integer');

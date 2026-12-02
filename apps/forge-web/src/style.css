@@ -891,3 +891,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .rest-form { display: grid; gap: 10px; }
 .rest-form .check { margin-top: 0; }
 .rest-form > button { justify-self: start; }
+
+/* Weitere laden (Stufe S1) */
+.load-more { display: flex; margin: 12px auto; min-width: 240px; }

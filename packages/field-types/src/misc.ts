@@ -1,6 +1,7 @@
 import { ok } from '@forge/foundation';
 import { BOOL_OPS, ORDERED_OPS, TEXT_OPS, binaryCompare, defineType, invalid, isBlank, nullable, textRules } from './base.ts';
 import type { FieldType, FieldTypeModule } from './types.ts';
+import { dateTimeFormat } from './intl-cache.ts';
 
 const TRUE = new Set(['true', 'ja', 'yes', 'wahr', 'x', '1', '✓']);
 const FALSE = new Set(['false', 'nein', 'no', 'falsch', '0']);
@@ -101,7 +102,7 @@ const systemTimestamp = (type: 'created_at' | 'updated_at') =>
     toSql: (v) => (v === null ? null : (v as string)),
     fromSql: strFromSql,
     format: (v, _s, ctx) =>
-      v === null ? '' : new Intl.DateTimeFormat(ctx.locale, { dateStyle: 'medium', timeStyle: 'short', ...(ctx.timeZone ? { timeZone: ctx.timeZone } : {}) }).format(new Date(v as string)),
+      v === null ? '' : dateTimeFormat(ctx.locale, { dateStyle: 'medium', timeStyle: 'short', ...(ctx.timeZone ? { timeZone: ctx.timeZone } : {}) }).format(new Date(v as string)),
     compare: (a, b) => binaryCompare(a as string, b as string),
     operators: ORDERED_OPS,
   });

@@ -364,3 +364,37 @@ features:
         test: Graph-Knoten öffnet den Eintrag nicht
         covers: [anzeige]
     comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.nachladen
+    title: Große Listen nachladen
+    group: ansichten.filter
+    summary: Listen zeigen zuerst 500 Einträge und laden beim Scrollen ans Ende (oder per „Weitere laden“) seitenweise nach – mit Filtern, Suche und Sortierung der aktuellen Ansicht. Ein Lasttest mit 50 000 Einträgen belegt die Antwortzeiten (docs/benchmarks.md).
+    usage:
+      - channel: oberflaeche
+        text: App → Liste ans Ende scrollen; die Zählung zeigt „500 von 1.234 Einträge“, bis alles geladen ist.
+    rules:
+      - Nachladen gehört zur aktuellen Abfrage; ändert sich Filter oder Suche währenddessen, wird das Ergebnis verworfen.
+      - Bereits angezeigte Einträge erscheinen nicht doppelt.
+    technical:
+      components: [apps/forge-web/src/ui/app.ts, packages/data-engine/src/query.ts, packages/app-service/test/load.bench.test.ts]
+    acceptance:
+      - id: erste-seite
+        kind: effekt
+        text: Bei mehr als 500 Einträgen zeigt die Liste die ersten 500 und die Zählung „500 von N“.
+      - id: nachladen
+        kind: effekt
+        text: Sobald das Listenende sichtbar wird, lädt die Liste die nächste Seite, bis alle Einträge angezeigt sind.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: erste Seite zeigt nicht „500 von …“
+        covers: [erste-seite]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Weitere laden lädt beim Scrollen nicht nach
+        covers: [nachladen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: nach dem Nachladen fehlen Einträge
+        covers: [nachladen]
+    comparisons: { studio-3.0: vorhanden }

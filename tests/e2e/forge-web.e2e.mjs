@@ -204,6 +204,18 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.toast button:has-text("Rückgängig")');
   check(await page.locator('.grid tbody tr:has-text("HH-CS 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} CSV-Import nicht rückgängig`);
 
+  // Stufe S1: Listen über 500 Einträge – erste Seite, „Weitere laden“, danach alles sichtbar; Import rückgängig
+  const MANY = JSON.stringify(Array.from({ length: 520 }, (_, i) => ({ kennzeichen: `HH-LM ${i + 1}`, hersteller: 'Ford' })));
+  const [chooserMany] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
+  await chooserMany.setFiles({ name: 'viele.json', mimeType: 'application/json', buffer: Buffer.from(MANY) });
+  await page.click('dialog[data-role="import-dialog"] button[type="submit"]');
+  check(await appears(page, '.toolbar .count:has-text("500 von")'), `${tag} erste Seite zeigt nicht „500 von …“`);
+  await page.locator('[data-role="load-more"]').scrollIntoViewIfNeeded(); // sichtbar werden genügt – lädt von selbst nach
+  check(await page.locator('[data-role="load-more"]').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Weitere laden lädt beim Scrollen nicht nach`);
+  check(!(await page.textContent('.toolbar .count'))?.includes(' von ') && await page.locator('.grid tbody tr').count() > 520, `${tag} nach dem Nachladen fehlen Einträge`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("HH-LM 1")').first().waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), `${tag} Massenimport nicht rückgängig`);
+
   // Stufe R1: REST-Verbindung – Freigaben (Standard localhost), nicht freigegebene Adresse abgelehnt, Testen, Vorschau, Übernahme, Rückgängig
   await page.click('[data-role="integrations-link"]');
   check(await appears(page, '[data-role="network-allow"] li[data-origin="http://127.0.0.1:*"] .tag:has-text("aktiv")'), `${tag} Standard-Freigabe localhost nicht aktiv`);
