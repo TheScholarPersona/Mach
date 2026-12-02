@@ -22,6 +22,7 @@ import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import { startRunner } from './runner.ts';
 import { canImportFolder, importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
 import { mirrorNetworkAllow, renderIntegrationsPage } from './ui/integrations.ts';
+import { restartRelayClient } from './ui/rest-api.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
@@ -467,6 +468,8 @@ async function boot(): Promise<void> {
 
   // Netz-Freigaben für das Boot-Skript spiegeln (wirksam nach dem Neuladen, Stufe R1)
   if (mirrorNetworkAllow(await api.networkAllow())) toast('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen');
+  // Eigene REST-API (Stufe R2): mit dem lokalen Relay verbinden, falls eingeschaltet
+  void restartRelayClient(api);
   await render();
   if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung', 'bad');
 }

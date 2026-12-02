@@ -598,11 +598,61 @@ export class SessionService {
    * als Akteur „html:<ID>“ mit Rolle „user“ (keine Strukturänderungen).
    */
   async htmlBridge(id: string, input: unknown): Promise<Result<unknown>> {
+    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
+    if (!meta.grants) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    return this.bridgeCall(input, meta.grants, { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in FORGE bei der HTML-App unter „Datenzugriff …“ freigeben' });
+  }
+
+  // ================= Eigene REST-API über das lokale Relay (Stufe R2, ADR-0047) =================
+
+  /** Einstellungen der REST-API: Relay-Adresse, Zugangsschlüssel, verbunden ja/nein, Freigaben je Tabelle. */
+  async restApiSettings(): Promise<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }> {
+    const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown } | undefined;
+    const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write')) : [];
+    return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants };
+  }
+
+  /** Einstellungen der REST-API speichern (nur Designer): Adresse muss freigegeben sein, Schlüssel mindestens 16 Zeichen. */
+  async setRestApiSettings(input: { url: string; token: string; enabled: boolean; grants: HtmlGrant[] }): Promise<Result<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    let url: string;
+    try {
+      url = new URL(String(input.url)).origin;
+    } catch {
+      return err(forgeError('restapi.url', 'Adresse des Relays ungültig (z. B. http://localhost:8787)'));
+    }
+    if (!isAllowed(url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `Die Adresse des Relays ist nicht freigegeben – unter „Netz-Freigaben“ ${url} hinzufügen`));
+    const token = String(input.token ?? '').trim();
+    if (input.enabled && token.length < 16) return err(forgeError('restapi.token', 'Bitte den Zugangsschlüssel aus dem Relay eintragen (mindestens 16 Zeichen)'));
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    const grants: HtmlGrant[] = [];
+    for (const g of Array.isArray(input.grants) ? input.grants.slice(0, 100) : []) {
+      if (!g || (g.mode !== 'read' && g.mode !== 'write') || grants.some((x) => x.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
+      if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
+      grants.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
+    }
+    const value = { url, token, enabled: !!input.enabled, grants };
+    await updateWorkspaceSettings(this.ws, { restApi: value });
+    return ok(value);
+  }
+
+  /** Auftrag aus dem Relay ausführen – mit den Freigaben der REST-API, als Akteur „api:relay“. */
+  async apiBridge(input: unknown): Promise<Result<unknown>> {
+    const s = await this.restApiSettings();
+    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in FORGE ausgeschaltet'));
+    return this.bridgeCall(input, s.grants, { actor: 'api:relay', readOnlyReason: null, grantHint: 'in FORGE unter „Integrationen → REST-API“ freigeben' });
+  }
+
+  /**
+   * Gemeinsame Ausführung der Datenbrücke (HTML-Apps, REST-API): fremde Eingabe prüfen, nur freigegebene Tabellen,
+   * Schreiben nur mit Schreibfreigabe und über die normalen Commands (Rolle „user“, Journal, Rückgängig).
+   */
+  private async bridgeCall(input: unknown, grants: HtmlGrant[], who: { actor: string; readOnlyReason: string | null; grantHint: string }): Promise<Result<unknown>> {
     const parsed = parseBridgeCall(input);
     if (!parsed.ok) return parsed;
     const call = parsed.value;
-    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
-    if (!meta.grants) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const meta = { grants };
     const granted: { g: HtmlGrant; t: TableDef }[] = [];
     const apps = new Set((await this.listApps()).map((a) => a.id));
     for (const g of meta.grants) {
@@ -613,12 +663,12 @@ export class SessionService {
     if (call.method === 'tables') return ok(granted.map(({ g, t }) => ({ key: t.key, name: t.name, mode: g.mode, fields: bridgeFields(t) })));
     const wanted = call.table!.toLowerCase();
     const hit = granted.find(({ t }) => t.id === call.table || t.key.toLowerCase() === wanted || t.name.toLowerCase() === wanted);
-    if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – in FORGE bei der HTML-App unter „Datenzugriff …“ freigeben`));
+    if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – ${who.grantHint}`));
     const { g, t } = hit;
     const writes = call.method === 'create' || call.method === 'update' || call.method === 'remove';
     if (writes && g.mode !== 'write') return err(forgeError('bridge.read_only', `„${t.name}“ ist nur zum Lesen freigegeben`));
-    if (writes && meta.archived) return err(forgeError('html.archived', 'Die HTML-App ist abgelöst und darf nichts mehr ändern'));
-    const bridge = this.svc.session({ actor: `html:${id}`, role: 'user', origin: 'integration' });
+    if (writes && who.readOnlyReason) return err(forgeError('html.archived', who.readOnlyReason));
+    const bridge = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });
     const failed = (r: Extract<CommandResult, { ok: false }>) => err(forgeError(r.error.code, r.fieldIssues?.length ? `${r.error.message}: ${r.fieldIssues.map((i) => i.message).join('; ')}` : r.error.message));
     try {
       switch (call.method) {

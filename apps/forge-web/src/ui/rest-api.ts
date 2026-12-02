@@ -1,0 +1,85 @@
+/**
+ * Verbindung zum lokalen REST-Relay (Stufe R2, ADR-0047): Solange FORGE geöffnet und die REST-API eingeschaltet ist,
+ * holt diese Schleife Aufträge beim Relay ab (lange Abfrage), lässt sie vom Dienst ausführen (Freigaben, Commands, Journal)
+ * und liefert die Antwort zurück. Netzwerkregel: Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk: localhost).
+ */
+import type { ForgeApi } from '../worker/protocol.ts';
+
+export interface RelayStatus {
+  state: 'aus' | 'verbinde' | 'verbunden' | 'getrennt';
+  detail: string;
+  handled: number;
+}
+
+let generation = 0;
+let abort: AbortController | null = null;
+let status: RelayStatus = { state: 'aus', detail: '', handled: 0 };
+const listeners = new Set<(s: RelayStatus) => void>();
+const set = (s: Partial<RelayStatus>) => {
+  status = { ...status, ...s };
+  for (const l of listeners) l(status);
+};
+
+export const relayStatus = (): RelayStatus => status;
+export function onRelayStatus(fn: (s: RelayStatus) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** (Neu) starten bzw. stoppen – nach dem Speichern der Einstellungen und beim Start von FORGE. */
+export async function restartRelayClient(api: ForgeApi): Promise<void> {
+  const my = ++generation;
+  // Offene lange Abfrage der vorigen Verbindung abbrechen – sonst nähme das Relay noch Aufträge für sie an
+  abort?.abort();
+  const ctrl = new AbortController();
+  abort = ctrl;
+  const s = await api.restApiSettings();
+  if (!s.enabled || !s.token) return void set({ state: 'aus', detail: '' });
+  set({ state: 'verbinde', detail: s.url });
+  const headers = { authorization: `Bearer ${s.token}` };
+  let wait = 0;
+  let greeted = false;
+  while (my === generation) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    if (my !== generation) return;
+    let res: Response;
+    try {
+      // Erst kurzer Gruß (Erreichbarkeit und Schlüssel sofort bestätigt), dann lange Abfragen nach Aufträgen
+      res = await fetch(`${s.url}/_forge/${greeted ? 'next' : 'hello'}`, { headers, cache: 'no-store', credentials: 'omit', signal: ctrl.signal });
+    } catch (e) {
+      if (ctrl.signal.aborted) return;
+      greeted = false;
+      set({ state: 'getrennt', detail: `Relay unter ${s.url} nicht erreichbar – läuft es? (${(e as Error).message})` });
+      wait = Math.min(wait ? wait * 2 : 1000, 15_000);
+      continue;
+    }
+    if (res.status === 401) {
+      set({ state: 'getrennt', detail: 'Zugangsschlüssel passt nicht zum Relay' });
+      wait = 15_000;
+      continue;
+    }
+    wait = 0;
+    set({ state: 'verbunden', detail: s.url });
+    if (!greeted) {
+      greeted = true;
+      continue;
+    }
+    if (res.status !== 200) continue;
+    const job = (await res.json()) as { id: string; call: unknown };
+    if (my !== generation) return;
+    const r = await api.apiBridge(job.call);
+    const body = r.ok ? { id: job.id, ok: true, value: r.value } : { id: job.id, ok: false, error: { code: r.error.code, message: r.error.message } };
+    try {
+      await fetch(`${s.url}/_forge/result`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' });
+      set({ handled: status.handled + 1 });
+    } catch {
+      /* Relay weg – die nächste Abfrage meldet es */
+    }
+  }
+}
+
+export function stopRelayClient(): void {
+  generation++;
+  abort?.abort();
+  set({ state: 'aus', detail: '' });
+}

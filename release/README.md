@@ -18,6 +18,9 @@ mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Eintr
 
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt FORGE offline.
+Eigene REST-API: `node forge-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in FORGE unter
+„Integrationen → REST-API“ eintragen, Tabellen freigeben, einschalten. Dann z. B.
+`curl -H "Authorization: Bearer <Schlüssel>" http://127.0.0.1:8787/api/fahrzeuge` – funktioniert, solange FORGE geöffnet ist.
 
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf FORGE-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in FORGE und ist Teil des Backups.

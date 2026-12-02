@@ -109,3 +109,30 @@ describe('Verbindungen über den Dienst (Stufe R1)', () => {
     expect(!gone.ok && gone.error.code).toBe('connection.not_allowed');
   }, 30_000);
 });
+
+describe('Eigene REST-API über das Relay (Stufe R2)', () => {
+  it('Einstellungen: Adresse freigegeben, Schlüssel nötig, Freigaben geprüft; ausgeschaltet kein Zugriff; eingeschaltet Lesen und Schreiben als „api:relay“', async () => {
+    const ws = unwrap(await openWorkspace(await createMemoryStorage()));
+    const svc = new ForgeService(ws, { forgeVersion: '0.0.0', openTempStorage: () => createMemoryStorage('wsp_tmp0000000') });
+    const designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
+    const user = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
+    unwrap(await designer.installApp(JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'))));
+    expect(await designer.restApiSettings()).toEqual({ url: 'http://localhost:8787', token: '', enabled: false, grants: [] });
+    const base = { url: 'http://localhost:8787', token: 'x'.repeat(24), enabled: true, grants: [{ appId: APP, tableId: FZ, mode: 'write' as const }] };
+    expect((await user.setRestApiSettings(base)).ok).toBe(false);
+    const far = await designer.setRestApiSettings({ ...base, url: 'https://relay.example.org' });
+    expect(!far.ok && far.error.code).toBe('connection.not_allowed');
+    const short = await designer.setRestApiSettings({ ...base, token: 'kurz' });
+    expect(!short.ok && short.error.code).toBe('restapi.token');
+    const off = await designer.apiBridge({ method: 'tables' });
+    expect(!off.ok && off.error.code).toBe('bridge.not_granted');
+    unwrap(await designer.setRestApiSettings(base));
+    const created = unwrap(await designer.apiBridge({ method: 'create', table: 'fahrzeuge', values: { kennzeichen: 'B-AP 1', hersteller: 'Relay', kaufpreis: '19.99' } })) as { id: string; values: { kaufpreis: string } };
+    expect(created.values.kaufpreis).toBe('19.99');
+    expect(((await user.recordHistory(APP, FZ, created.id)).entries[0]!.actor)).toBe('api:relay');
+    const list = unwrap(await designer.apiBridge({ method: 'list', table: 'fahrzeuge', options: { search: 'relay' } })) as { total: number };
+    expect(list.total).toBe(1);
+    const halter = await designer.apiBridge({ method: 'list', table: 'halter' });
+    expect(!halter.ok && halter.error.code).toBe('bridge.not_granted');
+  }, 30_000);
+});

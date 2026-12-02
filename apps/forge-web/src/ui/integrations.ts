@@ -6,6 +6,7 @@ import { NETWORK_ALLOW_KEY, type Connection } from '@forge/app-service';
 import type { AppDefinition } from '@forge/definition';
 import type { ForgeApi, ImportSummary } from '../worker/protocol.ts';
 import { button, confirmBox, el, toast } from './dom.ts';
+import { onRelayStatus, relayStatus, restartRelayClient, type RelayStatus } from './rest-api.ts';
 
 /** Freigaben für das Boot-Skript im localStorage ablegen; true = geändert (Neuladen nötig). */
 export function mirrorNetworkAllow(list: string[]): boolean {
@@ -40,7 +41,9 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
   allowPanel.dataset.role = 'network-allow';
   const connPanel = el('section', 'data-panel');
   connPanel.dataset.role = 'connections';
-  root.replaceChildren(head, allowPanel, connPanel);
+  const apiPanel = el('section', 'data-panel');
+  apiPanel.dataset.role = 'rest-api';
+  root.replaceChildren(head, allowPanel, connPanel, apiPanel);
 
   // ---------- Netz-Freigaben ----------
   async function renderAllow(): Promise<void> {
@@ -266,8 +269,72 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     d.showModal();
   }
 
+  // ---------- Eigene REST-API über das lokale Relay (Stufe R2) ----------
+  async function renderApi(): Promise<void> {
+    const s = await api.restApiSettings();
+    const apps = await api.listApps();
+    apiPanel.replaceChildren(
+      el('h2', undefined, 'REST-API (für andere Programme)'),
+      el('p', 'muted', 'Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale FORGE-Relay – solange FORGE geöffnet ist. Relay starten: „node forge-relay.mjs“ (liegt neben forge.html), dann Adresse und Zugangsschlüssel hier eintragen.'),
+    );
+    const st = el('p', 'relay-status');
+    st.dataset.role = 'relay-status';
+    const paint = (r: RelayStatus) => {
+      st.className = `relay-status s-${r.state}`;
+      st.textContent = r.state === 'aus' ? 'Aus' : r.state === 'verbinde' ? `Verbinde mit ${r.detail} …` : r.state === 'verbunden' ? `Verbunden mit ${r.detail} · ${r.handled} ${r.handled === 1 ? 'Anfrage' : 'Anfragen'} beantwortet` : `Getrennt – ${r.detail}`;
+    };
+    paint(relayStatus());
+    const off = onRelayStatus((r) => (st.isConnected ? paint(r) : off()));
+    const form = el('form', 'rest-form');
+    const url = Object.assign(el('input'), { type: 'text', value: s.url });
+    url.setAttribute('aria-label', 'Adresse des Relays');
+    const token = Object.assign(el('input'), { type: 'password', value: s.token, autocomplete: 'off' });
+    token.setAttribute('aria-label', 'Zugangsschlüssel');
+    const enabled = Object.assign(el('input'), { type: 'checkbox', checked: s.enabled });
+    enabled.setAttribute('aria-label', 'REST-API eingeschaltet');
+    const labeled = (label: string, input: HTMLElement) => {
+      const w = el('label', 'field');
+      w.append(el('span', 'field-label', label), input);
+      return w;
+    };
+    const on = el('label', 'check');
+    on.append(enabled, el('span', 'field-label', 'Eingeschaltet (mit dem Relay verbinden)'));
+    const grid = el('div', 'form-grid');
+    grid.append(labeled('Adresse des Relays', url), labeled('Zugangsschlüssel', token));
+    // Freigaben je Tabelle (wie „Datenzugriff“ bei HTML-Apps)
+    const grants = el('fieldset', 'form-section');
+    grants.append(el('legend', undefined, 'Freigaben'));
+    const sels: { appId: string; tableId: string; sel: HTMLSelectElement }[] = [];
+    for (const a of apps) {
+      const def = await api.getDefinition(a.id);
+      for (const t of def.tables.filter((x) => !x.archived)) {
+        const row = el('label', 'grant-row');
+        const sel = el('select');
+        sel.setAttribute('aria-label', `API-Zugriff auf ${a.name} · ${t.name}`);
+        for (const [v, l] of [['', 'Kein Zugriff'], ['read', 'Lesen'], ['write', 'Lesen und schreiben']] as const) sel.append(Object.assign(el('option', undefined, l), { value: v }));
+        sel.value = s.grants.find((g) => g.tableId === t.id)?.mode ?? '';
+        row.append(el('span', undefined, `${a.name} · ${t.name} (/api/${t.key})`), sel);
+        grants.append(row);
+        sels.push({ appId: a.id, tableId: t.id, sel });
+      }
+    }
+    const save = el('button', 'primary', 'Speichern');
+    save.type = 'submit';
+    save.dataset.role = 'rest-api-save';
+    form.append(grid, on, grants, save);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await api.setRestApiSettings({ url: url.value.trim(), token: token.value.trim(), enabled: enabled.checked, grants: sels.filter((x) => x.sel.value).map((x) => ({ appId: x.appId, tableId: x.tableId, mode: x.sel.value as 'read' | 'write' })) });
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      toast(r.value.enabled ? 'REST-API gespeichert – verbinde mit dem Relay' : 'REST-API ausgeschaltet');
+      void restartRelayClient(api);
+    });
+    apiPanel.append(st, form);
+  }
+
   await renderAllow();
   await renderConnections();
+  await renderApi();
 }
 
 /** Vorschau einer Übernahme (wie beim Import). */

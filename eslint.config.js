@@ -36,6 +36,11 @@ export default tseslint.config(
     languageOptions: { globals: { process: 'readonly', console: 'readonly', URL: 'readonly' } },
   },
   {
+    // REST-Relay (Stufe R2): Node-Programm mit den üblichen Node-Globalen
+    files: ['tools/forge-relay/**/*.mjs'],
+    languageOptions: { globals: { Buffer: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', fetch: 'readonly' } },
+  },
+  {
     files: ['**/test/**', 'tests/**', 'tools/**'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },

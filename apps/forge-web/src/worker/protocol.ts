@@ -19,6 +19,13 @@ export interface InitInfo {
 
 export type WriteResult = CommandResult;
 
+export interface RestApiSettings {
+  url: string;
+  token: string;
+  enabled: boolean;
+  grants: HtmlGrant[];
+}
+
 /** Ergebnis von Vorschau bzw. Ausführung eines Imports (JSON und CSV). */
 export interface ImportSummary {
   executed: boolean;
@@ -84,6 +91,10 @@ export interface ForgeApi {
   deleteConnection(id: string): Promise<Result<true>>;
   probeConnection(c: unknown): Promise<Result<{ status: number; listPaths: string[]; fields: string[]; count: number }>>;
   runConnection(id: string, opts?: { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary & { fetched: number }>>;
+  /** Eigene REST-API über das lokale Relay (Stufe R2). */
+  restApiSettings(): Promise<RestApiSettings>;
+  setRestApiSettings(s: RestApiSettings): Promise<Result<RestApiSettings>>;
+  apiBridge(call: unknown): Promise<Result<unknown>>;
   updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
   restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;
   htmlVersions(id: string): Promise<HtmlVersionInfo[]>;

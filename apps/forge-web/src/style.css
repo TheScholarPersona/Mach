@@ -884,3 +884,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .form-grid .field.wide { grid-column: 1 / -1; }
 .probe-out { margin: 10px 0 0; }
 .probe-out .meta { margin: 2px 0; overflow-wrap: anywhere; }
+.relay-status { font-weight: 600; margin: 0 0 10px; }
+.relay-status.s-verbunden { color: var(--ok); }
+.relay-status.s-getrennt { color: var(--bad); }
+.relay-status.s-verbinde { color: var(--warn); }
+.rest-form { display: grid; gap: 10px; }
+.rest-form .check { margin-top: 0; }
+.rest-form > button { justify-self: start; }

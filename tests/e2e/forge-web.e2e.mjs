@@ -1,9 +1,10 @@
-/* global document, window, getComputedStyle */
+/* global document, window, getComputedStyle, fetch */
 // E2E: öffnet dist/forge.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
 import { chromium } from 'playwright';
+import { createRelay } from '../../tools/forge-relay/relay.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +19,12 @@ const api = createServer((req, res) => {
 }).listen(0, '127.0.0.1');
 await new Promise((r) => api.once('listening', r));
 const API_URL = `http://127.0.0.1:${api.address().port}/flotte`;
+// Stufe R2: echtes FORGE-REST-Relay (ohne Abhängigkeiten) auf 127.0.0.1
+const RELAY_TOKEN = 'e2e-relay-token-0123456789';
+const relay = createRelay({ token: RELAY_TOKEN, forgeGoneMs: 1500 }).listen(0, '127.0.0.1');
+await new Promise((r) => relay.once('listening', r));
+const RELAY_URL = `http://127.0.0.1:${relay.address().port}`;
+const relayCall = (path, init = {}) => fetch(`${RELAY_URL}${path}`, { ...init, headers: { authorization: `Bearer ${RELAY_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
 
 const server = createServer((req, res) => {
   if (req.url === '/forge.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
@@ -55,7 +62,7 @@ for (const colorScheme of ['light', 'dark']) {
   // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
   const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
   // Abrufe des Test-REST-Dienstes (Stufe R1) sind gewollt und freigegeben
-  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && foreign.push(r.url()));
+  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && foreign.push(r.url()));
   page.on('requestfailed', (r) => {
     if (!PROBE.test(r.url())) return;
     const i = foreign.indexOf(r.url());
@@ -219,6 +226,27 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.toast:has-text("Übernommen: 2 neu")'), `${tag} Übernahme aus der Verbindung fehlgeschlagen`);
   await page.click('.toast button:has-text("Rückgängig")');
   check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} Übernahme aus der Verbindung nicht rückgängig`);
+
+  // Stufe R2: eigene REST-API über das Relay – ohne Verbindung 503; nach Einschalten und Freigabe lesen, anlegen, löschen
+  check((await relayCall('/api')).status === 503, `${tag} Relay meldet geschlossenes FORGE nicht`);
+  const rp = '[data-role="rest-api"]';
+  await page.fill(`${rp} input[aria-label="Adresse des Relays"]`, RELAY_URL);
+  await page.fill(`${rp} input[aria-label="Zugangsschlüssel"]`, RELAY_TOKEN);
+  await page.check(`${rp} input[aria-label="REST-API eingeschaltet"]`);
+  await page.selectOption(`${rp} select[aria-label="API-Zugriff auf Fahrzeugverwaltung · Fahrzeuge"]`, 'write');
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} FORGE verbindet sich nicht mit dem Relay`);
+  const apiList = await relayCall('/api/fahrzeuge?search=1234');
+  const apiListJson = await apiList.json();
+  check(apiList.status === 200 && apiListJson.records?.some((r) => r.values?.kennzeichen === 'M-AB 1234'), `${tag} REST-API liefert die Einträge nicht`);
+  const apiCreate = await relayCall('/api/fahrzeuge', { method: 'POST', body: JSON.stringify({ kennzeichen: 'HH-AP 1', hersteller: 'Relay', kaufpreis: '12.50' }) });
+  const created = await apiCreate.json();
+  check(apiCreate.status === 201 && created.values?.kaufpreis === '12.50', `${tag} REST-API legt keinen Eintrag an`);
+  check((await relayCall('/api/halter')).status === 403, `${tag} REST-API erlaubt nicht freigegebene Tabelle`);
+  check((await relayCall(`/api/fahrzeuge/${created.id}`, { method: 'DELETE' })).status === 200, `${tag} REST-API löscht nicht`);
+  await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);
   await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
   check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
@@ -1030,6 +1058,7 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
 await browser.close();
 server.close();
 api.close();
+relay.close();
 if (failures.length) {
   console.error('E2E FEHLGESCHLAGEN:\n- ' + failures.join('\n- '));
   process.exit(1);
