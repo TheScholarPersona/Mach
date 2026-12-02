@@ -8,6 +8,7 @@ import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf,
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
 import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
+import { openBulkDialog } from './bulk-edit.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
@@ -138,10 +139,30 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   exportBtn.dataset.role = 'export';
   const importBtn = withIcon(button('Import …', 'ghost', () => openImportDialog(api, exchange()), 'JSON-Daten importieren (mit Vorschau)'), 'upload');
   importBtn.dataset.role = 'import';
+  // Mehrfachbearbeitung (Stufe M1): nur sichtbar, solange Einträge markiert sind
+  const bulkBtn = withIcon(
+    button('Bearbeiten …', 'ghost', () =>
+      openBulkDialog(api, {
+        appId: state.appId,
+        def,
+        table: table(),
+        scope: state.scope === 'trash' ? 'trash' : 'alive',
+        selected: [...state.selected],
+        onDone: async (txId, message) => {
+          state.selected.clear();
+          toast(message, 'ok', txId ? undoAction(txId) : undefined);
+          await refresh();
+        },
+      }),
+    'Markierte Einträge gemeinsam ändern'),
+    'edit',
+  );
+  bulkBtn.dataset.role = 'bulk-edit';
+  bulkBtn.hidden = true;
   // Suche mit Lupe (Stufe U2)
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
-  toolbar.append(searchWrap, count, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, bulkBtn, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -380,6 +401,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const sel = state.selected.size ? ` · ${state.selected.size} markiert` : '';
     const n = (x: number) => x.toLocaleString(LOCALE);
     count.textContent = `${state.records.length < state.total ? `${n(state.records.length)} von ${n(state.total)}` : n(state.total)} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${sel}`;
+    bulkBtn.hidden = !state.selected.size;
+    bulkBtn.lastChild!.textContent = state.selected.size ? `${state.scope === 'trash' ? 'Wiederherstellen' : 'Bearbeiten'} (${state.selected.size}) …` : 'Bearbeiten …';
   }
 
   function renderList(): void {
@@ -436,7 +459,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const thead = el('thead');
     const hr = el('tr');
     // Auswahl (Stufe E6): Kästchen je Zeile, im Kopf „alle“
-    const selectable = state.scope === 'alive';
+    const selectable = true; // auch im Papierkorb: gemeinsam wiederherstellen (Stufe M1)
     for (const id of [...state.selected]) if (!state.records.some((r) => r.id === id)) state.selected.delete(id);
     const all = el('input');
     if (selectable) {

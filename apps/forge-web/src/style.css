@@ -901,3 +901,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .help-topic summary { cursor: pointer; font-weight: 600; min-height: 24px; padding: 10px 0; }
 .help-topic p, .help-topic ul { margin: 0 0 10px; line-height: 1.5; }
 .help-topic ul { padding-left: 20px; }
+
+/* Mehrfachbearbeitung (Stufe M1) */
+.bulk-preview { min-height: 24px; }
+.bulk-summary { font-weight: 600; margin: 4px 0; }

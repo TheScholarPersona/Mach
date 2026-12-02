@@ -154,6 +154,93 @@ features:
         covers: [bestaetigung]
     comparisons: { studio-3.0: vorhanden }
 
+  - id: daten.mehrfach
+    title: Mehrere Einträge gemeinsam bearbeiten
+    group: daten.eintraege
+    summary: Markierte Einträge einer Tabelle gemeinsam ändern – ein Feld setzen oder leeren, in den Papierkorb legen, im Papierkorb wiederherstellen. Erst eine Vorschau mit Zählung und Fehlern je Eintrag, dann eine Transaktion, die sich als Ganzes rückgängig machen lässt (ADR-0050).
+    usage:
+      - channel: oberflaeche
+        text: Liste → Einträge links markieren → „Bearbeiten (n) …“ → Aktion, Feld und Wert wählen → „Auf n Einträge anwenden“; im Papierkorb „Wiederherstellen (n) …“.
+      - channel: api
+        text: bulkEdit(appId, tableId, ids, op, { dryRun }) mit op = set | trash | restore.
+    rules:
+      - text: Mit Fehlern in der Vorschau wird nichts geändert; ein Pflichtfeld lässt sich nicht leeren.
+        code: bulk.invalid
+      - text: Ein eindeutiges Feld kann nicht für mehrere Einträge denselben Wert bekommen.
+        code: bulk.unique
+      - Löschregeln der Verknüpfungen gelten; Verweise zwischen markierten Einträgen blockieren nicht.
+      - Höchstens 5 000 Einträge je Aktion; Datei- und Bildfelder sind ausgenommen.
+    technical:
+      components: [packages/app-service/src/service.ts, apps/forge-web/src/ui/bulk-edit.ts, apps/forge-web/src/ui/app.ts]
+      api: [bulkEdit]
+    acceptance:
+      - id: vorschau
+        kind: effekt
+        text: Die Vorschau zählt zu ändernde, unveränderte und übersprungene Einträge und ändert selbst nichts.
+      - id: transaktion
+        kind: effekt
+        text: Ausgeführt wird in einer Transaktion; Rückgängig stellt alle markierten Einträge exakt wieder her.
+      - id: pflicht
+        kind: regel
+        code: bulk.invalid
+        text: Ungültige Werte, Pflichtfeld leeren und Formelfelder werden abgelehnt.
+      - id: eindeutig
+        kind: regel
+        code: bulk.unique
+        text: Eindeutige Felder lassen sich nicht für mehrere Einträge auf denselben Wert setzen.
+      - id: papierkorb
+        kind: effekt
+        text: Papierkorb und Wiederherstellen ändern nur passende Einträge; die Löschregel „verhindern“ wird in der Vorschau gemeldet.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Liste erscheint „Bearbeiten“ erst mit Markierung; Feld setzen mit Vorschau, Rückgängig, Papierkorb und gemeinsames Wiederherstellen funktionieren.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'Feld setzen: Vorschau zählt Änderungen und Unveränderte, dann eine Transaktion, als Ganzes rückgängig'
+        covers: [vorschau, transaktion]
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: Feld leeren und exakte Beträge setzen; Auswahl über die Option
+        covers: [transaktion]
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'lehnt ab: Pflichtfeld leeren, eindeutiges Feld für mehrere, Formelfeld, unbekanntes Feld, ungültiger Wert, leere oder zu große Auswahl'
+        covers: [pflicht, eindeutig]
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'Papierkorb und Wiederherstellen: Passendes wird geändert, Übriges übersprungen; Löschregel „verhindern“ gilt'
+        covers: [papierkorb]
+      - kind: property
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'Eigenschaft: Setzen und Rückgängig stellen jede Auswahl exakt wieder her'
+        covers: [transaktion]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung ohne Markierung sichtbar
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau der Mehrfachbearbeitung fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung setzt das Feld nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung nicht rückgängig
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung legt nicht in den Papierkorb
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gemeinsames Wiederherstellen fehlgeschlagen
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
   - id: daten.rueckgaengig
     title: Rückgängig über das Journal
     group: daten.papierkorb

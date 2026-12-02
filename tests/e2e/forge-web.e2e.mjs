@@ -294,6 +294,37 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.toast button:has-text("Rückgängig")');
   check(await page.locator('.grid tbody tr:has-text("HH-LM 1")').first().waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), `${tag} Massenimport nicht rückgängig`);
 
+  // Stufe M1: Mehrfachbearbeitung – Feld setzen mit Vorschau und Rückgängig, Papierkorb, im Papierkorb gemeinsam wiederherstellen
+  const row1 = '.grid tbody tr:has-text("M-AB 1234")';
+  check(await page.locator('[data-role="bulk-edit"]').isHidden(), `${tag} Mehrfachbearbeitung ohne Markierung sichtbar`);
+  await page.click(`${row1} [data-role="select-record"]`);
+  await page.click('[data-role="bulk-edit"]');
+  await page.selectOption('[data-role="bulk-field"]', { label: 'Modell' });
+  await page.fill('dialog[data-role="bulk-dialog"] .bulk-value input', 'Sammelwert');
+  check(await appears(page, '[data-role="bulk-preview"]:has-text("1 Eintrag wird geändert")'), `${tag} Vorschau der Mehrfachbearbeitung fehlt`);
+  await page.click('dialog[data-role="bulk-dialog"] button[type="submit"]');
+  check(await appears(page, `${row1}:has-text("Sammelwert")`), `${tag} Mehrfachbearbeitung setzt das Feld nicht`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator(`${row1}:has-text("Sammelwert")`).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Mehrfachbearbeitung nicht rückgängig`);
+  await page.click(`${row1} [data-role="select-record"]`);
+  await page.click('[data-role="bulk-edit"]');
+  await page.check('dialog[data-role="bulk-dialog"] input[name="bulk-op"][value="trash"]');
+  check(await appears(page, '[data-role="bulk-preview"]:has-text("1 Eintrag wird in den Papierkorb")'), `${tag} Vorschau Papierkorb fehlt`);
+  await page.click('dialog[data-role="bulk-dialog"] button[type="submit"]');
+  check(await page.locator(row1).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Mehrfachbearbeitung legt nicht in den Papierkorb`);
+  await page.click('.toolbar button:has-text("Papierkorb")');
+  await page.fill('.toolbar input.search', 'M-AB'); // der Papierkorb enthält u. a. die 520 Einträge des zurückgenommenen Massenimports
+  await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
+  await page.click(`${row1} [data-role="select-record"]`);
+  check(await appears(page, '[data-role="bulk-edit"]:has-text("Wiederherstellen (1)")'), `${tag} Wiederherstellen im Papierkorb nicht angeboten`);
+  await page.click('[data-role="bulk-edit"]');
+  check(await appears(page, '[data-role="bulk-preview"]:has-text("1 Eintrag wird wiederhergestellt")'), `${tag} Vorschau Wiederherstellen fehlt`);
+  await page.click('dialog[data-role="bulk-dialog"] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("1 Eintrag wiederhergestellt")'), `${tag} gemeinsames Wiederherstellen fehlgeschlagen`);
+  await page.fill('.toolbar input.search', '');
+  await page.click('.toolbar button:has-text("Papierkorb")');
+  check(await appears(page, row1), `${tag} wiederhergestellter Eintrag fehlt in der Liste`);
+
   // Stufe R1: REST-Verbindung – Freigaben (Standard localhost), nicht freigegebene Adresse abgelehnt, Testen, Vorschau, Übernahme, Rückgängig
   await page.click('[data-role="integrations-link"]');
   check(await appears(page, '[data-role="network-allow"] li[data-origin="http://127.0.0.1:*"] .tag:has-text("aktiv")'), `${tag} Standard-Freigabe localhost nicht aktiv`);

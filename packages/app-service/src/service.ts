@@ -1516,6 +1516,92 @@ export class SessionService {
   }
 
   /**
+   * Mehrfachbearbeitung (Stufe M1, ADR-0050): markierte Einträge einer Tabelle gemeinsam ändern – ein Feld setzen oder leeren,
+   * in den Papierkorb legen oder wiederherstellen. Erst Vorschau (dryRun), dann EINE Transaktion → als Ganzes rückgängig.
+   * Prüfung wie bei jedem Command; Löschregeln der Verknüpfungen gelten.
+   */
+  async bulkEdit(appId: string, tableId: string, recordIds: readonly string[], op: BulkOp, opts: { dryRun?: boolean } = {}): Promise<Result<BulkResult>> {
+    if (!recordIds.length) return err(forgeError('bulk.empty', 'Keine Einträge markiert'));
+    if (recordIds.length > MAX_BULK) return err(forgeError('bulk.too_many', `Höchstens ${MAX_BULK.toLocaleString('de-DE')} Einträge auf einmal`));
+    if (!['set', 'trash', 'restore'].includes(op.kind)) return err(forgeError('bulk.op', 'Unbekannte Mehrfachaktion'));
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, tableId);
+    const ids = [...new Set(recordIds)];
+    let patch: FieldValues | null = null;
+    if (op.kind === 'set') {
+      const m = tm.fields.get(op.fieldId);
+      if (!m) return err(forgeError('bulk.field', 'Unbekanntes Feld'));
+      patch = { [op.fieldId]: op.value } as FieldValues;
+      const issues = validateValues(tm, patch, 'update');
+      if (issues.length) return err(forgeError('bulk.invalid', `${m.field.label}: ${issues.map((i) => i.message).join('; ')}`, { details: { fieldId: op.fieldId } }));
+      if (m.field.unique && op.value !== null && ids.length > 1) return err(forgeError('bulk.unique', `„${m.field.label}“ ist eindeutig – mehrere Einträge können nicht denselben Wert bekommen`, { details: { fieldId: op.fieldId } }));
+    }
+    const selected = new Set(ids);
+    const plan = await this.ws.storage.transaction(async (tx) => {
+      const change: RecordData[] = [];
+      const errors: { recordId: string; label: string; message: string }[] = [];
+      let unchanged = 0;
+      let skipped = 0;
+      const labels = await recordLabels(tx, tm, ids);
+      for (const id of ids) {
+        const r = await getRecord(tx, tm, id, { includeDeleted: true });
+        const alive = !!r && r.deletedAt === null;
+        if (!r || (op.kind === 'restore' ? alive : !alive)) {
+          skipped++;
+          continue;
+        }
+        if (op.kind === 'set') {
+          const m = tm.fields.get(op.fieldId)!;
+          const same = JSON.stringify(m.module.toJson((r.values[op.fieldId] ?? null) as never, m.spec)) === JSON.stringify(m.module.toJson(op.value as never, m.spec));
+          if (same) {
+            unchanged++;
+            continue;
+          }
+        }
+        if (op.kind === 'trash') {
+          // Löschregel „verhindern“: Verweise von Einträgen, die nicht selbst mit in den Papierkorb gehen
+          const blocking = (await findIncoming(tx, model, tm.table.id, id)).filter((inc) => inc.onDelete === 'restrict' && inc.ids.some((x) => !(inc.tm.table.id === tm.table.id && selected.has(x))));
+          if (blocking.length) {
+            const b = blocking[0]!;
+            errors.push({ recordId: id, label: labels[id] ?? id, message: `wird noch von ${b.ids.length} ${b.ids.length === 1 ? 'Eintrag' : 'Einträgen'} in „${b.tm.table.name}“ verwendet` });
+            continue;
+          }
+        }
+        change.push(r);
+      }
+      return { change, errors, unchanged, skipped, labels };
+    }, 'read');
+    const summary: BulkResult = {
+      executed: false,
+      total: ids.length,
+      change: plan.change.length,
+      unchanged: plan.unchanged,
+      skipped: plan.skipped,
+      errors: plan.errors.slice(0, 100),
+      sample: plan.change.slice(0, 10).map((r) => plan.labels[r.id] ?? r.id),
+    };
+    if (opts.dryRun || plan.errors.length || !plan.change.length) return ok(summary);
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        const visited = new Set<string>();
+        for (const rec of plan.change) {
+          if (op.kind === 'set') await updateRecord(tx, ctx, tm, rec.id, patch!, rec.version);
+          else if (op.kind === 'restore') await restoreRecord(tx, ctx, tm, rec.id);
+          else if (!visited.has(`${tm.table.id}:${rec.id}`)) await deleteWithReferences(tx, ctx, model, tm, rec.id, visited);
+        }
+      },
+      tm,
+      { txId },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(txId, this.session.origin);
+    return ok({ ...summary, executed: true, txId });
+  }
+
+  /**
    * Markdown-Export (Stufe E6): ganze App, Tabelle, aktuelle Ansicht (Abfrage), markierte oder einzelne Einträge –
    * als Tabelle oder Abschnitt je Eintrag, optional mit YAML-Kopf. Nur lesend.
    */
@@ -1904,3 +1990,22 @@ export function validateValues(tm: TableModel, values: FieldValues, mode: 'creat
 }
 
 export type { Role };
+
+/** Mehrfachbearbeitung (Stufe M1): höchstens so viele Einträge in einer Aktion. */
+export const MAX_BULK = 5000;
+export type BulkOp = { kind: 'set'; fieldId: string; value: unknown } | { kind: 'trash' } | { kind: 'restore' };
+export interface BulkResult {
+  executed: boolean;
+  txId?: string;
+  /** markiert (ohne doppelte) */
+  total: number;
+  /** werden geändert */
+  change: number;
+  /** haben den Wert schon */
+  unchanged: number;
+  /** passen nicht zur Aktion (z. B. schon im Papierkorb) oder gibt es nicht mehr */
+  skipped: number;
+  errors: { recordId: string; label: string; message: string }[];
+  /** Namen der ersten betroffenen Einträge */
+  sample: string[];
+}

@@ -21,6 +21,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.',
     '• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.',
     '• Löschen verschiebt in den Papierkorb; dort lässt sich ein Eintrag wiederherstellen.',
+    '• Mehrere Einträge gemeinsam ändern: links in der Liste markieren, dann „Bearbeiten …“ – ein Feld setzen oder leeren, in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Vorher zeigt FORGE, was sich ändert.',
     '• Fast jede Änderung lässt sich über „Rückgängig“ in der Meldung unten zurücknehmen – auch ein ganzer Import.',
     '• Lange Listen zeigen zuerst 500 Einträge und laden beim Scrollen ans Ende weitere nach.',
   ]],

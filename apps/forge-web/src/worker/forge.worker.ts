@@ -184,6 +184,7 @@ const api: ForgeApi = {
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'application/json' };
   },
   importData: (appId, input, opts) => rt().importData(appId, input, opts),
+  bulkEdit: (appId, tableId, recordIds, op, opts) => rt().bulkEdit(appId, tableId, recordIds, op, opts),
   async exportMarkdown(appId, opts) {
     const { text, fileName } = await rt().exportMarkdown(appId, opts);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/markdown' };

@@ -19,6 +19,9 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.
 
+**Mehrere Einträge gemeinsam ändern:** Einträge links in der Liste markieren → „Bearbeiten (n) …“: ein Feld setzen oder leeren,
+in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Mit Vorschau, als Ganzes rückgängig.
+
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt FORGE offline.
 Eigene REST-API: `node forge-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in FORGE unter

@@ -23,7 +23,7 @@ export interface ExchangeContext {
 
 type Scope = 'view' | 'selected' | 'table' | 'app';
 
-function radios<T extends string>(name: string, legend: string, options: readonly (readonly [T, string, boolean?])[], value: T): { box: HTMLFieldSetElement; get(): T } {
+export function radios<T extends string>(name: string, legend: string, options: readonly (readonly [T, string, boolean?])[], value: T): { box: HTMLFieldSetElement; get(): T } {
   const box = el('fieldset', 'form-section radio-group');
   box.append(el('legend', undefined, legend));
   const inputs: HTMLInputElement[] = [];
@@ -42,7 +42,7 @@ function radios<T extends string>(name: string, legend: string, options: readonl
   return { box, get: () => (inputs.find((i) => i.checked)?.value ?? value) as T };
 }
 
-function dialog(role: string): { d: HTMLDialogElement; form: HTMLFormElement } {
+export function dialog(role: string): { d: HTMLDialogElement; form: HTMLFormElement } {
   const d = el('dialog', 'sheet');
   d.dataset.role = role;
   document.body.append(d);
