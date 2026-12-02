@@ -21,7 +21,8 @@ import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import { startRunner } from './runner.ts';
 import { canImportFolder, importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
-import { mirrorNetworkAllow, renderIntegrationsPage } from './ui/integrations.ts';
+import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from './ui/integrations.ts';
+import { renderHelpPage } from './ui/help.ts';
 import { restartRelayClient } from './ui/rest-api.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
@@ -185,7 +186,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
 
 const EXAMPLE_APP = 'app_4f8k2m9q1x';
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -336,6 +337,7 @@ async function boot(): Promise<void> {
       navItem('Systemzustand', 'health', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }), 'health-link'),
       navItem('Daten & Sicherung', 'data', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }), 'settings-link'),
       navItem('Integrationen', 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
+      navItem('Hilfe', 'help', `nav-item${route.kind === 'help' ? ' active' : ''}`, () => go({ kind: 'help' }), 'help-link'),
       pill,
     );
     side.replaceChildren(brand, list, bottom);
@@ -350,6 +352,7 @@ async function boot(): Promise<void> {
     else if (route.kind === 'health') crumbs.push('Systemzustand');
     else if (route.kind === 'settings') crumbs.push('Daten & Sicherung');
     else if (route.kind === 'integrations') crumbs.push('Integrationen');
+    else if (route.kind === 'help') crumbs.push('Hilfe');
     else if (route.kind === 'html') {
       const id = route.id;
       crumbs.push('HTML-Apps', htmlApps.find((h) => h.id === id)?.name ?? 'HTML-App');
@@ -439,6 +442,10 @@ async function boot(): Promise<void> {
       content.append(again);
       return;
     }
+    if (route.kind === 'help') {
+      renderHelpPage(content);
+      return;
+    }
     if (route.kind === 'integrations') {
       await renderIntegrationsPage(content, api, async (txId) => {
         const r = await api.undo(txId);
@@ -467,7 +474,10 @@ async function boot(): Promise<void> {
   }
 
   // Netz-Freigaben für das Boot-Skript spiegeln (wirksam nach dem Neuladen, Stufe R1)
-  if (mirrorNetworkAllow(await api.networkAllow())) toast('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen');
+  // Hinweis nur, wenn die geladene Netzwerkregel tatsächlich abweicht (beim ersten Start gilt die Vorgabe bereits)
+  const allow = await api.networkAllow();
+  const active = effectiveConnectSrc();
+  if (mirrorNetworkAllow(allow) && (allow.length !== active.length || allow.some((o) => !active.includes(o)))) toast('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen');
   // Eigene REST-API (Stufe R2): mit dem lokalen Relay verbinden, falls eingeschaltet
   void restartRelayClient(api);
   await render();

@@ -30,15 +30,17 @@ Getestet wird nach **Schaden bei Fehlern**, nicht nach Codezeilen. Höchste Prio
 
 ## 3. Unveränderliche Fixtures
 
-`tests/fixtures/` enthält für jede veröffentlichte Version:
+Für jede veröffentlichte Version gibt es Fixtures (Ablage seit 0.1, ADR-0049):
 
-- `definitions/vN/*.json` – Definitionen im Format N,
-- `databases/<forgeVersion>/*.sqlite` – Workspaces, erzeugt von genau dieser Version,
-- `backups/<forgeVersion>/*.forgebackup` – Backup-Pakete.
+- `packages/definition/test/fixtures/vN/*.forge.json` – Definitionen im Format N,
+- `packages/app-service/test/fixtures/compat-<forgeVersion>/` – Dateien, die genau diese Version geschrieben hat: Backup (enthält den
+  Workspace als SQLite), verschlüsseltes Backup, `forge.data`, CSV, Vorlage; geprüft von `test/compat/compat-<forgeVersion>.test.ts`.
 
 Fixtures werden beim Release erzeugt und danach **nie verändert oder gelöscht**. So wird Rückwärtskompatibilität über Jahre prüfbar.
 
 ## 4. Manuelle Geräte-Checkliste (pro Release)
+
+Ausführliche Liste für 0.1: [Gerätetest 0.1](../geraetetest-0.1.md).
 
 1. Installation als Home-Bildschirm-App auf iPhone und iPad.
 2. Daten anlegen, App schließen, Gerät neu starten, Daten vorhanden.

@@ -75,7 +75,7 @@ export function localDateTime(text: string, zoneOffsetMinutes: number): string |
 
 export interface CsvRows {
   rows: { id?: string; values: Record<string, unknown> }[];
-  /** Spalten, die zu keinem Feld passen. */
+  /** Spalten, die zu keinem Feld passen oder nicht per CSV übertragbar sind (Dateien, Bilder). */
   unknown: string[];
 }
 
@@ -90,6 +90,8 @@ export function csvToRows(t: TableDef, table: string[][], opts: { zoneOffsetMinu
     const name = h.trim();
     if (name.toLowerCase() === CSV_ID_COLUMN.toLowerCase()) return { name, kind: 'id' as const };
     const f = findBridgeField(t, name);
+    // Dateien und Bilder stehen in der CSV nur als Dateiname – sie lassen sich so nicht übertragen; vorhandene Dateien bleiben unverändert
+    if (f && (f.type === 'file' || f.type === 'image')) return { name, kind: 'unknown' as const };
     return f ? { name, kind: 'field' as const, f } : { name, kind: 'unknown' as const };
   });
   if (!cols.some((c) => c.kind === 'field')) return err(forgeError('import.format', `Keine Spalte passt zu einem Feld von „${t.name}“ – erwartet z. B. ${t.fields.filter((f) => !f.archived).slice(0, 3).map((f) => `„${f.label}“`).join(', ')}`));

@@ -1,0 +1,193 @@
+{
+  "format": "forge.data",
+  "formatVersion": 1,
+  "exportedAt": "2026-12-02T10:00:39.000Z",
+  "app": {
+    "id": "app_4f8k2m9q1x",
+    "key": "fahrzeugverwaltung",
+    "name": "Fahrzeugverwaltung"
+  },
+  "tables": [
+    {
+      "id": "tbl_8k2m4q7x1p",
+      "key": "fahrzeuge",
+      "name": "Fahrzeuge",
+      "fields": [
+        {
+          "key": "kennzeichen",
+          "label": "Kennzeichen",
+          "type": "text",
+          "required": true,
+          "readOnly": false
+        },
+        {
+          "key": "hersteller",
+          "label": "Hersteller",
+          "type": "text",
+          "required": true,
+          "readOnly": false
+        },
+        {
+          "key": "modell",
+          "label": "Modell",
+          "type": "text",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "kaufpreis",
+          "label": "Kaufpreis",
+          "type": "currency",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "kaufdatum",
+          "label": "Kaufdatum",
+          "type": "date",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "kilometerstand",
+          "label": "Kilometerstand",
+          "type": "integer",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "kraftstoff",
+          "label": "Kraftstoff",
+          "type": "single_select",
+          "required": false,
+          "readOnly": false,
+          "choices": [
+            "Benzin",
+            "Diesel",
+            "Elektro",
+            "Hybrid"
+          ]
+        },
+        {
+          "key": "aktiv",
+          "label": "Im Bestand",
+          "type": "boolean",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "halter",
+          "label": "Halter",
+          "type": "reference",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "preis_pro_km",
+          "label": "Kaufpreis je km",
+          "type": "formula",
+          "required": false,
+          "readOnly": true
+        },
+        {
+          "key": "erstellt",
+          "label": "Erstellt am",
+          "type": "created_at",
+          "required": false,
+          "readOnly": true
+        },
+        {
+          "key": "fotos",
+          "label": "Fotos",
+          "type": "image",
+          "required": false,
+          "readOnly": false
+        }
+      ],
+      "records": [
+        {
+          "id": "01a23632-a738-7643-80b3-caa8522e5956",
+          "values": {
+            "kennzeichen": "B-EV 42E",
+            "hersteller": "Tesla",
+            "modell": "Model 3",
+            "kaufpreis": "0.01",
+            "kaufdatum": "2025-12-31",
+            "kilometerstand": 0,
+            "kraftstoff": "Elektro",
+            "aktiv": false,
+            "halter": null,
+            "preis_pro_km": null,
+            "erstellt": "2026-12-02T10:00:20.000Z",
+            "fotos": null
+          }
+        },
+        {
+          "id": "01a23632-93b0-70e9-a19b-203114cec682",
+          "values": {
+            "kennzeichen": "M-AB 1234",
+            "hersteller": "Volkswagen",
+            "modell": "Golf 8 – „Life“",
+            "kaufpreis": "24999.90",
+            "kaufdatum": "2024-03-15",
+            "kilometerstand": 12345,
+            "kraftstoff": "Benzin",
+            "aktiv": true,
+            "halter": "01a23632-7c40-7607-8a52-67f73c698a71",
+            "preis_pro_km": "2.03",
+            "erstellt": "2026-12-02T10:00:15.000Z",
+            "fotos": [
+              "6cdfaa444da5df913a944258f150a38ee19f9dc50f558d8222b3cf33736242fb:12:image/png:Golf vorne.png"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "tbl_1z3x5c7v9b",
+      "key": "halter",
+      "name": "Halter",
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "readOnly": false
+        },
+        {
+          "key": "email",
+          "label": "E-Mail",
+          "type": "email",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "telefon",
+          "label": "Telefon",
+          "type": "phone",
+          "required": false,
+          "readOnly": false
+        },
+        {
+          "key": "fahrzeuge",
+          "label": "Fahrzeuge",
+          "type": "reference",
+          "required": false,
+          "readOnly": false
+        }
+      ],
+      "records": [
+        {
+          "id": "01a23632-7c40-7607-8a52-67f73c698a71",
+          "values": {
+            "name": "Erika Mustermann",
+            "email": "erika@example.org",
+            "telefon": "+49 89 123456",
+            "fahrzeuge": null
+          }
+        }
+      ]
+    }
+  ]
+}

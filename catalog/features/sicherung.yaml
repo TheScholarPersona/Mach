@@ -525,3 +525,49 @@ features:
         test: CSV-Import nicht rückgängig
         covers: [oberflaeche]
     comparisons: { studio-3.0: besser }
+
+  - id: sicherung.kompatibilitaet
+    title: Stabilitätszusage ab 0.1 (Kompatibilitäts-Fixtures)
+    group: sicherung.backup
+    summary: Backups, verschlüsselte Backups, Datenexporte (forge.data), CSV und Vorlagen von FORGE 0.1 bleiben in allen späteren Versionen ohne Verlust lesbar. Unveränderliche Dateien, die 0.1 geschrieben hat, werden in jedem Prüflauf wiederhergestellt bzw. importiert (ADR-0049).
+    usage:
+      - channel: oberflaeche
+        text: Backups und Exporte aus 0.1 lassen sich in jeder neueren Version über „Backup wiederherstellen“ bzw. „Import …“ einlesen.
+    rules:
+      - Fixtures werden nie geändert oder gelöscht; der Prüftest darf nur strenger werden.
+      - Neue Versionen dürfen neue Formatversionen schreiben, müssen die alten aber weiter lesen.
+      - Datei- und Bildfelder gehen per CSV nicht mit (nur der Dateiname); der Import meldet die Spalte als ignoriert.
+    technical:
+      components: [packages/app-service/src/service.ts, packages/vault/src/encrypt.ts, packages/vault/src/zip.ts, packages/app-service/test/compat/compat-0.1.test.ts, packages/app-service/test/fixtures/compat-0.1/README.md, packages/app-service/src/csv-import.ts, docs/adr/0049-stabilitaetszusage-0-1.md]
+    acceptance:
+      - id: backup
+        kind: effekt
+        text: Das Backup von 0.1 wird geprüft und vollständig wiederhergestellt – Beträge exakt, Datum, Verknüpfung, Foto, Papierkorb, IDs, Suche – und ist danach weiter bearbeitbar.
+      - id: verschluesselt
+        kind: effekt
+        text: Das mit Passwort verschlüsselte Backup von 0.1 lässt sich mit dem Passwort (und nur damit) wiederherstellen.
+      - id: austausch
+        kind: effekt
+        text: Datenexport (forge.data v1), CSV und Vorlage von 0.1 lassen sich in eine leere App einlesen.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Backup 0.1 (forge.backup v1): prüfen und vollständig wiederherstellen – Werte exakt, Verknüpfung, Datei, Papierkorb, Suche'
+        covers: [backup]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Backup 0.1 mit Passwort (age, scrypt): entschlüsseln, prüfen, wiederherstellen'
+        covers: [verschluesselt]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Datenexport 0.1 (forge.data v1): Vorschau und Import in eine leere App'
+        covers: [austausch]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'CSV 0.1 (Werte wie angezeigt, Semikolon, BOM): Import in eine leere App'
+        covers: [austausch]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Vorlage 0.1 (forge.template v1, mit Daten): installieren'
+        covers: [austausch]
+    comparisons: { studio-3.0: neu }

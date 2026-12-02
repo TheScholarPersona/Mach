@@ -894,3 +894,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 
 /* Weitere laden (Stufe S1) */
 .load-more { display: flex; margin: 12px auto; min-width: 240px; }
+
+/* Hilfe (Stufe S1c) */
+.help-topics { display: grid; gap: 10px; max-width: 760px; }
+.help-topic { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 14px; }
+.help-topic summary { cursor: pointer; font-weight: 600; min-height: 24px; padding: 10px 0; }
+.help-topic p, .help-topic ul { margin: 0 0 10px; line-height: 1.5; }
+.help-topic ul { padding-left: 20px; }

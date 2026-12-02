@@ -141,7 +141,7 @@ areas:
     status: katalogisiert
     owns:
       api: [init, storageInfo, settings, systemHealth, rebuildSearch, checkIntegrity]
-      routes: [health]
+      routes: [health, help]
     groups:
       - { id: betrieb.zustand, title: Systemzustand }
       - { id: betrieb.speicher, title: Speicherung und Start }

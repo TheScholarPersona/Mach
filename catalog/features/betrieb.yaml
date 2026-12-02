@@ -168,6 +168,33 @@ features:
         covers: [fokus]
     comparisons: { studio-3.0: neu }
 
+  - id: betrieb.hilfe
+    title: Kurze Hilfe in der App
+    group: betrieb.speicher
+    summary: Seite „Hilfe“ in der Seitenleiste mit den wichtigsten Abläufen – wo die Daten liegen, Sichern, Bearbeiten, Import und Export, Studio, Tastatur, iPhone und iPad. Aufklappbar, offline, ohne externe Inhalte.
+    usage:
+      - channel: oberflaeche
+        text: Seitenleiste → „Hilfe“.
+    rules:
+      - Reiner Text, kein HTML aus Daten (Projektregel 4).
+    technical:
+      components: [apps/forge-web/src/ui/help.ts, apps/forge-web/src/main.ts]
+      routes: [help]
+    acceptance:
+      - id: anzeige
+        kind: effekt
+        text: Die Hilfe öffnet mit dem ersten Thema aufgeklappt; weitere Themen lassen sich aufklappen.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Hilfe fehlt oder erstes Thema nicht offen
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Hilfethema lässt sich nicht aufklappen
+        covers: [anzeige]
+    comparisons: { studio-3.0: vorhanden }
+
   - id: betrieb.systemzustand
     title: Systemzustand und Reparatur
     group: betrieb.zustand

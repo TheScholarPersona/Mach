@@ -1,7 +1,7 @@
 {
   "name": "nexus-forge",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "NEXUS / FORGE – metadatengetriebener App-Baukasten. Siehe docs/README.md",
   "type": "module",
   "packageManager": "pnpm@10.28.0",

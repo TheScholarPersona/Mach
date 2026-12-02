@@ -1,6 +1,6 @@
 {
   "name": "@forge/web",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "FORGE-Hülle für den Browser. Build-Ergebnis: dist/forge.html (eine Datei, ADR-0021).",

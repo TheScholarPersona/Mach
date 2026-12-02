@@ -1149,6 +1149,13 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, '[data-role="snapshot"]:has-text("Vor dem Löschen der App „Haushalt“")'), `${tag} Schnappschuss vor dem Löschen fehlt`);
   await page.click('[data-role="nexus-link"]');
 
+  // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
+  await page.click('[data-role="help-link"]');
+  check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);
+  await page.click('[data-role="help"] summary:has-text("Import und Export")');
+  check(await appears(page, '[data-role="help"] details[open] li:has-text("Dateien und Bilder gehen per CSV nicht mit")'), `${tag} Hilfethema lässt sich nicht aufklappen`);
+  await page.click('[data-role="nexus-link"]');
+
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   check(!overflow, `${tag} horizontales Scrollen bei 390 px`);
   // Feste Meldungen (Nachweise im Feature-Katalog); Einzelheiten im Log

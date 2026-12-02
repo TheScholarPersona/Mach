@@ -2,6 +2,9 @@
 
 `forge.html` ist der reproduzierbare Build aus `apps/forge-web` (`pnpm build`); Prüfsumme in `SHA256SUMS`.
 
+**Version 0.1.0** – erste Version mit Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
+Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in FORGE unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
+
 **So nutzen:**
 - **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/forge.html` in Safari öffnen.
 - **iPhone/iPad:** Datei auf einen HTTPS-Webspace legen, in Safari öffnen, „Teilen → Zum Home-Bildschirm“.
