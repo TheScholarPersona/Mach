@@ -1,0 +1,30 @@
+{
+  "name": "@forge/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "FORGE-Hülle für den Browser. Build-Ergebnis: dist/cuong-os.html (eine Datei, ADR-0021/ADR-0053).",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@forge/adapter-sqlite-wasm": "workspace:*",
+    "@forge/data-engine": "workspace:*",
+    "@forge/definition": "workspace:*",
+    "@forge/field-types": "workspace:*",
+    "@forge/foundation": "workspace:*",
+    "@forge/ports": "workspace:*",
+    "fflate": "0.8.3",
+    "@forge/vault": "workspace:*",
+    "@forge/app-service": "workspace:*",
+    "@forge/studio-core": "workspace:*",
+    "@forge/formula": "workspace:*",
+    "@forge/view-model": "workspace:*"
+  },
+  "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "vite": "7.3.8",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}

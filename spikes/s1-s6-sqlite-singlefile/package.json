@@ -1,0 +1,22 @@
+{
+  "name": "forge-spike-s1-s6",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Spike S1 (SQLite-WASM + OPFS), S3 (mehrere Tabs), S6 (Einzeldatei). Wegwerfcode, siehe docs/spikes/S1-S3-S6.md",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build-all.mjs",
+    "check": "node scripts/check-singlefile.mjs",
+    "test": "node scripts/run-chromium.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vite-plugin-singlefile": "2.3.4"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "fflate": "0.8.3"
+  }
+}

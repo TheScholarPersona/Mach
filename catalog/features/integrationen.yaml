@@ -1,0 +1,226 @@
+# Bereich „Integrationen“ (Stufe R1, ADR-0046).
+area: integrationen
+features:
+  - id: integrationen.netz
+    title: Netz-Freigaben
+    group: integrationen.netz
+    summary: CUONG OS greift nur auf ausdrücklich freigegebene Adressen zu; ab Werk ist nur localhost freigegeben. Die Freigaben werden beim Laden als Netzwerkregel (CSP) gesetzt – alles andere blockiert der Browser.
+    usage:
+      - channel: oberflaeche
+        text: Integrationen → „Netz-Freigaben“ → Adresse freigeben oder entfernen; Hinweis „nach Neuladen“, bis CUONG OS neu geladen ist.
+      - channel: api
+        text: networkAllow(), setNetworkAllow(liste)
+    rules:
+      - text: Nur Schema, Host und Port („*“ = jeder Port) – keine Pfade, Platzhalter oder Sonderzeichen; Ungültiges wird abgelehnt.
+        code: network.invalid
+      - Das Boot-Skript übernimmt nur Einträge, die demselben Muster genügen, und nie im Runner (HTML-Apps bleiben ohne Netz).
+      - Nur das Studio (Designer) ändert Freigaben.
+    technical:
+      components: [packages/app-service/src/connections.ts, tools/build/forge-single-file.ts, apps/forge-web/src/ui/integrations.ts, tools/check-singlefile.mjs]
+      api: [networkAllow, setNetworkAllow]
+      routes: [integrations]
+      notes: [ADR-0046]
+    acceptance:
+      - id: gleich
+        kind: effekt
+        text: Muster und Standard sind in Boot-Skript und Dienst gleich; das Boot-Skript setzt Freigaben nur außerhalb des Runners.
+      - id: pruefen
+        kind: effekt
+        text: Freigaben werden normalisiert; Adressen passen nur bei gleichem Schema, Host und Port.
+      - id: sicher
+        kind: effekt
+        text: Keine zulässige Freigabe kann weitere CSP-Anweisungen einschleusen.
+      - id: ungueltig
+        kind: regel
+        text: Ungültige Freigaben werden abgelehnt; nur Designer ändern sie.
+        code: network.invalid
+      - id: aktiv
+        kind: effekt
+        text: In der laufenden Seite ist die Standardfreigabe localhost aktiv.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/connections.test.ts
+        test: Muster und Standard sind im Boot-Skript und im Dienst gleich; das Boot-Skript setzt sie nur außerhalb des Runners
+        covers: [gleich]
+      - kind: unit
+        file: packages/app-service/test/connections.test.ts
+        test: 'Freigaben normalisieren und Adressen prüfen: Schema, Host und Port (auch „*“); alles andere abgelehnt'
+        covers: [pruefen]
+      - kind: property
+        file: packages/app-service/test/connections.test.ts
+        test: 'Eigenschaft: was das Muster zulässt, ist eine einzelne CSP-Quelle ohne Leerzeichen, Semikolon oder Anführungszeichen'
+        covers: [sicher]
+      - kind: integration
+        file: packages/app-service/test/connections.test.ts
+        test: 'Freigaben: Standard localhost, nur Designer, ungültige abgelehnt; Verbindung nur zu freigegebenen Adressen'
+        covers: [ungueltig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Standard-Freigabe localhost nicht aktiv
+        covers: [aktiv]
+    comparisons: { studio-3.0: anders }
+
+  - id: integrationen.rest-abruf
+    title: REST-Dienste abrufen
+    group: integrationen.rest-abruf
+    summary: Verbindungen rufen JSON von REST-Diensten ab (GET oder POST, eigene Kopfzeilen) und übernehmen es über den Importplan in eine Tabelle – mit Probeabruf, Pfad zur Liste, Feldzuordnung, Vorschau, drei Modi und Rückgängig.
+    usage:
+      - channel: oberflaeche
+        text: Integrationen → „+ Verbindung“ → Adresse, Pfad zur Liste, Zieltabelle, Feldzuordnung („Feld = Pfad“) → „Testen“ → Speichern; „Abrufen …“ → Vorschau → „Übernehmen“.
+      - channel: api
+        text: saveConnection, probeConnection, runConnection(id, { dryRun, confirmRemove }), listConnections, deleteConnection
+    rules:
+      - text: Nur freigegebene Adressen – beim Speichern und bei jedem Abruf geprüft.
+        code: connection.not_allowed
+      - text: Antworten außerhalb von 2xx werden mit Status und Auszug gemeldet.
+        code: connection.status
+      - Nur JSON, Antwortgröße begrenzt; Kopfzeilen liegen im Arbeitsbereich (und damit in Backups).
+      - Der Kern ruft das Netz nie selbst auf – über den HTTP-Port der Laufzeit.
+    dependsOn: [integrationen.netz, sicherung.json-austausch]
+    technical:
+      components: [packages/app-service/src/connections.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, apps/forge-web/src/worker/forge.worker.ts, apps/forge-web/src/ui/integrations.ts]
+      api: [listConnections, saveConnection, deleteConnection, probeConnection, runConnection]
+      notes: [ADR-0046]
+    acceptance:
+      - id: zeilen
+        kind: effekt
+        text: Pfad zur Liste, einzelnes Objekt und Feldzuordnung mit verschachtelten Pfaden ergeben Zeilen; nicht passende Pfade werden gemeldet.
+      - id: ablauf
+        kind: effekt
+        text: Probeabruf zeigt Listen und Felder; Vorschau und Übernahme laufen über den Importplan (neu, geändert, unverändert), Kopfzeilen werden gesendet.
+      - id: freigabe
+        kind: regel
+        text: Ohne Freigabe weder speichern noch abrufen.
+        code: connection.not_allowed
+      - id: status
+        kind: regel
+        text: Fehlerantworten des Dienstes werden verständlich gemeldet.
+        code: connection.status
+      - id: oberflaeche
+        kind: effekt
+        text: In der App wird eine nicht freigegebene Adresse abgelehnt; Testen, Vorschau, Übernahme und Rückgängig funktionieren mit einem echten Dienst auf localhost.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/connections.test.ts
+        test: Pfad zur Liste, einzelnes Objekt, Feldzuordnung mit verschachtelten Pfaden; nicht passende Pfade gemeldet
+        covers: [zeilen]
+      - kind: integration
+        file: packages/app-service/test/connections.test.ts
+        test: Probeabruf, Vorschau und Übernahme über den Importplan; Kopfzeilen werden gesendet; Fehler des Dienstes verständlich
+        covers: [ablauf, freigabe, status]
+      - kind: integration
+        file: packages/app-service/test/connections.test.ts
+        test: 'Freigaben: Standard localhost, nur Designer, ungültige abgelehnt; Verbindung nur zu freigegebenen Adressen'
+        covers: [freigabe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: nicht freigegebene Adresse nicht abgelehnt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Testen der Verbindung zeigt die Antwort nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau der Verbindung zählt nicht 2 neu
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Übernahme aus der Verbindung fehlgeschlagen
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Übernahme aus der Verbindung nicht rückgängig
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: rückgängig gemachte Übernahme noch sichtbar
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: teilweise }
+
+  - id: integrationen.rest-api
+    title: Eigene REST-API über das lokale Relay
+    group: integrationen.rest-api
+    summary: Andere Programme (Node-RED, Skripte, Excel) lesen und schreiben freigegebene Tabellen per HTTP. Ein kleines lokales Relay (Node, ohne Abhängigkeiten) nimmt die Aufrufe an; die geöffnete CUONG-OS-Seite holt sie ab und führt sie über den Dienst aus – mit Freigaben je Tabelle, Commands, Journal und Rückgängig.
+    usage:
+      - channel: dateien
+        text: Relay starten – node cuong-os-relay.mjs (liegt neben cuong-os.html); es gibt Adresse und Zugangsschlüssel aus.
+      - channel: oberflaeche
+        text: Integrationen → „REST-API“ → Adresse und Zugangsschlüssel eintragen, Tabellen freigeben, einschalten → Status „Verbunden“.
+      - channel: api
+        text: "GET /api, GET /api/<tabelle>?search=&filter.<feld>=, GET/PATCH/DELETE /api/<tabelle>/<id>, POST /api/<tabelle> – mit Authorization: Bearer <Schlüssel>"
+    rules:
+      - text: Ohne Freigabe der Tabelle oder bei ausgeschalteter API kein Zugriff (HTTP 403).
+        code: bridge.not_granted
+      - text: Zugangsschlüssel nötig (mindestens 16 Zeichen); ohne oder mit falschem Schlüssel antwortet das Relay mit 401.
+        code: restapi.token
+      - Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk localhost); es speichert keine Daten und führt nichts selbst aus.
+      - Ist CUONG OS nicht geöffnet, antwortet das Relay mit 503; Akteur im Journal ist „api:relay“, Rolle „user“.
+    dependsOn: [integrationen.netz, html-apps.bruecke]
+    technical:
+      components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, apps/forge-web/src/ui/integrations.ts, packages/app-service/src/service.ts]
+      api: [restApiSettings, setRestApiSettings, apiBridge]
+      notes: [ADR-0047]
+    acceptance:
+      - id: relay-schutz
+        kind: effekt
+        text: Ohne oder mit falschem Schlüssel 401, CORS-Vorabfrage erlaubt, ohne geöffnetes CUONG OS 503.
+      - id: relay-ablauf
+        kind: effekt
+        text: REST-Aufrufe werden zu Aufträgen für CUONG OS (Liste mit Filter, Eintrag, Anlegen mit 201, Ändern mit If-Match, Löschen); Fehlercodes werden zu HTTP-Status.
+      - id: einstellungen
+        kind: regel
+        text: Adresse muss freigegeben sein, Schlüssel nötig, Freigaben geprüft; ausgeschaltet kein Zugriff.
+        code: restapi.token
+      - id: zugriff
+        kind: regel
+        text: Nicht freigegebene Tabellen bleiben gesperrt.
+        code: bridge.not_granted
+      - id: ausfuehrung
+        kind: effekt
+        text: Eingeschaltet wird gelesen und geschrieben (Beträge exakt), im Journal als „api:relay“.
+      - id: oberflaeche
+        kind: effekt
+        text: Mit einem echten Relay verbindet sich CUONG OS nach dem Einschalten; Lesen, Anlegen und Löschen über HTTP funktionieren, nicht freigegebene Tabellen antworten 403, Ausschalten trennt.
+    evidence:
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: ohne oder mit falschem Schlüssel 401; CORS-Vorabfrage erlaubt; ohne geöffnetes CUONG OS 503
+        covers: [relay-schutz]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'REST-Aufrufe werden zu Aufträgen für CUONG OS: Liste mit Filter, Eintrag, Anlegen (201), Ändern mit If-Match, Löschen; Fehlercodes als HTTP-Status'
+        covers: [relay-ablauf]
+      - kind: integration
+        file: packages/app-service/test/connections.test.ts
+        test: 'Einstellungen: Adresse freigegeben, Schlüssel nötig, Freigaben geprüft; ausgeschaltet kein Zugriff; eingeschaltet Lesen und Schreiben als „api:relay“'
+        covers: [einstellungen, zugriff, ausfuehrung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Relay meldet geschlossenes CUONG OS nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CUONG OS verbindet sich nicht mit dem Relay
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: REST-API liefert die Einträge nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: REST-API legt keinen Eintrag an
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: REST-API erlaubt nicht freigegebene Tabelle
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: REST-API löscht nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: REST-API lässt sich nicht ausschalten
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: anders }

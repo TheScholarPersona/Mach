@@ -1,0 +1,400 @@
+# Bereich „Ansichten und Formulare“.
+area: ansichten
+features:
+  - id: ansichten.tabelle
+    title: Tabellenansicht mit Filtern und Sortierung
+    group: ansichten.filter
+    summary: Gespeicherte Ansichten legen Spalten, Filter und Sortierung fest; Zusatzfilter und Sortierung der Bedienung kombinieren sich damit. Die Auswertung in SQLite stimmt mit einer unabhängigen Auswertung überein.
+    usage:
+      - channel: oberflaeche
+        text: App → Ansicht wählen → Spaltenkopf zum Sortieren; Filter über „Filter“.
+      - channel: studio
+        text: Studio → „Ansichten“ → Ansicht anlegen, Spalten und Filter festlegen.
+    rules:
+      - Unbekannte Felder und unpassende Operatoren werden abgelehnt.
+      - Leere Werte und Einträge im Papierkorb werden einheitlich behandelt.
+    technical:
+      components: [packages/view-model/src/index.ts, packages/data-engine/src/query.ts, packages/definition/src/filter-eval.ts, apps/forge-web/src/ui/views.ts, apps/forge-web/src/ui/app.ts]
+    acceptance:
+      - id: kombinieren
+        kind: effekt
+        text: Ansichtsfilter, Zusatzfilter und Sortierung wirken zusammen; Spalten kommen aus der Ansicht, sonst die ersten Felder.
+      - id: korrekt
+        kind: effekt
+        text: Für beliebige Daten liefert die SQL-Abfrage dasselbe wie eine unabhängige Auswertung (Filter, Sortierung, Leerwerte, Papierkorb).
+      - id: ablehnen
+        kind: effekt
+        text: Filter auf unbekannte Felder oder mit unpassenden Operatoren werden abgelehnt.
+      - id: speichern
+        kind: effekt
+        text: Ein im Studio gesetzter Filter wird gespeichert und veröffentlicht.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/view-model.test.ts
+        test: kombiniert Ansichtsfilter, Zusatzfilter und Sortierung
+        covers: [kombinieren]
+      - kind: unit
+        file: packages/view-model/test/view-model.test.ts
+        test: Spalten aus der Ansicht, sonst die ersten Felder
+        covers: [kombinieren]
+      - kind: property
+        file: packages/data-engine/test/query.test.ts
+        test: 'Eigenschaft: SQL-Ergebnis = unabhängige TypeScript-Auswertung (Filter, Sortierung, Leerwerte, Papierkorb)'
+        covers: [korrekt]
+      - kind: integration
+        file: packages/data-engine/test/query.test.ts
+        test: lehnt unbekannte Felder und unpassende Operatoren ab
+        covers: [ablehnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Filter nicht gespeichert
+        covers: [speichern]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Ansichten/Formular nicht veröffentlicht
+        covers: [speichern]
+    comparisons: { studio-3.0: besser }
+
+  - id: ansichten.relative-daten
+    title: Relative Datumsfilter
+    group: ansichten.filter
+    summary: Filter auf Datumsfelder können relativ zu heute formuliert werden („heute − 3 Tage“) und bleiben so jeden Tag aktuell – in Ansichten und Dashboard-Kennzahlen.
+    usage:
+      - channel: studio
+        text: Filter auf ein Datumsfeld → „relativ zu heute“ → Anzahl Tage.
+    rules:
+      - Nur für Datumsfelder, nur mit Vergleichsoperatoren und ganzen Tagen.
+    technical:
+      components: [packages/definition/src/relative-dates.ts, apps/forge-web/src/ui/studio-views.ts]
+    acceptance:
+      - id: pruefung
+        kind: effekt
+        text: Relative Werte sind nur bei Datumsfeldern, Vergleichen und ganzen Tagen zulässig.
+      - id: aufloesung
+        kind: effekt
+        text: Die Auflösung gegen heute stimmt auch über Monats- und Jahresgrenzen und wird als „heute ± Tage“ angezeigt.
+      - id: gleichwertig
+        kind: effekt
+        text: Die Auswertung mit relativem Wert entspricht stets der mit dem aufgelösten Datum.
+    evidence:
+      - kind: unit
+        file: packages/definition/test/relative-dates.test.ts
+        test: 'Form und Prüfung: nur Datumsfelder, nur Vergleiche, ganze Tage'
+        covers: [pruefung]
+      - kind: unit
+        file: packages/definition/test/relative-dates.test.ts
+        test: Auflösung gegen heute (auch über Monats-/Jahresgrenzen) und Anzeige
+        covers: [aufloesung]
+      - kind: property
+        file: packages/definition/test/relative-dates.test.ts
+        test: 'Eigenschaft: Auswertung mit relativem Wert = Auswertung mit aufgelöstem Wert'
+        covers: [gleichwertig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Baukasten zeigt relatives Datum nicht
+        covers: [aufloesung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: relatives Datum nicht als „heute ± Tage“ erkannt
+        covers: [aufloesung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Anzeige „heute − 3 Tage“ fehlt
+        covers: [aufloesung]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.kanban
+    title: Kanban
+    group: ansichten.typen
+    summary: Karten in Spalten nach einem Auswahlfeld; Verschieben einer Karte ändert den Wert.
+    usage:
+      - channel: oberflaeche
+        text: Ansicht „Kanban“ → Karte in eine andere Spalte verschieben (Maus oder Tastatur).
+    technical:
+      components: [packages/view-model/src/index.ts, apps/forge-web/src/ui/views.ts]
+    acceptance:
+      - id: spalten
+        kind: effekt
+        text: Spalten folgen der Definitionsreihenfolge, leere Werte landen in „Ohne“, archivierte Optionen erscheinen nur, wenn belegt; jeder Eintrag steht in genau einer Spalte.
+      - id: verschieben
+        kind: effekt
+        text: Karten werden angezeigt und lassen sich verschieben; der neue Wert wird gespeichert.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/view-model.test.ts
+        test: Spalten in Definitionsreihenfolge, „Ohne“ für leere Werte, archivierte nur wenn belegt
+        covers: [spalten]
+      - kind: property
+        file: packages/view-model/test/view-model.test.ts
+        test: 'Eigenschaft: jeder Datensatz landet in genau einer Spalte'
+        covers: [spalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Kanban ohne Karten
+        covers: [verschieben]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Kanban-Verschieben fehlgeschlagen
+        covers: [verschieben]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.kalender
+    title: Kalender
+    group: ansichten.typen
+    summary: Monatskalender ab Montag mit mehrtägigen Einträgen; Zeitpunkte werden in der lokalen Zeitzone dem richtigen Tag zugeordnet; Klick auf einen Tag legt einen Eintrag mit diesem Datum an.
+    usage:
+      - channel: oberflaeche
+        text: Ansicht „Kalender“ → Monat blättern → Tag anklicken.
+    technical:
+      components: [packages/view-model/src/index.ts, apps/forge-web/src/ui/views.ts]
+    acceptance:
+      - id: raster
+        kind: effekt
+        text: Sechs Wochen ab Montag, mehrtägige Einträge an allen Tagen, nur Einträge im sichtbaren Bereich.
+      - id: zeitzone
+        kind: effekt
+        text: Zeitpunkte landen in der lokalen Zeitzone am richtigen Tag.
+      - id: bedienung
+        kind: effekt
+        text: Der heutige Tag ist markiert; ein neuer Eintrag über den Kalender ist mit dem Datum vorbelegt.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/view-model.test.ts
+        test: Monatsraster ab Montag, sechs Wochen, mehrtägige Einträge
+        covers: [raster]
+      - kind: unit
+        file: packages/view-model/test/view-model.test.ts
+        test: Bereichsfilter
+        covers: [raster]
+      - kind: unit
+        file: packages/view-model/test/view-model.test.ts
+        test: Zeitpunkte werden in der lokalen Zeitzone einem Tag zugeordnet
+        covers: [zeitzone]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Kalenderansicht nicht angelegt
+        covers: [bedienung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Kalender ohne heutigen Tag
+        covers: [bedienung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Kalender belegt das Datum nicht vor
+        covers: [bedienung]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.galerie-zeitleiste
+    title: Galerie und Zeitleiste
+    group: ansichten.typen
+    summary: Die Galerie zeigt Einträge als Karten (mit Titelbild), die Zeitleiste als Balken über Monate.
+    usage:
+      - channel: oberflaeche
+        text: Ansicht „Galerie“ bzw. „Zeitleiste“ wählen.
+    technical:
+      components: [packages/view-model/src/index.ts, apps/forge-web/src/ui/views.ts]
+    acceptance:
+      - id: galerie
+        kind: effekt
+        text: Die Galerie zeigt die Einträge der Ansicht und beachtet deren Filter.
+      - id: zeitleiste
+        kind: effekt
+        text: Balken werden in Prozent des Zeitraums berechnet, am Rand abgeschnitten und sortiert.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Galerie zeigt gefilterten Eintrag nicht
+        covers: [galerie]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Galerie-Filter wirkt nicht
+        covers: [galerie]
+      - kind: unit
+        file: packages/view-model/test/view-model.test.ts
+        test: Balken in Prozent, abgeschnitten am Rand, sortiert
+        covers: [zeitleiste]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.designer
+    title: Ansichten und Formulare gestalten
+    group: ansichten.formular
+    summary: Im Studio werden Ansichten angelegt, geändert und entfernt; der Formulardesigner ordnet Felder in Abschnitte und Spalten und blendet Felder aus.
+    usage:
+      - channel: studio
+        text: Studio → „Ansichten“ bzw. „Formular“ → Abschnitte, Spalten, Felder verschieben oder ausblenden.
+    technical:
+      components: [packages/studio-core/src/views.ts, apps/forge-web/src/ui/studio-views.ts]
+    acceptance:
+      - id: ansichten
+        kind: effekt
+        text: Anlegen, Ändern und Entfernen von Ansichten ergibt immer eine gültige Definition.
+      - id: formular
+        kind: effekt
+        text: Abschnitte und Spalten lassen sich anlegen, Felder verschieben und ausblenden; ausgeblendete Felder fehlen im Formular.
+    evidence:
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: Ansichten anlegen, ändern, entfernen – Ergebnis bleibt gültig
+        covers: [ansichten]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: 'Formularlayout: Abschnitte, Spalten, Felder verschieben und ausblenden'
+        covers: [formular]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Abschnitt nicht angelegt
+        covers: [formular]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Feld nicht ausgeblendet
+        covers: [formular]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: ausgeblendetes Feld erscheint im Formular
+        covers: [formular]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.ziehen
+    title: Ziehen in Kalender und Zeitleiste
+    group: ansichten.typen
+    summary: Einträge lassen sich im Kalender auf einen anderen Tag und in der Zeitleiste zeitlich verschieben (Maus, Stift, Finger); der Griff am Balkenende ändert nur das Ende. Alt + Pfeiltasten verschieben per Tastatur. Jede Änderung ist ein normaler Command mit Journal und „Rückgängig“.
+    usage:
+      - channel: oberflaeche
+        text: Kalender – Eintrag auf einen Tag ziehen; Zeitleiste – Balken ziehen bzw. Griff am Ende ziehen; Tastatur – Eintrag fokussieren, Alt + ← → (Tag) bzw. Alt + ↑ ↓ (Woche).
+    rules:
+      - Beginn und Ende verschieben sich gleich weit, die Dauer bleibt; beim Ziehen des Endes fällt es nie vor den Beginn.
+      - Zeitpunkte behalten ihre Uhrzeit; Systemfelder (angelegt, geändert) sind nicht ziehbar.
+    dependsOn: [ansichten.kalender, ansichten.galerie-zeitleiste]
+    technical:
+      components: [packages/view-model/src/drag-graph.ts, apps/forge-web/src/ui/views.ts, apps/forge-web/src/ui/app.ts]
+      api: [update]
+      notes: [ADR-0040]
+    acceptance:
+      - id: rechnen
+        kind: effekt
+        text: Datum und Zeitpunkt verschieben sich um ganze Tage über Monats- und Jahresgrenzen; Verschieben und Zurückverschieben ergibt den Ausgangswert, die Dauer bleibt.
+      - id: kalender
+        kind: effekt
+        text: Ein Eintrag lässt sich im Kalender auf den nächsten Tag ziehen und per Tastatur zurückschieben; eine Meldung mit „Rückgängig“ bestätigt es.
+      - id: zeitleiste
+        kind: effekt
+        text: Ein Balken lässt sich in der Zeitleiste um eine Woche verschieben.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/drag-graph.test.ts
+        test: verschiebt Datum und Zeitpunkt um ganze Tage – über Monats- und Jahresgrenzen, Uhrzeit bleibt
+        covers: [rechnen]
+      - kind: unit
+        file: packages/view-model/test/drag-graph.test.ts
+        test: 'ganzer Eintrag: Beginn und Ende gleich weit; nur Ende: nie vor den Beginn; Systemfelder und leere Werte nicht ziehbar'
+        covers: [rechnen]
+      - kind: property
+        file: packages/view-model/test/drag-graph.test.ts
+        test: 'Eigenschaft: Verschieben um d und zurück um −d ergibt den Ausgangswert; die Dauer bleibt gleich'
+        covers: [rechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Ziehen im Kalender ohne Wirkung
+        covers: [kalender]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gezogener Eintrag nicht am neuen Tag
+        covers: [kalender]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verschieben per Tastatur im Kalender wirkungslos
+        covers: [kalender]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Ziehen in der Zeitleiste ohne Wirkung
+        covers: [zeitleiste]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.graph
+    title: Graph-Ansicht einer Tabelle
+    group: ansichten.typen
+    summary: Die Einträge einer Tabelle als Knoten, ihre n:1-Verknüpfungen als Linien; Ziele in anderen Tabellen erscheinen als eigene Knoten, Verknüpfungen innerhalb der Tabelle verbinden die Einträge direkt. Klick oder Enter öffnet den Eintrag.
+    usage:
+      - channel: studio
+        text: Studio → „Ansichten“ → „+ Ansicht“ → Typ „Graph“ (ohne weitere Angaben).
+      - channel: oberflaeche
+        text: Ansicht „Graph“ wählen; Knoten anklicken öffnet den Eintrag.
+    rules:
+      - Es gelten Filter und Sortierung der Ansicht; gezeigt werden die geladenen Einträge.
+    technical:
+      components: [packages/view-model/src/drag-graph.ts, packages/studio-core/src/views.ts, apps/forge-web/src/ui/views.ts]
+      notes: [ADR-0040; Layout wie der Wissensgraph (deterministisch, ohne Bibliothek).]
+    acceptance:
+      - id: aufbau
+        kind: effekt
+        text: Jeder Eintrag ist genau ein Knoten, fremde Ziele erscheinen je einmal, jede Kante verbindet zwei verschiedene vorhandene Knoten.
+      - id: studio
+        kind: effekt
+        text: Die Graph-Ansicht lässt sich im Studio ohne Zusatzangaben anlegen und ist gültig, ohne Hinweis „als Tabelle angezeigt“.
+      - id: anzeige
+        kind: effekt
+        text: Die Ansicht zeigt Einträge und verknüpfte Halter mit Linien; ein Knoten öffnet den Eintrag.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/drag-graph.test.ts
+        test: Einträge, Ziele anderer Tabellen je einmal, Verbindungen innerhalb der Tabelle direkt
+        covers: [aufbau]
+      - kind: property
+        file: packages/view-model/test/drag-graph.test.ts
+        test: 'Eigenschaft: jede Kante verbindet zwei vorhandene, verschiedene Knoten; jeder Eintrag ist genau ein Knoten'
+        covers: [aufbau]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: 'Graph-Ansicht (Stufe V1): ohne Zusatzangaben anlegbar, gültig und ohne Hinweis „als Tabelle angezeigt“'
+        covers: [studio]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Ansicht nicht angelegt
+        covers: [studio]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Ansicht ohne Einträge
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Ansicht ohne Verknüpfung
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Graph-Knoten öffnet den Eintrag nicht
+        covers: [anzeige]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: ansichten.nachladen
+    title: Große Listen nachladen
+    group: ansichten.filter
+    summary: Listen zeigen zuerst 500 Einträge und laden beim Scrollen ans Ende (oder per „Weitere laden“) seitenweise nach – mit Filtern, Suche und Sortierung der aktuellen Ansicht. Ein Lasttest mit 50 000 Einträgen belegt die Antwortzeiten (docs/benchmarks.md).
+    usage:
+      - channel: oberflaeche
+        text: App → Liste ans Ende scrollen; die Zählung zeigt „500 von 1.234 Einträge“, bis alles geladen ist.
+    rules:
+      - Nachladen gehört zur aktuellen Abfrage; ändert sich Filter oder Suche währenddessen, wird das Ergebnis verworfen.
+      - Bereits angezeigte Einträge erscheinen nicht doppelt.
+    technical:
+      components: [apps/forge-web/src/ui/app.ts, packages/data-engine/src/query.ts, packages/app-service/test/load.bench.test.ts]
+    acceptance:
+      - id: erste-seite
+        kind: effekt
+        text: Bei mehr als 500 Einträgen zeigt die Liste die ersten 500 und die Zählung „500 von N“.
+      - id: nachladen
+        kind: effekt
+        text: Sobald das Listenende sichtbar wird, lädt die Liste die nächste Seite, bis alle Einträge angezeigt sind.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: erste Seite zeigt nicht „500 von …“
+        covers: [erste-seite]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Weitere laden lädt beim Scrollen nicht nach
+        covers: [nachladen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: nach dem Nachladen fehlen Einträge
+        covers: [nachladen]
+    comparisons: { studio-3.0: vorhanden }

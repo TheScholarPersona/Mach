@@ -1,0 +1,573 @@
+# Bereich „Sicherung“: Backup, Wiederherstellung, Verschlüsselung, Schnappschüsse, CSV.
+area: sicherung
+features:
+  - id: sicherung.backup
+    title: Backup erstellen
+    group: sicherung.backup
+    summary: Sichert den ganzen Arbeitsbereich als eine Datei mit Datenbank, lesbarem JSON-Export, README und Prüfsummen – inklusive Papierkorb und aller Dateien; der Zeitpunkt wird angezeigt.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Backup erstellen“ (iPhone/iPad – Teilen → In Dateien sichern); auch aus Systemzustand und Nexus.
+      - channel: dateien
+        text: Datei .forgebackup (ZIP; offen lesbar) bzw. .forgebackup.age (verschlüsselt).
+      - channel: api
+        text: createBackup
+    rules:
+      - Beträge stehen exakt als Text im Export (keine Gleitkommazahlen).
+    technical:
+      components: [packages/vault/src/backup.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/backup.ts]
+      api: [createBackup]
+      routes: [settings]
+      notes: [Format und Prüfung siehe docs/architecture/09-backup-und-wiederherstellung.md.]
+    acceptance:
+      - id: paket
+        kind: effekt
+        text: Das Backup enthält Datenbank, JSON-Export je Tabelle (exakte Beträge, Papierkorb), Revisionen, README und ein Manifest mit Prüfsummen.
+      - id: dateien
+        kind: effekt
+        text: Datei- und Bildinhalte sind im Backup enthalten und werden mit wiederhergestellt.
+      - id: zeitpunkt
+        kind: effekt
+        text: Der Zeitpunkt des letzten Backups wird gespeichert und als „Backup – heute“ angezeigt.
+    evidence:
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: enthält Manifest, SQLite, JSON-Export und README mit Prüfsummen
+        covers: [paket]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: Backup enthält die Dateien; Wiederherstellung in einen leeren Arbeitsbereich
+        covers: [dateien]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Backup, Prüfung, Wiederherstellung (nur designer); Workspace ist danach weiter nutzbar
+        covers: [zeitpunkt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Backup-Status nicht aktualisiert
+        covers: [zeitpunkt]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.wiederherstellen
+    title: Backup prüfen und wiederherstellen
+    group: sicherung.backup
+    summary: Prüft ein Backup vollständig (Prüfsummen, Datenbank, Version), zeigt eine Zusammenfassung und ersetzt erst nach Bestätigung den Arbeitsbereich – der bisherige Stand wird vorher als Backup gesichert.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Backup wiederherstellen …“ → Datei wählen → Zusammenfassung bestätigen.
+      - channel: dateien
+        text: .forgebackup / .forgebackup.age einlesen.
+      - channel: api
+        text: verifyBackup, restoreBackup; Ereignis workspace.restored.
+    rules:
+      - Wiederherstellen darf nur die Designer-Rolle (ersetzt auch die Struktur).
+    dependsOn: [sicherung.backup]
+    technical:
+      components: [packages/vault/src/verify.ts, packages/app-service/src/service.ts, apps/forge-web/src/main.ts]
+      api: [verifyBackup, restoreBackup]
+      events: [workspace.restored]
+    acceptance:
+      - id: pruefung
+        kind: regel
+        text: Beschädigte, veränderte, fremde oder von einer neueren Version stammende Backups werden vor dem Ersetzen abgelehnt – auch eine beschädigte Datenbank mit passender Prüfsumme.
+      - id: identisch
+        kind: effekt
+        text: Nach der Wiederherstellung sind die Daten identisch; der Arbeitsbereich ist weiter nutzbar und bleibt nach Neuladen dauerhaft gespeichert.
+      - id: vorher
+        kind: effekt
+        text: Vor dem Ersetzen zeigt ein Dialog die Zusammenfassung; der bisherige Stand wird als Backup-Datei gesichert.
+      - id: rolle
+        kind: regel
+        text: Ohne Designer-Rolle wird die Wiederherstellung abgelehnt.
+    evidence:
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: erkennt beschädigte, veränderte und fremde Dateien
+        covers: [pruefung]
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: erkennt eine beschädigte SQLite-Datei auch bei passender Prüfsumme
+        covers: [pruefung]
+      - kind: integration
+        file: packages/app-service/test/files.test.ts
+        test: manipulierte Datei im Backup wird abgelehnt
+        covers: [pruefung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: ungültige Datei nicht abgelehnt
+        covers: [pruefung]
+      - kind: integration
+        file: packages/vault/test/vault.test.ts
+        test: Prüfung besteht und Wiederherstellung ergibt identische Daten
+        covers: [identisch]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Backup, Prüfung, Wiederherstellung (nur designer); Workspace ist danach weiter nutzbar
+        covers: [identisch, vorher, rolle]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datensatz nach Wiederherstellung fehlt
+        covers: [identisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: wiederhergestellter Datensatz nach Neuladen verloren
+        covers: [identisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: nach Wiederherstellung angelegter Datensatz nach Neuladen verloren
+        covers: [identisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Bestätigungsdialog fehlt
+        covers: [vorher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zusammenfassung im Dialog falsch
+        covers: [vorher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: keine Sicherung vor Wiederherstellung
+        covers: [vorher]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.verschluesselung
+    title: Verschlüsselte Backups (Passwort oder Schlüssel)
+    group: sicherung.verschluesselung
+    summary: Backups lassen sich im offenen Format age mit einem Passwort oder einem Schlüssel verschlüsseln; CUONG OS speichert kein Geheimnis, nur den öffentlichen Teil des Schlüssels.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Backup-Verschlüsselung“ → „Passwort verwenden“ oder „Schlüssel verwenden“ (mit Probe); beim Wiederherstellen fragt CUONG OS nach Passwort bzw. Schlüssel.
+      - channel: dateien
+        text: .forgebackup.age (mit age/rage auch ohne CUONG OS zu öffnen); Schlüsseldatei forge-backup-schluessel.txt.
+      - channel: api
+        text: backupProtection, setBackupProtection, newBackupKey; createBackup mit passphrase.
+    rules:
+      - text: Bei Passwortschutz ist für jedes Backup ein Passwort nötig.
+        code: backup.passphrase_required
+      - text: Falsches Passwort bzw. falscher Schlüssel wird abgelehnt.
+        code: backup.wrong_secret
+      - Einschalten nur nach Probe (Schlüssel erneut einfügen bzw. Passwort zweimal gleich).
+      - Auch die Sicherung des bisherigen Stands vor einer Wiederherstellung wird verschlüsselt.
+    dependsOn: [sicherung.backup]
+    technical:
+      components: [packages/vault/src/encrypt.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/backup.ts]
+      api: [backupProtection, setBackupProtection, newBackupKey]
+      notes: [ADR-0029; scrypt 2^18 bzw. X25519 (age-encryption 0.3.1).]
+    acceptance:
+      - id: schluessel
+        kind: effekt
+        text: Mit Schlüsselschutz entsteht ein age-Backup, das nur mit dem aufbewahrten Schlüssel geprüft und in einen anderen Arbeitsbereich wiederhergestellt werden kann; gespeichert wird nur der öffentliche Teil.
+      - id: passwort
+        kind: effekt
+        text: Mit Passwortschutz entsteht ein age-Backup, das nur mit dem Passwort geprüft und wiederhergestellt werden kann.
+      - id: vorher
+        kind: effekt
+        text: Die Sicherung vor einer Wiederherstellung ist ebenfalls verschlüsselt.
+      - id: pflicht
+        kind: regel
+        text: Ohne Passwort wird bei Passwortschutz kein Backup erstellt.
+        code: backup.passphrase_required
+      - id: falsch
+        kind: regel
+        text: Ein falsches Passwort oder ein falscher Schlüssel wird gemeldet.
+        code: backup.wrong_secret
+      - id: probe
+        kind: regel
+        text: Ohne Probe (Schlüssel erneut einfügen) bzw. bei abweichender Wiederholung des Passworts wird der Schutz nicht eingeschaltet.
+    evidence:
+      - kind: unit
+        file: packages/vault/test/encrypt.test.ts
+        test: 'Schlüssel: Rundweg, nur öffentlicher Teil nötig, falscher Schlüssel abgelehnt'
+        covers: [schluessel, falsch]
+      - kind: integration
+        file: packages/app-service/test/backup-encryption.test.ts
+        test: 'Schlüssel: nur der öffentliche Teil wird gespeichert; Prüfen und Wiederherstellen nur mit dem Schlüssel'
+        covers: [schluessel]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Backup nicht im age-Format
+        covers: [schluessel]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: verschlüsseltes Backup (Schlüssel) nicht geprüft
+        covers: [schluessel]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiederherstellung (Schlüssel) fehlgeschlagen
+        covers: [schluessel]
+      - kind: unit
+        file: packages/vault/test/encrypt.test.ts
+        test: 'Passwort: Rundweg, falsches Passwort, Manipulation erkannt, schwache Passwörter abgelehnt'
+        covers: [passwort]
+      - kind: integration
+        file: packages/app-service/test/backup-encryption.test.ts
+        test: 'Passwort: Probe beim Einschalten, Pflicht beim Erstellen; auch die Sicherung vor dem Wiederherstellen ist geschützt'
+        covers: [passwort, vorher, pflicht, probe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: verschlüsseltes Backup (Passwort) nicht geprüft
+        covers: [passwort]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiederherstellung (Passwort) fehlgeschlagen
+        covers: [passwort]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Sicherung vor Wiederherstellung (Passwort) nicht verschlüsselt
+        covers: [vorher]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: falsches Passwort nicht gemeldet
+        covers: [falsch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Einschalten ohne Probe nicht verhindert
+        covers: [probe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Tippfehler beim Passwort nicht erkannt
+        covers: [probe]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.schnappschuesse
+    title: Schnappschüsse
+    group: sicherung.export
+    summary: Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt CUONG OS automatisch einen Schnappschuss an (die letzten 5); er lässt sich herunterladen oder wiederherstellen.
+    usage:
+      - channel: oberflaeche
+        text: „Daten & Sicherung“ → „Schnappschüsse“ → „Herunterladen“ / „Wiederherstellen“.
+      - channel: api
+        text: listSnapshots, downloadSnapshot, restoreSnapshot
+    rules:
+      - Aufbewahrung begrenzt; Wiederherstellen nur mit Designer-Rolle.
+    technical:
+      components: [packages/app-service/src/service.ts, packages/data-engine/src/workspace.ts, apps/forge-web/src/main.ts]
+      api: [listSnapshots, downloadSnapshot, restoreSnapshot]
+      notes: [Herunterladen hat keinen eigenen Test – es liefert dieselben Bytes, die das Wiederherstellen verwendet.]
+    acceptance:
+      - id: automatisch
+        kind: effekt
+        text: Vor jeder Veröffentlichung und vor Plattform-Updates entsteht ein Schnappschuss; ältere über die Aufbewahrungsgrenze werden entfernt.
+      - id: wiederherstellen
+        kind: effekt
+        text: Ein Schnappschuss stellt den früheren Stand (z. B. die vorige Revision) wieder her; ohne Designer-Rolle wird das abgelehnt.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: vor jeder Veröffentlichung abgelegt, Aufbewahrung begrenzt, wiederherstellbar
+        covers: [automatisch, wiederherstellen]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: Plattform-Update legt vorher einen Schnappschuss ab
+        covers: [automatisch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Schnappschuss vor Revision 5 fehlt
+        covers: [automatisch]
+    comparisons: { studio-3.0: neu }
+
+  - id: sicherung.csv
+    title: CSV-Export
+    group: sicherung.export
+    summary: Exportiert eine Tabelle als CSV für Excel und Numbers – mit Semikolon, deutschen Zahlen und Beträgen und Schutz vor Formel-Injektion.
+    usage:
+      - channel: oberflaeche
+        text: Tabelle öffnen → „CSV“.
+      - channel: dateien
+        text: CSV-Datei (UTF-8 mit BOM, Semikolon).
+      - channel: api
+        text: exportCsv
+    rules:
+      - Werte, die mit =, +, -, @, Tab oder CR beginnen, werden maskiert (Sicherheitskonzept T6).
+    technical:
+      components: [packages/vault/src/csv.ts, packages/app-service/src/service.ts]
+      api: [exportCsv]
+    acceptance:
+      - id: format
+        kind: effekt
+        text: Die CSV hat Semikolon, BOM und deutsche Werte (z. B. „24.999,90 €“).
+      - id: injektion
+        kind: regel
+        text: Formelartige Werte werden so maskiert, dass Tabellenprogramme sie nicht ausführen.
+    evidence:
+      - kind: unit
+        file: packages/vault/test/vault.test.ts
+        test: Semikolon, deutsche Werte, BOM und Schutz vor Formel-Injektion
+        covers: [format, injektion]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: sicherung.json-austausch
+    title: JSON-Export und -Import mit Vorschau
+    group: sicherung.austausch
+    summary: Daten einer Ansicht, markierter Einträge, einer Tabelle oder der ganzen App als JSON (forge.data) exportieren und wieder einlesen – auch Listen aus anderen Werkzeugen. Der Import zeigt vorher, was neu, geändert, unverändert oder fehlerhaft ist, und läuft in einer Transaktion, als Ganzes rückgängig zu machen.
+    usage:
+      - channel: oberflaeche
+        text: App → „Export …“ → Format JSON, Umfang wählen; „Import …“ → Datei → Modus, Zuordnung, Vorschau → „Importieren“.
+      - channel: dateien
+        text: "*.forgedata.json (Format forge.data, Version 1) oder eine JSON-Liste von Objekten."
+      - channel: api
+        text: exportData(appId, { tableId | query, recordIds }), importData(appId, datei, { mode, match, target, dryRun, confirmRemove })
+    rules:
+      - text: Der Abgleich (sync) legt fehlende Einträge nur nach ausdrücklicher Bestätigung in den Papierkorb.
+        code: command.confirm
+      - text: Fremde oder neuere Dateiformate werden abgelehnt.
+        code: import.format
+      - text: Tabellen der Datei müssen in der App vorhanden sein; eine Liste braucht eine Zieltabelle.
+        code: import.table
+      - Mit Fehlern (Umwandlung, Pflicht, Regeln, Dubletten, nicht eindeutige Zuordnung) wird nichts importiert; Fehler nennen die Zeile.
+      - Werte wie in der Datenbrücke – Beträge als exakter Text; berechnete und nicht schreibbare Felder werden nicht importiert.
+      - Gültige, unbenutzte IDs aus der Datei bleiben erhalten.
+    technical:
+      components: [packages/app-service/src/data-exchange.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts, apps/forge-web/src/ui/app.ts]
+      api: [exportData, importData]
+      notes: [ADR-0044]
+    acceptance:
+      - id: export
+        kind: effekt
+        text: Export der App, einer Tabelle oder einer Ansicht mit Filter – Werte nach Schlüssel, Auswahl als Bezeichnung, Beträge exakt; Rundlauf in einen leeren Arbeitsbereich mit gleichen IDs und Verknüpfungen.
+      - id: vorschau-upsert
+        kind: effekt
+        text: Die Vorschau zählt neu, geändert und unverändert; ausgeführt wird in einer Transaktion, Rückgängig nimmt den ganzen Import zurück.
+      - id: abgleich
+        kind: regel
+        text: Der Abgleich legt fehlende Einträge erst nach Bestätigung in den Papierkorb.
+        code: command.confirm
+      - id: fehler
+        kind: effekt
+        text: Fehlerhafte Zeilen werden mit Nummer gemeldet und verhindern jede Änderung.
+      - id: format
+        kind: regel
+        text: Fremde Formate werden abgelehnt.
+        code: import.format
+      - id: tabelle
+        kind: regel
+        text: Unbekannte Tabellen und Listen ohne Ziel werden abgelehnt.
+        code: import.table
+      - id: rundlauf
+        kind: effekt
+        text: Export und Import in einen leeren Arbeitsbereich ergeben für beliebige Daten denselben Export.
+      - id: oberflaeche
+        kind: effekt
+        text: In der App funktionieren JSON-Export, Import mit Vorschau und Rückgängig des ganzen Imports.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Export: ganze App, Tabelle oder Ansicht – Werte nach Schlüssel, Auswahl als Bezeichnung, Beträge exakt; Rundlauf in einen leeren Arbeitsbereich mit gleichen IDs'
+        covers: [export]
+      - kind: integration
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Upsert über ein Feld: Vorschau zählt neu/geändert/unverändert, Ausführung in einer Transaktion, Rückgängig als Ganzes'
+        covers: [vorschau-upsert]
+      - kind: integration
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Abgleich: fehlende Einträge gehen nur nach Bestätigung in den Papierkorb; Fehler mit Zeilennummer verhindern jede Änderung'
+        covers: [abgleich, fehler, format, tabelle]
+      - kind: property
+        file: packages/app-service/test/data-exchange.test.ts
+        test: 'Eigenschaft: Export und Import in einen leeren Arbeitsbereich ergeben denselben Export'
+        covers: [rundlauf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: JSON-Export ohne Eintrag oder Betrag nicht exakt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Import-Vorschau zählt nicht 1 neu und 1 geändert
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Import nicht ausgeführt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: importierter Eintrag fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Import nicht als Ganzes rückgängig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.markdown
+    title: Gezielter Markdown-Export
+    group: sicherung.austausch
+    summary: Einen Eintrag, markierte Einträge, die aktuelle Ansicht oder die ganze App als Markdown – als Tabelle oder als Abschnitt je Eintrag, optional mit YAML-Kopf (Obsidian). Werte wie in der Oberfläche, Verknüpfungen mit Namen, Wiki-Inhalte unverändert.
+    usage:
+      - channel: oberflaeche
+        text: App → Einträge markieren → „Export …“ → Markdown, Umfang und Darstellung wählen; im Formular „Als Markdown“.
+      - channel: api
+        text: exportMarkdown(appId, { tableId | query, recordIds, columns, layout, frontmatter })
+    rules:
+      - Nur Export – Markdown verliert Typen und Beträge, ein Rückweg wäre unzuverlässig.
+      - Tabellenzellen werden maskiert („|“, Zeilenumbrüche), Fließtext ebenso; Markdown-Felder bleiben unverändert, ihre Überschriften rücken eine Ebene tiefer.
+    technical:
+      components: [packages/app-service/src/markdown-export.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts, apps/forge-web/src/ui/app.ts]
+      api: [exportMarkdown]
+      notes: [ADR-0044]
+    acceptance:
+      - id: tabelle
+        kind: effekt
+        text: Markdown-Tabelle mit Kopf, Zahlen rechtsbündig, maskierten Zellen; YAML-Kopf auf Wunsch.
+      - id: abschnitte
+        kind: effekt
+        text: Abschnitt je Eintrag mit Feldliste; Wiki-Inhalt mit [[Verweisen]] unverändert, Überschriften tiefer gestuft.
+      - id: sicher
+        kind: effekt
+        text: Keine Zelle kann die Tabelle brechen.
+      - id: auswahl
+        kind: effekt
+        text: Einzelner Eintrag, markierte Einträge mit Spalten, Ansicht mit Filter und ganze App; Verknüpfungen mit Namen.
+      - id: oberflaeche
+        kind: effekt
+        text: In der App lassen sich Einträge markieren und als Markdown-Abschnitte exportieren.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Tabelle: Kopf, Ausrichtung für Zahlen, „|“ und Zeilenumbrüche maskiert; YAML-Kopf optional'
+        covers: [tabelle]
+      - kind: unit
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Abschnitte: Überschrift je Eintrag, Feldliste, Wiki-Inhalt unverändert mit [[Verweisen]] und tiefer gestuften Überschriften'
+        covers: [abschnitte]
+      - kind: property
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Eigenschaft: eine Tabellenzelle bricht die Markdown-Tabelle nie'
+        covers: [sicher]
+      - kind: integration
+        file: packages/app-service/test/markdown-export.test.ts
+        test: 'Dienst: einzelner Eintrag, markierte Einträge, Ansicht mit Spalten, ganze App; Verknüpfungen mit Namen'
+        covers: [auswahl]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Markieren eines Eintrags wirkt nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Markdown der markierten Einträge falsch
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
+  - id: sicherung.csv-austausch
+    title: CSV-Import und erweiterter CSV-Export
+    group: sicherung.austausch
+    summary: CSV aus Excel, Numbers oder dem eigenen Export einlesen – mit derselben Vorschau, denselben Modi und derselben Zuordnung wie JSON. Der Export schreibt Verknüpfungen mit Namen, optional eine Spalte „ID“, und gilt für Ansicht, markierte Einträge oder die ganze Tabelle.
+    usage:
+      - channel: oberflaeche
+        text: „Export …“ → CSV, Umfang, „Spalte ID mitschreiben“; „Import …“ → CSV-Datei → Zieltabelle, Modus, Zuordnung, Vorschau.
+      - channel: dateien
+        text: CSV mit Semikolon, Komma oder Tab; UTF-8 (mit/ohne BOM) oder Windows-1252; Kopfzeile mit Bezeichnungen oder Schlüsseln.
+      - channel: api
+        text: exportCsv(appId, tableId, { query, recordIds, idColumn }), importCsv(appId, tableId, bytes, { mode, match, dryRun, confirmRemove, zoneOffsetMinutes })
+    rules:
+      - Werte wie angezeigt werden verstanden („24.999,90 €“, „01.05.2026“, „Ja“, lokale Zeitpunkte); Mehrfachauswahl durch Komma getrennt.
+      - Verknüpfungen über die ID oder den eindeutigen Namen des Ziels; fehlende oder mehrdeutige Namen sind Fehler je Zeile.
+      - Spalten ohne passendes Feld werden ignoriert und in der Vorschau genannt; der Formelschutz (') aus dem Export wird beim Einlesen entfernt.
+    dependsOn: [sicherung.json-austausch, sicherung.csv]
+    technical:
+      components: [packages/app-service/src/csv-import.ts, packages/vault/src/csv.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts]
+      api: [importCsv, exportCsv]
+      notes: [ADR-0045]
+    acceptance:
+      - id: lesen
+        kind: effekt
+        text: Trennzeichen werden erkannt; Anführungszeichen, doppelte Anführungszeichen, Zeilenumbrüche in Zellen, BOM, CRLF und leere Zeilen werden richtig gelesen; beliebige Zellen überstehen den Rundlauf.
+      - id: spalten
+        kind: effekt
+        text: Spalten per Bezeichnung oder Schlüssel, Spalte „ID“, unbekannte Spalten gemeldet, Formelschutz entfernt, Mehrfachauswahl und lokale Zeitpunkte umgerechnet.
+      - id: dienst
+        kind: effekt
+        text: Export mit Namen der Verknüpfungen und ID-Spalte; Import in Windows-1252 mit Komma, Namen statt IDs und angezeigten Werten; unbekannte Namen als Fehler mit Zeile.
+      - id: rundlauf
+        kind: effekt
+        text: CSV-Export mit ID-Spalte und Abgleich-Import in einen leeren Arbeitsbereich ergeben für beliebige Daten dieselben Daten.
+      - id: oberflaeche
+        kind: effekt
+        text: In der App funktionieren CSV-Export mit ID-Spalte, CSV-Import mit Vorschau und Hinweis auf ignorierte Spalten sowie Rückgängig.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/csv-import.test.ts
+        test: Trennzeichen erkennen; Anführungszeichen, doppelte Anführungszeichen, Zeilenumbrüche in Zellen, BOM, CRLF, leere Zeilen
+        covers: [lesen]
+      - kind: property
+        file: packages/app-service/test/csv-import.test.ts
+        test: 'Eigenschaft: was parseCsv liest, kann ein RFC-4180-Schreiber erzeugt haben (Rundlauf beliebiger Zellen)'
+        covers: [lesen]
+      - kind: unit
+        file: packages/app-service/test/csv-import.test.ts
+        test: Spalten per Bezeichnung oder Schlüssel, Spalte „ID“, unbekannte Spalten gemeldet, Formelschutz entfernt, Mehrfachauswahl und lokale Zeitpunkte
+        covers: [spalten]
+      - kind: integration
+        file: packages/app-service/test/csv-import.test.ts
+        test: Export mit Namen der Verknüpfungen und Spalte „ID“; Import über Namen und Werte wie angezeigt; Windows-1252; Vorschau und Ausführung
+        covers: [dienst]
+      - kind: property
+        file: packages/app-service/test/csv-import.test.ts
+        test: 'Eigenschaft: CSV-Export mit ID-Spalte und Abgleich-Import in einen leeren Arbeitsbereich ergeben dieselben Daten'
+        covers: [rundlauf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Export mit ID-Spalte fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Vorschau zählt den neuen Eintrag nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: ignorierte CSV-Spalte nicht gemeldet
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Import fehlt oder Betrag falsch
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Import nicht rückgängig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.kompatibilitaet
+    title: Stabilitätszusage ab 0.1 (Kompatibilitäts-Fixtures)
+    group: sicherung.backup
+    summary: Backups, verschlüsselte Backups, Datenexporte (forge.data), CSV und Vorlagen von CUONG OS 0.1 bleiben in allen späteren Versionen ohne Verlust lesbar. Unveränderliche Dateien, die 0.1 geschrieben hat, werden in jedem Prüflauf wiederhergestellt bzw. importiert (ADR-0049).
+    usage:
+      - channel: oberflaeche
+        text: Backups und Exporte aus 0.1 lassen sich in jeder neueren Version über „Backup wiederherstellen“ bzw. „Import …“ einlesen.
+    rules:
+      - Fixtures werden nie geändert oder gelöscht; der Prüftest darf nur strenger werden.
+      - Neue Versionen dürfen neue Formatversionen schreiben, müssen die alten aber weiter lesen.
+      - Datei- und Bildfelder gehen per CSV nicht mit (nur der Dateiname); der Import meldet die Spalte als ignoriert.
+    technical:
+      components: [packages/app-service/src/service.ts, packages/vault/src/encrypt.ts, packages/vault/src/zip.ts, packages/app-service/test/compat/compat-0.1.test.ts, packages/app-service/test/fixtures/compat-0.1/README.md, packages/app-service/src/csv-import.ts, docs/adr/0049-stabilitaetszusage-0-1.md]
+    acceptance:
+      - id: backup
+        kind: effekt
+        text: Das Backup von 0.1 wird geprüft und vollständig wiederhergestellt – Beträge exakt, Datum, Verknüpfung, Foto, Papierkorb, IDs, Suche – und ist danach weiter bearbeitbar.
+      - id: verschluesselt
+        kind: effekt
+        text: Das mit Passwort verschlüsselte Backup von 0.1 lässt sich mit dem Passwort (und nur damit) wiederherstellen.
+      - id: austausch
+        kind: effekt
+        text: Datenexport (forge.data v1), CSV und Vorlage von 0.1 lassen sich in eine leere App einlesen.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Backup 0.1 (forge.backup v1): prüfen und vollständig wiederherstellen – Werte exakt, Verknüpfung, Datei, Papierkorb, Suche'
+        covers: [backup]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Backup 0.1 mit Passwort (age, scrypt): entschlüsseln, prüfen, wiederherstellen'
+        covers: [verschluesselt]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Datenexport 0.1 (forge.data v1): Vorschau und Import in eine leere App'
+        covers: [austausch]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'CSV 0.1 (Werte wie angezeigt, Semikolon, BOM): Import in eine leere App'
+        covers: [austausch]
+      - kind: integration
+        file: packages/app-service/test/compat/compat-0.1.test.ts
+        test: 'Vorlage 0.1 (forge.template v1, mit Daten): installieren'
+        covers: [austausch]
+    comparisons: { studio-3.0: neu }

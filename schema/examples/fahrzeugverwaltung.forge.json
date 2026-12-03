@@ -1,0 +1,156 @@
+{
+  "$schema": "../forge-app-definition.v1.schema.json",
+  "format": "forge.app",
+  "formatVersion": 1,
+  "app": {
+    "id": "app_4f8k2m9q1x",
+    "key": "fahrzeugverwaltung",
+    "name": "Fahrzeugverwaltung",
+    "description": "Beispiel-App für das Definitionsformat v1. Enthält Felder des MVP sowie eine Beziehung und eine Formel (ab 0.3 bzw. 0.5).",
+    "icon": "car",
+    "revision": 3,
+    "createdAt": "2026-11-28T10:00:00.000Z",
+    "updatedAt": "2026-11-28T12:30:00.000Z"
+  },
+  "tables": [
+    {
+      "id": "tbl_8k2m4q7x1p",
+      "key": "fahrzeuge",
+      "name": "Fahrzeuge",
+      "primaryFieldId": "fld_9b1n3m5k7j",
+      "fields": [
+        { "id": "fld_9b1n3m5k7j", "key": "kennzeichen", "label": "Kennzeichen", "type": "text", "required": true, "unique": true,
+          "validation": { "maxLength": 12, "pattern": "^[A-ZÄÖÜ]{1,3}-[A-Z]{1,2} ?\\d{1,4}[EH]?$", "message": "Format z. B. M-AB 1234" },
+          "createdInRevision": 1 },
+        { "id": "fld_3n9v0r2k1a", "key": "hersteller", "label": "Hersteller", "type": "text", "required": true, "createdInRevision": 1 },
+        { "id": "fld_6h8j0k2l4z", "key": "modell", "label": "Modell", "type": "text", "createdInRevision": 1 },
+        { "id": "fld_7p1x5m8q2c", "key": "kaufpreis", "label": "Kaufpreis", "type": "currency",
+          "options": { "currency": "EUR", "scale": 2 }, "validation": { "min": 0 }, "createdInRevision": 1 },
+        { "id": "fld_1w3e5r7t9y", "key": "kaufdatum", "label": "Kaufdatum", "type": "date", "createdInRevision": 1 },
+        { "id": "fld_0q4w6e8r1t", "key": "kilometerstand", "label": "Kilometerstand", "type": "integer",
+          "validation": { "min": 0 }, "default": 0, "createdInRevision": 1 },
+        { "id": "fld_5t7y9u1i3o", "key": "kraftstoff", "label": "Kraftstoff", "type": "single_select",
+          "options": { "choices": [
+            { "id": "opt_benzin0001", "label": "Benzin", "color": "amber" },
+            { "id": "opt_diesel0001", "label": "Diesel", "color": "slate" },
+            { "id": "opt_elektro001", "label": "Elektro", "color": "green" },
+            { "id": "opt_hybrid0001", "label": "Hybrid", "color": "teal" }
+          ] }, "createdInRevision": 1 },
+        { "id": "fld_8u0i2o4p6a", "key": "aktiv", "label": "Im Bestand", "type": "boolean", "default": true, "createdInRevision": 1 },
+        { "id": "fld_2a4s6d8f0g", "key": "halter", "label": "Halter", "type": "reference",
+          "options": { "relationId": "rel_5g7h9j1k3l" }, "createdInRevision": 2 },
+        { "id": "fld_4d6f8g0h2j", "key": "preis_pro_km", "label": "Kaufpreis je km", "type": "formula",
+          "options": {
+            "resultType": "currency", "currency": "EUR", "scale": 2,
+            "expression": {
+              "languageVersion": 1,
+              "source": "IF({Kilometerstand} > 0, {Kaufpreis} / {Kilometerstand}, BLANK())",
+              "ast": { "fn": "IF", "args": [
+                { "op": ">", "args": [ { "field": "fld_0q4w6e8r1t" }, { "lit": 0 } ] },
+                { "op": "/", "args": [ { "field": "fld_7p1x5m8q2c" }, { "field": "fld_0q4w6e8r1t" } ] },
+                { "fn": "BLANK", "args": [] }
+              ] }
+            }
+          }, "createdInRevision": 3 },
+        { "id": "fld_6k8l0z2x4c", "key": "erstellt", "label": "Erstellt am", "type": "created_at", "createdInRevision": 1 }
+      ],
+      "indexes": [
+        { "id": "idx_1m3n5b7v9c", "fieldIds": ["fld_3n9v0r2k1a", "fld_6h8j0k2l4z"] }
+      ]
+    },
+    {
+      "id": "tbl_1z3x5c7v9b",
+      "key": "halter",
+      "name": "Halter",
+      "primaryFieldId": "fld_7c9v1b3n5m",
+      "fields": [
+        { "id": "fld_7c9v1b3n5m", "key": "name", "label": "Name", "type": "text", "required": true, "createdInRevision": 2 },
+        { "id": "fld_0x2c4v6b8n", "key": "email", "label": "E-Mail", "type": "email", "createdInRevision": 2 },
+        { "id": "fld_3v5b7n9m1q", "key": "telefon", "label": "Telefon", "type": "phone", "createdInRevision": 2 },
+        { "id": "fld_9n1m3q5w7e", "key": "fahrzeuge", "label": "Fahrzeuge", "type": "reference",
+          "description": "Rückwärtsseite von rel_5g7h9j1k3l. Wird nicht gespeichert, sondern abgefragt.",
+          "options": { "relationId": "rel_5g7h9j1k3l" }, "createdInRevision": 2 }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel_5g7h9j1k3l",
+      "kind": "many_to_one",
+      "from": { "tableId": "tbl_8k2m4q7x1p", "fieldId": "fld_2a4s6d8f0g" },
+      "to": { "tableId": "tbl_1z3x5c7v9b", "inverseFieldId": "fld_9n1m3q5w7e" },
+      "onDelete": "restrict"
+    }
+  ],
+  "views": [
+    {
+      "id": "viw_2q4w6e8r0t",
+      "tableId": "tbl_8k2m4q7x1p",
+      "name": "Alle Fahrzeuge",
+      "type": "table",
+      "config": {
+        "columns": [
+          { "fieldId": "fld_9b1n3m5k7j", "width": 140 },
+          { "fieldId": "fld_3n9v0r2k1a" },
+          { "fieldId": "fld_6h8j0k2l4z" },
+          { "fieldId": "fld_5t7y9u1i3o" },
+          { "fieldId": "fld_0q4w6e8r1t" },
+          { "fieldId": "fld_7p1x5m8q2c" }
+        ],
+        "sort": [ { "fieldId": "fld_3n9v0r2k1a", "dir": "asc" } ]
+      }
+    },
+    {
+      "id": "viw_5y7u9i1o3p",
+      "tableId": "tbl_8k2m4q7x1p",
+      "name": "Im Bestand, Vielfahrer",
+      "type": "table",
+      "config": {
+        "filter": { "op": "and", "args": [
+          { "op": "eq", "field": "fld_8u0i2o4p6a", "value": true },
+          { "op": "gte", "field": "fld_0q4w6e8r1t", "value": 100000 }
+        ] },
+        "sort": [ { "fieldId": "fld_0q4w6e8r1t", "dir": "desc" } ]
+      }
+    },
+    {
+      "id": "viw_8a0s2d4f6g",
+      "tableId": "tbl_8k2m4q7x1p",
+      "name": "Nach Kraftstoff",
+      "type": "kanban",
+      "config": { "groupFieldId": "fld_5t7y9u1i3o" }
+    }
+  ],
+  "forms": [
+    {
+      "id": "frm_3h5j7k9l1z",
+      "tableId": "tbl_8k2m4q7x1p",
+      "name": "Fahrzeug bearbeiten",
+      "layout": {
+        "mode": "sections",
+        "sections": [
+          { "id": "sec_4x6c8v0b2n", "title": "Fahrzeug", "columns": 2, "items": [
+            { "fieldId": "fld_9b1n3m5k7j" },
+            { "fieldId": "fld_5t7y9u1i3o" },
+            { "fieldId": "fld_3n9v0r2k1a" },
+            { "fieldId": "fld_6h8j0k2l4z" }
+          ] },
+          { "id": "sec_7m9q1w3e5r", "title": "Kauf und Nutzung", "columns": 2, "items": [
+            { "fieldId": "fld_7p1x5m8q2c" },
+            { "fieldId": "fld_1w3e5r7t9y" },
+            { "fieldId": "fld_0q4w6e8r1t" },
+            { "fieldId": "fld_4d6f8g0h2j", "readOnly": true },
+            { "fieldId": "fld_8u0i2o4p6a" },
+            { "fieldId": "fld_2a4s6d8f0g" }
+          ] }
+        ]
+      }
+    }
+  ],
+  "navigation": {
+    "items": [
+      { "id": "nav_1a2s3d4f5g", "label": "Fahrzeuge", "icon": "car", "target": { "type": "view", "id": "viw_2q4w6e8r0t" } },
+      { "id": "nav_6h7j8k9l0z", "label": "Kanban", "icon": "columns", "target": { "type": "view", "id": "viw_8a0s2d4f6g" } }
+    ]
+  }
+}

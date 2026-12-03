@@ -1,0 +1,187 @@
+# CUONG OS – Feature-Katalog: Bereiche, Gruppen und Zuständigkeiten (einzige Quelle; Ansicht wird erzeugt).
+# Aufbau, Regeln und Pflege: docs/feature-katalog.md
+# owns: api = Methoden der Dienst-Schnittstelle (exakt), commands/events = Präfix bis zum Punkt, routes = Seiten der Oberfläche.
+schemaVersion: 1
+
+comparisons:
+  - id: studio-3.0
+    title: FORGE Studio 3.0
+    file: comparisons/studio-3.0.yaml
+    complete: true    # alle Bereiche katalogisiert und eingestuft
+
+areas:
+  - id: daten
+    title: Daten erfassen
+    summary: Einträge anlegen, ändern, prüfen, in den Papierkorb legen und Änderungen rückgängig machen.
+    status: katalogisiert
+    owns:
+      api: [query, getRecord, create, update, remove, restore, undo, bulkEdit]
+      commands: [record]
+      events: [record]
+      routes: [app:data]
+    groups:
+      - { id: daten.eintraege, title: Einträge }
+      - { id: daten.papierkorb, title: Papierkorb und Rückgängig }
+
+  - id: verknuepfungen
+    title: Verknüpfungen
+    summary: Einträge verschiedener Tabellen verbinden, Rückwärtsanzeige, Löschregeln und Beziehungsdesigner.
+    status: katalogisiert
+    owns:
+      api: [related, lookupLabels, recordOptions]
+    groups:
+      - { id: verknuepfungen.n1, title: Verknüpfungen n:1 }
+      - { id: verknuepfungen.designer, title: Beziehungsdesigner }
+
+  - id: studio
+    title: Studio
+    summary: Apps, Tabellen und Felder gestalten; Entwurf, Migrationsplan mit Vorschau, Veröffentlichen.
+    status: katalogisiert
+    owns:
+      api: [listApps, installApp, getDefinition, getDraft, saveDraft, discardDraft, planPublish, publish, createNewApp, deleteApp]
+      events: [definition]
+      routes: [app:studio]
+    groups:
+      - { id: studio.struktur, title: "Apps, Tabellen und Felder" }
+      - { id: studio.veroeffentlichen, title: Entwurf und Veröffentlichen }
+
+  - id: formeln
+    title: Formeln
+    summary: Berechnete Felder mit exakter Arithmetik, Aggregaten über Verknüpfungen und Live-Prüfung.
+    status: katalogisiert
+    groups:
+      - { id: formeln.sprache, title: Formelsprache }
+      - { id: formeln.aggregate, title: Aggregate und Bedingungen }
+
+  - id: ansichten
+    title: Ansichten und Formulare
+    summary: Gespeicherte Ansichten (Tabelle, Kanban, Kalender, Galerie, Zeitleiste) mit Filtern und der Formulardesigner.
+    status: katalogisiert
+    groups:
+      - { id: ansichten.typen, title: Ansichtsarten }
+      - { id: ansichten.filter, title: Filter und Sortierung }
+      - { id: ansichten.formular, title: Formulardesigner }
+
+  - id: dashboards
+    title: Dashboards
+    summary: Kennzahlen und Diagramme mit exakter Auswertung, Filtern und Designer.
+    status: katalogisiert
+    owns:
+      api: [dashboardData, widgetPreview]
+    groups:
+      - { id: dashboards.anzeige, title: Anzeige }
+      - { id: dashboards.designer, title: Designer und Filter }
+
+  - id: suche
+    title: Suche und Start
+    summary: Nexus-Startseite, Volltextsuche über alle Apps, zuletzt bearbeitet, erste Schritte.
+    status: katalogisiert
+    owns:
+      api: [nexus, searchAll, search, setOnboardingDismissed]
+      routes: [nexus]
+    groups:
+      - { id: suche.nexus, title: Startseite }
+      - { id: suche.volltext, title: Volltextsuche }
+
+  - id: wissen
+    title: Wissen
+    summary: Persönliches Wiki mit Seitenverweisen, Zeitstrahl, Verlauf je Eintrag und Wissensgraph.
+    status: katalogisiert
+    owns:
+      api: [wikiResolve, wikiBacklinks, wikiReferrerCount, wikiRelink, timeline, recordHistory, mindGraph]
+      routes: [timeline, mind]
+    groups:
+      - id: wissen.wiki
+        title: Wiki
+        summary: Formatierte Seiten und Verweise zwischen Seiten.
+      - id: wissen.zeit
+        title: Zeitstrahl und Verlauf
+        summary: Was wann geändert wurde – aus dem Journal.
+      - id: wissen.graph
+        title: Wissensgraph
+        summary: Zusammenhänge der Einträge als Grafik.
+
+  - id: dokumente
+    title: Dokumente und Dateien
+    summary: Datei- und Bildfelder, Vorschau, Versionen, Aufräumen ungenutzter Dateien.
+    status: katalogisiert
+    owns:
+      api: [putFile, getFile, fileHistory, collectGarbage]
+    groups:
+      - { id: dokumente.dateien, title: Dateien und Bilder }
+      - { id: dokumente.tresor, title: Dokumententresor }
+
+  - id: vorlagen
+    title: Vorlagen
+    summary: App-Vorlagen einbauen, speichern, exportieren und installieren – inklusive Fachvorlagen.
+    status: katalogisiert
+    owns:
+      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate]
+    groups:
+      - { id: vorlagen.galerie, title: Vorlagen-Galerie }
+      - { id: vorlagen.fach, title: Fachvorlagen }
+
+  - id: sicherung
+    title: Sicherung
+    summary: Backups (auch verschlüsselt), Prüfung und Wiederherstellung, Schnappschüsse, Export als CSV, JSON und Markdown, JSON-Import.
+    status: katalogisiert
+    owns:
+      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, importCsv, exportData, importData, exportMarkdown, listSnapshots, downloadSnapshot, restoreSnapshot]
+      events: [workspace]
+      routes: [settings]
+    groups:
+      - { id: sicherung.backup, title: Backup und Wiederherstellung }
+      - { id: sicherung.verschluesselung, title: Verschlüsselung }
+      - { id: sicherung.export, title: Export und Schnappschüsse }
+      - { id: sicherung.austausch, title: "Datenaustausch (JSON, Markdown)" }
+
+  - id: betrieb
+    title: Betrieb
+    summary: Start, Speicherung, Systemzustand, Selbsttest, Integrität und Suchindex.
+    status: katalogisiert
+    owns:
+      api: [init, storageInfo, settings, systemHealth, rebuildSearch, checkIntegrity]
+      routes: [health, help]
+    groups:
+      - { id: betrieb.zustand, title: Systemzustand }
+      - { id: betrieb.speicher, title: Speicherung und Start }
+
+  - id: html-apps
+    title: HTML-Apps
+    summary: Eigene interaktive HTML-Dateien einlesen, isoliert ausführen, Zustand speichern, umwandeln und ablösen.
+    status: katalogisiert
+    owns:
+      api: [listHtmlApps, importHtmlApp, addHtmlResources, setHtmlGrants, htmlBridge, updateHtmlApp, restoreHtmlVersion, htmlVersions, openHtmlApp, htmlFile, saveHtmlState, renameHtmlApp, deleteHtmlApp, htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp]
+      routes: [html]
+    groups:
+      - { id: html-apps.ausfuehren, title: Einlesen und Ausführen }
+      - { id: html-apps.umwandeln, title: Umwandeln und Ablösen }
+
+  - id: integrationen
+    title: Integrationen
+    summary: Netz-Freigaben, REST-Verbindungen zu fremden Diensten und die eigene REST-API über ein lokales Relay.
+    status: katalogisiert
+    owns:
+      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge]
+      routes: [integrations]
+    groups:
+      - { id: integrationen.netz, title: Netz-Freigaben }
+      - { id: integrationen.rest-abruf, title: REST-Dienste abrufen }
+      - { id: integrationen.rest-api, title: Eigene REST-API }
+
+  - id: automationen
+    title: Automationen
+    summary: Wenn … dann … – Auslöser (angelegt, geändert, zeitgesteuert), Bedingung und Aktionen (Felder setzen, Eintrag anlegen, Webhook) als Teil der App-Definition (ADR-0051).
+    status: katalogisiert
+    owns:
+      api: [automationRuns, runAutomationNow]
+    groups:
+      - { id: automationen.ablauf, title: Auslöser und Aktionen }
+      - { id: automationen.studio, title: Gestalten und Protokoll }
+
+  - id: katalog
+    title: Feature-Katalog
+    summary: Dieser Katalog selbst – Datenmodell, Abgleich mit dem Code, Nachweise aus dem Testlauf, Ansicht.
+    status: katalogisiert
+    groups:
+      - { id: katalog.werkzeug, title: Prüfwerkzeug }

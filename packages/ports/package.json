@@ -1,0 +1,9 @@
+{
+  "name": "@forge/ports",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reine Schnittstellen zwischen Kern und Adaptern (Ports & Adapters). Kein ausführbarer Code außer Typen.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@forge/foundation": "workspace:*" }
+}

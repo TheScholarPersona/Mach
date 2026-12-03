@@ -1,0 +1,9 @@
+{
+  "name": "@forge/field-types",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Registry der Feldtypen: Codecs (Eingabe ↔ kanonisch ↔ SQL), Validierung, Formatierung, Vergleich, Konvertierung.",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@forge/foundation": "workspace:*" }
+}

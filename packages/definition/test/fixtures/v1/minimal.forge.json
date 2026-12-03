@@ -1,0 +1,14 @@
+{
+  "format": "forge.app",
+  "formatVersion": 1,
+  "app": { "id": "app_minimal0001", "key": "minimal", "name": "Minimal", "revision": 1 },
+  "tables": [
+    {
+      "id": "tbl_minimal0001",
+      "key": "eintraege",
+      "name": "Einträge",
+      "primaryFieldId": "fld_minimal0001",
+      "fields": [{ "id": "fld_minimal0001", "key": "titel", "label": "Titel", "type": "text", "required": true }]
+    }
+  ]
+}

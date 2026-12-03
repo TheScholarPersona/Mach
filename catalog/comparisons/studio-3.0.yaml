@@ -1,0 +1,39 @@
+# Vergleich mit „FORGE Studio 3.0“ (docs/vergleich/forge-studio-3.0.md): Funktionen, die Studio 3.0 hat und CUONG OS (noch) nicht hat (status: fehlt, Standard) oder bewusst anders löst (status: bewusst-anders).
+# Die Einstufung der CUONG-OS-Features steht je Feature unter comparisons.studio-3.0 (vorhanden | besser | teilweise | anders | neu).
+system: studio-3.0
+gaps:
+  - id: server-sync
+    title: Server im Heimnetz und Geräte-Sync
+    summary: Python-Server mit Anmeldung und TLS; Abgleich mehrerer Geräte mit Konfliktbehandlung.
+    planned: Stufe H
+  - id: node-red
+    title: Node-RED-Anbindung mit Beispielflows
+    summary: Ereignisse und Daten über Node-RED automatisieren; Beispielflows für Dokumente, Mind, Agenten. Vorhanden – Ereignisse im Kern, REST-API über das lokale Relay (ADR-0047), Abruf von REST-Diensten (ADR-0046) und Webhooks aus Automationen an Node-RED (ADR-0051); offen – Beispielflows.
+    planned: Stufe H
+  - id: lokale-ki
+    title: Lokale KI, RAG und semantische Suche
+    summary: Fragen an die eigenen Daten über ein lokales Modell (Ollama).
+    planned: Stufe I
+  - id: agenten
+    title: Agenten mit Freigaben und Werkzeugliste
+    summary: KI-Agenten, die Aktionen nach Freigabe ausführen.
+    planned: Stufe I
+  - id: application-factory
+    title: Application Factory
+    summary: App-Entwürfe per KI aus einer Beschreibung erzeugen.
+    planned: Stufe I
+  - id: slide-studio
+    title: Slide Studio (PowerPoint)
+    summary: Managementberichte als PowerPoint aus Vorlagen erzeugen (Fachmodul Leadership).
+  - id: automation-registry
+    title: Automation Registry
+    summary: Freigegebene Node-RED-Endpunkte im Fachmodul verwalten.
+    planned: Stufe H
+  - id: apple-huelle
+    title: Apple-Hülle (WKWebView, Keychain, Face ID)
+    summary: Native iOS/macOS-Hülle um die Web-Oberfläche. CUONG OS läuft als Einzeldatei im Browser bzw. als Home-Bildschirm-App; eine Hülle nur, falls Spike S2 sie erfordert (ADR-0012).
+    status: bewusst-anders
+  - id: arbeitsbereich-tresor
+    title: Arbeitsbereich-Tresor (lokale Verschlüsselung)
+    summary: Verschlüsselung der lokalen Datenbank. Entscheidung des Anwenders nach Spike S4 – Geräteverschlüsselung des Betriebssystems plus verschlüsselte Sicherungen (age, ADR-0029).
+    status: bewusst-anders

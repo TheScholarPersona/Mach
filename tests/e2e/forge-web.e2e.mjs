@@ -1,0 +1,1244 @@
+/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement */
+// E2E: öffnet dist/cuong-os.html in Chromium (über localhost) und prüft echte Bedienung:
+// Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
+// keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
+// Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
+import { chromium } from 'playwright';
+import { createRelay } from '../../tools/forge-relay/relay.mjs';
+import { createServer } from 'node:http';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Buffer } from 'node:buffer';
+
+const html = readFileSync(new URL('../../apps/forge-web/dist/cuong-os.html', import.meta.url));
+// Stufe R1: kleiner REST-Dienst auf 127.0.0.1 (CORS erlaubt) – vom Standard der Netz-Freigaben (localhost) gedeckt
+const api = createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+  res.end(JSON.stringify({ items: [{ plate: 'HH-RE 1', make: 'Tesla', price: '39990.00' }, { plate: 'HH-RE 2', make: 'BYD', price: '1.234,50' }] }));
+}).listen(0, '127.0.0.1');
+await new Promise((r) => api.once('listening', r));
+const API_URL = `http://127.0.0.1:${api.address().port}/flotte`;
+// Stufe R2: echtes CUONG-OS-REST-Relay (ohne Abhängigkeiten) auf 127.0.0.1
+const RELAY_TOKEN = 'e2e-relay-token-0123456789';
+const relay = createRelay({ token: RELAY_TOKEN, forgeGoneMs: 1500 }).listen(0, '127.0.0.1');
+await new Promise((r) => relay.once('listening', r));
+const RELAY_URL = `http://127.0.0.1:${relay.address().port}`;
+const relayCall = (path, init = {}) => fetch(`${RELAY_URL}${path}`, { ...init, headers: { authorization: `Bearer ${RELAY_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
+
+const server = createServer((req, res) => {
+  if (req.url === '/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+  else res.writeHead(404).end();
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const url = `http://localhost:${server.address().port}/cuong-os.html`;
+const failures = [];
+const appears = (page, sel) => page.waitForSelector(sel, { timeout: 5000 }).then(() => true, () => false);
+// Jede Prüfung wird mit Ergebnis protokolliert (JUnit-Bericht für den Feature-Katalog, docs/feature-katalog.md):
+// Testname = Meldung ohne „[light]/[dark]“; eine Prüfung gilt nur als bestanden, wenn sie in allen Durchläufen bestand.
+const results = new Map();
+const check = (cond, msg) => {
+  if (!cond) failures.push(msg);
+  const name = String(msg).replace(/^\[[a-z]+\]\s*/, '');
+  const prev = results.get(name);
+  results.set(name, { ok: (prev?.ok ?? true) && !!cond, runs: (prev?.runs ?? 0) + 1 });
+};
+const xmlEsc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+process.on('exit', () => {
+  const dir = new URL('../../reports/', import.meta.url);
+  mkdirSync(dir, { recursive: true });
+  const cases = [...results].map(([name, r]) => `  <testcase classname="tests/e2e/forge-web.e2e.mjs" name="${xmlEsc(name)}">${r.ok ? '' : '<failure message="Prüfung fehlgeschlagen"/>'}</testcase>`);
+  const failed = [...results.values()].filter((r) => !r.ok).length;
+  writeFileSync(new URL('e2e-junit.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="e2e"><testsuite name="tests/e2e/forge-web.e2e.mjs" tests="${results.size}" failures="${failed}">\n${cases.join('\n')}\n</testsuite></testsuites>\n`);
+});
+
+
+// Stufe S1b: Barrierefreiheit – nach jedem Klick werden die sichtbaren Bedienelemente geprüft (ohne Zusatzbibliothek):
+// zugänglicher Name (aria-labelledby, aria-label, <label>, Text, alt, title), Dialoge mit Namen, Bilder mit alt,
+// eindeutige IDs, Sprache des Dokuments, Mindestgröße für Fingerbedienung (24 × 24 px, WCAG 2.2 AA 2.5.8).
+const a11yAudit = () => {
+  const vis = (el) => {
+    const st = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return st.visibility !== 'hidden' && st.display !== 'none' && r.width > 0 && r.height > 0;
+  };
+  const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const name = (el) => {
+    const lb = el.getAttribute('aria-labelledby');
+    if (lb) return lb.split(/\s+/).map((id) => text(document.getElementById(id))).join(' ').trim();
+    const al = el.getAttribute('aria-label')?.trim();
+    if (al) return al;
+    if (el.labels?.length) {
+      const t = [...el.labels].map(text).join(' ').trim();
+      if (t) return t;
+    }
+    if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return el.value.trim();
+    if (!['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName)) {
+      const t = text(el) || [...el.querySelectorAll('img[alt]')].map((i) => i.alt).join(' ').trim();
+      if (t) return t;
+    }
+    return (el.getAttribute('title') ?? el.getAttribute('placeholder') ?? '').trim();
+  };
+  const snip = (el) => el.outerHTML.replace(/\s+/g, ' ').slice(0, 160);
+  const out = { name: [], dialog: [], img: [], ids: [], lang: [], target: [] };
+  const sel = 'button, a[href], input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=checkbox], [role=switch], [role=menuitem], [tabindex]:not([tabindex="-1"])';
+  for (const el of document.querySelectorAll(sel)) {
+    if (!vis(el) || el.closest('[inert], [aria-hidden="true"]')) continue;
+    if (!name(el)) out.name.push(snip(el));
+    const r = el.getBoundingClientRect();
+    // Ausgenommen (WCAG 2.5.8): Links im Fließtext, Kästchen mit Beschriftung (die Beschriftung ist Zielfläche), deaktivierte und
+    // unsichtbare Dateifelder, reine Fokusziele ohne Rolle (z. B. Balken mit Wert-Hinweis) und Diagramme in SVG (zoombar, Eintrag auch über die Liste erreichbar)
+    const exempt = (el.tagName === 'A' && getComputedStyle(el).display === 'inline') || (['checkbox', 'radio'].includes(el.type) && el.labels?.length) || el.disabled || el.classList.contains('visually-hidden')
+      || el instanceof SVGElement || (el.hasAttribute('tabindex') && !el.hasAttribute('role') && !el.matches('button, a, input, select, textarea, summary'));
+    if (!exempt && (r.width < 24 || r.height < 24)) out.target.push(`${Math.round(r.width)}×${Math.round(r.height)} ${snip(el)}`);
+  }
+  for (const d of document.querySelectorAll('dialog[open]')) if (!name(d) && !d.querySelector('h1, h2, h3')) out.dialog.push(snip(d));
+  for (const img of document.querySelectorAll('img:not([alt])')) if (vis(img)) out.img.push(snip(img));
+  const ids = new Map();
+  for (const e of document.querySelectorAll('[id]')) ids.set(e.id, (ids.get(e.id) ?? 0) + 1);
+  for (const [id, n] of ids) if (n > 1) out.ids.push(`id="${id}" ${n}×`);
+  if (!/^de\b/.test(document.documentElement.lang)) out.lang.push(`lang="${document.documentElement.lang}"`);
+  return out;
+};
+const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog ohne Namen', img: 'Bild ohne Alternativtext', ids: 'doppelte IDs', lang: 'Dokumentsprache nicht Deutsch', target: 'Bedienelement kleiner als 24 × 24 px' };
+
+const browser = await chromium.launch();
+for (const colorScheme of ['light', 'dark']) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+  const page = await ctx.newPage();
+  const foreign = [];
+  const consoleErrors = [];
+  // Absichtliche Proben der Test-HTML-App (Stufe K1) gehen an *.example.org und MÜSSEN von der Runner-CSP blockiert werden:
+  // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
+  const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
+  // Abrufe des Test-REST-Dienstes (Stufe R1) sind gewollt und freigegeben
+  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && foreign.push(r.url()));
+  page.on('requestfailed', (r) => {
+    if (!PROBE.test(r.url())) return;
+    const i = foreign.indexOf(r.url());
+    if (i >= 0) foreign.splice(i, 1);
+  });
+  page.on('console', (m) => m.type() === 'error' && !(/Content Security Policy|Refused to connect/.test(m.text()) && /example\.org/.test(m.text())) && consoleErrors.push(m.text()));
+  page.on('pageerror', (e) => consoleErrors.push(String(e)));
+  const tag = `[${colorScheme}]`;
+  // Barrierefreiheit (Stufe S1b): Prüfung nach jedem Klick, Funde gesammelt und am Ende je Regel gemeldet
+  const a11y = Object.fromEntries(Object.keys(A11Y).map((k) => [k, new Map()]));
+  const audit = async (after) => {
+    const found = await page.evaluate(a11yAudit).catch(() => null); // Seite lädt gerade neu
+    for (const [k, list] of Object.entries(found ?? {})) for (const f of list) if (!a11y[k].has(f)) a11y[k].set(f, after);
+  };
+  const click = page.click.bind(page);
+  page.click = async (selector, opts) => {
+    const r = await click(selector, opts);
+    await audit(selector);
+    return r;
+  };
+
+  await page.goto(url);
+  await page.waitForSelector('body[data-ready="true"]', { timeout: 30_000 });
+  const checks = await page.evaluate(() => globalThis.__forgeSelfTest);
+  for (const c of checks) check(c.status === 'ok', `${tag} Selbsttest ${c.name}: ${c.detail}`);
+  // Feste Meldung als Nachweis im Feature-Katalog (Details stehen in den Einzelprüfungen davor)
+  check(checks.length >= 7 && checks.every((c) => c.status === 'ok'), `${tag} Selbsttest beim Start nicht bestanden`);
+  const info = await page.evaluate(() => globalThis.__forgeInfo);
+  if (info?.persistent !== true) console.error(`${tag} Speicher-Info: ${JSON.stringify(info)}`);
+  check(info?.persistent === true, `${tag} keine dauerhafte Speicherung`);
+  // Startseite ist Nexus (Stufe E2)
+  check(await appears(page, '.nexus .app-card:has-text("Fahrzeugverwaltung")'), `${tag} Nexus-Startseite fehlt`);
+  check(await appears(page, '[data-role="onboarding"] [data-step="record"]:not(.done)'), `${tag} Einrichtungshilfe beim ersten Start fehlt`);
+  check(await appears(page, '[data-role="health-summary"]'), `${tag} Systemzustand auf Nexus fehlt`);
+  // Barrierefreiheit (Stufe S1b): mit der Tabulatortaste erreichbare Elemente zeigen einen sichtbaren Fokusrahmen
+  const noFocusRing = [];
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Tab');
+    const f = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return null;
+      const st = getComputedStyle(el);
+      const ring = (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) > 0) || st.boxShadow !== 'none';
+      return ring ? null : el.outerHTML.replace(/\s+/g, ' ').slice(0, 120);
+    });
+    if (f) noFocusRing.push(f);
+  }
+  if (noFocusRing.length) console.error(`${tag} ohne Fokusrahmen: ${noFocusRing.join(' | ')}`);
+  check(!noFocusRing.length, `${tag} Barrierefreiheit: Fokus mit der Tastatur nicht sichtbar`);
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  const openApp = () => page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await openApp();
+  check(await appears(page, 'text=Noch keine Fahrzeuge.'), `${tag} leere Liste nicht angezeigt`);
+
+  // Pflichtfeld-Prüfung
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, 'dialog .field-error:has-text("Pflichtfeld")'), `${tag} Pflichtfeld-Fehler fehlt`);
+
+  // Anlegen mit deutscher Zahleneingabe
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'M-AB 1234');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Volkswagen');
+  await page.fill('dialog >> label:has-text("Kaufpreis") >> xpath=following-sibling::input', '24.999,90 €');
+  await page.selectOption('dialog select', { label: 'Benzin' });
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  const row = await page.textContent('.grid tbody tr');
+  check(row?.includes('M-AB 1234') && row.includes('24.999,90'), `${tag} Datensatz nicht korrekt in der Liste: ${row}`);
+  check(row?.includes('Benzin'), `${tag} Auswahl nicht angezeigt: ${row}`);
+
+  // Eindeutigkeit
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'M-AB 1234');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Dublette');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, 'dialog .field-error:has-text("bereits vergeben")'), `${tag} Eindeutigkeitsfehler fehlt`);
+  await page.click('dialog button:has-text("Abbrechen")');
+
+  // Zweiter Tab darf die Datenbank nicht öffnen
+  const second = await ctx.newPage();
+  await second.goto(url);
+  await second.waitForSelector('body[data-ready="true"]');
+  check(await appears(second, 'text=CUONG OS ist bereits geöffnet'), `${tag} zweiter Tab ohne Hinweis`);
+  await second.close();
+
+  // Neuladen: Daten bleiben erhalten
+  await page.reload();
+  await page.waitForSelector('body[data-ready="true"]');
+  await openApp();
+  await page.waitForSelector('.grid tbody tr');
+  check((await page.textContent('.grid tbody tr'))?.includes('M-AB 1234'), `${tag} Datensatz nach Neuladen verloren`);
+
+  // Löschen und über die Meldung rückgängig machen (Journal, app-service)
+  await page.click('.grid tbody tr');
+  await page.click('dialog button:has-text("In den Papierkorb")');
+  await page.waitForSelector('text=Noch keine Fahrzeuge.');
+  await page.click('.toast .toast-action:has-text("Rückgängig")');
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234")'), `${tag} Rückgängig nach Löschen wirkungslos`);
+
+  // Papierkorb und Wiederherstellen
+  await page.click('.grid tbody tr');
+  await page.click('dialog button:has-text("In den Papierkorb")');
+  await page.waitForSelector('text=Noch keine Fahrzeuge.');
+  await page.click('.toolbar button:has-text("Papierkorb")');
+  await page.click('.grid button:has-text("Wiederherstellen")');
+  await page.waitForSelector('text=Der Papierkorb ist leer.');
+  await page.click('.toolbar button:has-text("Papierkorb")');
+  check((await page.textContent('.grid tbody tr'))?.includes('M-AB 1234'), `${tag} Wiederherstellen fehlgeschlagen`);
+
+  // Backup erstellen (Download), Status „Backup: heute“ – im Bereich „Daten & Sicherung“
+  const toSettings = () => page.click('[data-role="settings-link"]');
+  const toData = async () => {
+    await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+    await page.click('[data-role="mode-data"]');
+  };
+  await toSettings();
+  const [backupDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Backup erstellen")')]);
+  check(backupDl.suggestedFilename().endsWith('.forgebackup'), `${tag} Backup-Dateiname: ${backupDl.suggestedFilename()}`);
+  const backupPath = await backupDl.path();
+  check(await appears(page, '[data-role="backup-status"]:has-text("Backup: heute")'), `${tag} Backup-Status nicht aktualisiert`);
+
+  // CSV-Export
+  await toData();
+  const [csvDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("CSV")')]);
+  const csv = readFileSync(await csvDl.path(), 'utf8');
+  check(csv.includes('M-AB 1234') && csv.includes('24.999,90'), `${tag} CSV-Inhalt: ${csv.slice(0, 120)}`);
+
+  // Stufe E5/E6: JSON-Export, Markdown der markierten Einträge, Import mit Vorschau und Rückgängig
+  await page.click('[data-role="export"]');
+  const [jsonDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const exported = JSON.parse(readFileSync(await jsonDl.path(), 'utf8'));
+  const exRec = exported.tables?.[0]?.records?.find((r) => r.values?.kennzeichen === 'M-AB 1234');
+  check(exported.format === 'forge.data' && exRec?.values?.kaufpreis === '24999.90', `${tag} JSON-Export ohne Eintrag oder Betrag nicht exakt`);
+  await page.click('.grid tbody tr:has-text("M-AB 1234") [data-role="select-record"]');
+  check(await appears(page, '.toolbar .count:has-text("1 markiert")'), `${tag} Markieren eines Eintrags wirkt nicht`);
+  await page.click('[data-role="export"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="markdown"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="layout"][value="sections"]');
+  const [mdDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const md = readFileSync(await mdDl.path(), 'utf8');
+  check(mdDl.suggestedFilename() === 'm-ab-1234.md' && md.startsWith('# M-AB 1234') && md.includes('- **Hersteller:** Volkswagen'), `${tag} Markdown der markierten Einträge falsch`);
+  await page.click('.grid tbody tr:has-text("M-AB 1234") [data-role="select-record"]');
+  const IMPORT = JSON.stringify([{ kennzeichen: 'M-AB 1234', modell: 'Golf 8' }, { kennzeichen: 'HH-IM 1', hersteller: 'Ford', kraftstoff: 'elektro' }]);
+  const [chooserImp] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
+  await chooserImp.setFiles({ name: 'flotte.json', mimeType: 'application/json', buffer: Buffer.from(IMPORT) });
+  check(await appears(page, '[data-role="import-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(2):text-is("1")') && await appears(page, '[data-role="import-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(3):text-is("1")'), `${tag} Import-Vorschau zählt nicht 1 neu und 1 geändert`);
+  await page.click('dialog[data-role="import-dialog"] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Importiert: 1 neu, 1 geändert")'), `${tag} Import nicht ausgeführt`);
+  check(await appears(page, '.grid tbody tr:has-text("HH-IM 1")'), `${tag} importierter Eintrag fehlt`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("HH-IM 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Import nicht als Ganzes rückgängig`);
+
+  // Stufe E7: CSV-Export mit ID-Spalte über den Dialog, CSV-Import (Werte wie angezeigt) mit Vorschau und Rückgängig
+  await page.click('[data-role="export"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="csv"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="scope"][value="table"]');
+  const [csvDl2] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const csv2 = readFileSync(await csvDl2.path(), 'utf8').replace(/^\uFEFF/, '');
+  check(csv2.startsWith('ID;Kennzeichen;') && csv2.includes('M-AB 1234'), `${tag} CSV-Export mit ID-Spalte fehlt`);
+  const CSVIN = 'Kennzeichen;Hersteller;Kaufpreis;Unbekannt\r\nHH-CS 1;Ford;1.234,56 €;x\r\n';
+  const [chooserCsv] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
+  await chooserCsv.setFiles({ name: 'flotte.csv', mimeType: 'text/csv', buffer: Buffer.from(CSVIN) });
+  check(await appears(page, '[data-role="import-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(2):text-is("1")'), `${tag} CSV-Vorschau zählt den neuen Eintrag nicht`);
+  check(await appears(page, '[data-role="import-preview"] :text("„Unbekannt“")'), `${tag} ignorierte CSV-Spalte nicht gemeldet`);
+  await page.click('dialog[data-role="import-dialog"] button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-CS 1"):has-text("1.234,56")'), `${tag} CSV-Import fehlt oder Betrag falsch`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("HH-CS 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} CSV-Import nicht rückgängig`);
+
+  // Stufe S1: Listen über 500 Einträge – erste Seite, „Weitere laden“, danach alles sichtbar; Import rückgängig
+  const MANY = JSON.stringify(Array.from({ length: 520 }, (_, i) => ({ kennzeichen: `HH-LM ${i + 1}`, hersteller: 'Ford' })));
+  const [chooserMany] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
+  await chooserMany.setFiles({ name: 'viele.json', mimeType: 'application/json', buffer: Buffer.from(MANY) });
+  await page.click('dialog[data-role="import-dialog"] button[type="submit"]');
+  check(await appears(page, '.toolbar .count:has-text("500 von")'), `${tag} erste Seite zeigt nicht „500 von …“`);
+  await page.locator('[data-role="load-more"]').scrollIntoViewIfNeeded(); // sichtbar werden genügt – lädt von selbst nach
+  check(await page.locator('[data-role="load-more"]').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Weitere laden lädt beim Scrollen nicht nach`);
+  check(!(await page.textContent('.toolbar .count'))?.includes(' von ') && await page.locator('.grid tbody tr').count() > 520, `${tag} nach dem Nachladen fehlen Einträge`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("HH-LM 1")').first().waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false), `${tag} Massenimport nicht rückgängig`);
+
+  // Stufe M1: Mehrfachbearbeitung – Feld setzen mit Vorschau und Rückgängig, Papierkorb, im Papierkorb gemeinsam wiederherstellen
+  const row1 = '.grid tbody tr:has-text("M-AB 1234")';
+  check(await page.locator('[data-role="bulk-edit"]').isHidden(), `${tag} Mehrfachbearbeitung ohne Markierung sichtbar`);
+  await page.click(`${row1} [data-role="select-record"]`);
+  await page.click('[data-role="bulk-edit"]');
+  await page.selectOption('[data-role="bulk-field"]', { label: 'Modell' });
+  await page.fill('dialog[data-role="bulk-dialog"] .bulk-value input', 'Sammelwert');
+  check(await appears(page, '[data-role="bulk-preview"]:has-text("1 Eintrag wird geändert")'), `${tag} Vorschau der Mehrfachbearbeitung fehlt`);
+  await page.click('dialog[data-role="bulk-dialog"] button[type="submit"]');
+  check(await appears(page, `${row1}:has-text("Sammelwert")`), `${tag} Mehrfachbearbeitung setzt das Feld nicht`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator(`${row1}:has-text("Sammelwert")`).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Mehrfachbearbeitung nicht rückgängig`);
+  await page.click(`${row1} [data-role="select-record"]`);
+  await page.click('[data-role="bulk-edit"]');
+  await page.check('dialog[data-role="bulk-dialog"] input[name="bulk-op"][value="trash"]');
+  check(await appears(page, '[data-role="bulk-preview"]:has-text("1 Eintrag wird in den Papierkorb")'), `${tag} Vorschau Papierkorb fehlt`);
+  await page.click('dialog[data-role="bulk-dialog"] button[type="submit"]');
+  check(await page.locator(row1).waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Mehrfachbearbeitung legt nicht in den Papierkorb`);
+  await page.click('.toolbar button:has-text("Papierkorb")');
+  await page.fill('.toolbar input.search', 'M-AB'); // der Papierkorb enthält u. a. die 520 Einträge des zurückgenommenen Massenimports
+  await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
+  await page.click(`${row1} [data-role="select-record"]`);
+  check(await appears(page, '[data-role="bulk-edit"]:has-text("Wiederherstellen (1)")'), `${tag} Wiederherstellen im Papierkorb nicht angeboten`);
+  await page.click('[data-role="bulk-edit"]');
+  check(await appears(page, '[data-role="bulk-preview"]:has-text("1 Eintrag wird wiederhergestellt")'), `${tag} Vorschau Wiederherstellen fehlt`);
+  await page.click('dialog[data-role="bulk-dialog"] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("1 Eintrag wiederhergestellt")'), `${tag} gemeinsames Wiederherstellen fehlgeschlagen`);
+  await page.fill('.toolbar input.search', '');
+  await page.click('.toolbar button:has-text("Papierkorb")');
+  check(await appears(page, row1), `${tag} wiederhergestellter Eintrag fehlt in der Liste`);
+
+  // Stufe R1: REST-Verbindung – Freigaben (Standard localhost), nicht freigegebene Adresse abgelehnt, Testen, Vorschau, Übernahme, Rückgängig
+  await page.click('[data-role="integrations-link"]');
+  check(await appears(page, '[data-role="network-allow"] li[data-origin="http://127.0.0.1:*"] .tag:has-text("aktiv")'), `${tag} Standard-Freigabe localhost nicht aktiv`);
+  await page.click('[data-role="connection-add"]');
+  const cd = 'dialog[data-role="connection-dialog"]';
+  await page.fill(`${cd} input[aria-label="Name"]`, 'Flotte (REST)');
+  await page.fill(`${cd} input[aria-label="Adresse"]`, 'https://example.org/flotte');
+  await page.selectOption(`${cd} select[aria-label="Zieltabelle"]`, { label: 'Fahrzeugverwaltung · Fahrzeuge' });
+  await page.click(`${cd} button[type="submit"]`);
+  check(await appears(page, '.toast:has-text("nicht freigegeben")'), `${tag} nicht freigegebene Adresse nicht abgelehnt`);
+  await page.fill(`${cd} input[aria-label="Adresse"]`, API_URL);
+  await page.fill(`${cd} input[aria-label="Pfad zur Liste"]`, 'items');
+  await page.fill(`${cd} textarea[aria-label="Feldzuordnung"]`, 'Kennzeichen = plate\nHersteller = make\nKaufpreis = price');
+  await page.click(`${cd} [data-role="connection-probe"]`);
+  check(await appears(page, `${cd} [data-role="probe-result"]:has-text("2 Elemente")`), `${tag} Testen der Verbindung zeigt die Antwort nicht`);
+  await page.click(`${cd} button[type="submit"]`);
+  await page.click('[data-role="connection-run"]');
+  check(await appears(page, '[data-role="connection-preview"] tr:has(td:text-is("Fahrzeuge")) td:nth-child(2):text-is("2")'), `${tag} Vorschau der Verbindung zählt nicht 2 neu`);
+  await page.click('dialog[data-role="connection-run-dialog"] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Übernommen: 2 neu")'), `${tag} Übernahme aus der Verbindung fehlgeschlagen`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} Übernahme aus der Verbindung nicht rückgängig`);
+
+  // Stufe R2: eigene REST-API über das Relay – ohne Verbindung 503; nach Einschalten und Freigabe lesen, anlegen, löschen
+  check((await relayCall('/api')).status === 503, `${tag} Relay meldet geschlossenes CUONG OS nicht`);
+  const rp = '[data-role="rest-api"]';
+  await page.fill(`${rp} input[aria-label="Adresse des Relays"]`, RELAY_URL);
+  await page.fill(`${rp} input[aria-label="Zugangsschlüssel"]`, RELAY_TOKEN);
+  await page.check(`${rp} input[aria-label="REST-API eingeschaltet"]`);
+  await page.selectOption(`${rp} select[aria-label="API-Zugriff auf Fahrzeugverwaltung · Fahrzeuge"]`, 'write');
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} CUONG OS verbindet sich nicht mit dem Relay`);
+  const apiList = await relayCall('/api/fahrzeuge?search=1234');
+  const apiListJson = await apiList.json();
+  check(apiList.status === 200 && apiListJson.records?.some((r) => r.values?.kennzeichen === 'M-AB 1234'), `${tag} REST-API liefert die Einträge nicht`);
+  const apiCreate = await relayCall('/api/fahrzeuge', { method: 'POST', body: JSON.stringify({ kennzeichen: 'HH-AP 1', hersteller: 'Relay', kaufpreis: '12.50' }) });
+  const created = await apiCreate.json();
+  check(apiCreate.status === 201 && created.values?.kaufpreis === '12.50', `${tag} REST-API legt keinen Eintrag an`);
+  check((await relayCall('/api/halter')).status === 403, `${tag} REST-API erlaubt nicht freigegebene Tabelle`);
+  check((await relayCall(`/api/fahrzeuge/${created.id}`, { method: 'DELETE' })).status === 200, `${tag} REST-API löscht nicht`);
+  await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);
+  await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
+  check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
+
+  // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
+  await page.click('.grid tbody tr');
+  await page.click('dialog button:has-text("In den Papierkorb")');
+  await page.waitForSelector('text=Noch keine Fahrzeuge.');
+  await toSettings();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooser.setFiles(backupPath);
+  check(await appears(page, 'dialog:has-text("Backup wiederherstellen?")'), `${tag} Bestätigungsdialog fehlt`);
+  check(await appears(page, 'dialog li:has-text("Fahrzeuge: 1 Einträge")'), `${tag} Zusammenfassung im Dialog falsch`);
+  const [preDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Wiederherstellen")')]);
+  check(preDl.suggestedFilename().includes('vor-wiederherstellung'), `${tag} keine Sicherung vor Wiederherstellung`);
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234")'), `${tag} Datensatz nach Wiederherstellung fehlt`);
+
+  // Nach der Wiederherstellung weiter schreiben und neu laden: muss dauerhaft gespeichert bleiben (OPFS, nicht Arbeitsspeicher)
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'N-AC 1');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Neu');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("N-AC 1")');
+  await page.reload();
+  await page.waitForSelector('body[data-ready="true"]');
+  await openApp();
+  check(await appears(page, '.grid tbody tr:has-text("N-AC 1")'), `${tag} nach Wiederherstellung angelegter Datensatz nach Neuladen verloren`);
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234")'), `${tag} wiederhergestellter Datensatz nach Neuladen verloren`);
+  check((await page.evaluate(() => globalThis.__forgeInfo))?.persistent === true, `${tag} nach Wiederherstellung nicht mehr dauerhaft`);
+
+  // Ungültige Datei wird abgelehnt
+  await toSettings();
+  const junk = join(mkdtempSync(join(tmpdir(), 'forge-e2e-')), 'kaputt.forgebackup');
+  writeFileSync(junk, 'kein backup');
+  const [chooser2] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooser2.setFiles(junk);
+  check(await appears(page, '.toast:has-text("Backup abgelehnt")'), `${tag} ungültige Datei nicht abgelehnt`);
+
+  // ---------- Verknüpfungen: Halter anlegen, Fahrzeug verknüpfen, Rückwärtsanzeige, Löschen blockiert ----------
+  await toData();
+  await page.click('.tabs button:has-text("Halter")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Erika Mustermann');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Erika Mustermann")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.grid tbody tr:has-text("M-AB 1234")');
+  await page.selectOption('dialog >> label:has-text("Halter") >> xpath=following-sibling::select', { label: 'Erika Mustermann' });
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} Verknüpfung nicht gespeichert`);
+  await page.click('.tabs button:has-text("Halter")');
+  await page.click('.grid tbody tr:has-text("Erika Mustermann")');
+  check(await appears(page, 'dialog .related-list:has-text("M-AB 1234")'), `${tag} Rückwärtsanzeige fehlt`);
+  await page.click('dialog button:has-text("In den Papierkorb")');
+  check(await appears(page, 'dialog .form-error:has-text("Wird noch von 1 Eintrag in „Fahrzeuge“")'), `${tag} Löschen trotz Verknüpfung nicht blockiert`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Studio: Feld anlegen → veröffentlichen → im Formular nutzen ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Farbe');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '[data-role="draft-status"]:has-text("Entwurf")'), `${tag} Entwurf nicht angezeigt`);
+  check(await appears(page, '.field-row:has-text("Farbe") .tag.new'), `${tag} neues Feld nicht markiert`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  check(await appears(page, 'dialog .plan-step:has-text("Farbe")'), `${tag} Plan zeigt neues Feld nicht`);
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 4 veröffentlicht")'), `${tag} Veröffentlichung nicht bestätigt`);
+
+  await page.click('[data-role="mode-data"]');
+  await page.click('.grid tbody tr:has-text("M-AB 1234")');
+  await page.fill('dialog >> label:has-text("Farbe") >> xpath=following-sibling::input', 'Rot');
+  await page.fill('dialog >> label:has-text("Modell") >> xpath=following-sibling::input', 'Golf');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} neues Feld nicht speicherbar`);
+
+  // ---------- Studio: verlustbehaftete Typänderung braucht Bestätigung ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.field-row[data-field-id="fld_6h8j0k2l4z"] button:has-text("Bearbeiten")');
+  await page.selectOption('dialog select', 'integer');
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  check(await appears(page, 'dialog .plan-step.lossy:has-text("Modell")'), `${tag} verlustbehaftete Umwandlung nicht erkannt`);
+  check(await appears(page, 'dialog .samples td:has-text("Golf")'), `${tag} Vorschau zeigt betroffenen Wert nicht`);
+  check(await page.isDisabled('dialog button:has-text("Jetzt veröffentlichen")'), `${tag} Veröffentlichen ohne Bestätigung möglich`);
+  await page.check('dialog input[data-step]');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 5 veröffentlicht")'), `${tag} verlustbehaftete Veröffentlichung fehlgeschlagen`);
+
+  // Schnappschüsse wurden abgelegt (vor Revision 4 und 5)
+  await toSettings();
+  check(await appears(page, '[data-role="snapshot"]:has-text("Revision 5")'), `${tag} Schnappschuss vor Revision 5 fehlt`);
+  check((await page.$$('[data-role="snapshot"]')).length >= 2, `${tag} zu wenige Schnappschüsse`);
+
+  // ---------- Studio: Formel mit Live-Prüfung → veröffentlichen → in Liste und Formular ----------
+  await toData();
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Halter")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Anzahl Fahrzeuge');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'formula');
+  await page.fill('dialog textarea.formula-input', '[Fahrzeuge].[Kennzeichen]');
+  check(await appears(page, 'dialog .formula-status.bad:has-text("mehrere Werte")'), `${tag} Formel-Live-Prüfung meldet Liste ohne Aggregat nicht`);
+  await page.fill('dialog textarea.formula-input', 'count([Fahrzeuge].[Kennzeichen])');
+  await page.selectOption('dialog select[aria-label="Ergebnistyp"]', 'integer');
+  check(await appears(page, 'dialog .formula-status.ok:has-text("COUNT([Fahrzeuge].[Kennzeichen])")'), `${tag} gültige Formel nicht bestätigt`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Anzahl Fahrzeuge") code.formula-src'), `${tag} Formel nicht in der Feldliste`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 6 veröffentlicht")'), `${tag} Formel nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Halter")');
+  check(await appears(page, '.grid th:has-text("ƒ Anzahl Fahrzeuge")'), `${tag} Formelspalte fehlt`);
+  check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann") td.num:text-is("1")'), `${tag} Formelwert in der Liste falsch`);
+  await page.click('.grid tbody tr:has-text("Erika Mustermann")');
+  check(await appears(page, 'dialog .computed-value:text-is("1")'), `${tag} Formelwert im Formular fehlt`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Stufe C: Ansichten und Formular im Studio → in der App ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Fahrzeuge")');
+  await page.click('[data-sub="views"]');
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Kaufkalender');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'calendar');
+  await page.selectOption('dialog select[aria-label="Datum (Beginn)"]', { label: 'Kaufdatum' });
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Kaufkalender") .tag:has-text("Kalender")'), `${tag} Kalenderansicht nicht angelegt`);
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Galerie 1234');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'gallery');
+  await page.click('dialog button[type="submit"]');
+  await page.click('.field-row:has-text("Galerie 1234") button:has-text("Bearbeiten")');
+  await page.click('dialog button:has-text("+ Bedingung")');
+  await page.selectOption('dialog .cond-row select[aria-label="Feld"]', { label: 'Kennzeichen' });
+  await page.selectOption('dialog .cond-row select[aria-label="Bedingung"]', 'contains');
+  await page.fill('dialog .cond-row input[aria-label="Wert"]', '1234');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Galerie 1234") .tag:has-text("gefiltert")'), `${tag} Filter nicht gespeichert`);
+  // Stufe V1: Graph-Ansicht und Zeitleiste zum Ziehen
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Netz');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'graph');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Netz") .tag:has-text("Graph")'), `${tag} Graph-Ansicht nicht angelegt`);
+  await page.click('button:has-text("+ Ansicht")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Kaufzeitleiste');
+  await page.selectOption('dialog select[aria-label="Ansichtstyp"]', 'timeline');
+  await page.selectOption('dialog select[aria-label="Datum (Beginn)"]', { label: 'Kaufdatum' });
+  await page.click('dialog button[type="submit"]');
+  await page.click('.studio-table:has-text("Halter")');
+  await page.click('[data-sub="form"]');
+  await page.click('button:has-text("Formular gestalten")');
+  await page.click('.fds-item[data-field-id="fld_0x2c4v6b8n"] button:has-text("Ausblenden")');
+  check(await appears(page, '.form-designer-section:has-text("Nicht im Formular") .fds-item:has-text("E-Mail")'), `${tag} Feld nicht ausgeblendet`);
+  await page.click('button:has-text("+ Abschnitt")');
+  check(await appears(page, '.form-designer-section[data-section-id] >> nth=1'), `${tag} Abschnitt nicht angelegt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 7 veröffentlicht")'), `${tag} Ansichten/Formular nicht veröffentlicht`);
+
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.view-tab:has-text("Nach Kraftstoff")');
+  check(await appears(page, '.kanban .lane .card'), `${tag} Kanban ohne Karten`);
+  await page.click('.kanban .card .card-move button >> nth=0');
+  check(await appears(page, '.toast:has-text("verschoben")'), `${tag} Kanban-Verschieben fehlgeschlagen`);
+  await page.click('.view-tab:has-text("Galerie 1234")');
+  check(await appears(page, '.gallery .card:has-text("M-AB 1234")'), `${tag} Galerie zeigt gefilterten Eintrag nicht`);
+  check((await page.$$('.gallery .card')).length === 1, `${tag} Galerie-Filter wirkt nicht`);
+  await page.click('.view-tab:has-text("Kaufkalender")');
+  check(await appears(page, '.calendar .cal-grid .cal-day.today'), `${tag} Kalender ohne heutigen Tag`);
+  await page.click('.cal-day.today .cal-num');
+  const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  check((await page.inputValue('dialog >> label:has-text("Kaufdatum") >> xpath=following-sibling::input')) === today, `${tag} Kalender belegt das Datum nicht vor`);
+  // Stufe V1: Eintrag im Kalender auf den nächsten Tag ziehen, per Tastatur zurück
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'K-AL 77');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Opel');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.cal-day.today .cal-entry:has-text("K-AL 77")');
+  const dragTo = async (from, to) => {
+    const a = await page.locator(from).boundingBox();
+    const b = await page.locator(to).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  const tomorrow = await page.evaluate((t) => new Date(Date.parse(`${t}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), today);
+  await dragTo('.cal-day.today .cal-entry:has-text("K-AL 77")', `.cal-day[data-day="${tomorrow}"]`);
+  check(await appears(page, '.toast:has-text("Verschoben um 1 Tag später")'), `${tag} Ziehen im Kalender ohne Wirkung`);
+  check(await appears(page, `.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`), `${tag} gezogener Eintrag nicht am neuen Tag`);
+  await page.focus(`.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`);
+  await page.keyboard.press('Alt+ArrowLeft');
+  check(await appears(page, '.cal-day.today .cal-entry:has-text("K-AL 77")'), `${tag} Verschieben per Tastatur im Kalender wirkungslos`);
+  // Zeitleiste: Balken eine Woche nach rechts ziehen
+  await page.click('.view-tab:has-text("Kaufzeitleiste")');
+  const tlBar = page.locator('.tl-row:has-text("K-AL 77") .tl-bar');
+  await tlBar.waitFor();
+  const bb = await tlBar.boundingBox();
+  const tw = (await page.locator('.tl-row:has-text("K-AL 77") .tl-track').boundingBox()).width;
+  await page.mouse.move(bb.x + 3, bb.y + bb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bb.x + 3 + (tw / 91) * 7, bb.y + bb.height / 2, { steps: 8 });
+  await page.mouse.up();
+  check(await appears(page, '.toast:has-text("Verschoben um 7 Tage später")'), `${tag} Ziehen in der Zeitleiste ohne Wirkung`);
+  // Graph-Ansicht: Einträge und verknüpfte Halter, Klick öffnet den Eintrag
+  await page.click('.view-tab:has-text("Netz")');
+  check(await appears(page, '.record-graph .rg-node.own[data-record-id]'), `${tag} Graph-Ansicht ohne Einträge`);
+  check((await appears(page, '.record-graph .rg-node.other')) && (await page.$$('.record-graph .rg-edge')).length >= 1, `${tag} Graph-Ansicht ohne Verknüpfung`);
+  await page.click('.record-graph .rg-node.own >> nth=0');
+  check(await appears(page, 'dialog[open] .form-body'), `${tag} Graph-Knoten öffnet den Eintrag nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Halter")');
+  await page.click('.grid tbody tr:has-text("Erika Mustermann")');
+  await page.waitForSelector('dialog .form-section');
+  check(!(await page.$('dialog label:has-text("E-Mail")')), `${tag} ausgeblendetes Feld erscheint im Formular`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Stufe D3: Dashboard der Vorlage ----------
+  await toData();
+  await page.click('.tabs [data-dashboard-id]');
+  check(await appears(page, '.dashboard .widget .kpi-value'), `${tag} Dashboard zeigt keine Kennzahl`);
+  const total = await page.textContent('.widget[data-widget-id="wdg_wert0000001"] .kpi-value');
+  check(/€/.test(total ?? ''), `${tag} Kaufpreis gesamt nicht als Betrag formatiert: ${total}`);
+  check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .seg, .widget[data-widget-id="wdg_kraftstoff1"] .hbar'), `${tag} Anteile werden nicht gezeichnet`);
+  // Stufe D5: Dashboard-Filter wirken auf die Werte
+  const countAll = Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'));
+  await page.selectOption('.dash-filters select[aria-label="Kraftstoff"]', { label: '(ohne Angabe)' });
+  await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
+  const countEmpty = Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'));
+  check(countEmpty <= countAll, `${tag} Filter „ohne Angabe“ erhöht die Anzahl (${countAll} → ${countEmpty})`);
+  await page.selectOption('.dash-filters select[aria-label="Kaufdatum"]', 'today');
+  await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
+  check((await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'))?.trim() === '0', `${tag} Zeitraum „Heute“ filtert nicht`);
+  await page.click('.dash-filters button:has-text("Zurücksetzen")');
+  await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
+  check(Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value')) === countAll, `${tag} Zurücksetzen stellt die Werte nicht wieder her`);
+  await page.click('.widget[data-widget-id="wdg_kraftstoff1"] button:has-text("Tabelle")');
+  check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .viz-table td'), `${tag} Tabellenansicht des Widgets fehlt`);
+  const bar = await page.$('.widget .hbar');
+  if (bar) {
+    await bar.hover();
+    check(await appears(page, '.viz-tip:not([hidden])'), `${tag} kein Tooltip beim Überfahren`);
+  }
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Stufe D4: Dashboard im Studio anlegen → veröffentlichen → in der App ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("+ Dashboard")');
+  await page.fill('dialog input', 'Kosten');
+  await page.click('dialog button:has-text("OK")');
+  check(await appears(page, '.studio-tables [data-dashboard-id]:has-text("Kosten") .tag:has-text("neu")'), `${tag} Dashboard nicht angelegt`);
+  await page.click('button:has-text("+ Widget")');
+  await page.selectOption('dialog select[aria-label="Darstellung"]', 'line');
+  await page.selectOption('dialog select[aria-label="Kennzahl"]', 'sum');
+  check(await appears(page, 'dialog .widget-problems li:has-text("Titel")'), `${tag} Live-Prüfung meldet fehlenden Titel nicht`);
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Kaufpreis je Kraftstoff');
+  await page.selectOption('dialog select[aria-label="Darstellung"]', 'bar');
+  await page.selectOption('dialog select[aria-label="Gruppieren nach"]', { label: 'Kraftstoff' });
+  check(await appears(page, 'dialog .widget-preview .widget'), `${tag} Widget-Vorschau fehlt`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row[data-widget-id]:has-text("Kaufpreis je Kraftstoff")'), `${tag} Widget nicht hinzugefügt`);
+  await page.click('button:has-text("+ Filter")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Kauf');
+  await page.selectOption('dialog select[aria-label="Feld"]', { label: 'Kaufdatum' });
+  await page.selectOption('dialog select[aria-label="Voreinstellung"]', 'this_year');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.fds-item[data-filter-id]:has-text("wirkt auf 1 Widget")'), `${tag} Dashboard-Filter nicht angelegt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 8 veröffentlicht")'), `${tag} Dashboard nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Kosten")');
+  check((await page.inputValue('.dash-filters select[aria-label="Kauf"]')) === 'this_year', `${tag} Voreinstellung des Filters nicht aktiv`);
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Kosten")');
+  check(await appears(page, '.dashboard .widget:has-text("Kaufpreis je Kraftstoff") .widget-body'), `${tag} neues Dashboard nicht in der App`);
+  check(!(await page.$('.dashboard .widget-error')), `${tag} neues Widget zeigt einen Fehler`);
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Stufe E1: Volltextsuche (FTS5) im Browser ----------
+  await toData();
+  await page.click('.tabs button:has-text("Halter")');
+  await page.fill('.toolbar input.search', 'MUSTERM');
+  check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann")'), `${tag} Volltextsuche findet Wortanfang nicht`);
+  await page.fill('.toolbar input.search', 'xyzzy');
+  check(await appears(page, '.empty:has-text("Keine Treffer")'), `${tag} Suche ohne Treffer zeigt keinen Hinweis`);
+  await page.fill('.toolbar input.search', '');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Stufe E2: Nexus-Startseite ----------
+  await page.click('[data-role="nexus-link"]');
+  check(await appears(page, '.nexus .recent-list .recent'), `${tag} „Zuletzt bearbeitet“ ist leer`);
+  check(await appears(page, '.app-card .app-stats dt:has-text("Fahrzeuge")'), `${tag} Kennzahlen je Tabelle fehlen`);
+  await page.fill('.nexus-search', 'mustermann');
+  check(await appears(page, '.hit-list .hit:has-text("Erika Mustermann") mark'), `${tag} Suche über alle Apps ohne markierten Treffer`);
+  await page.click('.hit-list .hit:has-text("Erika Mustermann")');
+  check(await appears(page, 'dialog[open] h2:has-text("Halter")'), `${tag} Treffer öffnet den Eintrag nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="nexus-link"]');
+  await page.click('.recent-list .recent >> nth=0');
+  check(await appears(page, 'dialog[open] .form-body'), `${tag} „Zuletzt bearbeitet“ öffnet den Eintrag nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+
+  // ---------- Stufe E3: Vorlagen ----------
+  await toData();
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("Als Vorlage …")');
+  await page.fill('dialog >> label:has-text("Name der Vorlage") >> xpath=following-sibling::input', 'Meine Flotte');
+  await page.click('dialog button:has-text("Im Arbeitsbereich speichern")');
+  check(await appears(page, '.toast:has-text("Vorlage „Meine Flotte“ gespeichert")'), `${tag} Vorlage nicht gespeichert`);
+  await page.click('button:has-text("Als Vorlage …")');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Als Datei exportieren")')]);
+  const tplFile = join(mkdtempSync(join(tmpdir(), 'forge-e2e-')), dl.suggestedFilename());
+  await dl.saveAs(tplFile);
+  check(/\.forgetemplate\.json$/.test(tplFile), `${tag} Vorlagendatei falsch benannt: ${tplFile}`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  // Aus eingebauter Vorlage
+  await page.click('[data-role="new-app"]');
+  check(await appears(page, 'dialog .template-card[data-template="Meine Flotte"] .tag:has-text("gespeichert")'), `${tag} gespeicherte Vorlage fehlt in der Galerie`);
+  await page.fill('#new-app-name', 'Budget');
+  await page.click('dialog .template-card[data-template="Haushaltsbuch"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Budget")'), `${tag} App aus Vorlage nicht angelegt`);
+  check(await appears(page, '.tabs [data-dashboard-id]:has-text("Monatsübersicht")'), `${tag} Dashboard der Vorlage fehlt`);
+  await page.click('.tabs button:has-text("Buchungen")');
+  check(await appears(page, 'text=Noch keine Buchungen.'), `${tag} Tabelle der Vorlage fehlt`);
+  // Aus Datei
+  await page.click('[data-role="new-app"]');
+  await page.fill('#new-app-name', 'Flotte Import');
+  const [chooser3] = await Promise.all([page.waitForEvent('filechooser'), page.click('dialog [data-role="template-file"]')]);
+  await chooser3.setFiles(tplFile);
+  check(await appears(page, '[data-role="app-link"]:has-text("Flotte Import")'), `${tag} App aus Vorlagendatei nicht angelegt`);
+  check(await appears(page, '.tabs button:has-text("Halter")'), `${tag} importierte App unvollständig`);
+  // Gespeicherte Vorlage löschen
+  await page.click('[data-role="new-app"]');
+  await page.click('dialog .template-card[data-template="Meine Flotte"] button:has-text("Löschen")');
+  check(await appears(page, '.toast:has-text("Vorlage „Meine Flotte“ gelöscht")'), `${tag} Vorlage nicht gelöscht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+
+  // ---------- Stufe E4: Einrichtungshilfe und Systemzustand ----------
+  await page.click('[data-role="nexus-link"]');
+  if (await appears(page, '[data-role="onboarding"]')) {
+    check(await appears(page, '[data-role="onboarding"] [data-step="record"].done'), `${tag} Schritt „Ersten Eintrag anlegen“ nicht abgehakt`);
+    check(await appears(page, '[data-role="onboarding"] [data-step="app"].done'), `${tag} Schritt „Eigene App“ nicht abgehakt`);
+    await page.click('[data-role="onboarding"] button:has-text("Ausblenden")');
+    const gone = await page.waitForSelector('[data-role="onboarding"]', { state: 'detached', timeout: 5000 }).then(() => true, () => false);
+    check(gone, `${tag} Einrichtungshilfe nicht ausgeblendet`);
+  }
+  await page.click('[data-role="health-link"]');
+  check(await appears(page, '.health-item[data-health-id="integrity"].s-ok'), `${tag} Integrität nicht in Ordnung`);
+  check(await appears(page, '.health-item[data-health-id="search"].s-ok'), `${tag} Suchindex nicht in Ordnung`);
+  check(await appears(page, '.health-item[data-health-id="platform"].s-ok'), `${tag} Plattform-Schema nicht aktuell`);
+  check(await appears(page, '.health-item[data-health-id="backup"] .health-label'), `${tag} Backup-Status ohne Text`);
+  await page.click('button:has-text("„Erste Schritte“ wieder einblenden")');
+  check(await appears(page, '.nexus'), `${tag} zurück zu Nexus fehlgeschlagen`);
+
+  // ---------- Stufe F1b: Fotos (Blob-Store im OPFS) ----------
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  await toData();
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.view-tab:has-text("Alle Fahrzeuge")');
+  await page.click('.grid tbody tr:has-text("M-AB 1234")');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'auto.png', mimeType: 'image/png', buffer: PNG });
+  check(await appears(page, 'dialog .file-item .thumb img'), `${tag} Vorschau nach dem Hochladen fehlt`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} Foto nicht gespeichert`);
+  await page.click('.view-tab:has-text("Galerie")');
+  await page.waitForSelector('.gallery .card:has-text("M-AB 1234") .card-cover img');
+  const w = await page.$eval('.gallery .card:has-text("M-AB 1234") .card-cover img', (img) => new Promise((res) => (img.complete ? res(img.naturalWidth) : img.addEventListener('load', () => res(img.naturalWidth)))));
+  check(w === 1, `${tag} Titelbild nicht gerendert (Breite ${w})`);
+  await page.click('.gallery .card:has-text("M-AB 1234")');
+  const [dlImg] = await Promise.all([page.waitForEvent('download'), page.click('dialog .file-item button[aria-label^="„auto.png“ herunterladen"]')]);
+  check(dlImg.suggestedFilename() === 'auto.png', `${tag} Download-Name falsch: ${dlImg.suggestedFilename()}`);
+  // Kein Bild im Bildfeld → abgelehnt
+  await page.setInputFiles('dialog input[type="file"]', { name: 'notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('hallo') });
+  await page.waitForSelector('dialog .file-item:has-text("notiz.txt")');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, 'dialog .field-error:has-text("kein unterstütztes Bild")'), `${tag} Textdatei im Bildfeld nicht abgelehnt`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="health-link"]');
+  check(await appears(page, '.health-item[data-health-id="files"].s-ok, .health-item[data-health-id="files"].s-info'), `${tag} Dateien im Systemzustand nicht in Ordnung`);
+
+  // ---------- Stufe F2: Dokumententresor (Vorschau, Versionen, Suche über Dateinamen) ----------
+  await page.click('[data-role="new-app"]');
+  await page.fill('#new-app-name', 'Tresor');
+  await page.click('dialog .template-card[data-template="Dokumententresor"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Tresor")'), `${tag} Dokumententresor nicht angelegt`);
+  await page.click('.tabs button:has-text("Dokumente")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Mietvertrag');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'mv-scan-2026.txt', mimeType: 'text/plain', buffer: Buffer.from('Fassung 1') });
+  await page.waitForSelector('dialog .file-item:has-text("mv-scan-2026.txt")');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Mietvertrag")');
+  await page.click('.grid tbody tr:has-text("Mietvertrag")');
+  await page.click('dialog .file-item button:has-text("Ansehen")');
+  check(await appears(page, 'dialog.viewer .viewer-text:has-text("Fassung 1")'), `${tag} Textvorschau fehlt`);
+  await page.click('dialog.viewer button:has-text("Schließen")');
+  await page.click('dialog .file-item button[aria-label^="„mv-scan-2026.txt“ entfernen"]');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'mv-scan-2026-v2.txt', mimeType: 'text/plain', buffer: Buffer.from('Fassung 2') });
+  await page.waitForSelector('dialog .file-item:has-text("mv-scan-2026-v2.txt")');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} neue Fassung nicht gespeichert`);
+  await page.click('.grid tbody tr:has-text("Mietvertrag")');
+  await page.click('dialog button:has-text("Versionen …")');
+  await page.waitForSelector('dialog .version-list .version >> nth=1');
+  check((await page.$$('dialog .version-list .version')).length === 2, `${tag} falsche Anzahl Versionen`);
+  await page.click('dialog .version:has-text("mv-scan-2026.txt") button:has-text("Diese Version übernehmen")');
+  check(await appears(page, 'dialog .file-item:has-text("mv-scan-2026.txt")'), `${tag} alte Fassung nicht ins Formular übernommen`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Gespeichert")'), `${tag} alte Fassung nicht gespeichert`);
+  await page.fill('.toolbar input.search', 'scan');
+  check(await appears(page, '.grid tbody tr:has-text("Mietvertrag")'), `${tag} Suche über Dateinamen findet nichts`);
+  await page.fill('.toolbar input.search', '');
+
+  // ---------- Stufe F3: verschlüsselte Backups (age) – Schlüssel und Passwort ----------
+  const slow = (sel) => page.waitForSelector(sel, { timeout: 30000 }).then(() => true, () => false);
+  await toSettings();
+  await page.click('[data-role="backup-protection"] button:has-text("Schlüssel verwenden")');
+  await page.waitForSelector('dialog textarea[aria-label="Neuer Backup-Schlüssel"]');
+  const backupKey = await page.inputValue('dialog textarea[aria-label="Neuer Backup-Schlüssel"]');
+  check(/^AGE-SECRET-KEY-1[0-9A-Z]{58}$/.test(backupKey), `${tag} Schlüsselformat: ${backupKey.slice(0, 20)}`);
+  const [keyDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Als Datei speichern")')]);
+  check(readFileSync(await keyDl.path(), 'utf8').includes(backupKey), `${tag} Schlüsseldatei ohne Schlüssel`);
+  await page.click('dialog button:has-text("Verschlüsselung einschalten")');
+  check(await appears(page, 'dialog .form-error:has-text("Probe")'), `${tag} Einschalten ohne Probe nicht verhindert`);
+  await page.fill('dialog textarea[aria-label="Schlüssel zur Probe"]', `# Kommentar\n${backupKey}\n`);
+  await page.click('dialog button:has-text("Verschlüsselung einschalten")');
+  check(await appears(page, '[data-role="backup-protection"][data-mode="key"]'), `${tag} Schlüsselschutz nicht eingeschaltet`);
+  const [encDl] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Backup erstellen")')]);
+  check(encDl.suggestedFilename().endsWith('.forgebackup.age'), `${tag} verschlüsselter Dateiname: ${encDl.suggestedFilename()}`);
+  const encPath = await encDl.path();
+  check(readFileSync(encPath).subarray(0, 21).toString() === 'age-encryption.org/v1', `${tag} Backup nicht im age-Format`);
+  const [chooserEnc] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooserEnc.setFiles(encPath);
+  await page.waitForSelector('dialog #backup-key');
+  await page.fill('dialog #backup-key', backupKey);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('dialog:has-text("Backup wiederherstellen?")'), `${tag} verschlüsseltes Backup (Schlüssel) nicht geprüft`);
+  const [preEnc] = await Promise.all([page.waitForEvent('download'), page.click('dialog button:has-text("Wiederherstellen")')]);
+  check(preEnc.suggestedFilename().endsWith('.age'), `${tag} Sicherung vor Wiederherstellung nicht verschlüsselt: ${preEnc.suggestedFilename()}`);
+  check(await slow('.toast:has-text("Backup wiederhergestellt")'), `${tag} Wiederherstellung (Schlüssel) fehlgeschlagen`);
+
+  // Passwort: einrichten, Backup mit Passwort, Wiederherstellen mit falschem und richtigem Passwort
+  const PW = 'korrekt-pferd-batterie-42';
+  await toSettings();
+  check(await appears(page, '[data-role="backup-protection"][data-mode="key"]'), `${tag} Schutz-Einstellung nach Wiederherstellung verloren`);
+  await page.click('[data-role="backup-protection"] button:has-text("Passwort verwenden")');
+  await page.fill('dialog #backup-pass', PW);
+  await page.fill('dialog #backup-pass-2', `${PW}x`);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await appears(page, 'dialog .form-error:has-text("stimmen nicht überein")'), `${tag} Tippfehler beim Passwort nicht erkannt`);
+  await page.fill('dialog #backup-pass-2', PW);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('[data-role="backup-protection"][data-mode="passphrase"]'), `${tag} Passwortschutz nicht eingeschaltet`);
+  await page.click('button:has-text("Backup erstellen")');
+  await page.fill('dialog #backup-pass', PW);
+  await page.fill('dialog #backup-pass-2', PW);
+  const [pwDl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('dialog button:has-text("Weiter")')]);
+  check(pwDl.suggestedFilename().endsWith('.forgebackup.age'), `${tag} Passwort-Backup-Dateiname: ${pwDl.suggestedFilename()}`);
+  const [chooserPw] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
+  await chooserPw.setFiles(await pwDl.path());
+  await page.fill('dialog #backup-pass', 'ganz-falsches-passwort');
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('dialog:has-text("Passwort falsch")'), `${tag} falsches Passwort nicht gemeldet`);
+  await page.fill('dialog #backup-pass', PW);
+  await page.click('dialog button:has-text("Weiter")');
+  check(await slow('dialog:has-text("Backup wiederherstellen?")'), `${tag} verschlüsseltes Backup (Passwort) nicht geprüft`);
+  await page.click('dialog button:has-text("Wiederherstellen")');
+  await page.waitForSelector('dialog #backup-pass-2');
+  await page.fill('dialog #backup-pass', PW);
+  await page.fill('dialog #backup-pass-2', PW);
+  const [prePw] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('dialog button:has-text("Weiter")')]);
+  check(prePw.suggestedFilename().endsWith('.age'), `${tag} Sicherung vor Wiederherstellung (Passwort) nicht verschlüsselt`);
+  check(await slow('.toast:has-text("Backup wiederhergestellt")'), `${tag} Wiederherstellung (Passwort) fehlgeschlagen`);
+  await toSettings();
+  await page.click('[data-role="backup-protection"] button:has-text("Verschlüsselung ausschalten")');
+  check(await appears(page, '[data-role="backup-protection"][data-mode="none"]'), `${tag} Verschlüsselung nicht ausgeschaltet`);
+
+  // ---------- Stufe G1: Wiki (Markdown, Verweise [[…]], Rückverweise, Umbenennen) ----------
+  const titleIs = (v) => page.waitForFunction((x) => document.querySelector('dialog[open] .form-body input')?.value === x, v, { timeout: 5000 }).then(() => true, () => false);
+  await page.click('[data-role="new-app"]');
+  await page.fill('#new-app-name', 'Wissen');
+  await page.click('dialog .template-card[data-template="Wiki"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Wissen")'), `${tag} Wiki nicht angelegt`);
+  await page.click('.grid tbody tr:has-text("Startseite")');
+  check(await appears(page, 'dialog .md-view .md h4:has-text("So geht")'), `${tag} Markdown-Überschrift nicht gerendert`);
+  check(await appears(page, 'dialog .md-view .md li.task input[type="checkbox"]:checked'), `${tag} Aufgabenliste nicht gerendert`);
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Projekt Gartenhaus")'), `${tag} Wiki-Verweis nicht aufgelöst`);
+  check(await appears(page, 'dialog .md a.wiki-link.missing:has-text("Ideen für 2027")'), `${tag} fehlende Seite nicht markiert`);
+  await page.click('dialog .md a.wiki-link:has-text("Projekt Gartenhaus")');
+  check(await titleIs('Projekt Gartenhaus'), `${tag} Wiki-Verweis öffnet die Seite nicht`);
+  check(await appears(page, 'dialog [data-role="backlinks"] button:has-text("Startseite")'), `${tag} Rückverweis fehlt`);
+  check(await appears(page, 'dialog [data-role="backlinks"] button:has-text("Einkaufsliste Baumarkt")'), `${tag} zweiter Rückverweis fehlt`);
+  await page.click('dialog [data-role="backlinks"] button:has-text("Startseite")');
+  check(await titleIs('Startseite'), `${tag} Rückverweis öffnet die Seite nicht`);
+  // Fehlende Seite per Klick anlegen; Inhalt mit Schadcode-Versuch bleibt Text
+  await page.click('dialog .md a.wiki-link.missing:has-text("Ideen für 2027")');
+  await page.click('dialog button:has-text("Anlegen")');
+  check(await titleIs('Ideen für 2027'), `${tag} neue Seite nicht mit Titel vorbelegt`);
+  await page.fill('dialog textarea.md-input', 'Zurück zur [[Startseite]]\n\n<img src=x onerror="globalThis.__xss=1"> [klick](javascript:globalThis.__xss=2)');
+  await page.click('dialog [data-role="md-view"]');
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Startseite")'), `${tag} Vorschau löst Verweis nicht auf`);
+  check(!(await page.$('dialog .md img')) && !(await page.$('dialog .md a[href^="javascript"]')), `${tag} HTML oder javascript:-Link im Markdown wirksam`);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Angelegt")'), `${tag} neue Wiki-Seite nicht angelegt`);
+  check((await page.evaluate(() => globalThis.__xss)) === undefined, `${tag} Schadcode ausgeführt`);
+  // Umbenennen: Verweise mitändern
+  await page.click('.grid tbody tr:has-text("Projekt Gartenhaus")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Gartenhaus 2027');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, 'dialog:has-text("Verweise mitändern?"):has-text("2 Seiten")'), `${tag} Umbenennen bietet Mitändern nicht an`);
+  await page.click('dialog button:has-text("Verweise ändern")');
+  check(await appears(page, '.toast:has-text("2 Seiten angepasst")'), `${tag} Verweise nicht angepasst`);
+  await page.click('.grid tbody tr:has-text("Einkaufsliste Baumarkt")');
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Gartenhaus 2027")'), `${tag} umbenannter Verweis nicht aufgelöst`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.fill('.toolbar input.search', 'Fundament');
+  check(await appears(page, '.grid tbody tr:has-text("Gartenhaus 2027")'), `${tag} Suche im Wiki-Inhalt findet nichts`);
+  await page.fill('.toolbar input.search', '');
+
+  // ---------- Stufe G2: Verlauf eines Eintrags und Zeitstrahl ----------
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.click('dialog [data-role="record-history"]');
+  check(await appears(page, 'dialog.history .history-entry[data-kind="record.update"] tr:has(td.before:text-is("Projekt Gartenhaus")):has(td.after:text-is("Gartenhaus 2027"))'), `${tag} Verlauf zeigt Umbenennung nicht mit vorher/nachher`);
+  check(await appears(page, 'dialog.history .history-entry[data-kind="record.insert"]'), `${tag} Verlauf ohne Anlegen`);
+  await page.click('dialog.history button:has-text("Schließen")');
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="timeline-link"]');
+  check(await appears(page, '.timeline-day .timeline-date:text-is("Heute")'), `${tag} Zeitstrahl ohne „Heute“`);
+  check(await appears(page, '.timeline-item[data-kind="record.update"]:has-text("Gartenhaus 2027")'), `${tag} Änderung fehlt im Zeitstrahl`);
+  check(await appears(page, '.timeline-item[data-kind="definition.publish"]'), `${tag} Veröffentlichung fehlt im Zeitstrahl`);
+  await page.selectOption('[data-role="timeline-kind"]', { label: 'Angelegt' });
+  check(await page.waitForFunction(() => document.querySelectorAll('.timeline-item').length > 0 && [...document.querySelectorAll('.timeline-item')].every((x) => x.getAttribute('data-kind') === 'record.insert'), null, { timeout: 5000 }).then(() => true, () => false), `${tag} Filter „Angelegt“ wirkt nicht`);
+  await page.selectOption('[data-role="timeline-app"]', { label: 'Wissen' });
+  await page.click('.timeline-item[data-kind="record.insert"] button:has-text("Ideen für 2027")');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Wissen")'), `${tag} Zeitstrahl öffnet die App nicht`);
+  check(await page.waitForFunction(() => document.querySelector('dialog[open] .form-body input')?.value === 'Ideen für 2027', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Zeitstrahl öffnet den Eintrag nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+
+  // ---------- Stufe G3: Wissensgraph „Mind“ ----------
+  await page.click('[data-role="mind-link"]');
+  check(await appears(page, '.mind-svg .mind-node[aria-label^="Startseite"]'), `${tag} Wiki-Seite fehlt im Graph`);
+  check(await appears(page, '.mind-svg .mind-edge.wiki') && await appears(page, '.mind-svg .mind-edge.ref'), `${tag} Graph ohne Verweis- oder Verknüpfungskante`);
+  await page.focus('.mind-node[aria-label^="Gartenhaus 2027"]');
+  await page.keyboard.press('Enter');
+  check(await appears(page, '[data-role="mind-panel"] h2:text-is("Gartenhaus 2027")'), `${tag} Auswahl im Graph zeigt keine Details`);
+  check(await appears(page, '[data-role="mind-panel"] .mind-conns button:text-is("Startseite")'), `${tag} Verbindungen im Graph fehlen`);
+  await page.click('[data-role="mind-panel"] button:has-text("Umgebung zeigen")');
+  check(await appears(page, '[data-role="mind-focus"]:has-text("Umgebung von „Gartenhaus 2027“")'), `${tag} Umgebung im Graph nicht gezeigt`);
+  check(!(await page.$('.mind-node[aria-label^="M-AB 1234"]')), `${tag} Umgebung enthält fremde Einträge`);
+  await page.click('[data-role="mind-list-mode"]');
+  await page.click('.mind-list-item button:text-is("Einkaufsliste Baumarkt")');
+  check(await page.waitForFunction(() => document.querySelector('dialog[open] .form-body input')?.value === 'Einkaufsliste Baumarkt', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Listenansicht öffnet den Eintrag nicht`);
+  await page.click('dialog [data-role="record-mind"]');
+  check(await appears(page, '[data-role="mind-focus"]:has-text("Umgebung von „Einkaufsliste Baumarkt“")'), `${tag} „Im Graph“ öffnet die Umgebung nicht`);
+  check(!(await page.$('dialog[open]')), `${tag} Formular bleibt nach „Im Graph“ offen`);
+
+  // ---------- Stufe J: Vorlage „Project Leadership OS“ ----------
+  await page.click('[data-role="new-app"]');
+  check(await appears(page, 'dialog .template-card[data-template="Project Leadership OS"]:has-text("47 Beispieleinträgen")'), `${tag} Leadership-Vorlage fehlt in der Galerie`);
+  await page.click('dialog .template-card[data-template="Project Leadership OS"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Project Leadership OS")'), `${tag} Leadership-App nicht angelegt`);
+  await page.click('.tabs [data-dashboard-id]:has-text("Executive Cockpit")');
+  check(await appears(page, '.widget:has(h3:text-is("Projekte auf Rot")) .kpi-value:text-is("1")'), `${tag} Cockpit: Kennzahl „Projekte auf Rot“ falsch`);
+  check(await appears(page, '.widget:has(h3:text-is("Projekte nach Status")) .seg[data-slot="bad"]'), `${tag} Ampel-Diagramm ohne Statusfarbe Rot`);
+  await page.click('.tabs button:has-text("RAID")');
+  check(await appears(page, '.grid tbody tr:has-text("Verzögerung Mietvertrag"):has(td.num:text-is("9"))'), `${tag} RAID: Risikowert nicht berechnet`);
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.click('.view-tab:has-text("Mein Tag – Top 3")');
+  await page.waitForSelector('.gallery .card');
+  check((await page.$$('.gallery .card')).length === 3, `${tag} „Mein Tag – Top 3“ zeigt nicht drei Aufgaben`);
+  // Lücken aus J: Formeln über Formeln anderer Tabellen, COUNTIF, relative Datumsfilter (zeitunabhängig geprüft)
+  await page.click('.tabs button:has-text("Projekte")');
+  await page.click('.view-tab:has-text("Alle Projekte")');
+  check(await appears(page, '.grid th:has-text("ƒ Höchster Risikowert")'), `${tag} Spalte „Höchster Risikowert“ fehlt`);
+  check(await appears(page, '.grid tbody tr:has-text("Standortkonsolidierung Nord"):has(td.num:text-is("9"))'), `${tag} MAX über Formel der RAID-Tabelle falsch`);
+  await page.click('.tabs [data-dashboard-id]:has-text("Executive Cockpit")');
+  check(await appears(page, '.widget:has(h3:text-is("Überfällige Aufgaben")) .kpi-value'), `${tag} Kennzahl mit relativem Datumsfilter fehlt`);
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Aufgaben")');
+  await page.click('[data-sub="views"]');
+  await page.click('.field-row[data-view-id]:has-text("Überfällig") button:has-text("Bearbeiten")');
+  check(await appears(page, 'dialog .cond-row [data-role="rel-days"]'), `${tag} Baukasten zeigt relatives Datum nicht`);
+  check((await page.$eval('dialog .cond-row select[data-role="date-mode"]', (e) => e.value)) === 'rel', `${tag} relatives Datum nicht als „heute ± Tage“ erkannt`);
+  await page.fill('dialog .cond-row [data-role="rel-days"]', '-3');
+  check(await appears(page, 'dialog .cond-row .meta:text-is("heute − 3 Tage")'), `${tag} Anzeige „heute − 3 Tage“ fehlt`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  await page.click('[data-role="mode-data"]');
+
+  // ---------- Stufe K1: interaktive HTML-Apps (isoliert, Zustand in CUONG OS) ----------
+  const TOOL = `<!doctype html><html><head><title>Zähler-Tool</title><script src="https://cdn.example.org/lib.js"></script></head><body>
+<p id="n">0</p><button id="plus" onclick="inc()">+1</button><p id="probe"></p>
+<script>
+let n = Number(localStorage.getItem('zaehler') || 0); document.getElementById('n').textContent = n;
+function inc() { n++; localStorage.zaehler = String(n); document.getElementById('n').textContent = n; }
+const out = [];
+out.push('origin:' + self.origin);
+try { out.push('parent:' + (top.document ? 'offen' : '?')); } catch { out.push('parent:blockiert'); }
+try { indexedDB.open('x'); out.push('idb:offen'); } catch { out.push('idb:blockiert'); }
+fetch('https://example.org/').then(() => { out.push('net:offen'); show(); }, () => { out.push('net:blockiert'); show(); });
+function show() { document.getElementById('probe').textContent = out.join(' '); }
+</script></body></html>`;
+  const [chooserHtml] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserHtml.setFiles({ name: 'zaehler.html', mimeType: 'text/html', buffer: Buffer.from(TOOL) });
+  check(await appears(page, '[data-role="html-link"]:has-text("Zähler-Tool")'), `${tag} HTML-App nicht eingelesen`);
+  check(await appears(page, '[data-role="html-notes"]:has-text("blockiert")'), `${tag} Hinweis auf blockierte externe Inhalte fehlt`);
+  const tool = page.frameLocator('iframe.html-frame');
+  await tool.locator('#plus').click();
+  await tool.locator('#plus').click();
+  check((await tool.locator('#n').textContent()) === '2', `${tag} HTML-App reagiert nicht`);
+  check(await tool.locator('#probe:has-text("net:blockiert")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Netzwerkprobe der HTML-App fehlt`);
+  const probe = await tool.locator('#probe').textContent();
+  const isolated = probe.includes('origin:null') && probe.includes('parent:blockiert') && probe.includes('net:blockiert');
+  if (!isolated) console.error(`${tag} Isolationsprobe: ${probe}`);
+  check(isolated, `${tag} HTML-App nicht isoliert`);
+  await page.waitForTimeout(600); // Zustand wird gebündelt gespeichert
+  await page.reload();
+  await page.waitForSelector('body[data-ready="true"]');
+  await page.click('[data-role="html-link"]:has-text("Zähler-Tool")');
+  check(await page.frameLocator('iframe.html-frame').locator('#n:text-is("2")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Zustand der HTML-App nach Neuladen verloren`);
+  check(await appears(page, '[data-role="html-meta"]:has-text("gespeicherter Zustand")'), `${tag} gespeicherter Zustand nicht angezeigt`);
+  // Stufe K2a: Probleme beim Ausführen werden angezeigt; fehlende Bibliothek als Datei nachreichen
+  check(await appears(page, '[data-role="html-diag"]:has-text("Externe Datei blockiert: https://cdn.example.org/lib.js")'), `${tag} blockierte externe Datei nicht als Problem angezeigt`);
+  const [chooserLib] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Dateien ergänzen")')]);
+  await chooserLib.setFiles({ name: 'lib.js', mimeType: 'text/javascript', buffer: Buffer.from('window.LIB_OK = true;') });
+  check(await appears(page, '.toast:has-text("1 Datei eingebettet – Fassung 2")'), `${tag} Datei nicht eingebettet`);
+  check(await page.frameLocator('iframe.html-frame').locator('#n:text-is("2")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Zustand nach Einbetten verloren`);
+  check(!(await page.$('[data-role="html-diag"]:has-text("cdn.example.org/lib.js")')), `${tag} eingebettete Datei weiter als blockiert gemeldet`);
+
+  // Stufe K2a: App aus mehreren Dateien (HTML + Skript + Stil, Windows-1252) in einem Schritt einlesen
+  const MULTI = Buffer.concat([Buffer.from('<!doctype html><html><head><meta charset="windows-1252"><title>Mehrteilig</title><link rel="stylesheet" href="css/stil.css"></head><body><p id="t">Gr'), Buffer.from([0xfc, 0xdf]), Buffer.from('e</p><p id="js"></p><script src="js/app.js"></script></body></html>')]);
+  const [chooserMulti] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserMulti.setFiles([
+    { name: 'index.html', mimeType: 'text/html', buffer: MULTI },
+    { name: 'app.js', mimeType: 'text/javascript', buffer: Buffer.from("document.getElementById('js').textContent = 'Skript läuft';") },
+    { name: 'stil.css', mimeType: 'text/css', buffer: Buffer.from('#t { color: rgb(1, 2, 3); }') },
+  ]);
+  const multi = page.frameLocator('iframe.html-frame');
+  check(await multi.locator('#js:text-is("Skript läuft")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Begleitskript einer mehrteiligen HTML-App läuft nicht`);
+  check((await multi.locator('#t').textContent()) === 'Grüße', `${tag} Umlaute aus Windows-1252 falsch`);
+  check((await multi.locator('#t').evaluate((e) => getComputedStyle(e).color)) === 'rgb(1, 2, 3)', `${tag} Begleit-Stylesheet nicht angewendet`);
+
+  // Stufe K2b: Datenbrücke – ohne Freigabe kein Zugriff, nach Freigabe Lesen und Anlegen über window.forge
+  const BRIDGE = `<!doctype html><title>Flotten-Brücke</title><p id="out">…</p><button id="add">Anlegen</button><script>
+const out = document.getElementById('out');
+forge.list('fahrzeuge').then((r) => { out.textContent = 'Anzahl ' + r.total; }, (e) => { out.textContent = 'Fehler ' + e.code; });
+document.getElementById('add').onclick = () => forge.create('fahrzeuge', { kennzeichen: 'HT-BR 1', hersteller: 'Brücke', kraftstoff: 'elektro', kaufpreis: '1234.50' })
+  .then((r) => { out.textContent = 'Angelegt ' + r.values.kennzeichen + ' ' + r.values.kraftstoff + ' ' + r.values.kaufpreis; }, (e) => { out.textContent = 'Fehler ' + e.code; });
+</script>`;
+  const [chooserBr] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserBr.setFiles({ name: 'bruecke.html', mimeType: 'text/html', buffer: Buffer.from(BRIDGE) });
+  const br = () => page.frameLocator('iframe.html-frame');
+  check(await br().locator('#out:text-is("Fehler bridge.not_granted")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Datenbrücke ohne Freigabe nicht gesperrt`);
+  await page.click('button:has-text("Datenzugriff")');
+  await page.selectOption('dialog[data-role="html-grants-dialog"] select[aria-label="Zugriff auf Fahrzeugverwaltung · Fahrzeuge"]', 'write');
+  await page.click('dialog[data-role="html-grants-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="html-meta"]:has-text("Datenzugriff auf 1 Tabelle")'), `${tag} Freigabe nicht gespeichert`);
+  check(await br().locator('#out:has-text("Anzahl ")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Datenbrücke liest nach Freigabe nicht`);
+  await br().locator('#add').click();
+  check(await br().locator('#out:text-is("Angelegt HT-BR 1 Elektro 1234.50")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Datenbrücke legt keinen Eintrag an`);
+  await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await page.click('.tabs button:has-text("Fahrzeuge")');
+  await page.click('.view-tab >> nth=0');
+  check(await appears(page, '.grid tbody tr:has-text("HT-BR 1")'), `${tag} über die Datenbrücke angelegter Eintrag fehlt in CUONG OS`);
+
+  // Studio-3.0-Kompatibilität: Module erwarten synchron parent.ForgeLeadership (read/write)
+  const STUDIO3 = `<!doctype html><title>Studio-Modul</title><p id="v"></p><button id="w" onclick="parent.ForgeLeadership.write({ n: (parent.ForgeLeadership.read() || { n: 0 }).n + 1 }, null); show()">+</button>
+<script>function show() { document.getElementById('v').textContent = String((parent.ForgeLeadership.read() || { n: 0 }).n); } show();</script>`;
+  const [chooserS3] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserS3.setFiles({ name: 'modul.html', mimeType: 'text/html', buffer: Buffer.from(STUDIO3) });
+  await page.frameLocator('iframe.html-frame').locator('#w').click();
+  await page.waitForTimeout(600);
+  await page.click('button:has-text("Neu starten")');
+  check(await page.frameLocator('iframe.html-frame').locator('#v:text-is("1")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Studio-3.0-Modul: Daten über parent.ForgeLeadership nicht gespeichert`);
+
+  // Stufe K1b: Studio-3.0-Modul in CUONG-OS-App umwandeln und ablösen
+  const MODUL = `<!doctype html><title>Mini-OS</title><button id="seed">Daten anlegen</button><script>
+(()=>{const F=(key,label,type='text',options=null)=>({key,label,type,options}),project=F('projectId','Projekt','ref','projects');
+const schemas={projects:{label:'Projekte',fields:[F('name','Projektname'),F('health','Status','select',['Grün','Gelb','Rot']),F('budget','Budget EUR','number')]},
+tasks:{label:'Aufgaben',fields:[F('title','Titel'),project,F('top3','Top 3','checkbox')]}};
+document.getElementById('seed').onclick=()=>parent.ForgeLeadership.write({version:4,projects:[{id:'p1',name:'Portal',health:'Rot',budget:1500}],tasks:[{id:'t1',title:'Konzept',projectId:'p1',top3:true}]},null);
+})();</script>`;
+  const [chooserMod] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserMod.setFiles({ name: 'mini-os.html', mimeType: 'text/html', buffer: Buffer.from(MODUL) });
+  await page.frameLocator('iframe.html-frame').locator('#seed').click();
+  await page.waitForTimeout(600);
+  await page.click('[data-role="html-convert"]');
+  check(await appears(page, '[data-role="html-convert-dialog"] td:text-is("Aufgaben")'), `${tag} Umwandlungsvorschau fehlt`);
+  check(await appears(page, '[data-role="html-convert-dialog"] .field-label:has-text("Daten übernehmen (2 Einträge)")'), `${tag} Vorschau zählt die gespeicherten Daten nicht`);
+  await page.fill('#convert-name', 'Mini OS');
+  await page.click('[data-role="html-convert-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Mini OS")'), `${tag} umgewandelte App nicht geöffnet`);
+  await page.click('.tabs button:has-text("Aufgaben")');
+  check(await appears(page, '.grid tbody tr:has-text("Konzept"):has-text("Portal")'), `${tag} Daten/Verknüpfung nicht übernommen`);
+  check(await appears(page, '[data-role="html-link"]:has-text("Mini-OS · abgelöst")'), `${tag} HTML-App nicht als abgelöst markiert`);
+  await page.click('[data-role="html-link"]:has-text("Mini-OS")');
+  check(await appears(page, '[data-role="html-archived"]:has-text("Mini OS")'), `${tag} Hinweis „abgelöst“ fehlt`);
+  check(!(await page.$('[data-role="html-convert"]')), `${tag} abgelöste HTML-App bietet erneut Umwandlung an`);
+
+  // Stufe K1c: allgemeine HTML-Datei (Formular + Liste im localStorage) umwandeln
+  const TODO = `<!doctype html><title>Meine Todos</title><h2>Neue Aufgabe</h2>
+<form id="f"><label>Titel <input name="titel" required></label><label for="d">Fällig am</label><input id="d" type="date">
+<label>Priorität <select id="p"><option value="">Bitte wählen</option><option>Hoch</option><option>Niedrig</option></select></label>
+<label><input type="checkbox" id="e"> Erledigt</label><button>Speichern</button></form>
+<script>
+const items = JSON.parse(localStorage.getItem('todos') || '[]');
+document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefault();
+  items.push({ titel: document.querySelector('[name=titel]').value, faellig: document.getElementById('d').value, prioritaet: document.getElementById('p').value, erledigt: document.getElementById('e').checked });
+  localStorage.setItem('todos', JSON.stringify(items)); });
+</script>`;
+  const [chooserTodo] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserTodo.setFiles({ name: 'todos.html', mimeType: 'text/html', buffer: Buffer.from(TODO) });
+  const todo = page.frameLocator('iframe.html-frame');
+  for (const [t, d, pr] of [['Steuer', '2026-12-20', 'Hoch'], ['Reifen', '2026-12-05', 'Niedrig']]) {
+    await todo.locator('[name=titel]').fill(t);
+    await todo.locator('#d').fill(d);
+    await todo.locator('#p').selectOption(pr);
+    await todo.locator('button:has-text("Speichern")').click();
+  }
+  await page.waitForTimeout(600);
+  await page.click('[data-role="html-convert"]');
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("Neue Aufgabe – Formular – entspricht wohl „Todos“")'), `${tag} Formular nicht erkannt oder Doppel nicht erkannt`);
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("Todos – gespeicherte Daten: todos (2)")'), `${tag} gespeicherte Liste nicht erkannt`);
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("Fällig am (Datum)"):has-text("Priorität (Auswahl)"):has-text("Erledigt (Ja/Nein)")'), `${tag} Feldtypen des Formulars falsch`);
+  check(await appears(page, '[data-role="convert-candidates"] li:has-text("gespeicherte Daten"):has-text("Priorität (Auswahl)")'), `${tag} gespeicherte Liste übernimmt Typ des Formularfelds nicht`);
+  check(!(await page.isChecked('[data-role="convert-candidates"] li:has-text("Neue Aufgabe – Formular") input')), `${tag} Formular-Doppel der gespeicherten Liste vorausgewählt`);
+  await page.fill('#convert-name', 'Todos CUONG OS');
+  await page.click('[data-role="html-convert-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Todos CUONG OS")'), `${tag} allgemeine Umwandlung: App nicht angelegt`);
+  check(await appears(page, '.grid tbody tr:has-text("Steuer"):has-text("20.12.2026")'), `${tag} allgemeine Umwandlung: Daten fehlen oder Datum falsch`);
+  check((await page.$$('.tabs button')).length === 1, `${tag} abgewählter Kandidat wurde trotzdem angelegt`);
+
+  // Angriffsprobe: fremde Herkunft bettet cuong-os.html#forge-runner OHNE Sandbox ein → kein Runner-Modus, kein fremder Code
+  const evil = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><body><iframe id="f" src="${url}#forge-runner"></iframe><script>
+      window.got = [];
+      addEventListener('message', (e) => window.got.push(e.data && e.data.type));
+      setTimeout(() => document.getElementById('f').contentWindow.postMessage({ type: 'forge:load', html: '<script>parent.postMessage({ type: "pwned" }, "*")<\\/script>', state: {} }, '*'), 1500);
+    </script></body>`);
+  }).listen(0);
+  const attacker = await ctx.newPage();
+  await attacker.goto(`http://127.0.0.1:${evil.address().port}/`);
+  await attacker.waitForTimeout(3000);
+  const got = await attacker.evaluate(() => globalThis.got);
+  const runnerInactive = !got.includes('forge:ready') && !got.includes('pwned');
+  if (!runnerInactive) console.error(`${tag} Angreiferseite erhielt: ${JSON.stringify(got)}`);
+  check(runnerInactive, `${tag} Runner ohne Sandbox aktiv`);
+  await attacker.close();
+  evil.close();
+
+  // ---------- Neue App ----------
+  await page.click('[data-role="new-app"]');
+  await page.fill('#new-app-name', 'Haushalt');
+  await page.click('dialog button:has-text("Anlegen")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Haushalt")'), `${tag} neue App nicht in der Navigation`);
+  check(await appears(page, '.studio-table:has-text("Einträge")'), `${tag} neue App nicht im Studio geöffnet`);
+  await page.click('[data-role="mode-data"]');
+  check(await appears(page, 'text=Noch keine Einträge.'), `${tag} neue App ohne Datenansicht`);
+
+  // ---------- Studio: Verknüpfung über die Oberfläche anlegen und nutzen ----------
+  await page.click('[data-role="mode-studio"]');
+  await page.click('button:has-text("+ Tabelle")');
+  await page.fill('dialog input', 'Kategorien');
+  await page.click('dialog button:has-text("OK")');
+  await page.click('.studio-table:has-text("Einträge")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Kategorie');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'reference');
+  await page.selectOption('dialog >> label:has-text("Verknüpft mit Tabelle") >> xpath=following-sibling::select', { label: 'Kategorien' });
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 2 veröffentlicht")'), `${tag} Verknüpfung im Studio nicht veröffentlicht`);
+  await page.click('[data-role="relations"]');
+  check(await appears(page, 'svg.rel-graph .rel-edge'), `${tag} Beziehungsdesigner zeigt keine Verknüpfung`);
+  check((await page.$$('svg.rel-graph .rel-card')).length === 2, `${tag} Beziehungsdesigner: falsche Anzahl Tabellen`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Kategorien")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Lebensmittel');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Lebensmittel")');
+  await page.click('.tabs button:has-text("Einträge")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Wocheneinkauf');
+  await page.selectOption('dialog >> label:has-text("Kategorie") >> xpath=following-sibling::select', { label: 'Lebensmittel' });
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("Wocheneinkauf"):has-text("Lebensmittel")'), `${tag} Verknüpfung in neuer App nicht angezeigt`);
+
+  // Stufe A2: App löschen – nur mit Namen als Bestätigung, vorher Schnappschuss, danach weg
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="app-delete"]');
+  const dd = 'dialog[data-role="app-delete-dialog"]';
+  await page.fill(`${dd} input[aria-label="Name der App zur Bestätigung"]`, 'Haus');
+  check(await page.isDisabled(`${dd} button[type="submit"]`), `${tag} Löschen ohne vollständigen Namen möglich`);
+  await page.fill(`${dd} input[aria-label="Name der App zur Bestätigung"]`, 'Haushalt');
+  await page.click(`${dd} button[type="submit"]`);
+  check(await appears(page, '.toast:has-text("App „Haushalt“ gelöscht")'), `${tag} App nicht gelöscht`);
+  check(await appears(page, '.nexus') && !(await page.$('[data-role="app-link"]:has-text("Haushalt")')), `${tag} gelöschte App noch in der Navigation`);
+  await page.click('[data-role="settings-link"]');
+  check(await appears(page, '[data-role="snapshot"]:has-text("Vor dem Löschen der App „Haushalt“")'), `${tag} Schnappschuss vor dem Löschen fehlt`);
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0051: Automation im Studio anlegen (angelegt → Feld setzen), veröffentlichen, wirkt beim Anlegen, steht im Protokoll
+  await openApp();
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  await page.click('[data-role="automation-add"]');
+  await page.fill('form[data-role="automation-dialog"] input[type="text"] >> nth=0', 'Hersteller vorbelegen');
+  await page.selectOption('[data-role="automation-trigger"]', 'record_created');
+  await page.click('[data-role="automation-add-set"]');
+  await page.selectOption('.action-box .assign-row select[aria-label="Feld"]', { label: 'Hersteller' }); // „Modell“ ist hier schon eine Ganzzahl
+  await page.fill('.action-box .assign-value input', 'Automatisch');
+  await page.click('form[data-role="automation-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="automations"] .field-row:has-text("Hersteller vorbelegen"):has-text("Neuer Eintrag in „Fahrzeuge“")'), `${tag} Automation nicht angelegt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Automation nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-AU 1');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Ford');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 1"):has-text("Automatisch")'), `${tag} Automation wirkt beim Anlegen nicht`);
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("HH-AU 1")'), `${tag} Lauf der Automation fehlt im Protokoll`);
+  await page.click('[data-role="nexus-link"]');
+
+  // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
+  await page.click('[data-role="help-link"]');
+  check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);
+  await page.click('[data-role="help"] summary:has-text("Import und Export")');
+  check(await appears(page, '[data-role="help"] details[open] li:has-text("Dateien und Bilder gehen per CSV nicht mit")'), `${tag} Hilfethema lässt sich nicht aufklappen`);
+  await page.click('[data-role="nexus-link"]');
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  check(!overflow, `${tag} horizontales Scrollen bei 390 px`);
+  // Feste Meldungen (Nachweise im Feature-Katalog); Einzelheiten im Log
+  if (foreign.length) console.error(`${tag} Netzwerkanfragen: ${foreign.join(', ')}`);
+  check(!foreign.length, `${tag} Netzwerkanfragen nach außen`);
+  if (consoleErrors.length) console.error(`${tag} Konsolenfehler: ${consoleErrors.join(' | ')}`);
+  check(!consoleErrors.length, `${tag} Konsolenfehler aufgetreten`);
+  const a11yOk = (k) => {
+    if (a11y[k].size) console.error(`${tag} ${A11Y[k]} (${a11y[k].size}):\n${[...a11y[k]].map(([f, after]) => `  ${f}\n    nach Klick auf ${after}`).join('\n')}`);
+    return !a11y[k].size;
+  };
+  check(a11yOk('name'), `${tag} Barrierefreiheit: Bedienelement ohne zugänglichen Namen`);
+  check(a11yOk('dialog'), `${tag} Barrierefreiheit: Dialog ohne Namen`);
+  check(a11yOk('img'), `${tag} Barrierefreiheit: Bild ohne Alternativtext`);
+  check(a11yOk('ids'), `${tag} Barrierefreiheit: doppelte IDs`);
+  check(a11yOk('lang'), `${tag} Barrierefreiheit: Dokumentsprache nicht Deutsch`);
+  check(a11yOk('target'), `${tag} Barrierefreiheit: Bedienelement kleiner als 24 × 24 px`);
+  console.log(`${tag} durchlaufen`);
+  await ctx.close();
+}
+await browser.close();
+server.close();
+api.close();
+relay.close();
+if (failures.length) {
+  console.error('E2E FEHLGESCHLAGEN:\n- ' + failures.join('\n- '));
+  process.exit(1);
+}
+console.log('E2E bestanden.');

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Playwright-Browser (Chromium)
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Generierter Validator aktuell
+        run: pnpm gen:check
+      - name: Lint und Paketgrenzen
+        run: pnpm lint
+      - name: Typprüfung
+        run: pnpm typecheck
+      - name: Unit- und Property-Tests
+        run: pnpm test
+      - name: Build (cuong-os.html)
+        run: pnpm build
+      - name: Single-File-Prüfung inkl. reproduzierbarem Build
+        run: pnpm check:singlefile
+      - name: E2E (Chromium)
+        run: pnpm e2e
+      - name: Feature-Katalog prüfen und Ansicht erzeugen
+        run: pnpm catalog:build
+      - name: Feature-Katalog als Artefakt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: feature-katalog
+          path: |
+            catalog/dist
+            reports
+      - name: Abhängigkeiten auf bekannte Schwachstellen prüfen
+        run: pnpm audit --prod --audit-level high

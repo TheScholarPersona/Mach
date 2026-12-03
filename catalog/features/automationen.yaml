@@ -1,0 +1,165 @@
+# Bereich „Automationen“ (ADR-0051).
+area: automationen
+features:
+  - id: automationen.definition
+    title: Automationen in der App-Definition
+    group: automationen.ablauf
+    summary: Automationen sind Teil der App-Definition (normatives Schema, semantische Prüfung, Vorlagen, Backup). Auslöser – Eintrag angelegt, geändert (optional nur bestimmte Felder), stündlich oder täglich um eine Uhrzeit –, Bedingung als Filter (auch relative Datumswerte) und bis zu zehn Aktionen.
+    usage:
+      - channel: studio
+        text: Studio → „Automationen“ → „+ Automation“ → Auslöser, Bedingung, Aktionen → „Übernehmen“ → „Veröffentlichen …“.
+    rules:
+      - text: Felder werden nur gesetzt, wenn sie schreibbar sind und der Wert passt; Pflichtfelder lassen sich nicht leeren.
+        code: automation.required
+      - text: Zeitgesteuerte Automationen brauchen eine Bedingung.
+        code: automation.schedule_condition
+      - text: Beim Anlegen müssen alle Pflichtfelder der Zieltabelle belegt sein.
+        code: automation.required_missing
+      - Webhook-Adressen sind http(s) ohne Zugangsdaten.
+    technical:
+      components: [schema/forge-app-definition.v1.schema.json, packages/definition/src/automations.ts, packages/definition/src/load.ts, packages/definition/src/templates.ts, packages/definition/src/semantics.ts, packages/studio-core/src/automations.ts]
+    acceptance:
+      - id: gueltig
+        kind: effekt
+        text: Eine Definition mit Automationen aller Auslöser und Aktionen ist nach Schema und Semantik gültig; Vorlagen vergeben auch deren IDs und Verweise neu.
+      - id: schema
+        kind: effekt
+        text: Das Schema lehnt unbekannte Auslöser und Aktionen sowie mehrdeutige Wertquellen ab.
+      - id: pflicht
+        kind: regel
+        code: automation.required
+        text: Verweise, schreibbare Felder, Werte, Typen, Pflichtfelder, Zeitsteuerung und Adressen werden geprüft.
+      - id: zeitbedingung
+        kind: regel
+        code: automation.schedule_condition
+        text: Eine zeitgesteuerte Automation ohne Bedingung wird abgelehnt.
+      - id: pflicht-anlegen
+        kind: regel
+        code: automation.required_missing
+        text: Fehlt beim Anlegen ein Pflichtfeld der Zieltabelle, wird die Automation abgelehnt.
+      - id: studio
+        kind: effekt
+        text: Das Studio legt Automationen an, ändert, schaltet aus und ein und entfernt sie; Ungültiges wird mit verständlicher Meldung abgelehnt.
+    evidence:
+      - kind: unit
+        file: packages/definition/test/automations.test.ts
+        test: Beispiel mit Änderung, Zeitsteuerung und Anlage ist gültig (Schema und Semantik)
+        covers: [gueltig]
+      - kind: unit
+        file: packages/definition/test/automations.test.ts
+        test: Vorlagen vergeben auch Automationen und ihre Verweise neu
+        covers: [gueltig]
+      - kind: unit
+        file: packages/definition/test/automations.test.ts
+        test: 'Schema lehnt Unbekanntes ab: falscher Auslöser, Wertquelle doppelt, unbekannte Aktion'
+        covers: [schema]
+      - kind: unit
+        file: packages/definition/test/automations.test.ts
+        test: 'Semantik: Verweise, schreibbare Felder, Werte, Typen, Pflichtfelder, Zeitsteuerung, Adresse'
+        covers: [pflicht, zeitbedingung, pflicht-anlegen]
+      - kind: unit
+        file: packages/studio-core/test/automations.test.ts
+        test: anlegen, ändern, aus- und einschalten, entfernen – Entwurf bleibt gültig, Eingabe unverändert
+        covers: [studio]
+      - kind: unit
+        file: packages/studio-core/test/automations.test.ts
+        test: lehnt Ungültiges mit verständlicher Meldung ab
+        covers: [studio]
+    comparisons: { studio-3.0: anders }
+
+  - id: automationen.ausfuehrung
+    title: Automationen ausführen
+    group: automationen.ablauf
+    summary: Nach einer Änderung (Oberfläche, HTML-Apps, REST-API) laufen passende Automationen – bei „geändert“ mit Bedingung nur beim Übergang. Jede Datenänderung ist ein eigener Command mit Akteur automation:<id> im Journal; Webhooks senden den Eintrag als JSON an freigegebene Adressen (z. B. Node-RED). Zeitgesteuerte laufen jede Minute geprüft, solange CUONG OS offen ist; Verpasstes wird einmal nachgeholt.
+    usage:
+      - channel: oberflaeche
+        text: Läuft von selbst; Ergebnis im Studio unter „Automationen → Protokoll“, dort auch „Rückgängig“ je Lauf.
+      - channel: api
+        text: automationRuns(appId), runAutomationNow(appId, automationId) (Designer, nur zeitgesteuerte).
+    rules:
+      - Änderungen durch Automationen, Importe, Migrationen und Wiederherstellungen lösen keine Automationen aus (keine Schleifen).
+      - Ausgeschaltete Automationen und solche auf archivierten Tabellen laufen nicht.
+      - Webhooks nur an freigegebene Adressen; Fehler stehen im Protokoll, Bisheriges bleibt und lässt sich zurücknehmen.
+    technical:
+      components: [packages/app-service/src/automation-engine.ts, packages/app-service/src/service.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [automationRuns, runAutomationNow]
+    acceptance:
+      - id: anlegen
+        kind: effekt
+        text: Beim Anlegen setzt eine Automation Felder, wenn die Bedingung zutrifft.
+      - id: aendern
+        kind: effekt
+        text: Beim Ändern werden Felder gesetzt, ein Eintrag angelegt (Verweis, Feldwert, Zeitpunkt) und ein Webhook mit dem Eintrag gesendet; Journal und Protokoll nennen die Automation.
+      - id: schleifen
+        kind: effekt
+        text: Ausgelöst wird nur beim Übergang, nur bei beobachteten Feldern, nie durch eigene Änderungen oder Importe; ausgeschaltete laufen nicht.
+      - id: fehler
+        kind: effekt
+        text: Fehler (Webhook-Antwort, nicht freigegebene Adresse) werden protokolliert; vorherige Aktionen lassen sich über das Protokoll zurücknehmen.
+      - id: zeit
+        kind: effekt
+        text: Zeitgesteuerte Automationen laufen täglich ab der Uhrzeit bzw. stündlich einmal; von Hand nur als Designer.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'angelegt: setzt den Status, wenn er leer ist – nicht, wenn er angegeben wurde'
+        covers: [anlegen]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'geändert: Felder setzen, Eintrag anlegen, Webhook – Akteur im Journal, Protokoll mit Transaktionen'
+        covers: [aendern]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: löst nur beim Übergang aus, nur auf beobachtete Felder, nie auf eigene Änderungen und nicht beim Import
+        covers: [schleifen]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: ausgeschaltete Automationen laufen nicht
+        covers: [schleifen]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: Fehler werden protokolliert; was davor geschah, lässt sich über die Transaktionen des Laufs zurücknehmen
+        covers: [fehler]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: Webhook an nicht freigegebene Adresse wird abgelehnt
+        covers: [fehler]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'zeitgesteuert: täglich ab der Uhrzeit einmal, Bedingung mit relativem Datum; von Hand nur als Designer'
+        covers: [zeit]
+      - kind: unit
+        file: packages/app-service/test/automations.test.ts
+        test: 'Fälligkeit: stündlich je Stunde, täglich ab Uhrzeit einmal am Tag, Verpasstes einmal nachholen'
+        covers: [zeit]
+    comparisons: { studio-3.0: anders }
+
+  - id: automationen.studio
+    title: Automationen gestalten und Protokoll
+    group: automationen.studio
+    summary: Im Studio unter „Automationen“ – Liste mit Auslöser und Aktionen, Dialog „Wenn … dann …“ mit Filter-Baukasten und Wertquellen (fester Wert, aus Feld, heute, jetzt, auslösender Eintrag), Ein-/Ausschalten, „Jetzt ausführen“ und Protokoll der letzten Läufe mit Rückgängig.
+    usage:
+      - channel: studio
+        text: Studio → „Automationen“.
+    rules:
+      - Wirksam erst nach dem Veröffentlichen; Liste zeigt „neu“ und „geändert“ gegenüber der veröffentlichten Fassung.
+    technical:
+      components: [apps/forge-web/src/ui/studio-automations.ts, apps/forge-web/src/ui/studio.ts]
+    acceptance:
+      - id: oberflaeche
+        kind: effekt
+        text: Eine im Studio angelegte und veröffentlichte Automation wirkt beim Anlegen eines Eintrags und steht im Protokoll.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Automation nicht angelegt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Automation wirkt beim Anlegen nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Lauf der Automation fehlt im Protokoll
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: anders }

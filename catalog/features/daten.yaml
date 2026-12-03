@@ -1,0 +1,296 @@
+# Bereich „Daten erfassen“.
+area: daten
+features:
+  - id: daten.eintraege
+    title: Einträge anlegen, ändern und anzeigen
+    group: daten.eintraege
+    summary: Einträge werden über Formulare angelegt und geändert, geprüft (Pflichtfelder, Regeln, Eindeutigkeit), dauerhaft gespeichert und in Listen angezeigt; jede Änderung steht im Journal und löst ein Ereignis aus.
+    usage:
+      - channel: oberflaeche
+        text: App öffnen → „+ Neu“ bzw. Eintrag anklicken → Formular → „Speichern“.
+      - channel: api
+        text: create, update, query, getRecord; Commands record.create/record.update; Ereignisse record.created/record.updated.
+    rules:
+      - text: Pflichtfelder müssen ausgefüllt sein.
+        code: record.required
+      - text: Eindeutige Felder lassen keine Dubletten zu (nur lebende Einträge zählen).
+        code: record.unique
+      - text: Gleichzeitige Änderungen werden erkannt statt überschrieben (optimistische Sperre).
+        code: record.version_conflict
+      - Beträge und Dezimalzahlen werden exakt gespeichert (keine Gleitkommazahlen).
+    technical:
+      components: [packages/data-engine/src/records.ts, packages/data-engine/src/query.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
+      api: [create, update, query, getRecord]
+      commands: [record.create, record.update]
+      events: [record.created, record.updated]
+      routes: [app:data]
+    acceptance:
+      - id: speichern
+        kind: effekt
+        text: Ein angelegter und geänderter Eintrag ist mit steigender Version und Journal-Eintrag gespeichert und bleibt nach Neuladen erhalten; Standardwerte werden gesetzt.
+      - id: liste
+        kind: effekt
+        text: Listen liefern Einträge seitenweise, ohne Papierkorb, durchsuchbar; Werte und Suchbegriffe gelangen nur als Parameter in die Abfrage.
+      - id: exakt
+        kind: effekt
+        text: Beträge erscheinen exakt (z. B. 2^60 Cent als Text) und mit Auswahlbezeichnungen in der lesbaren Sicht.
+      - id: ereignis
+        kind: effekt
+        text: Nach dem Speichern folgt ein Ereignis mit Akteur, Herkunft, fortlaufendem Cursor und geänderten Feldern.
+      - id: einmal
+        kind: effekt
+        text: Ein wiederholter oder gleichzeitiger Aufruf mit derselben Operations-ID legt den Eintrag nur einmal an.
+      - id: pflicht
+        kind: regel
+        text: Leere Pflichtfelder und Regelverletzungen werden je Feld gemeldet.
+        code: record.required
+      - id: eindeutig
+        kind: regel
+        text: Eine Dublette in einem eindeutigen Feld wird mit Feldangabe abgelehnt und vollständig zurückgerollt.
+        code: record.unique
+      - id: konflikt
+        kind: regel
+        text: Eine Änderung auf veralteter Version wird abgelehnt.
+        code: record.version_conflict
+    evidence:
+      - kind: integration
+        file: packages/data-engine/test/records.test.ts
+        test: anlegen, ändern, löschen, wiederherstellen – jeweils mit Journal und steigender Version
+        covers: [speichern]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: prüft Pflichtfelder und Regeln, setzt Standardwerte
+        covers: [speichern, pflicht]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datensatz nach Neuladen verloren
+        covers: [speichern]
+      - kind: integration
+        file: packages/data-engine/test/query.test.ts
+        test: Paginierung, Papierkorb und Suche
+        covers: [liste]
+      - kind: integration
+        file: packages/data-engine/test/query.test.ts
+        test: Werte und Suchbegriffe landen ausschließlich in Parametern
+        covers: [liste]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: leere Liste nicht angezeigt
+        covers: [liste]
+      - kind: integration
+        file: packages/data-engine/test/records.test.ts
+        test: lesbare View zeigt exakte Dezimalwerte und Auswahlbezeichnungen
+        covers: [exakt]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: nach dem Commit, mit Akteur, Herkunft, Cursor und geänderten Feldern
+        covers: [ereignis]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: ist idempotent über clientOpId – auch bei gleichzeitigen Aufrufen
+        covers: [einmal]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Pflichtfeld-Fehler fehlt
+        covers: [pflicht]
+      - kind: integration
+        file: packages/data-engine/test/records.test.ts
+        test: meldet Eindeutigkeitsverletzungen mit Feld und rollt vollständig zurück
+        covers: [eindeutig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Eindeutigkeitsfehler fehlt
+        covers: [eindeutig]
+      - kind: integration
+        file: packages/data-engine/test/records.test.ts
+        test: erkennt Versionskonflikte (optimistische Sperre)
+        covers: [konflikt]
+    comparisons: { studio-3.0: besser }
+
+  - id: daten.papierkorb
+    title: Papierkorb und endgültiges Löschen
+    group: daten.papierkorb
+    summary: Gelöschte Einträge landen im Papierkorb und lassen sich wiederherstellen; endgültiges Löschen entfernt die Werte auch aus dem Journal und verlangt eine ausdrückliche Bestätigung.
+    usage:
+      - channel: oberflaeche
+        text: Eintrag → „In den Papierkorb“; Liste → „Papierkorb“ → „Wiederherstellen“.
+      - channel: api
+        text: remove, restore; Commands record.delete/record.restore/record.purge (mit confirm).
+    rules:
+      - text: Endgültiges Löschen braucht die Bestätigung „purge“.
+        code: command.confirm
+    technical:
+      components: [packages/data-engine/src/records.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
+      api: [remove, restore]
+      commands: [record.delete, record.restore, record.purge]
+      events: [record.deleted, record.restored, record.purged]
+    acceptance:
+      - id: papierkorb
+        kind: effekt
+        text: Ein gelöschter Eintrag verschwindet aus der Liste, steht im Papierkorb und ist nach dem Wiederherstellen wieder da.
+      - id: endgueltig
+        kind: effekt
+        text: Endgültiges Löschen entfernt die Werte aus Tabelle und Journal und behält nur einen Grabstein.
+      - id: bestaetigung
+        kind: regel
+        text: Ohne ausdrückliche Bestätigung wird nicht endgültig gelöscht.
+        code: command.confirm
+    evidence:
+      - kind: integration
+        file: packages/data-engine/test/records.test.ts
+        test: anlegen, ändern, löschen, wiederherstellen – jeweils mit Journal und steigender Version
+        covers: [papierkorb]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Wiederherstellen fehlgeschlagen
+        covers: [papierkorb]
+      - kind: integration
+        file: packages/data-engine/test/records.test.ts
+        test: endgültiges Löschen entfernt Werte aus Tabelle und Journal, behält den Tombstone
+        covers: [endgueltig]
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: endgültiges Löschen braucht Bestätigung
+        covers: [bestaetigung]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: daten.mehrfach
+    title: Mehrere Einträge gemeinsam bearbeiten
+    group: daten.eintraege
+    summary: Markierte Einträge einer Tabelle gemeinsam ändern – ein Feld setzen oder leeren, in den Papierkorb legen, im Papierkorb wiederherstellen. Erst eine Vorschau mit Zählung und Fehlern je Eintrag, dann eine Transaktion, die sich als Ganzes rückgängig machen lässt (ADR-0050).
+    usage:
+      - channel: oberflaeche
+        text: Liste → Einträge links markieren → „Bearbeiten (n) …“ → Aktion, Feld und Wert wählen → „Auf n Einträge anwenden“; im Papierkorb „Wiederherstellen (n) …“.
+      - channel: api
+        text: bulkEdit(appId, tableId, ids, op, { dryRun }) mit op = set | trash | restore.
+    rules:
+      - text: Mit Fehlern in der Vorschau wird nichts geändert; ein Pflichtfeld lässt sich nicht leeren.
+        code: bulk.invalid
+      - text: Ein eindeutiges Feld kann nicht für mehrere Einträge denselben Wert bekommen.
+        code: bulk.unique
+      - Löschregeln der Verknüpfungen gelten; Verweise zwischen markierten Einträgen blockieren nicht.
+      - Höchstens 5 000 Einträge je Aktion; Datei- und Bildfelder sind ausgenommen.
+    technical:
+      components: [packages/app-service/src/service.ts, apps/forge-web/src/ui/bulk-edit.ts, apps/forge-web/src/ui/app.ts]
+      api: [bulkEdit]
+    acceptance:
+      - id: vorschau
+        kind: effekt
+        text: Die Vorschau zählt zu ändernde, unveränderte und übersprungene Einträge und ändert selbst nichts.
+      - id: transaktion
+        kind: effekt
+        text: Ausgeführt wird in einer Transaktion; Rückgängig stellt alle markierten Einträge exakt wieder her.
+      - id: pflicht
+        kind: regel
+        code: bulk.invalid
+        text: Ungültige Werte, Pflichtfeld leeren und Formelfelder werden abgelehnt.
+      - id: eindeutig
+        kind: regel
+        code: bulk.unique
+        text: Eindeutige Felder lassen sich nicht für mehrere Einträge auf denselben Wert setzen.
+      - id: papierkorb
+        kind: effekt
+        text: Papierkorb und Wiederherstellen ändern nur passende Einträge; die Löschregel „verhindern“ wird in der Vorschau gemeldet.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Liste erscheint „Bearbeiten“ erst mit Markierung; Feld setzen mit Vorschau, Rückgängig, Papierkorb und gemeinsames Wiederherstellen funktionieren.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'Feld setzen: Vorschau zählt Änderungen und Unveränderte, dann eine Transaktion, als Ganzes rückgängig'
+        covers: [vorschau, transaktion]
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: Feld leeren und exakte Beträge setzen; Auswahl über die Option
+        covers: [transaktion]
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'lehnt ab: Pflichtfeld leeren, eindeutiges Feld für mehrere, Formelfeld, unbekanntes Feld, ungültiger Wert, leere oder zu große Auswahl'
+        covers: [pflicht, eindeutig]
+      - kind: integration
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'Papierkorb und Wiederherstellen: Passendes wird geändert, Übriges übersprungen; Löschregel „verhindern“ gilt'
+        covers: [papierkorb]
+      - kind: property
+        file: packages/app-service/test/bulk-edit.test.ts
+        test: 'Eigenschaft: Setzen und Rückgängig stellen jede Auswahl exakt wieder her'
+        covers: [transaktion]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung ohne Markierung sichtbar
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau der Mehrfachbearbeitung fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung setzt das Feld nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung nicht rückgängig
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mehrfachbearbeitung legt nicht in den Papierkorb
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gemeinsames Wiederherstellen fehlgeschlagen
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
+  - id: daten.rueckgaengig
+    title: Rückgängig über das Journal
+    group: daten.papierkorb
+    summary: Anlegen, Ändern und Löschen lassen sich rückgängig machen – dauerhaft über das Journal, auch nach Neuladen; Konflikte mit späteren Änderungen werden erkannt.
+    usage:
+      - channel: oberflaeche
+        text: „Rückgängig“ in der Meldung nach dem Speichern oder Löschen.
+      - channel: api
+        text: undo(txId)
+    rules:
+      - text: Wurde der Eintrag danach erneut geändert, wird nicht überschrieben.
+        code: undo.conflict
+    technical:
+      components: [packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
+      api: [undo]
+    acceptance:
+      - id: umkehren
+        kind: effekt
+        text: Nach „Rückgängig“ ist der vorige Stand wieder hergestellt (geänderter Wert zurück, angelegter Eintrag im Papierkorb, gelöschter wieder da).
+      - id: konflikt
+        kind: regel
+        text: Rückgängig nach einer späteren Änderung oder ein zweites Mal wird abgelehnt.
+        code: undo.conflict
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/service.test.ts
+        test: macht Anlegen und Ändern rückgängig, erkennt Konflikte und Doppelungen
+        covers: [umkehren, konflikt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Rückgängig nach Löschen wirkungslos
+        covers: [umkehren]
+    comparisons: { studio-3.0: besser }
+
+  - id: daten.mehrere-tabs
+    title: Schutz bei mehreren Tabs
+    group: daten.eintraege
+    summary: Nur ein Tab darf die Datenbank öffnen; ein zweiter Tab zeigt einen Hinweis statt still Daten zu überschreiben.
+    usage:
+      - channel: oberflaeche
+        text: CUONG OS in einem zweiten Tab öffnen → Hinweis „CUONG OS ist bereits geöffnet“.
+    technical:
+      components: [apps/forge-web/src/main.ts]
+    acceptance:
+      - id: hinweis
+        kind: effekt
+        text: Ein zweiter Tab erhält den Hinweis und keinen schreibenden Zugriff.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: zweiter Tab ohne Hinweis
+        covers: [hinweis]
+    comparisons: { studio-3.0: anders }

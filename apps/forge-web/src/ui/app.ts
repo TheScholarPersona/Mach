@@ -1,0 +1,831 @@
+/**
+ * Runtime-Oberfläche: gespeicherte Ansichten (Tabelle, Galerie, Kanban, Kalender, Zeitleiste) mit Suche, Sortierung,
+ * Papierkorb und Formularen nach Layout. Schreibt nie SQL – alles über die ForgeApi (RPC zum Worker).
+ */
+import { fieldType, type CanonicalValue } from '@forge/field-types';
+import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
+import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
+import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
+import { icon, withIcon, type IconName } from './icons.ts';
+import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
+import { openBulkDialog } from './bulk-edit.ts';
+import { renderDashboard } from './dashboard.ts';
+import { createFileApi, refsOf, thumb } from './filestore.ts';
+import { openVersions } from './viewer.ts';
+import { openRecordHistory } from './timeline.ts';
+import { MIND_EVENT, type MindFocus } from './mind.ts';
+import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
+import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
+import { button, confirmBox, el, newOpId, toast } from './dom.ts';
+import { deliver } from './files.ts';
+import { LOCALE, createEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
+
+interface State {
+  appId: string;
+  def: AppDefinition;
+  tableId: string;
+  search: string;
+  sort: { fieldId: string; dir: 'asc' | 'desc' } | null;
+  /** Gewähltes Dashboard (Stufe D); null = Tabellenbereich. */
+  dashboardId: string | null;
+  /** Gewählte gespeicherte Ansicht (null = Standardtabelle, falls die Tabelle keine Ansichten hat). */
+  viewId: string | null;
+  /** Kalender: angezeigter Monat; Zeitleiste: erster Tag des Fensters. */
+  month: { y: number; m: number };
+  tlFrom: string;
+  scope: 'alive' | 'trash';
+  records: RecordData[];
+  total: number;
+  /** Anzeigenamen verknüpfter Datensätze: fieldId → recordId → Name. */
+  labels: Record<string, Record<string, string>>;
+  /** Markierte Einträge (Stufe E6) – für Export der Auswahl. */
+  selected: Set<string>;
+  /** Abfrage der aktuellen Liste – für „Weitere laden“ (Stufe S1). */
+  spec: QuerySpec | null;
+  loadingMore: boolean;
+}
+
+const PAGE = 500;
+
+/** `initial`: Einstieg von der Nexus-Startseite (Tabelle, Datensatz oder Dashboard direkt öffnen). */
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string } = {}): Promise<void> {
+  const def = await api.getDefinition(appId);
+  const firstTable = def.tables.find((t) => !t.archived)!;
+  const now = new Date();
+  const todayIso = () => {
+    const d = new Date();
+    return isoDay(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  };
+  const state: State = {
+    appId,
+    def,
+    tableId: firstTable.id,
+    search: '',
+    sort: null,
+    viewId: null,
+    dashboardId: null,
+    month: { y: now.getFullYear(), m: now.getMonth() + 1 },
+    tlFrom: addDays(todayIso(), -14),
+    scope: 'alive',
+    records: [],
+    total: 0,
+    labels: {},
+    selected: new Set(),
+    spec: null,
+    loadingMore: false,
+  };
+  const files = createFileApi(api);
+  const viewsOf = (tableId: string): ViewDef[] => (def.views ?? []).filter((v) => v.tableId === tableId);
+  const currentView = (): ViewDef | undefined => viewsOf(state.tableId).find((v) => v.id === state.viewId);
+  const selectDefaultView = () => {
+    state.viewId = viewsOf(state.tableId)[0]?.id ?? null;
+  };
+  if (initial.tableId && def.tables.some((t) => t.id === initial.tableId && !t.archived)) state.tableId = initial.tableId;
+  if (initial.dashboardId && (def.dashboards ?? []).some((d) => d.id === initial.dashboardId)) state.dashboardId = initial.dashboardId;
+  selectDefaultView();
+  const TL_DAYS = 91;
+
+  // Kopf der App (Stufe U1): Name als Seitentitel; Speicherstatus steht in der globalen Kopfzeile
+  const header = el('header', 'topbar');
+  const title = el('div', 'title');
+  title.append(el('span', 'eyebrow', 'App'), el('h1', 'app-name', def.app.name));
+  const pills = el('div', 'pills');
+  pills.append(...headerExtras);
+  header.append(title, pills);
+
+  const tabs = el('nav', 'tabs');
+  tabs.setAttribute('aria-label', 'Tabellen');
+  const viewBar = el('nav', 'viewbar');
+  viewBar.setAttribute('aria-label', 'Ansichten');
+  const toolbar = el('div', 'toolbar');
+  const search = el('input', 'search');
+  search.type = 'search';
+  search.placeholder = 'Suchen …';
+  search.setAttribute('aria-label', 'Suchen');
+  const count = el('span', 'count');
+  const trashBtn = button('Papierkorb', 'ghost', async () => {
+    state.scope = state.scope === 'alive' ? 'trash' : 'alive';
+    trashBtn.classList.toggle('active', state.scope === 'trash');
+    trashBtn.setAttribute('aria-pressed', String(state.scope === 'trash'));
+    await refresh();
+  });
+  trashBtn.setAttribute('aria-pressed', 'false');
+  const newBtn = button('+ Neu', 'primary', () => openForm(null));
+  const csvBtn = button('CSV', 'ghost', async () => {
+    const r = await deliver(await api.exportCsv(state.appId, state.tableId));
+    if (r !== 'cancelled') toast('CSV exportiert');
+  }, 'Aktuelle Tabelle als CSV exportieren');
+  // Export und Import (Stufe E5/E6): JSON hin und zurück, Markdown nur hinaus
+  const exchange = (): ExchangeContext => ({
+    appId: state.appId,
+    def,
+    table: table(),
+    viewName: currentView()?.name ?? null,
+    spec: () => {
+      const r = renderer();
+      const range = visibleRange();
+      const extraWhere: Filter | undefined = range && (r.kind === 'calendar' || r.kind === 'timeline') ? rangeFilter(r.start, r.end, range.from, range.to) : undefined;
+      const q = viewQuery(table(), currentView(), { sort: state.sort, ...(extraWhere ? { extraWhere } : {}) });
+      return { tableId: state.tableId, ...(state.search ? { search: state.search } : {}), ...(q.where ? { where: q.where } : {}), orderBy: q.orderBy };
+    },
+    columns: () => columns(table()).map((f) => f.id),
+    selected: () => [...state.selected],
+    onImported: async (txId, message) => {
+      toast(message, 'ok', txId ? undoAction(txId) : undefined);
+      await refresh();
+    },
+  });
+  const exportBtn = withIcon(button('Export …', 'ghost', () => openExportDialog(api, exchange()), 'Als JSON, Markdown oder CSV exportieren'), 'download');
+  exportBtn.dataset.role = 'export';
+  const importBtn = withIcon(button('Import …', 'ghost', () => openImportDialog(api, exchange()), 'JSON-Daten importieren (mit Vorschau)'), 'upload');
+  importBtn.dataset.role = 'import';
+  // Mehrfachbearbeitung (Stufe M1): nur sichtbar, solange Einträge markiert sind
+  const bulkBtn = withIcon(
+    button('Bearbeiten …', 'ghost', () =>
+      openBulkDialog(api, {
+        appId: state.appId,
+        def,
+        table: table(),
+        scope: state.scope === 'trash' ? 'trash' : 'alive',
+        selected: [...state.selected],
+        onDone: async (txId, message) => {
+          state.selected.clear();
+          toast(message, 'ok', txId ? undoAction(txId) : undefined);
+          await refresh();
+        },
+      }),
+    'Markierte Einträge gemeinsam ändern'),
+    'edit',
+  );
+  bulkBtn.dataset.role = 'bulk-edit';
+  bulkBtn.hidden = true;
+  // Suche mit Lupe (Stufe U2)
+  const searchWrap = el('div', 'search-wrap');
+  searchWrap.append(icon('search', 'icon search-icon'), search);
+  toolbar.append(searchWrap, count, bulkBtn, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
+
+  const listWrap = el('div', 'list-wrap');
+  const dialog = el('dialog', 'sheet');
+  root.replaceChildren(header, tabs, viewBar, toolbar, listWrap, dialog, ...below);
+
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.search = search.value;
+      void refresh();
+    }, 150);
+  });
+
+  const NUMERIC = ['integer', 'decimal', 'currency', 'percent'];
+  const isNumeric = (f: FieldDef) => NUMERIC.includes(f.type) || (f.type === 'formula' && NUMERIC.includes(f.options?.resultType ?? ''));
+  const table = (): TableDef => def.tables.find((t) => t.id === state.tableId)!;
+
+  function columns(t: TableDef): FieldDef[] {
+    return viewFields(t, currentView(), (f) => fieldType(f.type).supported && !f.archived && !isInverse(f, def));
+  }
+
+  function renderViewBar(): void {
+    const views = viewsOf(state.tableId);
+    viewBar.hidden = views.length < 2;
+    viewBar.replaceChildren(
+      ...views.map((v) => {
+        const b = button(`${v.name}`, `view-tab${v.id === state.viewId ? ' active' : ''}`, async () => {
+          state.viewId = v.id;
+          state.sort = null;
+          renderViewBar();
+          await refresh();
+        });
+        b.dataset.viewId = v.id;
+        b.title = VIEW_TYPE_LABELS[v.type] ?? 'Tabelle';
+        b.setAttribute('aria-current', String(v.id === state.viewId));
+        b.prepend(icon(VIEW_ICONS[rendererOf(v.type)] ?? 'table', 'icon view-icon'));
+        return b;
+      }),
+    );
+  }
+
+  function renderTabs(): void {
+    const dashTabs = (def.dashboards ?? []).map((d) => {
+      const active = state.dashboardId === d.id;
+      const b = button(d.name, `tab dash-tab${active ? ' active' : ''}`, async () => {
+        state.dashboardId = d.id;
+        renderTabs();
+        await refresh();
+      });
+      b.dataset.dashboardId = d.id;
+      b.prepend(icon('dashboard', 'icon view-icon'));
+      b.setAttribute('aria-current', String(active));
+      return b;
+    });
+    tabs.replaceChildren(
+      ...dashTabs,
+      ...def.tables
+        .filter((t) => !t.archived)
+        .map((t) => {
+          const b = button(t.name, `tab${!state.dashboardId && t.id === state.tableId ? ' active' : ''}`, async () => {
+            state.dashboardId = null;
+            state.tableId = t.id;
+            state.sort = null;
+            selectDefaultView();
+            renderViewBar();
+            state.scope = 'alive';
+            trashBtn.classList.remove('active');
+            renderTabs();
+            await refresh();
+          });
+          b.setAttribute('aria-current', String(!state.dashboardId && t.id === state.tableId));
+          return b;
+        }),
+    );
+  }
+
+  /** Darstellung der aktuellen Ansicht; im Papierkorb immer Tabelle. Fehlt ein Konfigurationsfeld, ebenfalls Tabelle. */
+  function renderer(): { kind: 'table' } | { kind: 'gallery' } | { kind: 'graph' } | { kind: 'kanban'; group: FieldDef } | { kind: 'calendar' | 'timeline'; start: FieldDef; end?: FieldDef } {
+    const v = currentView();
+    if (!v || state.scope === 'trash') return { kind: 'table' };
+    const t = table();
+    const f = (id?: string) => (id ? t.fields.find((x) => x.id === id && !x.archived) : undefined);
+    const kind = rendererOf(v.type);
+    if (kind === 'kanban') {
+      const g = f(v.config?.groupFieldId);
+      return g ? { kind, group: g } : { kind: 'table' };
+    }
+    if (kind === 'calendar' || kind === 'timeline') {
+      const st = f(v.config?.dateFieldId);
+      const en = f(v.config?.endDateFieldId);
+      return st ? { kind, start: st, ...(en ? { end: en } : {}) } : { kind: 'table' };
+    }
+    return kind === 'gallery' || kind === 'graph' ? { kind } : { kind: 'table' };
+  }
+
+  function visibleRange(): { from: string; to: string } | null {
+    const r = renderer();
+    if (r.kind === 'calendar') {
+      const first = isoDay(state.month.y, state.month.m, 1);
+      const wd = (new Date(`${first}T00:00:00Z`).getUTCDay() + 6) % 7;
+      const from = addDays(first, -wd);
+      return { from, to: addDays(from, 41) };
+    }
+    if (r.kind === 'timeline') return { from: state.tlFrom, to: addDays(state.tlFrom, TL_DAYS - 1) };
+    return null;
+  }
+
+  async function refresh(): Promise<void> {
+    const dash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
+    toolbar.hidden = !!dash;
+    if (dash) {
+      viewBar.hidden = true;
+      listWrap.className = 'list-wrap view-dashboard';
+      // Anzeigezeitzone: Versatz östlich von UTC in Minuten (für Zeitpunkte in Zeitrastern)
+      const zoneOffsetMinutes = -new Date().getTimezoneOffset();
+      await renderDashboard(listWrap, def, dash, {
+        load: async (selections) => {
+          const r = await api.dashboardData(state.appId, dash.id, { zoneOffsetMinutes, selections });
+          return r.ok ? r.value.widgets : { error: r.error.message };
+        },
+        options: async (f) => {
+          const field = def.tables.find((t) => t.id === f.tableId)?.fields.find((x) => x.id === f.fieldId);
+          if (!field) return [];
+          if (field.type === 'boolean') return [{ value: 'true', label: 'Ja' }, { value: 'false', label: 'Nein' }];
+          if (field.type === 'single_select') return (field.options?.choices ?? []).filter((c) => !c.archived).map((c) => ({ value: c.id, label: c.label }));
+          const target = targetOf(field);
+          return target ? (await api.recordOptions(state.appId, target)).map((o) => ({ value: o.id, label: o.label })) : [];
+        },
+      });
+      return;
+    }
+    renderViewBar();
+    const r = renderer();
+    const range = visibleRange();
+    const extraWhere: Filter | undefined = range && (r.kind === 'calendar' || r.kind === 'timeline') ? rangeFilter(r.start, r.end, range.from, range.to) : undefined;
+    const q = viewQuery(table(), state.scope === 'trash' ? undefined : currentView(), { sort: state.sort, ...(extraWhere ? { extraWhere } : {}) });
+    const spec: QuerySpec = {
+      tableId: state.tableId,
+      scope: state.scope,
+      limit: PAGE,
+      ...(state.search ? { search: state.search } : {}),
+      ...(q.where ? { where: q.where } : {}),
+      orderBy: q.orderBy,
+    };
+    const res = await api.query(state.appId, spec);
+    state.spec = spec;
+    state.records = res.records;
+    state.total = res.total;
+    state.labels = {};
+    await loadLabels(res.records);
+    renderList();
+  }
+
+  /** Namen verknüpfter Einträge für die angezeigten Datensätze nachladen (ergänzt state.labels). */
+  async function loadLabels(records: RecordData[]): Promise<void> {
+    // Graph-Ansicht braucht die Namen aller Verknüpfungsziele, sonst nur die der angezeigten Spalten
+    const labelFields = renderer().kind === 'graph' ? table().fields.filter((x) => !x.archived) : [...columns(table()), table().fields.find((x) => x.id === table().primaryFieldId)!];
+    for (const f of labelFields.filter((x) => x.type === 'reference')) {
+      const target = targetOf(f);
+      const known = state.labels[f.id] ?? {};
+      const ids = [...new Set(records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string' && !(v in known)))];
+      if (target && ids.length) state.labels[f.id] = { ...known, ...(await api.lookupLabels(state.appId, target, ids)) };
+    }
+  }
+
+  /** Nächste Seite der aktuellen Liste laden (Stufe S1) – per Knopf oder beim Scrollen ans Ende. */
+  async function loadMore(): Promise<void> {
+    if (!state.spec || state.loadingMore || state.records.length >= state.total) return;
+    state.loadingMore = true;
+    try {
+      const spec = state.spec;
+      const res = await api.query(state.appId, { ...spec, offset: state.records.length });
+      if (spec !== state.spec) return; // inzwischen neu gefiltert
+      const seen = new Set(state.records.map((r) => r.id));
+      const fresh = res.records.filter((r) => !seen.has(r.id));
+      state.records = [...state.records, ...fresh];
+      state.total = res.total;
+      await loadLabels(fresh);
+      renderList();
+    } finally {
+      state.loadingMore = false;
+    }
+  }
+
+  /** „Weitere laden“ unter der Liste; lädt auch automatisch, sobald er sichtbar wird. */
+  function moreNode(): HTMLElement | null {
+    if (state.records.length >= state.total) return null;
+    const rest = state.total - state.records.length;
+    const b = button(`Weitere ${Math.min(PAGE, rest).toLocaleString(LOCALE)} laden (${rest.toLocaleString(LOCALE)} offen)`, 'ghost load-more', () => loadMore());
+    b.dataset.role = 'load-more';
+    if ('IntersectionObserver' in globalThis) {
+      const io = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          void loadMore();
+        }
+      }, { rootMargin: '400px' });
+      queueMicrotask(() => b.isConnected && io.observe(b));
+    }
+    return b;
+  }
+
+  /** Formatierter Zellwert (Verknüpfungsnamen, Ja/Nein, Formelfehler). */
+  function cellText(f: FieldDef, r: RecordData): string {
+    const fe = r.formulaErrors?.[f.id];
+    if (fe) return fe.code;
+    const v = r.values[f.id] ?? null;
+    if (f.type === 'reference') return v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…');
+    if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
+    if (f.type === 'long_text' && f.options?.format === 'markdown') return typeof v === 'string' ? markdownPlainText(v, 160) : '';
+    return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
+  }
+
+  /** Ziehen in Kalender und Zeitleiste (Stufe V1): Datum um Tage verschieben, mit Rückgängig. */
+  async function moveDates(r: RecordData, start: FieldDef, end: FieldDef | undefined, startDays: number, endDays: number): Promise<void> {
+    const patch = datePatch(r, start, end, startDays, endDays);
+    if (!patch) return;
+    const res = await api.update(state.appId, state.tableId, r.id, patch as FieldValues, r.version, newOpId());
+    const days = startDays || endDays;
+    const what = startDays ? 'Verschoben' : 'Ende verschoben';
+    if (res.ok) toast(`${what} um ${Math.abs(days)} ${Math.abs(days) === 1 ? 'Tag' : 'Tage'} ${days > 0 ? 'später' : 'früher'}`, 'ok', undoAction(res.txId));
+    else toast(res.error.code === 'record.invalid' ? (res.fieldIssues?.[0]?.message ?? res.error.message) : res.error.message, 'bad');
+    await refresh();
+  }
+
+  async function moveTo(r: RecordData, fieldId: string, key: string | null, label: string): Promise<void> {
+    const res = await api.update(state.appId, state.tableId, r.id, { [fieldId]: key } as FieldValues, r.version, newOpId());
+    if (res.ok) toast(`Nach „${label}“ verschoben`, 'ok', undoAction(res.txId));
+    else toast(res.error.code === 'record.invalid' ? (res.fieldIssues?.[0]?.message ?? res.error.message) : res.error.message, 'bad');
+    await refresh();
+  }
+
+  function updateCount(): void {
+    const range = visibleRange();
+    const sel = state.selected.size ? ` · ${state.selected.size} markiert` : '';
+    const n = (x: number) => x.toLocaleString(LOCALE);
+    count.textContent = `${state.records.length < state.total ? `${n(state.records.length)} von ${n(state.total)}` : n(state.total)} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${sel}`;
+    bulkBtn.hidden = !state.selected.size;
+    bulkBtn.lastChild!.textContent = state.selected.size ? `${state.scope === 'trash' ? 'Wiederherstellen' : 'Bearbeiten'} (${state.selected.size}) …` : 'Bearbeiten …';
+  }
+
+  function renderList(): void {
+    const t = table();
+    const cols = columns(t);
+    const r = renderer();
+    const range = visibleRange();
+    updateCount();
+    newBtn.disabled = state.scope === 'trash';
+    listWrap.className = `list-wrap view-${r.kind}`;
+    if (r.kind !== 'table') {
+      const primary = t.fields.find((f) => f.id === t.primaryFieldId)!;
+      const ctx: ViewContext = {
+        records: state.records,
+        fields: cols.filter((f) => f.id !== primary.id && f.type !== 'image' && !(r.kind === 'kanban' && f.id === r.group.id)),
+        primary,
+        text: cellText,
+        cover: (rec) => {
+          const imgField = (r.kind === 'gallery' || r.kind === 'kanban' ? [...cols, ...t.fields] : []).find((f) => f.type === 'image' && !f.archived);
+          const ref = imgField ? refsOf(rec.values[imgField.id])[0] : undefined;
+          return ref ? thumb(files, ref, 'card-cover') : null;
+        },
+        open: (rec) => void openForm(rec),
+        create: (prefill) => void openForm(null, prefill as Record<string, CanonicalValue | null>),
+        ...(r.kind === 'calendar' || r.kind === 'timeline' ? { moveDates: (rec: RecordData, sd: number, ed: number) => void moveDates(rec, r.start, r.end, sd, ed) } : {}),
+      };
+      const shift = (delta: -1 | 0 | 1) => {
+        if (r.kind === 'calendar') {
+          if (delta === 0) state.month = { y: new Date().getFullYear(), m: new Date().getMonth() + 1 };
+          else {
+            const m0 = state.month.y * 12 + (state.month.m - 1) + delta;
+            state.month = { y: Math.floor(m0 / 12), m: (m0 % 12) + 1 };
+          }
+        } else state.tlFrom = delta === 0 ? addDays(todayIso(), -14) : addDays(state.tlFrom, delta * 30);
+        void refresh();
+      };
+      if (r.kind === 'gallery') listWrap.replaceChildren(...(state.records.length ? [renderGallery(ctx), moreNode()].filter((x): x is HTMLElement => !!x) : [emptyNode(t)]));
+      else if (r.kind === 'kanban') listWrap.replaceChildren(...[renderKanban(ctx, r.group, (rec, col) => void moveTo(rec, r.group.id, col.key, col.label)), moreNode()].filter((x): x is HTMLElement => !!x));
+      else if (r.kind === 'graph') {
+        const refs = t.fields.filter((f) => f.type === 'reference' && !f.archived).flatMap((f) => {
+          const target = targetOf(f);
+          return target ? [{ field: f, targetTableId: target }] : [];
+        });
+        listWrap.replaceChildren(renderGraph(ctx, refs, t.id, state.labels, (id) => def.tables.find((x) => x.id === id)?.name ?? ''));
+      } else if (r.kind === 'calendar') listWrap.replaceChildren(renderCalendar(ctx, r.start, r.end, state.month.y, state.month.m, todayIso(), shift));
+      else listWrap.replaceChildren(renderTimeline(ctx, r.start, r.end, range!.from, range!.to, todayIso(), shift));
+      return;
+    }
+    if (!state.records.length) {
+      listWrap.replaceChildren(emptyNode(t));
+      return;
+    }
+    const tbl = el('table', 'grid');
+    const thead = el('thead');
+    const hr = el('tr');
+    // Auswahl (Stufe E6): Kästchen je Zeile, im Kopf „alle“
+    const selectable = true; // auch im Papierkorb: gemeinsam wiederherstellen (Stufe M1)
+    for (const id of [...state.selected]) if (!state.records.some((r) => r.id === id)) state.selected.delete(id);
+    const all = el('input');
+    if (selectable) {
+      const th = el('th', 'sel');
+      all.type = 'checkbox';
+      all.setAttribute('aria-label', 'Alle Einträge markieren');
+      all.checked = state.records.length > 0 && state.records.every((r) => state.selected.has(r.id));
+      all.addEventListener('change', () => {
+        for (const r of state.records) {
+          if (all.checked) state.selected.add(r.id);
+          else state.selected.delete(r.id);
+        }
+        renderList();
+      });
+      th.append(all);
+      hr.append(th);
+    }
+    for (const f of cols) {
+      const th = el('th');
+      const sorted = state.sort?.fieldId === f.id ? state.sort.dir : null;
+      th.setAttribute('aria-sort', sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none');
+      if (isNumeric(f)) th.classList.add('num');
+      if (f.type === 'formula') {
+        // Formeln werden beim Lesen berechnet – Sortieren/Filtern in SQL ist (noch) nicht möglich.
+        const s = el('span', 'th-static', `ƒ ${f.label}`);
+        s.title = 'Berechnet – nicht sortierbar';
+        th.append(s);
+      } else {
+        th.append(
+          button(`${f.label}${sorted === 'asc' ? ' ▲' : sorted === 'desc' ? ' ▼' : ''}`, 'th-btn', async () => {
+            state.sort = !sorted ? { fieldId: f.id, dir: 'asc' } : sorted === 'asc' ? { fieldId: f.id, dir: 'desc' } : null;
+            await refresh();
+          }),
+        );
+      }
+      hr.append(th);
+    }
+    if (state.scope === 'trash') hr.append(el('th'));
+    thead.append(hr);
+    const tbody = el('tbody');
+    for (const r of state.records) {
+      const tr = el('tr');
+      tr.tabIndex = 0;
+      if (selectable) {
+        const td = el('td', 'sel');
+        const cb = el('input');
+        cb.type = 'checkbox';
+        cb.checked = state.selected.has(r.id);
+        cb.setAttribute('aria-label', 'Eintrag markieren');
+        cb.dataset.role = 'select-record';
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          if (cb.checked) state.selected.add(r.id);
+          else state.selected.delete(r.id);
+          all.checked = state.records.every((x) => state.selected.has(x.id));
+          tr.classList.toggle('selected', cb.checked);
+          updateCount();
+        });
+        td.addEventListener('click', (e) => e.stopPropagation());
+        td.append(cb);
+        tr.classList.toggle('selected', cb.checked);
+        tr.append(td);
+      }
+      for (const f of cols) {
+        const v = r.values[f.id] ?? null;
+        const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        if (f.type === 'image') {
+          // Vorschauen (höchstens 3) statt Dateinamen
+          const refs = refsOf(v);
+          td.classList.add('thumbs');
+          for (const ref of refs.slice(0, 3)) td.append(thumb(files, ref, 'thumb small'));
+          if (refs.length > 3) td.append(el('span', 'more', `+${refs.length - 3}`));
+        }
+        if (isNumeric(f)) td.classList.add('num');
+        if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
+        const fe = r.formulaErrors?.[f.id];
+        if (fe) {
+          td.textContent = fe.code;
+          td.title = fe.message;
+          td.classList.add('formula-error');
+        }
+        tr.append(td);
+      }
+      if (state.scope === 'trash') {
+        const td = el('td', 'actions');
+        td.append(
+          button('Wiederherstellen', 'ghost small', async () => {
+            const res = await api.restore(state.appId, state.tableId, r.id, newOpId());
+            if (res.ok) toast('Wiederhergestellt', 'ok', undoAction(res.txId));
+            else toast(res.error.message, 'bad');
+            await refresh();
+          }),
+        );
+        tr.append(td);
+      } else {
+        const open = () => openForm(r);
+        tr.addEventListener('click', open);
+        tr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            open();
+          }
+        });
+      }
+      tbody.append(tr);
+    }
+    tbl.append(thead, tbody);
+    listWrap.replaceChildren(...[tbl, moreNode()].filter((x): x is HTMLElement => !!x));
+  }
+
+  function emptyNode(t: TableDef): HTMLElement {
+    const empty = el('div', 'empty');
+    const filtered = !!currentView()?.config?.filter;
+    empty.append(el('p', undefined, state.scope === 'trash' ? 'Der Papierkorb ist leer.' : state.search ? 'Keine Treffer.' : filtered ? 'Keine Einträge in dieser Ansicht.' : `Noch keine ${t.name}.`));
+    if (state.scope === 'alive' && !state.search && !filtered) empty.append(button(`Ersten Eintrag anlegen`, 'primary', () => openForm(null)));
+    return empty;
+  }
+
+  /** Zieltabelle eines Verknüpfungsfelds (Ausgangsseite). */
+  function targetOf(f: FieldDef): string | undefined {
+    return (def.relations ?? []).find((r) => r.from.fieldId === f.id)?.to.tableId;
+  }
+
+  /** „Rückgängig“ über das Journal (app-service): dauerhaft, mit Konfliktprüfung. */
+  function undoAction(txId: string) {
+    return {
+      label: 'Rückgängig',
+      run: async () => {
+        const r = await api.undo(txId);
+        toast(r.ok ? 'Rückgängig gemacht' : r.error.message, r.ok ? 'ok' : 'bad');
+        await refresh();
+      },
+    };
+  }
+
+  async function openForm(record: RecordData | null, prefill: Record<string, CanonicalValue | null> = {}): Promise<void> {
+    const t = table();
+    // Ein Schlüssel je geöffnetem Formular: Doppelklick oder verlorene Antwort erzeugt keinen zweiten Datensatz.
+    const opId = newOpId();
+    const editors = new Map<string, Editor>();
+    const form = el('form', 'form');
+    form.noValidate = true;
+    // Wiki (Stufe G1): Markdown-Felder mit Verweisen [[Titel]] auf das Hauptfeld derselben Tabelle
+    const isWiki = t.fields.some((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived);
+    let dirty = false;
+    form.addEventListener('input', () => (dirty = true));
+    const wikiOpen = async (target: string, hit: { id: string; label: string } | null) => {
+      if (dirty && !(await confirmBox('Ungespeicherte Änderungen verwerfen?', 'Diese Seite wurde geändert. Beim Wechsel gehen die Änderungen verloren.', 'Verwerfen'))) return;
+      if (hit) {
+        const rec = await api.getRecord(state.appId, t.id, hit.id);
+        if (rec) return void (await openForm(rec));
+        return void toast('Seite nicht mehr vorhanden (gelöscht oder im Papierkorb)', 'bad');
+      }
+      if (await confirmBox(`Seite „${target}“ anlegen?`, 'Diese Seite gibt es noch nicht.', 'Anlegen')) await openForm(null, { [t.primaryFieldId]: target });
+    };
+    const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) } };
+    const h = el("h2", undefined, `${t.name} · ${record ? "Eintrag bearbeiten" : "Neuer Eintrag"}`);
+    const body = el('div', 'form-body');
+    /** Abschnitt mit eigener Spaltenzahl (auf schmalen Bildschirmen immer einspaltig). */
+    const section = (title: string | undefined, columns: number): HTMLElement => {
+      const fs = el('fieldset', 'form-section');
+      if (title) fs.append(el('legend', undefined, title));
+      const g = el('div', 'form-grid');
+      g.style.setProperty('--cols', String(columns));
+      fs.append(g);
+      body.append(fs);
+      return g;
+    };
+    const readOnlyBox = async (f: FieldDef, help?: string): Promise<HTMLElement> => {
+      const box = el('div', `field computed`);
+      box.append(el('span', 'field-label', `${f.type === 'formula' ? 'ƒ ' : ''}${f.label}`));
+      const fe = record?.formulaErrors?.[f.id];
+      let text = '—';
+      const v = record?.values[f.id] ?? prefill[f.id] ?? null;
+      if (fe) text = `${fe.code} – ${fe.message}`;
+      else if (f.type === 'reference' && typeof v === 'string') {
+        const target = targetOf(f);
+        text = (target && (await api.lookupLabels(state.appId, target, [v]))[v]) || '…';
+      } else if (v !== null) text = cellText(f, { ...(record ?? { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: {} }), values: { [f.id]: v } } as RecordData) || '—';
+      else if (f.type === 'formula' && !record) text = 'wird beim Speichern berechnet';
+      const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, text);
+      out.dataset.fieldId = f.id;
+      box.append(out);
+      if (help) box.append(el('p', 'field-help', help));
+      return box;
+    };
+    const addField = async (g: HTMLElement, f: FieldDef, item: { span?: number; readOnly?: boolean; help?: string } = {}) => {
+      let node: HTMLElement;
+      if (f.type === 'formula' || item.readOnly || !isEditable(f, def)) {
+        if (f.type === 'formula' && !record) return; // Formeln erst nach dem Anlegen
+        node = await readOnlyBox(f, item.help);
+      } else {
+        // Neuer Eintrag: Vorbelegung, sonst Standardwert der Definition (sonst schickte z. B. ein leeres Kontrollkästchen „Nein“)
+        const fallback = () => {
+          if (f.default === undefined) return null;
+          const r = fieldType(f.type).fromJson(f.default, specOf(f));
+          return r.ok ? r.value : null;
+        };
+        const value = record ? (record.values[f.id] ?? null) : f.id in prefill ? ((prefill[f.id] as CanonicalValue | null) ?? null) : fallback();
+        let extras = {};
+        if (f.type === 'long_text' && f.options?.format === 'markdown') extras = wikiExtras;
+        if (f.type === 'reference') {
+          const target = targetOf(f);
+          const options = target ? await api.recordOptions(state.appId, target) : [];
+          const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
+          extras = { options, ...(currentLabel ? { currentLabel } : {}) };
+        }
+        if (f.type === 'file' || f.type === 'image') {
+          extras = {
+            files,
+            // Versionen nur für bestehende Einträge (Stufe F2)
+            ...(record
+              ? {
+                  versions: (current: readonly string[], apply: (refs: string[]) => void) =>
+                    void api.fileHistory(state.appId, t.id, record.id, f.id).then((h) => openVersions(api, files, f.label, h, current, apply)),
+                }
+              : {}),
+          };
+        }
+        const ed = createEditor(f, value, extras);
+        editors.set(f.id, ed);
+        node = ed.root;
+        if (item.help) node.append(el('p', 'field-help', item.help));
+      }
+      if (item.span && item.span > 1) node.style.gridColumn = `span ${item.span}`;
+      g.append(node);
+    };
+    const layout = def.forms?.find((x) => x.tableId === t.id);
+    const placed = new Set<string>();
+    const byId = new Map(t.fields.map((f) => [f.id, f] as const));
+    if (layout) {
+      for (const sec of layout.layout.sections) {
+        const items = sec.items.filter((i) => {
+          const f = byId.get(i.fieldId);
+          return f && !f.archived && (fieldType(f.type).supported || f.type === 'formula') && !isInverse(f, def);
+        });
+        if (!items.length) continue;
+        const g = section(sec.title, sec.columns ?? 1);
+        for (const i of items) {
+          placed.add(i.fieldId);
+          await addField(g, byId.get(i.fieldId)!, i);
+        }
+      }
+    }
+    // Ohne Formular: alle Felder; mit Formular: fehlende Pflichtfelder (sonst wäre Anlegen unmöglich) und Formeln
+    const restEditable = t.fields.filter((f) => !placed.has(f.id) && isEditable(f, def) && (!layout || f.required));
+    if (restEditable.length) {
+      const g = section(layout ? 'Weitere Felder' : undefined, 2);
+      for (const f of restEditable) await addField(g, f);
+    }
+    const restFormula = record ? t.fields.filter((f) => !placed.has(f.id) && f.type === 'formula' && !f.archived) : [];
+    if (restFormula.length) {
+      const g = section('Berechnet', 2);
+      for (const f of restFormula) await addField(g, f);
+    }
+    const grid = el('div', 'form-grid');
+    body.append(grid);
+    // Rückwärtsseiten: verknüpfte Datensätze anzeigen (nur lesend)
+    if (record) {
+      for (const f of t.fields.filter((x) => isInverse(x, def) && !x.archived)) {
+        const rel = (def.relations ?? []).find((r) => r.to.inverseFieldId === f.id);
+        if (!rel) continue;
+        const rel2 = await api.related(state.appId, rel.id, record.id);
+        const box = el('div', 'field related');
+        box.append(el('span', 'field-label', f.label));
+        box.append(el('p', 'related-list', rel2.records.length ? rel2.records.map((x) => x.label).join(', ') : '—'));
+        grid.append(box);
+      }
+      if (isWiki) {
+        const box = el('div', 'field related wiki-backlinks');
+        box.dataset.role = 'backlinks';
+        box.append(el('span', 'field-label', 'Rückverweise'));
+        const list = el('p', 'related-list', '…');
+        box.append(list);
+        grid.append(box);
+        void api.wikiBacklinks(state.appId, t.id, record.id).then((bl) => {
+          if (!bl.length) return void (list.textContent = 'Keine Seite verweist hierher.');
+          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.label || '(ohne Titel)', 'link-button', () => wikiOpen(b.label, b))]));
+        });
+      }
+    }
+    const meta = el('p', 'meta');
+    if (record) meta.textContent = `Angelegt ${new Date(record.createdAt).toLocaleString(LOCALE)} · geändert ${new Date(record.updatedAt).toLocaleString(LOCALE)} · Version ${record.version}`;
+    const formError = el('div', 'form-error');
+    formError.setAttribute('role', 'alert');
+    const actions = el('div', 'form-actions');
+    const save = el('button', 'primary', 'Speichern');
+    save.type = 'submit';
+    const cancel = button('Abbrechen', 'ghost', () => dialog.close());
+    if (record) {
+      const hist = button('Verlauf …', 'ghost', () => openRecordHistory(api, state.appId, t.id, record.id));
+      hist.dataset.role = 'record-history';
+      const mind = button('Im Graph', 'ghost', () => document.dispatchEvent(new CustomEvent<MindFocus>(MIND_EVENT, { detail: { appId: state.appId, tableId: t.id, recordId: record.id } })));
+      mind.dataset.role = 'record-mind';
+      const mdBtn = button('Als Markdown', 'ghost', () => exportRecordMarkdown(api, state.appId, t.id, record.id));
+      mdBtn.dataset.role = 'record-markdown';
+      actions.append(
+        hist,
+        mind,
+        mdBtn,
+        button('In den Papierkorb', 'danger', async () => {
+          const res = await api.remove(state.appId, state.tableId, record.id, opId);
+          if (!res.ok) return void (formError.textContent = res.error.message);
+          dialog.close();
+          toast('In den Papierkorb verschoben', 'ok', undoAction(res.txId));
+          await refresh();
+        }),
+      );
+    }
+    actions.append(el('span', 'spacer'), cancel, save);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      formError.textContent = '';
+      const values: Record<string, CanonicalValue | null> = {};
+      let bad = false;
+      for (const [id, ed] of editors) {
+        const r = ed.read();
+        ed.setError(r.ok ? null : r.error.message);
+        if (!r.ok) bad = true;
+        else if (!record || r.value !== null || record.values[id] !== null) values[id] = r.value;
+      }
+      if (bad) return void (formError.textContent = 'Bitte markierte Felder prüfen.');
+      // Vorbelegung ohne eigenes Eingabefeld (z. B. Kanban-Spalte, die im Formular ausgeblendet ist)
+      if (!record) for (const [k, v] of Object.entries(prefill)) if (!(k in values) && v !== null) values[k] = v;
+      save.disabled = true;
+      const res = record
+        ? await api.update(state.appId, state.tableId, record.id, values as FieldValues, record.version, opId)
+        : await api.create(state.appId, state.tableId, values as FieldValues, opId);
+      save.disabled = false;
+      if (!res.ok) {
+        for (const i of res.fieldIssues ?? []) editors.get(i.fieldId)?.setError(i.message);
+        const fid = (res.error.details as { fieldId?: string } | undefined)?.fieldId;
+        if (fid) editors.get(fid)?.setError(res.error.message);
+        formError.textContent = res.error.code === 'record.version_conflict' ? 'Der Eintrag wurde inzwischen geändert. Bitte schließen und neu öffnen.' : res.error.message;
+        return;
+      }
+      dialog.close();
+      toast(record ? 'Gespeichert' : 'Angelegt', 'ok', undoAction(res.txId));
+      await refresh();
+      // Wiki: Seite umbenannt → Verweise anderer Seiten mitändern (eigene Commands, je Seite rückgängig machbar)
+      const oldT = record?.values[t.primaryFieldId];
+      const newT = res.record?.values[t.primaryFieldId];
+      if (isWiki && typeof oldT === 'string' && typeof newT === 'string' && oldT !== newT) {
+        const n = await api.wikiReferrerCount(state.appId, t.id, oldT);
+        if (n && (await confirmBox('Verweise mitändern?', `${n} ${n === 1 ? 'Seite verweist' : 'Seiten verweisen'} noch auf „${oldT}“. Auf „${newT}“ ändern?`, 'Verweise ändern'))) {
+          const r = await api.wikiRelink(state.appId, t.id, oldT, newT);
+          toast(`${r.updated} ${r.updated === 1 ? 'Seite' : 'Seiten'} angepasst${r.conflicts ? `, ${r.conflicts} wegen gleichzeitiger Änderung nicht` : ''}`, r.conflicts ? 'bad' : 'ok');
+          await refresh();
+        }
+      }
+    });
+    form.append(h, body, meta, formError, actions);
+    dialog.replaceChildren(form);
+    dialog.showModal();
+    (body.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
+  }
+
+  renderTabs();
+  renderViewBar();
+  await refresh();
+  if (initial.recordId && initial.tableId) {
+    const rec = await api.getRecord(state.appId, initial.tableId, initial.recordId);
+    if (rec) await openForm(rec);
+    else toast('Eintrag nicht mehr vorhanden (gelöscht oder im Papierkorb)', 'bad');
+  }
+}
+
+const VIEW_ICONS: Record<string, IconName> = { table: 'table', gallery: 'gallery', kanban: 'kanban', calendar: 'calendar', timeline: 'gantt', graph: 'mind' };

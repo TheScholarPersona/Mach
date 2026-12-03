@@ -1,0 +1,206 @@
+# Bereich „Formeln“.
+area: formeln
+features:
+  - id: formeln.sprache
+    title: Formelfelder mit exakter Arithmetik
+    group: formeln.sprache
+    summary: Formelfelder berechnen Werte aus anderen Feldern mit deutscher Syntax; Dezimalrechnung ist exakt, Fehler erscheinen als Fehlerwerte, ein Schrittlimit verhindert Endlosrechnungen.
+    usage:
+      - channel: studio
+        text: „+ Feld hinzufügen“ → Typ „Formel“ → Ausdruck mit Feldbezeichnungen, z. B. [Preis] * [Menge].
+      - channel: oberflaeche
+        text: Formelwerte erscheinen in Liste und Formular, sind aber nicht editierbar.
+    rules:
+      - text: Formelfelder sind nicht schreibbar.
+        code: record.field_readonly
+      - Formeln speichern Feld-IDs, angezeigt werden die aktuellen Bezeichnungen.
+    technical:
+      components: [packages/formula/src/parse.ts, packages/formula/src/evaluate.ts, packages/formula/src/values.ts, packages/data-engine/src/formulas.ts, apps/forge-web/src/ui/studio.ts]
+    acceptance:
+      - id: berechnen
+        kind: effekt
+        text: Ein veröffentlichtes Formelfeld zeigt den berechneten Wert in Liste und Formular.
+      - id: exakt
+        kind: effekt
+        text: 0,1 + 0,2 ergibt exakt 0,3; Addition und Multiplikation sind für beliebige Werte exakt.
+      - id: fehler
+        kind: effekt
+        text: Division durch null und Typfehler liefern Fehlerwerte statt Ausnahmen; Endlosrechnungen brechen am Schrittlimit ab.
+      - id: bezeichnungen
+        kind: effekt
+        text: Feldbezeichnungen werden in IDs aufgelöst und mit aktuellen Bezeichnungen gedruckt.
+      - id: funktionen
+        kind: effekt
+        text: Die Standardfunktionen (Text, Zahl, Datum, Logik) liefern die erwarteten Ergebnisse.
+      - id: schreibschutz
+        kind: regel
+        text: Ein Schreibversuch auf ein Formelfeld wird abgelehnt.
+        code: record.field_readonly
+    evidence:
+      - kind: unit
+        file: packages/formula/test/formula.test.ts
+        test: 0,1 + 0,2 = 0,3 und 1/3·3 rundet korrekt
+        covers: [exakt]
+      - kind: property
+        file: packages/formula/test/formula.test.ts
+        test: 'Eigenschaft: Addition und Multiplikation sind exakt'
+        covers: [exakt]
+      - kind: unit
+        file: packages/formula/test/formula.test.ts
+        test: Fehlerwerte statt Ausnahmen
+        covers: [fehler]
+      - kind: unit
+        file: packages/formula/test/formula.test.ts
+        test: Schrittlimit verhindert Endlosrechnung
+        covers: [fehler]
+      - kind: unit
+        file: packages/formula/test/formula.test.ts
+        test: löst Feldbezeichnungen in IDs auf und druckt mit aktuellen Bezeichnungen
+        covers: [bezeichnungen]
+      - kind: unit
+        file: packages/formula/test/formula.test.ts
+        test: Funktionen
+        covers: [funktionen]
+      - kind: integration
+        file: packages/app-service/test/formulas.test.ts
+        test: Formelfelder sind nicht schreibbar
+        covers: [schreibschutz]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formel nicht in der Feldliste
+        covers: [berechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formel nicht veröffentlicht
+        covers: [berechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formelspalte fehlt
+        covers: [berechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formelwert in der Liste falsch
+        covers: [berechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formelwert im Formular fehlt
+        covers: [berechnen]
+    comparisons: { studio-3.0: besser }
+
+  - id: formeln.live-pruefung
+    title: Live-Prüfung im Studio
+    group: formeln.sprache
+    summary: Schon beim Tippen prüft das Studio Syntax und Typen; der Planer blockiert Formeln mit falschem Ergebnistyp, verwendete Felder sind vor dem Löschen geschützt.
+    usage:
+      - channel: studio
+        text: Formel eingeben → Meldung „gültig“ bzw. Fehler mit Erklärung direkt unter dem Eingabefeld.
+    rules:
+      - text: Der Ergebnistyp muss zum Feld passen.
+        code: formula.result_type
+      - Felder, die in Formeln verwendet werden, lassen sich nicht löschen.
+    dependsOn: [formeln.sprache]
+    technical:
+      components: [packages/studio-core/src/formula.ts, apps/forge-web/src/ui/studio.ts]
+    acceptance:
+      - id: live
+        kind: effekt
+        text: Gültige Formeln werden bestätigt, ungültige (z. B. Liste ohne Aggregat) sofort gemeldet; nach Umbenennen wird neu gedruckt, verwendete Felder sind geschützt.
+      - id: ergebnistyp
+        kind: regel
+        text: Der Planer blockiert eine Formel mit falschem Ergebnistyp.
+        code: formula.result_type
+    evidence:
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: legt Formelfelder an, prüft live, druckt nach Umbenennen neu und schützt verwendete Felder
+        covers: [live]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formel-Live-Prüfung meldet Liste ohne Aggregat nicht
+        covers: [live]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gültige Formel nicht bestätigt
+        covers: [live]
+      - kind: integration
+        file: packages/app-service/test/formulas.test.ts
+        test: neue Formel über Studio-Entwurf veröffentlichen; Planner blockiert Typfehler
+        covers: [ergebnistyp]
+    comparisons: { studio-3.0: besser }
+
+  - id: formeln.verknuepfungen
+    title: Formeln über Verknüpfungen
+    group: formeln.aggregate
+    summary: Formeln greifen über n:1-Verknüpfungen auf Felder anderer Tabellen zu (Lookup), aggregieren über die Rückwärtsseite (SUM, COUNT, …) und können auf Formeln anderer Tabellen aufbauen.
+    usage:
+      - channel: studio
+        text: z. B. [Halter].[Name] oder SUMME([Fahrzeuge].[Preis]).
+    dependsOn: [formeln.sprache, verknuepfungen.n1]
+    technical:
+      components: [packages/formula/src/schema.ts, packages/formula/src/evaluate.ts, packages/data-engine/src/formulas.ts]
+      api: [query, getRecord]
+      notes: [Formelwerte werden beim Lesen berechnet (query, getRecord).]
+    acceptance:
+      - id: lookup-aggregat
+        kind: effekt
+        text: Lookup über n:1 und Aggregate über die Rückwärtsseite rechnen exakt, auch Formel auf Formel.
+      - id: tabellenuebergreifend
+        kind: effekt
+        text: Formeln dürfen Formeln anderer Tabellen verwenden.
+    evidence:
+      - kind: unit
+        file: packages/formula/test/formula.test.ts
+        test: Lookup über n:1 und Aggregation über die Rückwärtsseite
+        covers: [lookup-aggregat]
+      - kind: integration
+        file: packages/app-service/test/formulas.test.ts
+        test: berechnet exakt, über n:1-Lookup, Formel auf Formel und Aggregat der Rückwärtsseite
+        covers: [lookup-aggregat]
+      - kind: integration
+        file: packages/app-service/test/leadership.test.ts
+        test: 'Lücken aus J geschlossen: Formeln über Formeln anderer Tabellen, COUNTIF, relative Datumsfilter'
+        covers: [tabellenuebergreifend]
+    comparisons: { studio-3.0: vorhanden }
+
+  - id: formeln.bedingt
+    title: Bedingte Aggregate (ZÄHLENWENN, SUMMEWENN)
+    group: formeln.aggregate
+    summary: COUNTIF und SUMIF (deutsch ZÄHLENWENN, SUMMEWENN) zählen bzw. summieren verknüpfte Einträge nach Kriterien wie „=offen“, „>100“, Datum, Ja/Nein oder leer.
+    usage:
+      - channel: studio
+        text: z. B. ZÄHLENWENN([Aufgaben].[Status]; "=offen").
+    rules:
+      - Listen sind nur in Aggregaten erlaubt.
+      - SUMMEWENN braucht dieselbe Verknüpfung und ein Zahlenfeld.
+      - Textvergleiche ignorieren Groß/klein.
+    dependsOn: [formeln.verknuepfungen]
+    technical:
+      components: [packages/formula/src/criteria.ts, packages/formula/src/evaluate.ts, packages/formula/src/check.ts]
+    acceptance:
+      - id: zaehlen-summieren
+        kind: effekt
+        text: Zählen und Summieren nach Kriterium funktionieren für Text, Zahl, Datum, Ja/Nein und leer, mit deutschen Namen.
+      - id: typpruefung
+        kind: effekt
+        text: Falsche Verwendung (Liste außerhalb eines Aggregats, SUMMEWENN über verschiedene Verknüpfungen oder Nicht-Zahlen) wird bei der Prüfung abgelehnt.
+      - id: aufteilung
+        kind: effekt
+        text: „=x“ und „<>x“ teilen jede Liste vollständig auf.
+    evidence:
+      - kind: unit
+        file: packages/formula/test/criteria.test.ts
+        test: zählt und summiert nach Kriterium; Text ohne Groß/klein; deutsche Namen
+        covers: [zaehlen-summieren]
+      - kind: unit
+        file: packages/formula/test/criteria.test.ts
+        test: 'Kriterien: Datum, Ja/Nein, leer'
+        covers: [zaehlen-summieren]
+      - kind: unit
+        file: packages/formula/test/criteria.test.ts
+        test: 'Typprüfung: Liste nur in Aggregaten; SUMIF braucht dieselbe Verknüpfung und ein Zahlenfeld'
+        covers: [typpruefung]
+      - kind: property
+        file: packages/formula/test/criteria.test.ts
+        test: 'Eigenschaft: „=x“ und „<>x“ teilen jede Liste vollständig auf'
+        covers: [aufteilung]
+    comparisons: { studio-3.0: besser }

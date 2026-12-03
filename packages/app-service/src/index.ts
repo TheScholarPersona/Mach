@@ -1,0 +1,18 @@
+export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome, type NexusOverview, type BackupProtectionSetting, type BulkOp, type BulkResult, MAX_BULK } from './service.ts';
+export { EventBus, eventsFromJournal } from './events.ts';
+export * from './types.ts';
+export { assessHealth, overallHealth, type BrowserFacts, type CoreFacts, type HealthItem, type HealthStatus, type HealthAction } from './health.ts';
+export type { TimelineItem, TimelineQuery, RecordHistory, HistoryEntry, FieldChange, RecordState } from './timeline.ts';
+export type { MindGraph, MindNode, MindEdge, MindQuery } from './mind.ts';
+export { analyzeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, type HtmlAnalysis, type StateDiff } from './html-apps.ts';
+export { parseBridgeCall, bridgeFields, toBridgeRecord, fromBridgeValues, BRIDGE_MAX_LIMIT, type BridgeCall, type BridgeField, type BridgeRecord } from './html-bridge.ts';
+export type { HtmlGrant } from '@forge/data-engine';
+export { buildDataFile, parseImport, planTableImport, DATA_FORMAT, type DataFile, type ImportMode, type ImportOptions, type TablePlan } from './data-exchange.ts';
+export { toMarkdown, displayValue, type MarkdownLayout, type MarkdownOptions } from './markdown-export.ts';
+export { DEFAULT_NETWORK_ALLOW, NETWORK_ALLOW_KEY, ORIGIN_PATTERN, isAllowed, normalizeOrigin, responseRows, valueAt, type Connection } from './connections.ts';
+export { bundleHtml, decodeHtml, detectCharset, missingResources, type BundleFile, type BundleReport } from './html-bundle.ts';
+export type { HtmlAppSummary, HtmlVersionInfo } from '@forge/data-engine';
+export { parseStudio3Schemas, studio3Template, studio3Data, type ConversionReport, type S3Schema } from './studio3.ts';
+export { findCandidates, genericTemplate, parseStructure, inferType, parseNumber, parseDate, type PageStructure, type Candidate } from './html-structure.ts';
+export type { ConversionPreview } from './service.ts';
+export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, type AutomationRun } from './automation-engine.ts';

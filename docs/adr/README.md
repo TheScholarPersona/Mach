@@ -1,0 +1,59 @@
+# Architecture Decision Records
+
+Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternativen und Konsequenzen. ADRs werden **nicht nachträglich umgeschrieben**; eine geänderte Entscheidung erhält ein neues ADR, das alte wird auf `Ersetzt durch ADR-xxxx` gesetzt. Vorlage: [0000-vorlage.md](0000-vorlage.md).
+
+| ADR | Entscheidung | Status | Kategorie | Umkehrkosten |
+|---|---|---|---|---|
+| [0001](0001-metadatengetriebene-architektur.md) | Metadatengetriebene Architektur, kein Code in Definitionen | Akzeptiert | [FEST] | sehr hoch |
+| [0002](0002-modularer-monolith-typescript-monorepo.md) | Modularer Monolith, TypeScript-Monorepo, Ports & Adapters | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0003](0003-hybrides-datenmodell.md) | Hybrides Datenmodell (Metadaten + physische STRICT-Tabellen + lesbare Views) | Akzeptiert (vorläufig) | [EMPFEHLUNG] | hoch |
+| [0004](0004-sqlite-als-primaerer-speicher.md) | SQLite als primärer Speicher ab 0.1, JSON als zweites Format | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0005](0005-eine-datenbank-pro-workspace.md) | Eine Datenbank pro Workspace | Akzeptiert | [EMPFEHLUNG] | mittel–hoch |
+| [0006](0006-stabile-ids.md) | Stabile Zufalls-IDs, UUIDv7, getrennt von Key und Label | Akzeptiert | [EMPFEHLUNG] | sehr hoch |
+| [0007](0007-geld-und-dezimalzahlen.md) | Geld/Dezimal als skalierte Ganzzahlen | Akzeptiert | [EMPFEHLUNG] | sehr hoch |
+| [0008](0008-app-definitionen-als-versioniertes-json.md) | Versioniertes JSON + JSON-Schema, unveränderliche Revisionen | Akzeptiert | [EMPFEHLUNG] | hoch |
+| [0009](0009-schemamigrationen-ueber-migrationsplaner.md) | Schemamigration über Diff → Plan → Bestätigung → Transaktion | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0010](0010-aenderungsjournal-und-sync-vorbereitung.md) | Journal, Tombstones, HLC ab 0.1 | Akzeptiert | [EMPFEHLUNG] | hoch |
+| [0011](0011-sqlite-wasm-und-opfs.md) | Offizielles SQLite-WASM, `opfs-sahpool`, Worker | Vorläufig | [ANNAHME] | gering |
+| [0012](0012-pwa-als-primaere-auslieferung.md) | PWA primär, native Hülle bei Bedarf | Vorläufig | [EMPFEHLUNG] | gering |
+| [0013](0013-synchronisationsstrategie.md) | Sync: zuerst lokal/Datei, Zielbild Op-Log; Technologie offen | Vorgeschlagen | [OFFEN] | mittel |
+| [0014](0014-formel-engine.md) | Eigene Formelsprache, AST mit Feld-IDs, kein eval | Akzeptiert | [EMPFEHLUNG] | hoch |
+| [0015](0015-ui-technologie.md) | React + TS für UI, Kern frameworkfrei | Vorläufig | [EMPFEHLUNG] | mittel |
+| [0016](0016-blob-store.md) | Inhaltsadressierter Blob-Store außerhalb SQLite | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0017](0017-backup-format.md) | Backup-Paket mit SQLite + JSON + Prüfsummen | Akzeptiert | [EMPFEHLUNG] | mittel–hoch |
+| [0018](0018-ki-als-optionaler-adapter.md) | KI nur als austauschbarer Adapter für Entwürfe | Akzeptiert | [FEST]/[EMPFEHLUNG] | gering |
+| [0019](0019-query-ast-statt-sql.md) | Abfragen als JSON-AST, SQL nur in der Data Engine | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0020](0020-node-red-integration.md) | Node-RED als externe Integrations-/Hintergrundplattform über öffentliche API | Vorgeschlagen | [FEST]/[EMPFEHLUNG]/[OFFEN] | gering |
+| [0021](0021-single-file-build.md) | Vite-Build erzeugt eine einzelne HTML-Datei `forge.html` | Akzeptiert (Dateiname abgelöst durch 0053) | [FEST]/[ANNAHME] | gering |
+| [0022](0022-vorkompilierter-schema-validator.md) | JSON-Schema-Validator wird beim Build vorkompiliert (kein eval zur Laufzeit) | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0023](0023-formelsyntax-eckige-klammern.md) | Formelsyntax `[Feld]` (wie Studio 3.0), `{Feld}` weiterhin lesbar; gespeichert wird der AST | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0024](0024-dashboards-deklarativ.md) | Dashboards als deklarative Widgets (Kennzahl, Gruppierung), ausgewertet exakt in der Data Engine, SVG ohne Bibliothek | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0025](0025-volltextsuche-fts5.md) | Volltextsuche mit FTS5, ein Index je Tabelle, Trigger mit Signatur, Wortanfang-Suche | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0026](0026-app-vorlagen.md) | App-Vorlagen als offenes JSON-Format, Neuvergabe aller IDs, geprüfte Beispieldaten | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0027](0027-datei-und-bildfelder.md) | Datei- und Bildfelder: kodierte Verweise im Feld, Bytes im Blob-Store, Aufräumen nach Karenzzeit, Dateien im Backup | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0028](0028-dokumententresor.md) | Dokumententresor: Versionen aus dem Journal, Vorschau nur Bild/Text (keine CSP-Lockerung für PDF), Dateinamen im Suchindex | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0029](0029-verschluesselte-backups-age.md) | Verschlüsselte Backups im Format age (Passwort oder Schlüssel), keine lokale Datenbankverschlüsselung | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0030](0030-wiki-markdown.md) | Wiki: Markdown-Teilmenge als Syntaxbaum (kein innerHTML), Verweise [[Titel]] auf das Hauptfeld, Mitändern beim Umbenennen | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0031](0031-zeitstrahl-aus-journal.md) | Zeitstrahl und Verlauf als Lesefunktionen über das Journal, Zusammenfassen kurz aufeinander folgender Änderungen | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0032](0032-wissensgraph-mind.md) | Wissensgraph „Mind“: berechnet aus Verknüpfungen und Wiki-Verweisen, deterministisches Layout im Worker, SVG mit Listenansicht | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0033](0033-project-leadership-os-als-vorlage.md) | Project Leadership OS als Vorlage auf Plattform-Bausteinen (11 Tabellen, Cockpit, RAID, Formeln) statt eingebetteter Anwendung | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0034](0034-formeln-ueber-tabellen-zaehlenwenn-relative-daten.md) | Formeln über Formelfelder verknüpfter Tabellen, COUNTIF/SUMIF mit Excel-Kriterien, relative Datumsfilter „heute ± Tage“ | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0035](0035-html-apps-isolierter-runner.md) | Interaktive HTML-Dateien als HTML-Apps: Runner in opaker Sandbox mit eigener CSP (per Boot-Skript), Zustand in FORGE, kein Netzwerk | Akzeptiert | [FEST] | mittel |
+| [0036](0036-html-app-in-forge-app-umwandeln.md) | Studio-3.0-Module (HTML-Apps) per Literal-Parser in FORGE-Apps umwandeln, Daten geprüft übernehmen, HTML-App ablösen | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0037](0037-allgemeine-html-umwandlung.md) | Allgemeine HTML-Umwandlung: Runner beschreibt gerenderte Formulare/Tabellen, gespeicherte JSON-Listen als Datenquelle, Kandidaten zur Auswahl | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0038](0038-feature-katalog.md) | Geprüfter Feature-Katalog: YAML als Quelle, Bestandteile per TS-AST, Nachweise aus Vitest und E2E, Ansicht als Einzeldatei | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0039](0039-erscheinungsbild-studio-3.md) | Erscheinungsbild angelehnt an Studio 3.0: Seitenleiste mit Symbolen, Kopfzeile mit Pfad und Backup, Nexus mit Kopfbereich und Kacheln; Violett, hell und dunkel | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0040](0040-ziehen-und-graph-ansicht.md) | Ziehen in Kalender und Zeitleiste über Zeiger-Ereignisse und normalen Update-Command; Graph-Ansicht einer Tabelle (Typ graph) | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0041](0041-html-apps-robust-laden.md) | HTML-Apps robuster laden: Zeichensatz erkennen, Begleitdateien einbetten (auch Ersatz für CDN-Bibliotheken), Problemanzeige aus dem Runner; CSP-Hashes wie der HTML-Parser | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0042](0042-html-datenbruecke.md) | Datenbrücke für HTML-Apps: Freigabe je Tabelle (lesen/schreiben), Durchsetzung im Dienst über normale Commands, window.forge im Runner, Beträge als exakter Text | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0043](0043-erscheinungsbild-teil-2.md) | Erscheinungsbild Teil 2: Dialoge mit festem Kopf/Fuß, Symbole statt Sonderzeichen, Dashboard-Kacheln wie das Cockpit, Diagrammreihe 1 violett (Palette neu geprüft) | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0044](0044-json-austausch-und-markdown-export.md) | JSON-Export/-Import (forge.data) mit Vorschau, drei Modi inkl. Abgleich (Papierkorb nach Bestätigung), eine Transaktion; Markdown-Export als Tabelle oder Abschnitte | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0045](0045-csv-import.md) | CSV-Import über denselben Plan wie JSON (Zeichensatz, Trennzeichen, Werte wie angezeigt, Verknüpfungen über Namen); CSV-Export mit Umfang, Namen und ID-Spalte | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0046](0046-netz-freigaben-und-rest-verbindungen.md) | Netz-Freigaben (CSP connect-src aus geprüfter Liste, Standard localhost) und REST-Verbindungen über HttpPort und Importplan | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0047](0047-rest-api-ueber-lokales-relay.md) | Eigene REST-API über ein lokales Relay (Node, ohne Abhängigkeiten): FORGE holt Aufträge ab, Ausführung wie die Datenbrücke mit Freigaben, Schlüssel | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0048](0048-app-loeschen.md) | Apps endgültig löschen: Name als Bestätigung, Schnappschuss vorher, alles der App in einer Transaktion (inkl. Journal), Verweise bereinigt | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0049](0049-stabilitaetszusage-0-1.md) | Stabilitätszusage ab 0.1: Formate (Plattformschema 4, forge.app 1, forge.backup 1, forge.data 1, forge.template 1, CSV) bleiben lesbar; unveränderliche Kompatibilitäts-Fixtures | Akzeptiert | [FEST] | hoch |
+| [0050](0050-mehrfachbearbeitung.md) | Mehrfachbearbeitung markierter Einträge: Feld setzen/leeren, Papierkorb, Wiederherstellen – Vorschau, eine Transaktion, als Ganzes rückgängig | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0051](0051-automationen.md) | Eingebaute Automationen in der App-Definition: angelegt/geändert/zeitgesteuert → Bedingung → Felder setzen, Eintrag anlegen, Webhook; keine Schleifen, Protokoll mit Rückgängig | Akzeptiert | [EMPFEHLUNG] | mittel |
+| [0052](0052-produktname-cuong-os.md) | Produktname „CUONG OS“ (Logo „C“); technische Bezeichner (forge.*-Formate, window.forge, @forge/*, forge.html) bleiben | Akzeptiert | [FEST] | gering |
+| [0053](0053-dateiname-cuong-os-html.md) | Ausgelieferte Datei `cuong-os.html`, Relay `cuong-os-relay.mjs` (löst den Dateinamen aus ADR-0021 ab); Daten bleiben, da an die Herkunft gebunden | Akzeptiert | [FEST] | gering |

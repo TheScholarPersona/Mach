@@ -1,0 +1,456 @@
+# Bereich „HTML-Apps“ (ADR-0035 bis ADR-0037).
+area: html-apps
+features:
+  - id: html-apps.einlesen
+    title: HTML-Apps einlesen und verwalten
+    group: html-apps.ausfuehren
+    summary: Eigene interaktive HTML-Dateien werden eingelesen, analysiert (Titel, externe Adressen, genutzte Funktionen) und mit allen Fassungen gespeichert; Umbenennen, Löschen und Wiederherstellen einer alten Fassung.
+    usage:
+      - channel: oberflaeche
+        text: Nexus → „HTML-Apps“ → „HTML einlesen“; Menü der App → „Neue Fassung“, „Fassungen“, „Umbenennen“, „Löschen“.
+      - channel: dateien
+        text: Beliebige `.html`-Datei.
+      - channel: api
+        text: importHtmlApp, updateHtmlApp, htmlVersions, restoreHtmlVersion, renameHtmlApp, deleteHtmlApp, listHtmlApps
+    rules:
+      - text: Nur Dateien, die wie HTML aussehen, werden angenommen.
+        code: html.invalid
+      - Nur das Studio (Designer) darf einlesen und ändern.
+    technical:
+      components: [packages/app-service/src/html-apps.ts, packages/data-engine/src/html-apps.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [importHtmlApp, updateHtmlApp, htmlVersions, restoreHtmlVersion, renameHtmlApp, deleteHtmlApp, listHtmlApps]
+      routes: [html]
+    acceptance:
+      - id: analyse
+        kind: effekt
+        text: Titel, externe Adressen und genutzte Browser-Funktionen werden erkannt; auf blockierte externe Inhalte wird hingewiesen.
+      - id: fassungen
+        kind: effekt
+        text: Neue Fassungen werden gezählt, eine alte Fassung lässt sich als neue wiederherstellen; nur Designer dürfen einlesen.
+      - id: eingelesen
+        kind: effekt
+        text: Eine eingelesene HTML-App erscheint in der Liste und lässt sich öffnen.
+      - id: kein-html
+        kind: regel
+        text: Eine Datei ohne HTML wird abgelehnt.
+        code: html.invalid
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Analyse: Titel, externe Adressen, genutzte Funktionen'
+        covers: [analyse]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Hinweis auf blockierte externe Inhalte fehlt
+        covers: [analyse]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: Einlesen nur als Designer; keine HTML-Datei wird abgelehnt; Fassungen mit Wiederherstellen
+        covers: [fassungen, kein-html]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App nicht eingelesen
+        covers: [eingelesen]
+    comparisons: { studio-3.0: anders }
+
+  - id: html-apps.robust
+    title: Robust laden – Zeichensatz, Begleitdateien, Problemanzeige
+    group: html-apps.ausfuehren
+    summary: HTML-Dateien in UTF-16 oder Windows-1252 werden richtig gelesen; Apps aus mehreren Dateien lassen sich mit Skripten, Stilen und Bildern einlesen, fehlende Dateien und heruntergeladene Bibliotheken werden nachträglich eingebettet. Probleme beim Ausführen erscheinen mit Abhilfe statt einer leeren Fläche.
+    usage:
+      - channel: oberflaeche
+        text: „HTML einlesen“ → HTML-Datei und Begleitdateien gemeinsam wählen (am Desktop auch „Ordner einlesen“); HTML-App → „Dateien ergänzen …“; Kasten „Probleme beim Ausführen“.
+      - channel: dateien
+        text: HTML plus .js, .css, .json, Bilder, Schriften, Medien.
+      - channel: api
+        text: importHtmlApp({ bytes, files }), addHtmlResources(id, files)
+    rules:
+      - Netzwerk bleibt gesperrt – CUONG OS lädt nichts herunter; nur gewählte Dateien werden eingebettet.
+      - Einbetten erzeugt eine neue Fassung; der gespeicherte Zustand bleibt.
+      - Eingebettete Skripte können ihren Block nie vorzeitig schließen.
+    dependsOn: [html-apps.einlesen]
+    technical:
+      components: [packages/app-service/src/html-bundle.ts, packages/app-service/src/service.ts, apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts, tools/build/forge-single-file.ts]
+      api: [importHtmlApp, addHtmlResources]
+      notes: [ADR-0041]
+    acceptance:
+      - id: zeichensatz
+        kind: effekt
+        text: UTF-8 mit/ohne BOM, UTF-16 mit/ohne BOM und Windows-1252 (per meta oder bei ungültigem UTF-8) ergeben den richtigen Text.
+      - id: einbetten
+        kind: effekt
+        text: Skripte, Stylesheets mit @import, Bilder und url() werden eingebettet, auch über ../-Pfade und für CDN-Adressen per Dateiname; Fehlendes wird gemeldet; ein zweiter Durchlauf schließt Lücken.
+      - id: sicher
+        kind: effekt
+        text: Kein eingebettetes Skript kann den Skriptblock vorzeitig schließen.
+      - id: dienst
+        kind: effekt
+        text: Einlesen mit Begleitdateien und Nachreichen als neue Fassung (nur Designer); unpassende Dateien ändern nichts.
+      - id: oberflaeche
+        kind: effekt
+        text: Eine mehrteilige App in Windows-1252 läuft mit Skript, Stil und Umlauten; blockierte Bibliotheken erscheinen als Problem und verschwinden nach dem Einbetten, der Zustand bleibt.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/html-bundle.test.ts
+        test: UTF-8 mit und ohne BOM, UTF-16 mit BOM und ohne, Windows-1252 per meta oder bei ungültigem UTF-8
+        covers: [zeichensatz]
+      - kind: unit
+        file: packages/app-service/test/html-bundle.test.ts
+        test: Skripte, Stylesheets (mit @import), Bilder und url() werden eingebettet; Fehlendes wird gemeldet
+        covers: [einbetten]
+      - kind: unit
+        file: packages/app-service/test/html-bundle.test.ts
+        test: 'Nachreichen: ein zweiter Durchlauf mit weiteren Dateien schließt die Lücken; ohne Dateien bleibt alles gleich'
+        covers: [einbetten]
+      - kind: property
+        file: packages/app-service/test/html-bundle.test.ts
+        test: 'Eigenschaft: eingebettete Skripte können den Block nie vorzeitig schließen'
+        covers: [sicher]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: Einlesen mit Begleitdateien, Windows-1252 und Nachreichen fehlender Dateien als neue Fassung; nur als Designer
+        covers: [dienst, zeichensatz]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: blockierte externe Datei nicht als Problem angezeigt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datei nicht eingebettet
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zustand nach Einbetten verloren
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: eingebettete Datei weiter als blockiert gemeldet
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Begleitskript einer mehrteiligen HTML-App läuft nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umlaute aus Windows-1252 falsch
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Begleit-Stylesheet nicht angewendet
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
+  - id: html-apps.bruecke
+    title: Datenbrücke – CUONG-OS-Daten in HTML-Apps
+    group: html-apps.ausfuehren
+    summary: Nach Freigabe je Tabelle (lesen oder lesen und schreiben) erreichen HTML-Apps CUONG-OS-Daten über window.forge – Einträge auflisten, suchen, filtern, anlegen, ändern und löschen. Jede Änderung läuft über die normalen Commands mit Journal und Rückgängig; ohne Freigabe gibt es keinen Zugriff.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App → „Datenzugriff …“ → je Tabelle „Kein Zugriff“, „Lesen“ oder „Lesen und schreiben“.
+      - channel: api
+        text: setHtmlGrants(id, grants), htmlBridge(id, call); in der HTML-App window.forge.tables/list/get/create/update/remove.
+    rules:
+      - text: Ohne Freigabe kein Zugriff.
+        code: bridge.not_granted
+      - text: Mit Lesefreigabe kein Schreiben.
+        code: bridge.read_only
+      - text: Aufrufe aus der HTML-App werden auf Form und Grenzen geprüft.
+        code: bridge.invalid
+      - Beträge und Dezimalzahlen als exakter Text, nie Gleitkomma; Auswahl als Bezeichnung.
+      - Akteur im Journal ist die HTML-App (html:<ID>), Rolle user – keine Strukturänderungen.
+    dependsOn: [html-apps.ausfuehren]
+    technical:
+      components: [packages/app-service/src/html-bridge.ts, packages/app-service/src/service.ts, packages/data-engine/src/html-apps.ts, apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [setHtmlGrants, htmlBridge]
+      notes: [ADR-0042]
+    acceptance:
+      - id: freigabe
+        kind: regel
+        text: Ohne Freigabe wird jeder Datenzugriff abgelehnt; Freigaben setzt nur der Designer, nur für vorhandene Tabellen und ohne Doppel.
+        code: bridge.not_granted
+      - id: nur-lesen
+        kind: regel
+        text: Bei Lesefreigabe wird Schreiben abgelehnt.
+        code: bridge.read_only
+      - id: pruefung
+        kind: regel
+        text: Ungültige Aufrufe (Methode, Tabelle, ID, Werte, Grenzen) werden abgelehnt.
+        code: bridge.invalid
+      - id: werte
+        kind: effekt
+        text: Auswahl per Bezeichnung, Beträge exakt als Text in beide Richtungen, Zahlen und deutsche Schreibweise ohne Gleitkomma; unbekannte, falsche und berechnete Felder werden abgelehnt.
+      - id: commands
+        kind: effekt
+        text: Anlegen, Ändern mit Konfliktprüfung, Filtern, Suchen und Löschen laufen über die Commands; das Journal nennt die HTML-App als Akteur, Rückgängig wirkt.
+      - id: oberflaeche
+        kind: effekt
+        text: In der laufenden HTML-App ist der Zugriff ohne Freigabe gesperrt; nach Freigabe liest sie und legt einen Eintrag an, der in CUONG OS erscheint.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Freigaben: nur Designer, nur vorhandene Tabellen, ohne Doppel; im Journal; ohne Freigabe kein Zugriff'
+        covers: [freigabe, nur-lesen]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Lesen und Schreiben über Commands: Auswahl per Bezeichnung, Beträge exakt als Text, Filter, Konflikt, Journal mit Akteur der HTML-App'
+        covers: [werte, commands, pruefung]
+      - kind: property
+        file: packages/app-service/test/html-bridge.test.ts
+        test: 'Eigenschaft: Beträge laufen exakt hin und zurück – als Text, nie als Gleitkomma'
+        covers: [werte]
+      - kind: unit
+        file: packages/app-service/test/html-bridge.test.ts
+        test: Aufrufe werden auf Form und Grenzen geprüft
+        covers: [pruefung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbrücke ohne Freigabe nicht gesperrt
+        covers: [oberflaeche, freigabe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Freigabe nicht gespeichert
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbrücke liest nach Freigabe nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbrücke legt keinen Eintrag an
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: über die Datenbrücke angelegter Eintrag fehlt in CUONG OS
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }
+
+  - id: html-apps.ausfuehren
+    title: Isoliert ausführen und Zustand speichern
+    group: html-apps.ausfuehren
+    summary: HTML-Apps laufen in einem isolierten Runner (opake Sandbox, strenge CSP, kein Netz, kein Zugriff auf CUONG OS); ihr localStorage wird durch einen Ersatz in CUONG OS gespeichert – über Neuladen und Sicherung hinweg.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App öffnen → bedienen; Daten bleiben erhalten.
+      - channel: api
+        text: openHtmlApp, htmlFile, saveHtmlState
+    rules:
+      - text: Der gespeicherte Zustand ist begrenzt.
+        code: html.quota
+      - Das Journal vermerkt Zustandsänderungen ohne deren Werte.
+      - Netzwerkzugriffe der HTML-App sind immer blockiert; der Runner arbeitet nur in der opaken Sandbox.
+    technical:
+      components: [apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts, tools/build/forge-single-file.ts, packages/app-service/src/html-apps.ts, packages/data-engine/src/html-apps.ts]
+      api: [openHtmlApp, htmlFile, saveHtmlState]
+      notes: [ADR-0035; Runner über cuong-os.html#forge-runner, nur aktiv bei self.origin === 'null'.]
+    acceptance:
+      - id: isoliert
+        kind: effekt
+        text: Die HTML-App läuft mit opaker Herkunft, ohne Zugriff auf die Elternseite und ohne Netz; außerhalb der Sandbox bleibt der Runner untätig.
+      - id: bedienbar
+        kind: effekt
+        text: Die HTML-App reagiert auf Eingaben.
+      - id: zustand
+        kind: effekt
+        text: Der Zustand wird gespeichert, geändert und gelöscht, übersteht Neuladen und ist in der Sicherung enthalten.
+      - id: grenze
+        kind: regel
+        text: Ein zu großer Zustand wird abgelehnt.
+        code: html.quota
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App nicht isoliert
+        covers: [isoliert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Netzwerkprobe der HTML-App fehlt
+        covers: [isoliert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Runner ohne Sandbox aktiv
+        covers: [isoliert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App reagiert nicht
+        covers: [bedienbar]
+      - kind: integration
+        file: packages/app-service/test/html-apps.test.ts
+        test: 'Zustand (Ersatz-localStorage): speichern, ändern, löschen, Grenze; Journal ohne Werte; im Backup enthalten'
+        covers: [zustand, grenze]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zustand der HTML-App nach Neuladen verloren
+        covers: [zustand]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gespeicherter Zustand nicht angezeigt
+        covers: [zustand]
+    comparisons: { studio-3.0: besser }
+
+  - id: html-apps.studio3
+    title: Studio-3.0-Module umwandeln und ablösen
+    group: html-apps.umwandeln
+    summary: Ein eingelesenes Studio-3.0-Modul wird ohne Ausführung gelesen und samt gespeicherter Daten und Verknüpfungen in eine echte CUONG-OS-App umgewandelt; die HTML-App gilt danach als abgelöst.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App → „In CUONG-OS-App umwandeln“ → Vorschau → „Umwandeln“.
+      - channel: api
+        text: htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp
+    rules:
+      - text: Eine abgelöste HTML-App nimmt keine Zustandsänderungen mehr an, bis sie reaktiviert wird.
+        code: html.archived
+      - text: Nicht umwandelbare Dateien werden mit Begründung abgelehnt.
+        code: html.not_convertible
+      - Nur Designer dürfen umwandeln.
+    dependsOn: [html-apps.ausfuehren, vorlagen.galerie]
+    technical:
+      components: [packages/app-service/src/studio3.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [htmlConversionPreview, convertHtmlApp, unarchiveHtmlApp]
+      notes: [ADR-0036; Literal-Parser, keine Ausführung des Modulcodes.]
+    acceptance:
+      - id: parser
+        kind: effekt
+        text: Die Register werden ohne Ausführung gelesen; fremde Aufrufe werden nicht ausgewertet.
+      - id: umwandeln
+        kind: effekt
+        text: Die Vorschau zählt die gespeicherten Daten; die umgewandelte App enthält Daten und Verknüpfungen (auch innerhalb einer Tabelle) und wird geöffnet.
+      - id: abloesen
+        kind: effekt
+        text: Die HTML-App wird als abgelöst markiert und bietet keine erneute Umwandlung an.
+      - id: archiviert
+        kind: regel
+        text: Eine abgelöste HTML-App lehnt Zustandsänderungen ab, bis sie reaktiviert wird.
+        code: html.archived
+      - id: nicht-umwandelbar
+        kind: regel
+        text: Eine Datei ohne erkennbare Struktur wird nicht umgewandelt.
+        code: html.not_convertible
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/studio3.test.ts
+        test: Parser liest Register ohne Ausführung; fremde Aufrufe werden nicht ausgewertet
+        covers: [parser]
+      - kind: integration
+        file: packages/app-service/test/studio3.test.ts
+        test: Vorschau, Umwandeln mit Daten, Verknüpfungen (auch innerhalb einer Tabelle), Ablösen
+        covers: [umwandeln, abloesen, archiviert]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Studio-3.0-Modul: Daten über parent.ForgeLeadership nicht gespeichert'
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umwandlungsvorschau fehlt
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorschau zählt die gespeicherten Daten nicht
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: umgewandelte App nicht geöffnet
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Daten/Verknüpfung nicht übernommen
+        covers: [umwandeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App nicht als abgelöst markiert
+        covers: [abloesen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Hinweis „abgelöst“ fehlt
+        covers: [abloesen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: abgelöste HTML-App bietet erneut Umwandlung an
+        covers: [abloesen]
+      - kind: integration
+        file: packages/app-service/test/studio3.test.ts
+        test: Nicht umwandelbare Datei und Rechte
+        covers: [nicht-umwandelbar]
+    comparisons: { studio-3.0: neu }
+
+  - id: html-apps.allgemein
+    title: Allgemeine Umwandlung beliebiger HTML-Apps
+    group: html-apps.umwandeln
+    summary: Aus beliebigen HTML-Apps erkennt CUONG OS Formulare, Tabellen und gespeicherte Listen als Kandidaten, leitet Feldtypen ab (deutsche Zahlen und Daten) und legt die ausgewählten als App mit Daten an.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App → „In CUONG-OS-App umwandeln“ → Kandidaten auswählen → „Umwandeln“.
+    rules:
+      - Die Strukturbeschreibung aus der Sandbox wird auf Form und Grenzen geprüft.
+      - Ein Formular, das nur eine gespeicherte Liste befüllt, wird nicht doppelt vorgeschlagen.
+    dependsOn: [html-apps.ausfuehren]
+    technical:
+      components: [packages/app-service/src/html-structure.ts, apps/forge-web/src/runner.ts, apps/forge-web/src/ui/html-app.ts]
+      api: [htmlConversionPreview, convertHtmlApp]
+      notes: [ADR-0037]
+    acceptance:
+      - id: typen
+        kind: effekt
+        text: Zahlen und Daten in deutscher Schreibweise werden erkannt, Feldtypen abgeleitet.
+      - id: pruefung
+        kind: effekt
+        text: Eine fehlerhafte oder zu große Strukturbeschreibung aus der Sandbox wird verworfen.
+      - id: kandidaten
+        kind: effekt
+        text: Formulare, Tabellen und gespeicherte Listen werden als Kandidaten erkannt; das Formular-Doppel einer Liste ist abgewählt, die Liste übernimmt dessen Feldtypen.
+      - id: anlegen
+        kind: effekt
+        text: Die ausgewählten Kandidaten werden mit korrekt typisierten Daten als App angelegt, abgewählte nicht.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Zahlen, Daten, Typableitung
+        covers: [typen]
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Beschreibung aus der Sandbox wird geprüft (Form, Grenzen)
+        covers: [pruefung]
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Kandidaten aus Formular, Tabelle und gespeicherter Liste; Vorlage gültig mit Daten
+        covers: [kandidaten]
+      - kind: unit
+        file: packages/app-service/test/html-structure.test.ts
+        test: Formular-Doppel einer gespeicherten Liste wird nicht vorgeschlagen; Liste übernimmt Typ des Formularfelds
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formular nicht erkannt oder Doppel nicht erkannt
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gespeicherte Liste nicht erkannt
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Feldtypen des Formulars falsch
+        covers: [typen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gespeicherte Liste übernimmt Typ des Formularfelds nicht
+        covers: [kandidaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Formular-Doppel der gespeicherten Liste vorausgewählt
+        covers: [kandidaten]
+      - kind: integration
+        file: packages/app-service/test/html-structure.test.ts
+        test: 'Dienst: Vorschau und Umwandeln mit Auswahl; Daten korrekt typisiert'
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'allgemeine Umwandlung: App nicht angelegt'
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'allgemeine Umwandlung: Daten fehlen oder Datum falsch'
+        covers: [anlegen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: abgewählter Kandidat wurde trotzdem angelegt
+        covers: [anlegen]
+    comparisons: { studio-3.0: neu }

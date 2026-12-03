@@ -1,0 +1,21 @@
+{
+  "name": "@forge/definition",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "App-Definitionsmodell: Typen, Strukturvalidierung (JSON-Schema, vorkompiliert), semantische Validierung, Kanonisierung, Upgrader.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "gen": "node scripts/generate-validator.mjs",
+    "gen:check": "node scripts/generate-validator.mjs --check"
+  },
+  "dependencies": {
+    "@forge/field-types": "workspace:*",
+    "@forge/foundation": "workspace:*"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0"
+  }
+}

@@ -1,0 +1,242 @@
+# Bereich „Dashboards“.
+area: dashboards
+features:
+  - id: dashboards.auswertung
+    title: Kennzahlen und Diagramme
+    group: dashboards.anzeige
+    summary: Dashboards zeigen Kennzahlen (Anzahl, Summe, Durchschnitt, Min, Max) und Diagramme nach Gruppen oder Zeitraster – exakt gerechnet, als Betrag formatiert, mit Tooltip und Tabellenansicht.
+    usage:
+      - channel: oberflaeche
+        text: App → Dashboard in der Navigation; Diagramm überfahren → Tooltip; „Tabelle“ zeigt die Werte.
+      - channel: api
+        text: dashboardData(appId, dashboardId, { selections })
+    rules:
+      - Durchschnitte runden kaufmännisch auf gerade Stellen (half_even); Einträge im Papierkorb zählen nicht.
+      - Ein fehlerhaftes Widget blockiert die anderen nicht.
+    technical:
+      components: [packages/data-engine/src/dashboards.ts, packages/view-model/src/charts.ts, apps/forge-web/src/ui/dashboard.ts]
+      api: [dashboardData]
+    acceptance:
+      - id: kennzahlen
+        kind: effekt
+        text: Anzahl, Summe, Durchschnitt, Min und Max sind exakt, beachten Filter und Papierkorb.
+      - id: gruppen
+        kind: effekt
+        text: Gruppen nach Auswahl, Ja/Nein und Verknüpfung (mit Namen) werden sortiert und begrenzt; ihre Summe ergibt exakt die Gesamtsumme.
+      - id: zeitraster
+        kind: effekt
+        text: Monat, Quartal und ISO-Woche werden chronologisch und lückenlos gebildet, Zeitpunkte in der Anzeigezeitzone.
+      - id: robust
+        kind: effekt
+        text: Ein fehlerhaftes Widget zeigt seinen Fehler, die übrigen werden berechnet.
+      - id: diagramme
+        kind: effekt
+        text: Achsen sind rund und beginnen bei 0, Anteile ergeben genau 100 %; Kennzahlen erscheinen formatiert, mit Tooltip und Tabellenansicht.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/dashboards.test.ts
+        test: 'Kennzahlen exakt: Anzahl, Summe, Durchschnitt (half_even), Min, Max, Filter, Papierkorb'
+        covers: [kennzahlen]
+      - kind: integration
+        file: packages/app-service/test/dashboards.test.ts
+        test: 'Gruppen: Auswahl, Ja/Nein, Verknüpfung (Namen), Sortierung, Begrenzung'
+        covers: [gruppen]
+      - kind: property
+        file: packages/app-service/test/dashboards.test.ts
+        test: 'Eigenschaft: Summe der Gruppen = Gesamtsumme (exakt)'
+        covers: [gruppen]
+      - kind: integration
+        file: packages/app-service/test/dashboards.test.ts
+        test: 'Zeitraster: Monat chronologisch (Linie, neueste N), Quartal, Woche (ISO), Zeitpunkt in Anzeigezeitzone'
+        covers: [zeitraster]
+      - kind: unit
+        file: packages/view-model/test/charts.test.ts
+        test: Zeitraster und lückenlose Achse
+        covers: [zeitraster]
+      - kind: unit
+        file: packages/view-model/test/charts.test.ts
+        test: gleiches Format wie die Data Engine
+        covers: [zeitraster]
+      - kind: integration
+        file: packages/app-service/test/dashboards.test.ts
+        test: ein fehlerhaftes Widget blockiert die anderen nicht; Vorschau für den Designer
+        covers: [robust]
+      - kind: unit
+        file: packages/view-model/test/charts.test.ts
+        test: runde Achsen mit Grundlinie 0
+        covers: [diagramme]
+      - kind: property
+        file: packages/view-model/test/charts.test.ts
+        test: 'Eigenschaft: Achse umfasst alle Werte'
+        covers: [diagramme]
+      - kind: property
+        file: packages/view-model/test/charts.test.ts
+        test: 'Eigenschaft: Anteile ergeben genau 100 %'
+        covers: [diagramme]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Dashboard zeigt keine Kennzahl
+        covers: [diagramme]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Anteile werden nicht gezeichnet
+        covers: [diagramme]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Tabellenansicht des Widgets fehlt
+        covers: [diagramme]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: kein Tooltip beim Überfahren
+        covers: [diagramme]
+    comparisons: { studio-3.0: besser }
+
+  - id: dashboards.filter
+    title: Dashboard-Filter und Zeiträume
+    group: dashboards.designer
+    summary: Dashboards haben Filter (Auswahl, „ohne Wert“) und Zeiträume (Heute, Monat, Quartal, Jahr …), die auf alle Widgets derselben Tabelle wirken; Voreinstellungen und Zurücksetzen.
+    usage:
+      - channel: oberflaeche
+        text: Dashboard → Filterleiste → Wert oder Zeitraum wählen; „Zurücksetzen“.
+      - channel: studio
+        text: Dashboard → „+ Filter“ → Feld, Voreinstellung.
+    rules:
+      - Filter wirken nur auf Widgets derselben Tabelle.
+      - Nur passende Feldtypen sind filterbar; verwendete Felder sind vor dem Löschen geschützt.
+    technical:
+      components: [packages/data-engine/src/dashboard-filters.ts, packages/definition/src/dashboards.ts, packages/definition/src/load.ts, packages/studio-core/src/dashboards.ts, apps/forge-web/src/ui/dashboard.ts]
+    acceptance:
+      - id: zeitraeume
+        kind: effekt
+        text: Voreinstellungen haben korrekte Monats-, Quartals- und Jahresgrenzen; Tagesgrenzen gelten in der Anzeigezeitzone.
+      - id: wirkung
+        kind: effekt
+        text: Voreinstellung, Auswahl und „ohne Wert“ filtern die Daten; Zurücksetzen stellt die Voreinstellung wieder her.
+      - id: pruefung
+        kind: effekt
+        text: Unpassende Feldtypen und Wirkungen werden bei der Prüfung abgelehnt.
+      - id: studio
+        kind: effekt
+        text: Filter lassen sich im Studio anlegen, ändern und entfernen; verwendete Felder sind geschützt.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/dashboard-filters.test.ts
+        test: Voreinstellungen inklusive Monats-, Quartals- und Jahresgrenzen
+        covers: [zeitraeume]
+      - kind: integration
+        file: packages/app-service/test/dashboard-filters.test.ts
+        test: 'Zeitpunkte: Tagesgrenzen in der Anzeigezeitzone'
+        covers: [zeitraeume]
+      - kind: integration
+        file: packages/app-service/test/dashboard-filters.test.ts
+        test: Voreinstellung, Auswahl, „ohne Wert“, Zeitzone; nur Widgets derselben Tabelle
+        covers: [wirkung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zeitraum „Heute“ filtert nicht
+        covers: [wirkung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Zurücksetzen stellt die Werte nicht wieder her
+        covers: [wirkung]
+      - kind: integration
+        file: packages/app-service/test/dashboard-filters.test.ts
+        test: Feldtypen und Wirkung werden geprüft
+        covers: [pruefung]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: anlegen, ändern, entfernen; nur passende Felder; Löschschutz
+        covers: [studio]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Dashboard-Filter nicht angelegt
+        covers: [studio]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Voreinstellung des Filters nicht aktiv
+        covers: [studio]
+    comparisons: { studio-3.0: besser }
+
+  - id: dashboards.designer
+    title: Dashboard-Designer
+    group: dashboards.designer
+    summary: Dashboards und Widgets werden im Studio angelegt, geändert, verschoben und entfernt – mit Live-Prüfung und Vorschau je Widget; verwendete Felder und Tabellen sind geschützt.
+    usage:
+      - channel: studio
+        text: Studio → „Dashboards“ → „+ Dashboard“ → „+ Widget“ → Vorschau → Veröffentlichen.
+      - channel: api
+        text: widgetPreview(appId, widget)
+    rules:
+      - Widget-Typen und Breiten (1–4) sind festgelegt; fachliche Fehler werden je Widget gemeldet.
+      - Felder und Tabellen, die ein Dashboard verwendet, lassen sich nicht löschen.
+    technical:
+      components: [packages/studio-core/src/dashboards.ts, packages/studio-core/src/index.ts, packages/definition/src/dashboards.ts, packages/definition/src/load.ts, apps/forge-web/src/ui/studio-dashboards.ts]
+      notes: [Prüfung über validateDefinition (Struktur und Semantik); Löschschutz über removeField/removeTable des Studio-Kerns.]
+      api: [widgetPreview]
+    acceptance:
+      - id: schema
+        kind: effekt
+        text: Ein typisches Dashboard ist gültig und kann in der Navigation stehen; unbekannte Typen, falsche Breiten und fachliche Fehler je Widget werden gemeldet.
+      - id: bearbeiten
+        kind: effekt
+        text: Anlegen, Ändern, Verschieben und Entfernen ergeben stets eine gültige Definition; verwendete Felder und Tabellen sind geschützt.
+      - id: vorschau
+        kind: effekt
+        text: Die Vorschau zeigt ein neues Widget vor dem Veröffentlichen; Fehler wie ein fehlender Titel werden live gemeldet.
+      - id: veroeffentlichen
+        kind: effekt
+        text: Ein neues Dashboard erscheint nach dem Veröffentlichen in der App, seine Widgets ohne Fehler.
+    evidence:
+      - kind: unit
+        file: packages/definition/test/dashboards.test.ts
+        test: ein typisches Dashboard ist gültig und kann in der Navigation stehen
+        covers: [schema]
+      - kind: unit
+        file: packages/definition/test/dashboards.test.ts
+        test: meldet fachliche Fehler je Widget
+        covers: [schema]
+      - kind: unit
+        file: packages/definition/test/dashboards.test.ts
+        test: 'Struktur: unbekannte Widget-Typen und Breiten außerhalb 1–4 sind ungültig'
+        covers: [schema]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: anlegen, ändern, verschieben, entfernen – mit Prüfung und Bereinigung
+        covers: [bearbeiten]
+      - kind: property
+        file: packages/studio-core/test/studio-core.test.ts
+        test: 'Eigenschaft: Folgen von Dashboard-Operationen ergeben immer eine gültige Definition'
+        covers: [bearbeiten]
+      - kind: unit
+        file: packages/studio-core/test/studio-core.test.ts
+        test: Felder und Tabellen, die ein Dashboard verwendet, können nicht gelöscht werden
+        covers: [bearbeiten]
+      - kind: integration
+        file: packages/app-service/test/dashboards.test.ts
+        test: ein fehlerhaftes Widget blockiert die anderen nicht; Vorschau für den Designer
+        covers: [vorschau]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Live-Prüfung meldet fehlenden Titel nicht
+        covers: [vorschau]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Widget-Vorschau fehlt
+        covers: [vorschau]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Dashboard nicht angelegt
+        covers: [veroeffentlichen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Widget nicht hinzugefügt
+        covers: [veroeffentlichen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neues Dashboard nicht in der App
+        covers: [veroeffentlichen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neues Widget zeigt einen Fehler
+        covers: [veroeffentlichen]
+    comparisons: { studio-3.0: besser }

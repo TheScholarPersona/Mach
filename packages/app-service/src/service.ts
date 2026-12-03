@@ -1,0 +1,2174 @@
+/**
+ * ForgeService – die Anwendungsschicht (docs/architecture/05 §3.2). Einzige Schnittstelle der UI zum Kern.
+ * - Commands: fachliche Prüfung (Pflicht, Regeln, Standardwerte), Idempotenz über clientOpId, Ereignisse nach Commit.
+ * - Rollen: Strukturänderungen nur für `designer` – im Dienst erzwungen, nicht nur in der UI ausgeblendet.
+ * - Studio: Entwürfe speichern, Plan ansehen, veröffentlichen (über den Migrationsplaner).
+ * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
+ */
+import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
+import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type FieldSpec } from '@forge/field-types';
+import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef } from '@forge/definition';
+import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
+import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
+import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
+import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
+import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
+import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
+import { bundleHtml, type BundleFile } from './html-bundle.ts';
+import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
+import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
+import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
+import { AUTOMATION_ORIGINS, enabledAutomations, isDue, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationRun } from './automation-engine.ts';
+import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
+import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
+import {
+  addHtmlVersion,
+  applyHtmlState,
+  deleteHtmlApp as deleteHtmlAppRow,
+  htmlStateBytes,
+  htmlVersions,
+  insertHtmlApp,
+  listHtmlApps,
+  loadHtmlContent,
+  loadHtmlState,
+  renameHtmlApp as renameHtmlAppRow,
+  setHtmlAppArchived,
+  isHtmlAppArchived,
+  htmlGrants,
+  setHtmlGrants,
+  type HtmlGrant,
+  deleteApp as deleteAppTx,
+  type DeletedApp,
+  type HtmlAppSummary,
+  type HtmlVersionInfo,
+} from '@forge/data-engine';
+import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
+import {
+  applyMigration,
+  buildAppModel,
+  computeWidget,
+  fieldHistory,
+  type FieldVersion,
+  deleteBlobMeta,
+  listBlobMeta,
+  referencedBlobs,
+  registerBlob,
+  unusedBlobs,
+  missingSearchIndexes,
+  platformVersion,
+  PLATFORM_SCHEMA_VERSION,
+  rebuildSearchIndexes,
+  recordAndTrashStats,
+  deleteTemplate,
+  insertTemplate,
+  listRecordsForExport,
+  listTemplates,
+  loadTemplatePayload,
+  type StoredTemplate,
+  lastChangeAt,
+  recentRecords,
+  tableStats,
+  type RecentRecord,
+  type TableStat,
+  searchApp,
+  syncSearchIndexes,
+  type SearchHit,
+  applyDashboardFilters,
+  localToday,
+  type DashboardSelections,
+  ForgeFailure,
+  computeFormulas,
+  createApp,
+  createRecord,
+  deleteDraft,
+  deleteDraftTx,
+  deleteRecord,
+  findIncoming,
+  recordLabels,
+  recordOptions,
+  fail,
+  getRecord,
+  getWorkspaceSettings,
+  inWriteTransaction,
+  integrityCheck,
+  isUndone,
+  journalByClientOpId,
+  journalCount,
+  journalOfTx,
+  listApps,
+  loadActiveApp,
+  loadDraft,
+  migratePlatform,
+  openWorkspace,
+  planMigration,
+  purgeRecord,
+  recentTransactions,
+  requireTable,
+  restoreRecord,
+  runQuery,
+  saveDraft,
+  schemaReport,
+  updateRecord,
+  updateWorkspaceSettings,
+  writeJournal,
+  type AppModel,
+  type WidgetData,
+  type WidgetOptions,
+  type MigrationPlan,
+  type QueryResult,
+  type QuerySpec,
+  type RecordData,
+  type StoredJournalEntry,
+  type SchemaReport,
+  type TableModel,
+  type Workspace,
+  type WriteContext,
+} from '@forge/data-engine';
+import { createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, verifyBackup, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
+import { EventBus, eventsFromJournal } from './events.ts';
+import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
+import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
+
+export interface ServiceOptions {
+  forgeVersion: string;
+  /** Leere Datenbank für Backup-Prüfungen (z. B. im Arbeitsspeicher). */
+  openTempStorage: () => Promise<StoragePort>;
+  /** Ablage der Schnappschüsse vor Strukturmigrationen (Schuld D11). Ohne Ablage wird nichts aufbewahrt. */
+  snapshots?: SnapshotPort;
+  /** Blob-Store für Datei- und Bildfelder (Stufe F1). Ohne Store sind Uploads nicht möglich. */
+  blobs?: BlobPort;
+  /** HTTP für REST-Verbindungen (Stufe R1). Ohne Port gibt es keine Verbindungen. */
+  http?: HttpPort;
+}
+
+export interface AppSummary {
+  id: string;
+  key: string;
+  name: string;
+  revision: number;
+  hasDraft: boolean;
+}
+
+export interface IntegrityReport {
+  ok: boolean;
+  sqlite: string[];
+  foreignKeyViolations: number;
+  apps: SchemaReport[];
+}
+
+const denied = (role: Role): ForgeError => forgeError('auth.role', role === 'user' ? 'Im Runtime-Modus sind Strukturänderungen nicht erlaubt' : 'Nicht erlaubt');
+
+export class ForgeService {
+  private readonly models = new Map<string, AppModel>();
+  private readonly bus = new EventBus();
+  private autoQueue: Promise<void> = Promise.resolve();
+
+  constructor(
+    private ws: Workspace,
+    private readonly opts: ServiceOptions,
+  ) {}
+
+  get workspace(): Workspace {
+    return this.ws;
+  }
+
+  /** Sicht des Dienstes für eine Verbindung (Rolle, Akteur, Herkunft). */
+  session(session: Session): SessionService {
+    return new SessionService(this, session);
+  }
+
+  subscribe(filter: EventFilter, cb: (e: DomainEvent) => void): () => void {
+    return this.bus.subscribe(filter, cb);
+  }
+
+  // ---------- intern, von SessionService genutzt ----------
+
+  /** @internal */
+  async model(appId: string): Promise<AppModel> {
+    const cached = this.models.get(appId);
+    if (cached) return cached;
+    const m = await loadActiveApp(this.ws, appId);
+    if (!m.ok) throw new Error(m.error.message);
+    // Suchindex herstellen (ADR-0025): bestehende Arbeitsbereiche und Wiederherstellungen erhalten ihn beim ersten Laden.
+    // Abgeleitete Daten – kein Journal-Eintrag, keine fachliche Änderung.
+    await this.ws.storage.transaction((tx) => syncSearchIndexes(tx, m.value), 'write');
+    this.models.set(appId, m.value);
+    return m.value;
+  }
+
+  /** @internal */
+  invalidate(appId?: string): void {
+    if (appId) this.models.delete(appId);
+    else this.models.clear();
+  }
+
+  /** @internal */
+  async emitTx(txId: string, origin: Session['origin']): Promise<void> {
+    const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), 'read');
+    this.bus.publish(eventsFromJournal(entries, origin));
+    // Automationen (ADR-0051): nur auf Änderungen von Menschen und Integrationen, nie auf eigene – keine Schleifen.
+    // Läuft nach dem Commit in einer eigenen Warteschlange; der Aufrufer wartet nicht darauf.
+    if (AUTOMATION_ORIGINS.has(origin) && entries.some((e) => e.kind === 'record.insert' || e.kind === 'record.update')) {
+      const engine = this.session({ actor: 'automation:engine', role: 'user', origin: 'automation' });
+      this.autoQueue = this.autoQueue.then(() => engine.handleAutomationTx(entries)).catch(() => {});
+    }
+  }
+
+  /** @internal Wartet auf die Warteschlange der Automationen. */
+  automationsIdle(): Promise<void> {
+    return this.autoQueue;
+  }
+
+  /** @internal */
+  emit(events: DomainEvent[]): void {
+    this.bus.publish(events);
+  }
+
+  /** @internal */
+  get options(): ServiceOptions {
+    return this.opts;
+  }
+
+  /** @internal Ersetzt den Workspace (nach Wiederherstellung). */
+  async reopen(storage: StoragePort): Promise<void> {
+    const reopened = await openWorkspace(storage, { keepDeviceId: this.ws.deviceId });
+    if (!reopened.ok) throw new Error(reopened.error.message);
+    this.ws = reopened.value;
+    this.invalidate();
+  }
+}
+
+export class SessionService {
+  constructor(
+    private readonly svc: ForgeService,
+    readonly session: Session,
+  ) {}
+
+  private get ws(): Workspace {
+    return this.svc.workspace;
+  }
+
+  private requireDesigner(): ForgeError | null {
+    return this.session.role === 'designer' ? null : denied(this.session.role);
+  }
+
+  // ================= Apps und Definitionen =================
+
+  async listApps(): Promise<AppSummary[]> {
+    return (await listApps(this.ws)).map((a) => {
+      const def = JSON.parse(a.definition) as AppDefinition;
+      return { id: a.id, key: a.key, name: def.app.name, revision: a.activeRevision, hasDraft: a.hasDraft };
+    });
+  }
+
+  async getDefinition(appId: string, which: 'active' | 'draft' = 'active'): Promise<AppDefinition> {
+    if (which === 'draft') {
+      const d = await loadDraft(this.ws, appId);
+      if (d) return JSON.parse(d.definition) as AppDefinition;
+    }
+    return (await this.svc.model(appId)).def;
+  }
+
+  async installApp(definition: unknown, source: 'template' | 'import' | 'studio' | 'ai' = 'template'): Promise<Result<string>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const r = await createApp(this.ws, definition, { actor: this.session.actor, source });
+    if (!r.ok) return r;
+    this.svc.invalidate(r.value.model.def.app.id);
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok(r.value.model.def.app.id);
+  }
+
+  /**
+   * App endgültig löschen (Stufe A2, ADR-0048, nur Designer): Bestätigung durch den Namen der App, vorher ein Schnappschuss
+   * (wiederherstellbar unter „Daten & Sicherung“), dann alles in einer Transaktion – Daten, Struktur, Journal der App.
+   * Freigaben von HTML-Apps und REST-API sowie Verbindungen auf diese App werden bereinigt.
+   */
+  async deleteApp(appId: string, opts: { confirmName: string }): Promise<Result<DeletedApp & { snapshot: string | null }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const app = (await this.listApps()).find((a) => a.id === appId);
+    if (!app) return err(forgeError('app.missing', 'App nicht gefunden'));
+    if (String(opts.confirmName ?? '').trim() !== app.name) return err(forgeError('command.confirm', `Zur Bestätigung den Namen der App „${app.name}“ eintippen`));
+    let snapshot: string | null = null;
+    if (this.svc.options.snapshots) snapshot = (await this.svc.options.snapshots.put(await this.ws.storage.snapshot(), { reason: `Vor dem Löschen der App „${app.name}“`, createdAt: this.ws.nowIso() })).ref;
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => deleteAppTx(tx, ctx, appId));
+    if (!r.ok) return r;
+    this.svc.invalidate(appId);
+    // Verweise anderer Bereiche auf die gelöschte App entfernen
+    for (const h of await this.listHtmlApps()) {
+      if (h.grants.some((g) => g.appId === appId)) await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlGrants(tx, ctx, h.id, h.grants.filter((g) => g.appId !== appId)));
+    }
+    const rest = await this.restApiSettings();
+    if (rest.grants.some((g) => g.appId === appId)) await updateWorkspaceSettings(this.ws, { restApi: { ...rest, grants: rest.grants.filter((g) => g.appId !== appId) } });
+    const conns = await this.listConnections();
+    if (conns.some((c) => c.target.appId === appId)) await updateWorkspaceSettings(this.ws, { connections: conns.filter((c) => c.target.appId !== appId) });
+    return ok({ ...r.value, snapshot });
+  }
+
+  // ================= Studio: Entwurf → Plan → Veröffentlichen =================
+
+  /** Speichert einen Entwurf (auch unvollständig) und liefert den Validierungsbericht. Ändert keine Fachdaten. */
+  async saveDraft(appId: string, draft: unknown): Promise<Result<ValidationReport>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    if (typeof draft !== 'object' || draft === null || Array.isArray(draft)) return err(forgeError('draft.not_object', 'Entwurf muss ein JSON-Objekt sein'));
+    const json = JSON.stringify(draft);
+    if (json.length > 5 * 1024 * 1024) return err(forgeError('draft.too_large', 'Entwurf größer als 5 MB'));
+    await saveDraft(this.ws, appId, json, this.session.actor);
+    return ok(validateDefinition(draft));
+  }
+
+  async discardDraft(appId: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    await deleteDraft(this.ws, appId);
+    return ok(true);
+  }
+
+  async planPublish(appId: string): Promise<Result<MigrationPlan>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const d = await loadDraft(this.ws, appId);
+    if (!d) return err(forgeError('draft.none', 'Kein Entwurf vorhanden'));
+    const p = await planMigration(this.ws, appId, d.definition);
+    return p.ok ? ok(p.value.plan) : p;
+  }
+
+  async publish(appId: string, opts: { expectedDefinitionHash: string; confirmedSteps: readonly string[] }): Promise<Result<{ revision: number; migrationId: string }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const d = await loadDraft(this.ws, appId);
+    if (!d) return err(forgeError('draft.none', 'Kein Entwurf vorhanden'));
+    const r = await applyMigration(this.ws, appId, d.definition, {
+      actor: this.session.actor,
+      confirmedSteps: opts.confirmedSteps,
+      expectedDefinitionHash: opts.expectedDefinitionHash,
+      source: 'studio',
+      ...(this.svc.options.snapshots
+        ? {
+            storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
+              (await this.svc.options.snapshots!.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
+          }
+        : {}),
+      afterApply: (tx) => deleteDraftTx(tx, appId),
+    });
+    if (!r.ok) return r;
+    this.svc.invalidate(appId);
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok({ revision: r.value.model.def.app.revision, migrationId: r.value.migrationId });
+  }
+
+  /** Transaktion des zuletzt geschriebenen Journal-Eintrags (nach Veröffentlichen/Installieren). */
+  private async lastTx(): Promise<string | null> {
+    const recent = await this.ws.storage.transaction((tx) => recentTransactions(tx, 1), 'read');
+    return recent[0]?.txId ?? null;
+  }
+
+  // ================= Runtime: Lesen =================
+
+  async query(appId: string, spec: QuerySpec): Promise<QueryResult> {
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, spec.tableId);
+    // Relative Datumswerte („heute − 7 Tage“, ADR-0034) gegen heute auflösen
+    const resolved: QuerySpec = spec.where ? { ...spec, where: resolveRelativeDates(spec.where, this.today()) } : spec;
+    return this.ws.storage.transaction(async (tx) => {
+      const r = await runQuery(tx, tm, resolved);
+      return { ...r, records: await computeFormulas(tx, model, tm, r.records, this.today()) };
+    }, 'read');
+  }
+
+  async getRecord(appId: string, tableId: string, recordId: string): Promise<RecordData | null> {
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, tableId);
+    return this.ws.storage.transaction(async (tx) => {
+      const r = await getRecord(tx, tm, recordId);
+      return r ? ((await computeFormulas(tx, model, tm, [r], this.today()))[0] ?? null) : null;
+    }, 'read');
+  }
+
+  /** Heutiges Datum (lokale Zeitzone) für TODAY() – über die injizierte Uhr, damit Tests deterministisch sind. */
+  private today(): string {
+    const d = new Date(this.ws.clock.nowMs());
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  // ================= Verknüpfungen (Stufe A) =================
+
+  /** Anzeigenamen (Primärfeld) für Datensatz-IDs einer Tabelle. */
+  async lookupLabels(appId: string, tableId: string, ids: readonly string[]): Promise<Record<string, string>> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => recordLabels(tx, tm, ids), 'read');
+  }
+
+  /** Auswahlliste für ein Verknüpfungsfeld (lebende Datensätze der Zieltabelle). */
+  async recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
+  }
+
+  // ================= Dateien (Stufe F1) =================
+
+  /**
+   * Legt eine Datei im Blob-Store ab und registriert sie. Liefert den kodierten Verweis für ein Datei-/Bildfeld.
+   * Grenzen und Bildformate prüft der Feldtyp beim Speichern des Eintrags; hier nur die absolute Obergrenze.
+   */
+  async putFile(bytes: Uint8Array, mime: string, name: string): Promise<Result<string>> {
+    const store = this.svc.options.blobs;
+    if (!store) return err(forgeError('file.unavailable', 'Dateiablage ist in dieser Umgebung nicht verfügbar'));
+    if (!bytes.byteLength) return err(forgeError('file.empty', 'Die Datei ist leer'));
+    if (bytes.byteLength > MAX_FILE_BYTES) return err(forgeError('file.too_large', 'Datei größer als 100 MB'));
+    const m = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/.test(mime.toLowerCase()) ? mime.toLowerCase() : 'application/octet-stream';
+    const { sha256, size } = await store.put(bytes);
+    await this.ws.storage.transaction((tx) => registerBlob(tx, { sha256, size, mime: m, createdAt: this.ws.nowIso() }), 'write');
+    return ok(encodeFileRef({ sha256, size, mime: m, name: cleanFileName(name) }));
+  }
+
+  /** Versionen eines Datei-/Bildfelds (neueste zuerst), aus dem Journal. */
+  async fileHistory(appId: string, tableId: string, recordId: string, fieldId: string): Promise<FieldVersion[]> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => fieldHistory(tx, tm, recordId, fieldId), 'read');
+  }
+
+  /** Bytes einer Datei (Hash geprüft); null, wenn sie fehlt oder beschädigt ist. */
+  async getFile(sha256: string): Promise<Uint8Array | null> {
+    if (!isSha256(sha256) || !this.svc.options.blobs) return null;
+    return this.svc.options.blobs.get(sha256);
+  }
+
+  /** Unbenutzte Dateien entfernen (nicht referenziert, nicht im Journal, älter als `graceDays`). */
+  async collectGarbage(graceDays = 7): Promise<Result<{ files: number; bytes: number }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const store = this.svc.options.blobs;
+    if (!store) return ok({ files: 0, bytes: 0 });
+    const models = await Promise.all((await this.listApps()).map((a) => this.svc.model(a.id)));
+    const cutoff = new Date(this.ws.clock.nowMs() - graceDays * 86_400_000).toISOString();
+    const unused = await this.ws.storage.transaction((tx) => unusedBlobs(tx, models, cutoff), 'read');
+    let bytes = 0;
+    for (const b of unused) {
+      await this.ws.storage.transaction((tx) => deleteBlobMeta(tx, b.sha256), 'write');
+      await store.delete(b.sha256);
+      bytes += b.size;
+    }
+    return ok({ files: unused.length, bytes });
+  }
+
+  /** Für den Systemzustand: verwiesene, aber fehlende/beschädigte Dateien; aufräumbare Dateien. */
+  private async fileFacts(models: AppModel[]): Promise<{ missing: number; unused: number; unusedBytes: number; total: number }> {
+    const store = this.svc.options.blobs;
+    if (!store) return { missing: 0, unused: 0, unusedBytes: 0, total: 0 };
+    const cutoff = new Date(this.ws.clock.nowMs() - 7 * 86_400_000).toISOString();
+    const { used, unused, total } = await this.ws.storage.transaction(async (tx) => ({ used: await referencedBlobs(tx, models), unused: await unusedBlobs(tx, models, cutoff), total: (await listBlobMeta(tx)).length }), 'read');
+    let missing = 0;
+    for (const sha of used) if (!(await store.has(sha))) missing++;
+    return { missing, unused: unused.length, unusedBytes: unused.reduce((n, b) => n + b.size, 0), total };
+  }
+
+  // ================= Vorlagen (Stufe E3) =================
+
+  /** Vorlage aus der aktiven Revision einer App; optional mit den aktuellen Einträgen als Beispieldaten. */
+  async exportTemplate(appId: string, meta: { name: string; description?: string; withData?: boolean }): Promise<Result<AppTemplate>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const model = await this.svc.model(appId);
+    let sample: Record<string, TemplateRecord[]> | undefined;
+    if (meta.withData) {
+      sample = {};
+      await this.ws.storage.transaction(async (tx) => {
+        for (const tm of model.tables.values()) {
+          if (tm.table.archived) continue;
+          const rows: TemplateRecord[] = [];
+          for (const r of await listRecordsForExport(tx, tm)) {
+            if (r.deletedAt) continue;
+            const values: Record<string, JsonCell> = {};
+            for (const m of tm.ordered) {
+              if (!m.writable || r.values[m.field.id] === undefined || r.values[m.field.id] === null) continue;
+              if (m.field.type === 'file' || m.field.type === 'image') continue; // Dateien stecken nicht in der Vorlage
+              values[m.field.id] = m.module.toJson(r.values[m.field.id]!, m.spec) as JsonCell;
+            }
+            rows.push({ id: r.id, values });
+          }
+          if (rows.length) sample![tm.table.id] = rows;
+        }
+      }, 'read');
+    }
+    return buildTemplate(model.def, { name: meta.name, ...(meta.description ? { description: meta.description } : {}), createdAt: this.ws.nowIso(), forgeVersion: this.svc.options.forgeVersion }, sample);
+  }
+
+  /** Speichert eine Vorlage im Arbeitsbereich (geprüft: Form, Größe, Definition). */
+  async saveTemplate(input: unknown): Promise<Result<{ id: string }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const json = JSON.stringify(input);
+    const t = parseTemplate(input, new TextEncoder().encode(json).byteLength);
+    if (!t.ok) return t;
+    const loaded = loadDefinition(t.value.definition);
+    if (!loaded.valid) return err(forgeError('template.definition', `Definition der Vorlage ungültig: ${loaded.issues.find((i) => i.severity === 'error')?.message ?? 'unbekannt'}`));
+    const id = newId('tpl', this.ws.random);
+    await this.ws.storage.transaction((tx) => insertTemplate(tx, { id, name: t.value.template.name, ...(t.value.template.description ? { description: t.value.template.description } : {}), payload: json, createdAt: this.ws.nowIso(), createdBy: this.session.actor }), 'write');
+    return ok({ id });
+  }
+
+  async listTemplates(): Promise<StoredTemplate[]> {
+    return this.ws.storage.transaction((tx) => listTemplates(tx), 'read');
+  }
+
+  async getTemplate(id: string): Promise<Result<AppTemplate>> {
+    const payload = await this.ws.storage.transaction((tx) => loadTemplatePayload(tx, id), 'read');
+    if (!payload) return err(forgeError('template.missing', 'Vorlage nicht gefunden'));
+    return parseTemplate(JSON.parse(payload));
+  }
+
+  async deleteTemplate(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const done = await this.ws.storage.transaction((tx) => deleteTemplate(tx, id), 'write');
+    return done ? ok(true) : err(forgeError('template.missing', 'Vorlage nicht gefunden'));
+  }
+
+  /**
+   * Installiert eine Vorlage als NEUE App (alle IDs neu). Beispieldaten werden in EINER Transaktion mit denselben
+   * Prüfungen wie beim Anlegen übernommen; scheitert ein Datensatz, bleibt die App leer und die Meldung nennt den Grund.
+   */
+  async installTemplate(input: unknown, opts: { name?: string; withData?: boolean } = {}): Promise<Result<{ appId: string; records: number; dataError?: string }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const t = parseTemplate(input);
+    if (!t.ok) return t;
+    const apps = await this.listApps();
+    const inst = instantiateTemplate(t.value, { ...(opts.name ? { name: opts.name } : {}), takenKeys: new Set(apps.map((a) => a.key)), takenNames: new Set(apps.map((a) => a.name)), random: this.ws.random, nowIso: this.ws.nowIso() });
+    const installed = await this.installApp(inst.definition, 'template');
+    if (!installed.ok) return installed;
+    const appId = installed.value;
+    if (opts.withData === false || !Object.keys(inst.sampleData).length) return ok({ appId, records: 0 });
+    const model = await this.svc.model(appId);
+    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+    if (!r.ok) return ok({ appId, records: 0, dataError: r.error.message });
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok({ appId, records: r.value });
+  }
+
+  // ================= Nexus (Stufe E2) =================
+
+  /** Startseite: Apps mit Kennzahlen, zuletzt bearbeitete Einträge (über alle Apps). */
+  async nexus(recentLimit = 12): Promise<NexusOverview> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    return this.ws.storage.transaction(async (tx) => {
+      const overview: NexusOverview['apps'] = [];
+      for (const [i, a] of apps.entries()) {
+        overview.push({ appId: a.id, name: a.name, hasDraft: a.hasDraft, tables: await tableStats(tx, models[i]!), lastChangeAt: await lastChangeAt(tx, a.id), dashboards: (models[i]!.def.dashboards ?? []).map((d) => ({ id: d.id, name: d.name })) });
+      }
+      return { apps: overview, recent: await recentRecords(tx, models, recentLimit) };
+    }, 'read');
+  }
+
+  // ================= HTML-Apps (Stufe K1, ADR-0035) =================
+
+  async listHtmlApps(): Promise<HtmlAppSummary[]> {
+    return this.ws.storage.transaction((tx) => listHtmlApps(tx), 'read');
+  }
+
+  /** Prüft und analysiert eine HTML-Datei (ohne zu speichern). */
+  checkHtml(bytes: Uint8Array): Result<{ text: string; analysis: HtmlAnalysis }> {
+    if (bytes.length > MAX_HTML_BYTES) return err(forgeError('html.too_large', `Die Datei ist größer als ${MAX_HTML_BYTES / 1024 / 1024} MB`));
+    const text = htmlText(bytes);
+    if (!looksLikeHtml(text)) return err(forgeError('html.invalid', 'Das ist keine HTML-Datei'));
+    return ok({ text, analysis: analyzeHtml(text) });
+  }
+
+  /**
+   * Begleitdateien in die HTML-Datei einbetten (Stufe K2a): Ergebnis als UTF-8 mit passender Zeichensatzangabe.
+   * Ohne Begleitdateien bleibt die Datei unverändert (Originalbytes).
+   */
+  private withResources(bytes: Uint8Array, files: BundleFile[] | undefined, fileName?: string): Result<{ bytes: Uint8Array; inlined: string[]; missing: string[] }> {
+    if (!files?.length) return ok({ bytes, inlined: [], missing: [] });
+    if (files.reduce((n, f) => n + f.bytes.length, bytes.length) > MAX_HTML_BYTES * 2) return err(forgeError('html.too_large', 'Die Dateien sind zusammen zu groß'));
+    const b = bundleHtml(htmlText(bytes), files, fileName);
+    if (!b.inlined.length) return ok({ bytes, inlined: [], missing: b.missing });
+    const html = b.html.replace(/(<meta[^>]+charset\s*=\s*["']?)[\w-]+/i, '$1utf-8');
+    const out = new TextEncoder().encode(html);
+    if (out.length > MAX_HTML_BYTES) return err(forgeError('html.too_large', `Mit den eingebetteten Dateien ist die HTML-App größer als ${MAX_HTML_BYTES / 1024 / 1024} MB`));
+    return ok({ bytes: out, inlined: b.inlined, missing: b.missing });
+  }
+
+  /** Neue HTML-App aus einer Datei, optional mit Begleitdateien (nur Designer – sie bringt eigenen Code mit). */
+  async importHtmlApp(input: { bytes: Uint8Array; fileName?: string; name?: string; files?: BundleFile[] }): Promise<Result<{ id: string; name: string; analysis: HtmlAnalysis; inlined: string[] }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const first = this.checkHtml(input.bytes);
+    if (!first.ok) return first;
+    const w = this.withResources(input.bytes, input.files, input.fileName);
+    if (!w.ok) return w;
+    input = { ...input, bytes: w.value.bytes };
+    const c = this.checkHtml(input.bytes);
+    if (!c.ok) return c;
+    const id = newId('htm', this.ws.random);
+    const name = (input.name?.trim() || htmlAppName(c.value.analysis, input.fileName ?? null)).slice(0, 120);
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) =>
+      insertHtmlApp(tx, ctx, { id, name, content: input.bytes, sha256: sha256HexBytes(input.bytes), fileName: input.fileName ?? null, analysis: c.value.analysis }),
+    );
+    return r.ok ? ok({ id, name, analysis: c.value.analysis, inlined: w.value.inlined }) : r;
+  }
+
+  // ================= Datenbrücke für HTML-Apps (Stufe K2b, ADR-0042) =================
+
+  /** Freigaben ersetzen: welche CUONG-OS-Tabellen die HTML-App lesen bzw. schreiben darf (nur Designer). */
+  async setHtmlGrants(id: string, grants: HtmlGrant[]): Promise<Result<HtmlGrant[]>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    if (!Array.isArray(grants) || grants.length > 100) return err(forgeError('bridge.invalid', 'Freigaben ungültig'));
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    const clean: HtmlGrant[] = [];
+    for (const g of grants) {
+      if (!g || typeof g.appId !== 'string' || typeof g.tableId !== 'string' || (g.mode !== 'read' && g.mode !== 'write')) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
+      if (clean.some((c) => c.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Tabelle doppelt freigegeben'));
+      if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
+      clean.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
+    }
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlGrants(tx, ctx, id, clean));
+    if (!r.ok) return r;
+    return r.value ? ok(clean) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  /**
+   * Aufruf der Datenbrücke aus einer HTML-App. Fremde Eingabe: Form wird geprüft, Zugriff nur auf freigegebene Tabellen,
+   * Schreiben nur mit Schreibfreigabe und nur über die normalen Commands (Transaktion, Journal, Rückgängig) –
+   * als Akteur „html:<ID>“ mit Rolle „user“ (keine Strukturänderungen).
+   */
+  async htmlBridge(id: string, input: unknown): Promise<Result<unknown>> {
+    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
+    if (!meta.grants) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    return this.bridgeCall(input, meta.grants, { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in CUONG OS bei der HTML-App unter „Datenzugriff …“ freigeben' });
+  }
+
+  // ================= Eigene REST-API über das lokale Relay (Stufe R2, ADR-0047) =================
+
+  /** Einstellungen der REST-API: Relay-Adresse, Zugangsschlüssel, verbunden ja/nein, Freigaben je Tabelle. */
+  async restApiSettings(): Promise<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }> {
+    const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown } | undefined;
+    const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write')) : [];
+    return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants };
+  }
+
+  /** Einstellungen der REST-API speichern (nur Designer): Adresse muss freigegeben sein, Schlüssel mindestens 16 Zeichen. */
+  async setRestApiSettings(input: { url: string; token: string; enabled: boolean; grants: HtmlGrant[] }): Promise<Result<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    let url: string;
+    try {
+      url = new URL(String(input.url)).origin;
+    } catch {
+      return err(forgeError('restapi.url', 'Adresse des Relays ungültig (z. B. http://localhost:8787)'));
+    }
+    if (!isAllowed(url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `Die Adresse des Relays ist nicht freigegeben – unter „Netz-Freigaben“ ${url} hinzufügen`));
+    const token = String(input.token ?? '').trim();
+    if (input.enabled && token.length < 16) return err(forgeError('restapi.token', 'Bitte den Zugangsschlüssel aus dem Relay eintragen (mindestens 16 Zeichen)'));
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    const grants: HtmlGrant[] = [];
+    for (const g of Array.isArray(input.grants) ? input.grants.slice(0, 100) : []) {
+      if (!g || (g.mode !== 'read' && g.mode !== 'write') || grants.some((x) => x.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
+      if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
+      grants.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
+    }
+    const value = { url, token, enabled: !!input.enabled, grants };
+    await updateWorkspaceSettings(this.ws, { restApi: value });
+    return ok(value);
+  }
+
+  /** Auftrag aus dem Relay ausführen – mit den Freigaben der REST-API, als Akteur „api:relay“. */
+  async apiBridge(input: unknown): Promise<Result<unknown>> {
+    const s = await this.restApiSettings();
+    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
+    return this.bridgeCall(input, s.grants, { actor: 'api:relay', readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben' });
+  }
+
+  /**
+   * Gemeinsame Ausführung der Datenbrücke (HTML-Apps, REST-API): fremde Eingabe prüfen, nur freigegebene Tabellen,
+   * Schreiben nur mit Schreibfreigabe und über die normalen Commands (Rolle „user“, Journal, Rückgängig).
+   */
+  private async bridgeCall(input: unknown, grants: HtmlGrant[], who: { actor: string; readOnlyReason: string | null; grantHint: string }): Promise<Result<unknown>> {
+    const parsed = parseBridgeCall(input);
+    if (!parsed.ok) return parsed;
+    const call = parsed.value;
+    const meta = { grants };
+    const granted: { g: HtmlGrant; t: TableDef }[] = [];
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    for (const g of meta.grants) {
+      if (!apps.has(g.appId)) continue;
+      const t = (await this.svc.model(g.appId)).def.tables.find((x) => x.id === g.tableId && !x.archived);
+      if (t) granted.push({ g, t });
+    }
+    if (call.method === 'tables') return ok(granted.map(({ g, t }) => ({ key: t.key, name: t.name, mode: g.mode, fields: bridgeFields(t) })));
+    const wanted = call.table!.toLowerCase();
+    const hit = granted.find(({ t }) => t.id === call.table || t.key.toLowerCase() === wanted || t.name.toLowerCase() === wanted);
+    if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – ${who.grantHint}`));
+    const { g, t } = hit;
+    const writes = call.method === 'create' || call.method === 'update' || call.method === 'remove';
+    if (writes && g.mode !== 'write') return err(forgeError('bridge.read_only', `„${t.name}“ ist nur zum Lesen freigegeben`));
+    if (writes && who.readOnlyReason) return err(forgeError('html.archived', who.readOnlyReason));
+    const bridge = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });
+    const failed = (r: Extract<CommandResult, { ok: false }>) => err(forgeError(r.error.code, r.fieldIssues?.length ? `${r.error.message}: ${r.fieldIssues.map((i) => i.message).join('; ')}` : r.error.message));
+    try {
+      switch (call.method) {
+        case 'list': {
+          const o = call.options ?? {};
+          const conds: Filter[] = [];
+          for (const [k, v] of Object.entries(o.filter ?? {})) {
+            const f = findBridgeField(t, k);
+            if (!f) return err(forgeError('bridge.field', `Unbekanntes Feld „${k.slice(0, 60)}“ in „${t.name}“`));
+            const c = fromBridgeValue(f, v);
+            if (!c.ok) return c;
+            conds.push(c.value === null ? { op: 'is_empty', field: f.id } : { op: 'eq', field: f.id, value: fieldType(f.type).toJson(c.value, f as unknown as FieldSpec) });
+          }
+          const res = await bridge.query(g.appId, {
+            tableId: t.id,
+            limit: Math.min(o.limit ?? 100, BRIDGE_MAX_LIMIT),
+            ...(o.offset ? { offset: o.offset } : {}),
+            ...(o.search ? { search: o.search } : {}),
+            ...(conds.length ? { where: conds.length === 1 ? conds[0]! : { op: 'and', args: conds } } : {}),
+          });
+          return ok({ total: res.total, records: res.records.map((r) => toBridgeRecord(t, r)) });
+        }
+        case 'get': {
+          const r = await bridge.getRecord(g.appId, t.id, call.id!);
+          return ok(r && !r.deletedAt ? toBridgeRecord(t, r) : null);
+        }
+        case 'create': {
+          const values = fromBridgeValues(t, call.values!);
+          if (!values.ok) return values;
+          const r = await bridge.execute({ type: 'record.create', appId: g.appId, tableId: t.id, values: values.value });
+          return r.ok ? ok(toBridgeRecord(t, (await bridge.getRecord(g.appId, t.id, r.record!.id)) ?? r.record!)) : failed(r);
+        }
+        case 'update': {
+          const patch = fromBridgeValues(t, call.values!);
+          if (!patch.ok) return patch;
+          const cur = await bridge.getRecord(g.appId, t.id, call.id!);
+          if (!cur || cur.deletedAt) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+          const r = await bridge.execute({ type: 'record.update', appId: g.appId, tableId: t.id, recordId: cur.id, patch: patch.value, expectedVersion: call.options?.version ?? cur.version });
+          return r.ok ? ok(toBridgeRecord(t, (await bridge.getRecord(g.appId, t.id, cur.id)) ?? cur)) : failed(r);
+        }
+        case 'remove': {
+          const r = await bridge.execute({ type: 'record.delete', appId: g.appId, tableId: t.id, recordId: call.id! });
+          return r.ok ? ok(true) : failed(r);
+        }
+      }
+    } catch (e) {
+      return err(forgeError((e as { code?: string }).code ?? 'bridge.failed', (e as Error).message ?? String(e)));
+    }
+    return err(forgeError('bridge.invalid', 'Unbekannte Methode'));
+  }
+
+  /**
+   * Fehlende Begleitdateien ergänzen (Stufe K2a): bettet sie in die aktuelle Fassung ein und legt eine neue Fassung an.
+   * Ohne passende Verweise entsteht keine neue Fassung.
+   */
+  async addHtmlResources(id: string, files: BundleFile[]): Promise<Result<{ version: number | null; inlined: string[]; missing: string[] }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const cur = await this.ws.storage.transaction((tx) => loadHtmlContent(tx, id), 'read');
+    if (!cur) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const w = this.withResources(cur.content, files, cur.fileName ?? undefined);
+    if (!w.ok) return w;
+    if (!w.value.inlined.length) return ok({ version: null, inlined: [], missing: w.value.missing });
+    const r = await this.updateHtmlApp(id, { bytes: w.value.bytes, ...(cur.fileName ? { fileName: cur.fileName } : {}) });
+    return r.ok ? ok({ version: r.value.version, inlined: w.value.inlined, missing: w.value.missing }) : r;
+  }
+
+  /** Neue Fassung einer HTML-App; der gespeicherte Zustand bleibt erhalten. */
+  async updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const c = this.checkHtml(input.bytes);
+    if (!c.ok) return c;
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => addHtmlVersion(tx, ctx, id, { content: input.bytes, sha256: sha256HexBytes(input.bytes), fileName: input.fileName ?? null, analysis: c.value.analysis }));
+    if (!r.ok) return r;
+    return r.value === null ? err(forgeError('html.missing', 'HTML-App nicht gefunden')) : ok({ version: r.value, analysis: c.value.analysis });
+  }
+
+  /** Frühere Fassung wieder aktiv machen (als neue Fassung, die Historie bleibt). */
+  async restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>> {
+    const old = await this.ws.storage.transaction((tx) => loadHtmlContent(tx, id, version), 'read');
+    if (!old) return err(forgeError('html.missing', 'Fassung nicht gefunden'));
+    const r = await this.updateHtmlApp(id, { bytes: old.content, ...(old.fileName ? { fileName: old.fileName } : {}) });
+    return r.ok ? ok({ version: r.value.version }) : r;
+  }
+
+  async htmlVersions(id: string): Promise<HtmlVersionInfo[]> {
+    return this.ws.storage.transaction((tx) => htmlVersions(tx, id), 'read');
+  }
+
+  /** Inhalt (Text) und gespeicherter Zustand zum Starten im Runner. */
+  async openHtmlApp(id: string, version?: number): Promise<{ id: string; name: string; version: number; html: string; state: Record<string, string> } | null> {
+    return this.ws.storage.transaction(async (tx) => {
+      const c = await loadHtmlContent(tx, id, version);
+      if (!c) return null;
+      return { id, name: c.name, version: c.version, html: htmlText(c.content), state: await loadHtmlState(tx, id) };
+    }, 'read');
+  }
+
+  /** Rohdatei (zum Herunterladen). */
+  async htmlFile(id: string, version?: number): Promise<{ bytes: Uint8Array; fileName: string } | null> {
+    const c = await this.ws.storage.transaction((tx) => loadHtmlContent(tx, id, version), 'read');
+    return c ? { bytes: c.content, fileName: c.fileName ?? `${c.name.replace(/[^\p{L}\p{N} ._-]+/gu, '_').trim() || 'html-app'}.html` } : null;
+  }
+
+  /** Zustand speichern (Ersatz-localStorage); prüft Form und Speichergrenze. */
+  async saveHtmlState(id: string, input: unknown): Promise<Result<{ bytes: number }>> {
+    const diff = parseStateDiff(input);
+    if (!diff) return err(forgeError('html.state', 'Ungültige Zustandsänderung'));
+    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => {
+      if (await isHtmlAppArchived(tx, id)) fail(forgeError('html.archived', 'Diese HTML-App wurde abgelöst – Änderungen werden nicht mehr gespeichert'));
+      if (!(await applyHtmlState(tx, ctx, id, diff))) fail(forgeError('html.missing', 'HTML-App nicht gefunden'));
+      const bytes = await htmlStateBytes(tx, id);
+      if (bytes > MAX_HTML_STATE_BYTES) fail(forgeError('html.quota', `Gespeicherter Zustand größer als ${MAX_HTML_STATE_BYTES / 1024 / 1024} MB`));
+      return bytes;
+    });
+    return r.ok ? ok({ bytes: r.value }) : r;
+  }
+
+  /** Kann die HTML-App in eine CUONG-OS-App umgewandelt werden? Vorschau mit Tabellen, Einträgen und Hinweisen (Stufe K1b). */
+  /**
+   * Vorschau der Umwandlung: Studio-3.0-Module über ihre Register (K1b), sonst allgemein über Formulare/Tabellen der laufenden
+   * Seite (`structure`, vom Runner – unvertraut, wird geprüft) und gespeicherte JSON-Listen (K1c).
+   */
+  async htmlConversionPreview(id: string, structure?: unknown): Promise<Result<ConversionPreview>> {
+    const app = await this.openHtmlApp(id);
+    if (!app) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const parsed = parseStudio3Schemas(app.html);
+    if (parsed && !('error' in parsed)) {
+      const { report } = studio3Template(parsed.schemas, app.name, studio3Data(app.state, parsed.schemas));
+      return ok({ kind: 'studio3', name: app.name, report, candidates: [] });
+    }
+    const cands = findCandidates(parseStructure(structure), app.state);
+    if (!cands.length) return err(forgeError('html.not_convertible', 'Keine Formulare, Tabellen oder gespeicherten Datenlisten gefunden, aus denen sich Tabellen ableiten lassen.'));
+    const { report } = genericTemplate(cands.filter((c) => c.suggested), app.name, true);
+    return ok({
+      kind: 'generic',
+      name: app.name,
+      report,
+      candidates: cands.map((c) => ({ id: c.id, name: c.name, origin: c.origin, suggested: c.suggested, records: c.rows.length, fields: c.fields.map((f) => ({ label: f.label, type: f.type })) })),
+    });
+  }
+
+  /**
+   * Umwandeln und ablösen (Stufe K1b, ADR-0036): CUONG-OS-App aus den Registern anlegen, gespeicherte Daten übernehmen
+   * (geprüft, in einer Transaktion), danach die HTML-App als abgelöst markieren. Schlägt die Datenübernahme fehl,
+   * bleibt die HTML-App aktiv und die neue App leer.
+   */
+  async convertHtmlApp(id: string, opts: { name?: string; withData?: boolean; archive?: boolean; structure?: unknown; include?: string[] } = {}): Promise<Result<{ appId: string; records: number; report: ConversionReport; dataError?: string; archived: boolean }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const app = await this.openHtmlApp(id);
+    if (!app) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+    const name = (opts.name?.trim() || app.name).slice(0, 120);
+    const parsed = parseStudio3Schemas(app.html);
+    let built: { template: AppTemplate; report: ConversionReport };
+    if (parsed && !('error' in parsed)) built = studio3Template(parsed.schemas, name, opts.withData === false ? null : studio3Data(app.state, parsed.schemas));
+    else {
+      const cands = findCandidates(parseStructure(opts.structure), app.state);
+      const chosen = opts.include ? cands.filter((c) => opts.include!.includes(c.id)) : cands.filter((c) => c.suggested);
+      if (!chosen.length) return err(forgeError('html.not_convertible', 'Bitte mindestens eine Tabelle auswählen'));
+      built = genericTemplate(chosen, name, opts.withData !== false);
+    }
+    const { template, report } = built;
+    if (report.records > MAX_CONVERTED_RECORDS) return err(forgeError('html.too_many', `Mehr als ${MAX_CONVERTED_RECORDS} Einträge – bitte melden`));
+    const apps = await this.listApps();
+    const inst = instantiateTemplate(template, { name, takenKeys: new Set(apps.map((a) => a.key)), takenNames: new Set(apps.map((a) => a.name)), random: this.ws.random, nowIso: this.ws.nowIso() });
+    const installed = await this.installApp(inst.definition, 'import');
+    if (!installed.ok) return installed;
+    const appId = installed.value;
+    let records = 0;
+    if (Object.keys(inst.sampleData).length) {
+      const model = await this.svc.model(appId);
+      const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+      if (!r.ok) return ok({ appId, records: 0, report, dataError: r.error.message, archived: false });
+      records = r.value;
+      const txId = await this.lastTx();
+      if (txId) await this.svc.emitTx(txId, this.session.origin);
+    }
+    let archived = false;
+    if (opts.archive !== false) {
+      const a = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlAppArchived(tx, ctx, id, true, appId));
+      archived = a.ok && a.value;
+    }
+    return ok({ appId, records, report, archived });
+  }
+
+  /** Abgelöste HTML-App wieder aktivieren (z. B. wenn die Umwandlung nicht passt). */
+  async unarchiveHtmlApp(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlAppArchived(tx, ctx, id, false));
+    if (!r.ok) return r;
+    return r.value ? ok(true) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  async renameHtmlApp(id: string, name: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const n = name.replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!n) return err(forgeError('html.name', 'Bitte einen Namen angeben'));
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => renameHtmlAppRow(tx, ctx, id, n));
+    if (!r.ok) return r;
+    return r.value ? ok(true) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  async deleteHtmlApp(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => deleteHtmlAppRow(tx, ctx, id));
+    if (!r.ok) return r;
+    return r.value ? ok(true) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  // ================= Zeitstrahl (Stufe G2, ADR-0031) =================
+
+  /** Was wurde wann angelegt, geändert, gelöscht, veröffentlicht – über alle Apps oder eine App, neueste zuerst. */
+  async timeline(q: TimelineQuery = {}): Promise<{ items: TimelineItem[]; next: number | null }> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    return this.ws.storage.transaction((tx) => buildTimeline(tx, models, q), 'read');
+  }
+
+  /** Verlauf eines Eintrags mit Werten vorher/nachher (auch im Papierkorb). */
+  async recordHistory(appId: string, tableId: string, recordId: string): Promise<RecordHistory> {
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, tableId);
+    return this.ws.storage.transaction((tx) => buildRecordHistory(tx, model, tm, recordId), 'read');
+  }
+
+  // ================= Wissensgraph (Stufe G3, ADR-0032) =================
+
+  /** Einträge und ihre Verbindungen (Wiki-Verweise, Verknüpfungen) mit fertigem Layout. */
+  async mindGraph(q: MindQuery = {}): Promise<MindGraph> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    return this.ws.storage.transaction((tx) => buildMindGraph(tx, models, q), 'read');
+  }
+
+  /** Volltextsuche über alle Apps (Treffer mit App-ID, nach Rang). */
+  async searchAll(text: string, limitPerTable = 5): Promise<(SearchHit & { appId: string })[]> {
+    const out: (SearchHit & { appId: string })[] = [];
+    for (const a of await this.listApps()) for (const h of await this.search(a.id, text, limitPerTable)) out.push({ ...h, appId: a.id });
+    return out.sort((x, y) => x.rank - y.rank).slice(0, 50);
+  }
+
+  // ================= Suche (Stufe E1) =================
+
+  /** App-weite Volltextsuche mit Rangfolge und Auszug (ADR-0025). */
+  async search(appId: string, text: string, limitPerTable = 10): Promise<SearchHit[]> {
+    const model = await this.svc.model(appId);
+    return this.ws.storage.transaction((tx) => searchApp(tx, model, text, limitPerTable), 'read');
+  }
+
+  // ================= Dashboards (Stufe D) =================
+
+  /**
+   * Werte aller Widgets eines Dashboards der aktiven Revision – in einer Lesetransaktion (konsistenter Stand).
+   * Jedes Widget liefert Daten ODER einen Fehler; ein fehlerhaftes Widget blockiert die anderen nicht.
+   */
+  async dashboardData(appId: string, dashboardId: string, opts: WidgetOptions & { selections?: DashboardSelections } = {}): Promise<Result<{ dashboardId: string; today: string; widgets: WidgetOutcome[] }>> {
+    const model = await this.svc.model(appId);
+    const d = model.def.dashboards?.find((x) => x.id === dashboardId);
+    if (!d) return err(forgeError('dashboard.missing', 'Dashboard nicht gefunden'));
+    // „Heute“ in der Anzeigezeitzone über die injizierte Uhr (deterministisch in Tests)
+    const today = localToday(this.ws.clock.nowMs(), opts.zoneOffsetMinutes ?? 0);
+    const widgets = await this.ws.storage.transaction(async (tx) => {
+      const out: WidgetOutcome[] = [];
+      for (const w of d.widgets) {
+        const filtered = withResolvedDates(applyDashboardFilters(model, d, w, opts.selections ?? {}, today, opts.zoneOffsetMinutes ?? 0), today);
+        out.push(await outcome(w.id, () => computeWidget(tx, model, filtered, opts)));
+      }
+      return out;
+    }, 'read');
+    return ok({ dashboardId, today, widgets });
+  }
+
+  /** Vorschau eines (noch nicht veröffentlichten) Widgets gegen die Daten der aktiven Revision – für den Designer. */
+  async widgetPreview(appId: string, widget: WidgetDef, opts: WidgetOptions = {}): Promise<WidgetOutcome> {
+    const model = await this.svc.model(appId);
+    const today = localToday(this.ws.clock.nowMs(), opts.zoneOffsetMinutes ?? 0);
+    return this.ws.storage.transaction((tx) => outcome(widget.id, () => computeWidget(tx, model, withResolvedDates(widget, today), opts)), 'read');
+  }
+
+  /** Datensätze, die über eine Beziehung auf `recordId` verweisen (Rückwärtsanzeige). */
+  async related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }> {
+    const model = await this.svc.model(appId);
+    const rel = model.relations.get(relationId);
+    if (!rel) return { tableId: '', records: [] };
+    const from = requireTable(model, rel.from.tableId);
+    const res = await this.ws.storage.transaction(async (tx) => {
+      const r = await runQuery(tx, from, { tableId: from.table.id, where: { op: 'eq', field: rel.from.fieldId, value: recordId }, limit: 1000, orderBy: [{ fieldId: from.table.primaryFieldId, dir: 'asc' }] });
+      const labels = await recordLabels(tx, from, r.records.map((x) => x.id));
+      return r.records.map((x) => ({ id: x.id, label: labels[x.id] ?? '' }));
+    }, 'read');
+    return { tableId: from.table.id, records: res };
+  }
+
+  // ================= Wiki (Stufe G1, ADR-0030) =================
+
+  /** Markdown-Felder einer Tabelle (Langtext mit Format „markdown“). Verweise [[Titel]] zielen auf das Hauptfeld derselben Tabelle. */
+  private wikiFields(tm: TableModel): string[] {
+    return tm.table.fields.filter((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived).map((f) => f.id);
+  }
+
+  /** Löst Seitentitel auf (Vergleich ohne Groß/klein und Leerraum). Ergebnis je Vergleichsform; fehlende Titel fehlen. */
+  async wikiResolve(appId: string, tableId: string, titles: readonly string[]): Promise<Record<string, { id: string; label: string }>> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    const wanted = [...new Set(titles.map(normalizeTitle).filter(Boolean))].slice(0, 500);
+    const out: Record<string, { id: string; label: string }> = {};
+    if (!wanted.length) return out;
+    await this.ws.storage.transaction(async (tx) => {
+      for (const key of wanted) {
+        let ids: string[];
+        try {
+          ids = (await runQuery(tx, tm, { tableId, where: { op: 'contains', field: tm.table.primaryFieldId, value: key }, limit: 50 })).records.map((r) => r.id);
+        } catch {
+          return; // Hauptfeld ohne Textsuche (z. B. Zahl) → keine Auflösung
+        }
+        const labels = await recordLabels(tx, tm, ids);
+        // Bei gleichen Titeln gewinnt der älteste Eintrag (stabile Reihenfolge der IDs, UUIDv7)
+        const hit = ids.filter((id) => normalizeTitle(labels[id] ?? '') === key).sort()[0];
+        if (hit) out[key] = { id: hit, label: labels[hit]! };
+      }
+    }, 'read');
+    return out;
+  }
+
+  /** Einträge derselben Tabelle, deren Markdown-Felder auf `title` verweisen. */
+  private async wikiReferrers(tm: TableModel, title: string): Promise<RecordData[]> {
+    const fields = this.wikiFields(tm);
+    const key = normalizeTitle(title);
+    if (!fields.length || !key) return [];
+    const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: title.trim() }));
+    // LIKE vergleicht nur ASCII ohne Groß/klein; die genaue Prüfung folgt über den Parser
+    const r = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId: tm.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 2000 }), 'read');
+    return r.records.filter((rec) => fields.some((f) => typeof rec.values[f] === 'string' && extractWikiLinks(rec.values[f] as string).some((t) => normalizeTitle(t) === key)));
+  }
+
+  /** Rückverweise: Seiten, die auf diesen Eintrag verweisen (über seinen aktuellen Titel). */
+  async wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    const label = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [recordId]), 'read'))[recordId];
+    if (!label) return [];
+    const refs = (await this.wikiReferrers(tm, label)).filter((r) => r.id !== recordId);
+    const labels = await this.ws.storage.transaction((tx) => recordLabels(tx, tm, refs.map((r) => r.id)), 'read');
+    return refs.map((r) => ({ id: r.id, label: labels[r.id] ?? '' })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
+  }
+
+  /** Wie viele Einträge verweisen auf `title`? (Vorschau vor dem Mitändern beim Umbenennen.) */
+  async wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number> {
+    return (await this.wikiReferrers(requireTable(await this.svc.model(appId), tableId), title)).length;
+  }
+
+  /**
+   * Verweise nach dem Umbenennen einer Seite mitändern. Jede Seite wird über einen eigenen Command geändert
+   * (Journal, Rückgängig je Seite); Versionskonflikte werden gezählt, nicht überschrieben.
+   */
+  async wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    const fields = this.wikiFields(tm);
+    let updated = 0;
+    let conflicts = 0;
+    const txIds: string[] = [];
+    if (normalizeTitle(oldTitle) === normalizeTitle(newTitle) && oldTitle.trim() === newTitle.trim()) return { updated, conflicts, txIds };
+    for (const rec of await this.wikiReferrers(tm, oldTitle)) {
+      const patch: Record<string, string> = {};
+      for (const f of fields) {
+        const v = rec.values[f];
+        if (typeof v !== 'string') continue;
+        const r = renameWikiLinks(v, oldTitle, newTitle);
+        if (r.count) patch[f] = r.text;
+      }
+      if (!Object.keys(patch).length) continue;
+      const res = await this.execute({ type: 'record.update', appId, tableId, recordId: rec.id, patch, expectedVersion: rec.version });
+      if (res.ok) {
+        updated++;
+        txIds.push(res.txId);
+      } else conflicts++;
+    }
+    return { updated, conflicts, txIds };
+  }
+
+  // ================= Runtime: Schreiben =================
+
+  async execute(cmd: Command): Promise<CommandResult> {
+    if (cmd.clientOpId) {
+      const dup = await this.duplicate(cmd);
+      if (dup) return dup;
+    }
+    let tm: TableModel;
+    try {
+      tm = requireTable(await this.svc.model(cmd.appId), cmd.tableId);
+    } catch (e) {
+      return { ok: false, error: forgeError('command.target', (e as Error).message) };
+    }
+
+    let values: FieldValues | null = null;
+    if (cmd.type === 'record.create') {
+      values = withDefaults(tm, cmd.values);
+      const issues = validateValues(tm, values, 'create');
+      if (issues.length) return invalid(issues);
+    }
+    if (cmd.type === 'record.update') {
+      const issues = validateValues(tm, cmd.patch, 'update');
+      if (issues.length) return invalid(issues);
+    }
+    if (cmd.type === 'record.purge' && cmd.confirm !== 'purge') {
+      return { ok: false, error: forgeError('command.confirm', 'Endgültiges Löschen muss ausdrücklich bestätigt werden') };
+    }
+
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx): Promise<RecordData | null> => {
+        switch (cmd.type) {
+          case 'record.create':
+            return createRecord(tx, ctx, tm, values!);
+          case 'record.update':
+            return updateRecord(tx, ctx, tm, cmd.recordId, cmd.patch, cmd.expectedVersion);
+          case 'record.delete': {
+            const model = await this.svc.model(cmd.appId);
+            await deleteWithReferences(tx, ctx, model, tm, cmd.recordId, new Set());
+            return getRecord(tx, tm, cmd.recordId, { includeDeleted: true });
+          }
+          case 'record.restore':
+            return restoreRecord(tx, ctx, tm, cmd.recordId);
+          case 'record.purge':
+            await purgeRecord(tx, ctx, tm, cmd.recordId);
+            return null;
+        }
+      },
+      tm,
+      { txId, ...(cmd.clientOpId ? { clientOpId: cmd.clientOpId } : {}) },
+    );
+    if (!r.ok) {
+      // Wettlauf um denselben clientOpId: der andere Aufruf hat gewonnen → als Duplikat beantworten.
+      if (cmd.clientOpId) {
+        const dup = await this.duplicate(cmd);
+        if (dup) return dup;
+      }
+      const fieldId = (r.error.details as { fieldId?: string } | undefined)?.fieldId;
+      return { ok: false, error: r.error, ...(fieldId ? { fieldIssues: [{ fieldId, code: r.error.code, message: r.error.message }] } : {}) };
+    }
+    await this.svc.emitTx(txId, this.session.origin);
+    return { ok: true, txId, record: r.value, duplicate: false };
+  }
+
+  private async duplicate(cmd: Command): Promise<CommandResult | null> {
+    const prev = await this.ws.storage.transaction((tx) => journalByClientOpId(tx, cmd.clientOpId!), 'read');
+    if (!prev) return null;
+    let record: RecordData | null = null;
+    if (prev.tableId && prev.recordId) {
+      try {
+        record = await this.getRecordAny(cmd.appId, prev.tableId, prev.recordId);
+      } catch {
+        record = null;
+      }
+    }
+    return { ok: true, txId: prev.txId, record, duplicate: true };
+  }
+
+  private async getRecordAny(appId: string, tableId: string, recordId: string): Promise<RecordData | null> {
+    const tm = requireTable(await this.svc.model(appId), tableId);
+    return this.ws.storage.transaction((tx) => getRecord(tx, tm, recordId, { includeDeleted: true }), 'read');
+  }
+
+  // ================= Automationen (ADR-0051) =================
+
+  /** Protokoll der letzten Läufe (neueste zuerst), optional nur einer App. */
+  async automationRuns(appId?: string): Promise<AutomationRun[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const runs = Array.isArray(s.automationRuns) ? (s.automationRuns as AutomationRun[]) : [];
+    return appId ? runs.filter((r) => r.appId === appId) : runs;
+  }
+
+  /** Wartet, bis alle angestoßenen Automationen gelaufen sind (Tests, Oberfläche nach einer Änderung). */
+  automationsIdle(): Promise<void> {
+    return this.svc.automationsIdle();
+  }
+
+  /**
+   * @internal Von ForgeService nach jeder Transaktion mit Herkunft „ui“ oder „integration“ aufgerufen:
+   * findet passende Automationen (angelegt/geändert, Bedingung, beobachtete Felder) und führt sie aus.
+   */
+  async handleAutomationTx(entries: readonly StoredJournalEntry[]): Promise<void> {
+    for (const e of entries) {
+      if ((e.kind !== 'record.insert' && e.kind !== 'record.update') || !e.appId || !e.tableId || !e.recordId) continue;
+      let model: AppModel;
+      try {
+        model = await this.svc.model(e.appId);
+      } catch {
+        continue; // App inzwischen gelöscht
+      }
+      const autos = enabledAutomations(model.def).filter((a) => a.tableId === e.tableId && a.trigger.kind === (e.kind === 'record.insert' ? 'record_created' : 'record_updated'));
+      if (!autos.length) continue;
+      const t = model.def.tables.find((x) => x.id === e.tableId)!;
+      const after = await this.getRecord(e.appId, e.tableId, e.recordId);
+      if (!after) continue;
+      const changed = Object.keys((e.payload.values as Record<string, unknown> | undefined) ?? {});
+      const before = e.kind === 'record.update' ? valuesBefore(t, after, (e.payload.before as Record<string, unknown> | undefined) ?? {}) : null;
+      for (const a of autos) {
+        if (!shouldFire(a, t, e.kind, after, before, changed, this.today())) continue;
+        const r = await this.runAutomationActions(model, a, [after]);
+        await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), ...r });
+      }
+    }
+  }
+
+  /** Fällige zeitgesteuerte Automationen aller Apps ausführen (die Laufzeit ruft das regelmäßig auf, z. B. jede Minute). */
+  async runDueAutomations(): Promise<AutomationRun[]> {
+    const now = this.ws.clock.nowMs();
+    const s = await getWorkspaceSettings(this.ws);
+    const last = (s.automationLastRun && typeof s.automationLastRun === 'object' ? s.automationLastRun : {}) as Record<string, string>;
+    const out: AutomationRun[] = [];
+    for (const app of await this.listApps()) {
+      let model: AppModel;
+      try {
+        model = await this.svc.model(app.id);
+      } catch {
+        continue;
+      }
+      for (const a of enabledAutomations(model.def)) {
+        if (!isDue(a.trigger, last[a.id] ? Date.parse(last[a.id]!) : null, now)) continue;
+        // Erst vermerken, dann laufen: ein langer Lauf startet nicht doppelt
+        last[a.id] = new Date(now).toISOString();
+        await updateWorkspaceSettings(this.ws, { automationLastRun: { ...last } });
+        const run = await this.runScheduled(model, a, 'schedule', false);
+        if (run) out.push(run);
+      }
+    }
+    return out;
+  }
+
+  /** Zeitgesteuerte Automation sofort ausführen (Studio „Jetzt ausführen“, nur Designer, nur veröffentlichte Automationen). */
+  async runAutomationNow(appId: string, automationId: string): Promise<Result<AutomationRun>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const model = await this.svc.model(appId);
+    const a = (model.def.automations ?? []).find((x) => x.id === automationId);
+    if (!a) return err(forgeError('automation.missing', 'Automation nicht gefunden – erst veröffentlichen'));
+    if (a.trigger.kind !== 'schedule') return err(forgeError('automation.not_schedule', 'Nur zeitgesteuerte Automationen lassen sich von Hand starten'));
+    return ok((await this.runScheduled(model, a, 'manual', true))!);
+  }
+
+  /** Alle Einträge, die die Bedingung erfüllen (höchstens SCHEDULE_BATCH), mit den Aktionen bearbeiten. */
+  private async runScheduled(model: AppModel, a: AutomationDef, trigger: AutomationRun['trigger'], logEmpty: boolean): Promise<AutomationRun | null> {
+    const appId = model.def.app.id;
+    const res = await this.query(appId, { tableId: a.tableId, ...(a.condition ? { where: a.condition } : {}), limit: SCHEDULE_BATCH });
+    if (!res.records.length && !logEmpty) return null;
+    const r = res.records.length ? await this.runAutomationActions(model, a, res.records) : { ok: true, message: 'Kein Eintrag erfüllt die Bedingung', txIds: [] };
+    return this.logAutomationRun({ appId, a, trigger, records: res.records.length, ...r });
+  }
+
+  /** Aktionen für jeden Eintrag nacheinander; jede Datenänderung ist ein eigener Command (Journal, Akteur automation:<id>). */
+  private async runAutomationActions(model: AppModel, a: AutomationDef, records: readonly RecordData[]): Promise<{ ok: boolean; message: string; txIds: string[] }> {
+    const actor = this.svc.session({ actor: `automation:${a.id}`, role: 'user', origin: 'automation' });
+    const appId = model.def.app.id;
+    const t = model.def.tables.find((x) => x.id === a.tableId)!;
+    const txIds: string[] = [];
+    const done = { set: 0, created: 0, sent: 0 };
+    const clock = { nowIso: this.ws.nowIso(), today: this.today() };
+    const failed = (rec: RecordData, msg: string) => ({ ok: false, message: `${records.length > 1 ? `Eintrag ${rec.id.slice(-6)}: ` : ''}${msg}`, txIds });
+    for (const rec of records) {
+      let current: RecordData = rec;
+      for (const act of a.actions) {
+        if (act.kind === 'set_fields') {
+          const values = resolveAssignments(t, t, act.values, rec, clock);
+          if (!values.ok) return failed(rec, values.error.message);
+          const fresh = await actor.getRecord(appId, t.id, rec.id);
+          if (!fresh) return failed(rec, 'Eintrag gibt es nicht mehr');
+          const r = await actor.execute({ type: 'record.update', appId, tableId: t.id, recordId: rec.id, patch: values.value as FieldValues, expectedVersion: fresh.version });
+          if (!r.ok) return failed(rec, r.fieldIssues?.[0] ? `${t.fields.find((f) => f.id === r.fieldIssues![0]!.fieldId)?.label ?? ''}: ${r.fieldIssues[0].message}` : r.error.message);
+          if (r.record && r.record.version !== fresh.version) txIds.push(r.txId);
+          current = (await actor.getRecord(appId, t.id, rec.id)) ?? current;
+          done.set++;
+        } else if (act.kind === 'create_record') {
+          const target = model.def.tables.find((x) => x.id === act.tableId);
+          if (!target) return failed(rec, 'Zieltabelle gibt es nicht mehr');
+          const values = resolveAssignments(target, t, act.values, rec, clock);
+          if (!values.ok) return failed(rec, values.error.message);
+          const r = await actor.execute({ type: 'record.create', appId, tableId: target.id, values: values.value as FieldValues });
+          if (!r.ok) return failed(rec, r.fieldIssues?.[0] ? `„${target.name}“, ${target.fields.find((f) => f.id === r.fieldIssues![0]!.fieldId)?.label ?? ''}: ${r.fieldIssues[0].message}` : r.error.message);
+          txIds.push(r.txId);
+          done.created++;
+        } else if (act.kind === 'webhook') {
+          const http = this.svc.options.http;
+          if (!http) return failed(rec, 'Webhooks sind in dieser Umgebung nicht verfügbar');
+          if (!isAllowed(act.url, await this.networkAllow())) return failed(rec, `${new URL(act.url).origin} ist nicht freigegeben – unter „Integrationen → Netz-Freigaben“ hinzufügen`);
+          const body = { event: a.trigger.kind, at: clock.nowIso, automation: { id: a.id, name: a.name }, app: { id: appId, key: model.def.app.key, name: model.def.app.name }, table: { id: t.id, key: t.key, name: t.name }, record: toBridgeRecord(t, current) };
+          try {
+            const res = await http.request({ method: 'POST', url: act.url, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+            if (res.status < 200 || res.status >= 300) return failed(rec, `Webhook: ${new URL(act.url).origin} antwortet mit ${res.status}`);
+          } catch (e) {
+            return failed(rec, `Webhook: keine Antwort von ${new URL(act.url).origin} (${(e as Error).message})`);
+          }
+          done.sent++;
+        }
+      }
+    }
+    const parts = [done.set && `${done.set}× Felder gesetzt`, done.created && `${done.created}× angelegt`, done.sent && `${done.sent}× Webhook gesendet`].filter(Boolean);
+    return { ok: true, message: parts.join(', ') || 'Nichts zu tun', txIds };
+  }
+
+  private async recordLabel(model: AppModel, tableId: string, id: string): Promise<string> {
+    const tm = requireTable(model, tableId);
+    return (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [id]), 'read'))[id] ?? '';
+  }
+
+  private async logAutomationRun(r: { appId: string; a: AutomationDef; trigger: AutomationRun['trigger']; records: number; label?: string; ok: boolean; message: string; txIds: string[] }): Promise<AutomationRun> {
+    const run: AutomationRun = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: r.appId, automationId: r.a.id, name: r.a.name, trigger: r.trigger, records: r.records, ...(r.label ? { label: r.label } : {}), ok: r.ok, message: r.message, txIds: r.txIds };
+    const prev = await this.automationRuns();
+    await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
+    return run;
+  }
+
+  // ================= Rückgängig =================
+
+  async recentTransactions(limit = 20): Promise<{ txId: string; kinds: string[]; at: string }[]> {
+    return this.ws.storage.transaction((tx) => recentTransactions(tx, limit), 'read');
+  }
+
+  /**
+   * Macht eine Transaktion rückgängig, indem die Umkehrung als NEUE Transaktion geschrieben wird.
+   * Konflikt, wenn ein betroffener Datensatz seitdem erneut geändert wurde (_hlc ≠ HLC des Eintrags).
+   */
+  async undo(txId: string): Promise<Result<{ txId: string }>> {
+    const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), 'read');
+    if (!entries.length) return err(forgeError('undo.not_found', 'Transaktion nicht gefunden'));
+    if (entries.some((e) => e.kind === 'definition.publish')) return err(forgeError('undo.not_supported', 'Strukturänderungen werden über die Wiederherstellung des Schnappschusses zurückgenommen'));
+    if (entries.some((e) => e.kind.startsWith('html.'))) return err(forgeError('undo.not_supported', 'Änderungen an HTML-Apps werden über deren Fassungen zurückgenommen'));
+    if (entries.some((e) => e.kind === 'app.delete')) return err(forgeError('undo.not_supported', 'Eine gelöschte App kommt über den Schnappschuss „Vor dem Löschen der App …“ unter „Daten & Sicherung“ zurück'));
+    if (entries.some((e) => e.kind === 'record.purge' || e.kind === 'tx.undo' || e.payload.purged)) return err(forgeError('undo.not_supported', 'Endgültig gelöschte Daten und Rückgängig-Schritte können nicht rückgängig gemacht werden'));
+
+    const newTx = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        if (await isUndone(tx, txId)) return fail(forgeError('undo.already', 'Wurde bereits rückgängig gemacht'));
+        for (const e of [...entries].reverse()) {
+          const tm = requireTable(await this.svc.model(e.appId!), e.tableId!);
+          const current = await getRecord(tx, tm, e.recordId!, { includeDeleted: true });
+          if (!current || current.hlc !== e.hlc) return fail(forgeError('undo.conflict', 'Der Datensatz wurde seitdem erneut geändert – Rückgängig nicht möglich'));
+          switch (e.kind) {
+            case 'record.insert':
+              await deleteRecord(tx, ctx, tm, current.id);
+              break;
+            case 'record.delete':
+              await restoreRecord(tx, ctx, tm, current.id);
+              break;
+            case 'record.restore':
+              await deleteRecord(tx, ctx, tm, current.id);
+              break;
+            case 'record.update': {
+              const before = (e.payload.before ?? {}) as Record<string, unknown>;
+              const patch: Record<string, unknown> = {};
+              for (const [fieldId, json] of Object.entries(before)) {
+                const m = tm.fields.get(fieldId);
+                if (!m) continue;
+                const v = m.module.fromJson(json, m.spec);
+                if (!v.ok) return fail(forgeError('undo.value', `Alter Wert für „${m.field.label}“ nicht lesbar`));
+                patch[fieldId] = v.value;
+              }
+              await updateRecord(tx, ctx, tm, current.id, patch as FieldValues, current.version);
+              break;
+            }
+          }
+        }
+        await writeJournal(tx, ctx, { kind: 'tx.undo', payload: { undoOf: txId } });
+      },
+      undefined,
+      { txId: newTx },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(newTx, this.session.origin);
+    return ok({ txId: newTx });
+  }
+
+  // ================= Backup, Einstellungen, Integrität =================
+
+  async settings(): Promise<{ lastBackupAt: string | null; onboardingDismissed: boolean }> {
+    const s = await getWorkspaceSettings(this.ws);
+    return { lastBackupAt: typeof s.lastBackupAt === 'string' ? s.lastBackupAt : null, onboardingDismissed: s.onboardingDismissed === true };
+  }
+
+  /** Unverschlüsseltes Backup-Paket (intern und für Tests); für Anwender: createProtectedBackup. */
+  async createBackup(): Promise<CreatedBackup> {
+    const b = await createBackup(this.ws, { forgeVersion: this.svc.options.forgeVersion, ...(this.svc.options.blobs ? { blobs: this.svc.options.blobs } : {}) });
+    await updateWorkspaceSettings(this.ws, { lastBackupAt: b.manifest.createdAt });
+    return b;
+  }
+
+  // ================= Backup-Schutz (Stufe F3, ADR-0029) =================
+
+  /** Schutz-Einstellung des Arbeitsbereichs. Beim Schlüssel wird nur der öffentliche Teil gespeichert, beim Passwort nichts. */
+  async backupProtection(): Promise<BackupProtectionSetting> {
+    const s = await getWorkspaceSettings(this.ws);
+    const p = s.backupProtection as BackupProtectionSetting | undefined;
+    if (p?.kind === 'key' && typeof p.recipient === 'string' && isRecipient(p.recipient)) return { kind: 'key', recipient: p.recipient };
+    if (p?.kind === 'passphrase') return { kind: 'passphrase' };
+    return { kind: 'none' };
+  }
+
+  /**
+   * Schutz einschalten/ändern (nur Designer). Mit Probe: Passwort zweimal; Schlüssel muss wieder eingefügt werden –
+   * gespeichert wird nur der daraus abgeleitete öffentliche Teil.
+   */
+  async setBackupProtection(input: { kind: 'none' } | { kind: 'passphrase'; passphrase: string; repeat: string } | { kind: 'key'; identity: string }): Promise<Result<BackupProtectionSetting>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    let setting: BackupProtectionSetting;
+    if (input.kind === 'passphrase') {
+      const problems = passphraseProblems(input.passphrase);
+      if (problems.length) return err(forgeError('backup.passphrase_weak', `Passwort zu schwach: ${problems.join(', ')}`));
+      if (input.passphrase !== input.repeat) return err(forgeError('backup.passphrase_mismatch', 'Die beiden Eingaben stimmen nicht überein'));
+      setting = { kind: 'passphrase' };
+    } else if (input.kind === 'key') {
+      const r = await recipientOf(input.identity);
+      if (!r.ok) return r;
+      setting = { kind: 'key', recipient: r.value };
+    } else setting = { kind: 'none' };
+    await updateWorkspaceSettings(this.ws, { backupProtection: setting });
+    return ok(setting);
+  }
+
+  /** Erzeugt ein neues Schlüsselpaar zum Aufbewahren (nicht gespeichert; erst setBackupProtection mit Probe aktiviert). */
+  async newBackupKey(): Promise<{ identity: string; recipient: string }> {
+    return generateBackupKey();
+  }
+
+  /** Backup gemäß Schutz-Einstellung; bei Passwortschutz muss das Passwort übergeben werden. */
+  async createProtectedBackup(opts: { passphrase?: string } = {}): Promise<Result<CreatedBackup & { encrypted: 'none' | 'passphrase' | 'key' }>> {
+    const p = await this.backupProtection();
+    if (p.kind === 'passphrase' && !opts.passphrase) return err(forgeError('backup.passphrase_required', 'Für dieses Backup wird ein Passwort benötigt'));
+    const b = await this.createBackup();
+    if (p.kind === 'none') return ok({ ...b, encrypted: 'none' });
+    const enc = await encryptBackup(b.bytes, p.kind === 'key' ? { kind: 'key', recipient: p.recipient } : { kind: 'passphrase', passphrase: opts.passphrase! });
+    if (!enc.ok) return enc;
+    return ok({ ...b, bytes: enc.value, fileName: b.fileName.replace(/\.forgebackup$/, ENCRYPTED_BACKUP_EXTENSION), encrypted: p.kind });
+  }
+
+  /**
+   * Prüft ein Backup. Verschlüsselte Dateien: ohne passendes Geheimnis `needsSecret`, mit Geheimnis wird entschlüsselt
+   * und das enthaltene Paket wie gewohnt geprüft.
+   */
+  async verifyBackup(bytes: Uint8Array, secret?: BackupSecret): Promise<BackupVerification & { needsSecret?: 'passphrase' | 'key'; encrypted?: boolean }> {
+    const need = requiredSecret(bytes);
+    if (need === 'none') return verifyBackup(bytes, { openTempStorage: this.svc.options.openTempStorage });
+    if (!secret) return { ok: false, errors: [need === 'key' ? 'Dieses Backup ist verschlüsselt – bitte den Backup-Schlüssel angeben' : 'Dieses Backup ist verschlüsselt – bitte das Passwort angeben'], warnings: [], needsSecret: need, encrypted: true };
+    const plain = await decryptBackup(bytes, secret);
+    if (!plain.ok) return { ok: false, errors: [plain.error.message], warnings: [], needsSecret: need, encrypted: true };
+    return { ...(await verifyBackup(plain.value, { openTempStorage: this.svc.options.openTempStorage })), encrypted: true };
+  }
+
+  /**
+   * Ersetzt den Workspace durch eine GEPRÜFTE SQLite-Datei (aus verifyBackup). Vorher wird der aktuelle Stand
+   * als Backup erzeugt und zurückgegeben. Nur für `designer` (ersetzt alles inkl. Struktur).
+   */
+  async restoreVerified(sqlite: Uint8Array, blobs: Record<string, Uint8Array> = {}, opts: { passphrase?: string } = {}): Promise<Result<{ preRestore: CreatedBackup }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    // Der bisherige Stand wird mit derselben Schutz-Einstellung gesichert (nie ungeschützt, wenn Schutz eingeschaltet ist)
+    const pre = await this.createProtectedBackup(opts);
+    if (!pre.ok) return pre;
+    const preRestore = pre.value;
+    // Dateien zuerst ablegen (unveränderlich, inhaltsadressiert – schadet nie), dann die Datenbank ersetzen.
+    if (this.svc.options.blobs) {
+      for (const [sha, bytes] of Object.entries(blobs)) {
+        const r = await this.svc.options.blobs.put(bytes);
+        if (r.sha256 !== sha) return err(forgeError('backup.blob', `Datei im Backup beschädigt: ${sha}`));
+      }
+    }
+    await this.ws.storage.restore(sqlite);
+    await this.svc.reopen(this.ws.storage);
+    const hlc = this.ws.hlc.now();
+    this.svc.emit([{ eventVersion: 1, opId: this.ws.uuid.next(), cursor: '', hlc, txId: '', actor: this.session.actor, origin: this.session.origin, type: 'workspace.restored' }]);
+    return ok({ preRestore });
+  }
+
+  async storageInfo(): Promise<{ sizeBytes: number; persistent: boolean; vfs?: string; journalEntries: number }> {
+    const si = await this.ws.storage.info();
+    const n = await this.ws.storage.transaction(journalCount, 'read');
+    return { sizeBytes: si.sizeBytes, persistent: si.persistent, ...(si.vfs ? { vfs: si.vfs } : {}), journalEntries: n };
+  }
+
+  /** CSV der lebenden Datensätze einer Tabelle (Sicherheitskonzept T6). */
+  /**
+   * CSV-Export: ganze Tabelle, aktuelle Ansicht oder markierte Einträge (Stufe E7). Verknüpfungen mit Namen;
+   * optional mit Spalte „ID“ zum Wiedereinlesen.
+   */
+  async exportCsv(appId: string, tableId: string, opts: { query?: QuerySpec; recordIds?: string[]; idColumn?: boolean; locale?: string } = {}): Promise<{ text: string; fileName: string }> {
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, opts.query?.tableId ?? tableId);
+    const only = opts.recordIds ? new Set(opts.recordIds) : null;
+    const records = (await this.allRecords(model, tm, opts.query)).filter((r) => !only || only.has(r.id));
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === tm.table.id)) {
+        const target = model.tables.get(rel.to.tableId);
+        const ids = [...new Set(records.map((r) => r.values[rel.from.fieldId]).filter((v): v is string => typeof v === 'string'))];
+        if (target && ids.length) labels[rel.from.fieldId] = await recordLabels(tx, target, ids);
+      }
+    }, 'read');
+    return { text: toCsv(tm, records, { locale: opts.locale ?? 'de-DE', labels, ...(opts.idColumn ? { idColumn: true } : {}) }), fileName: `${tm.table.key}-${this.ws.nowIso().slice(0, 10)}.csv` };
+  }
+
+  /**
+   * CSV-Import (Stufe E7): Datei lesen, Spalten den Feldern zuordnen, dann derselbe Plan wie beim JSON-Import
+   * (Vorschau, Modi, Zuordnung, eine Transaktion). Spalten ohne passendes Feld werden ignoriert und gemeldet.
+   */
+  async importCsv(appId: string, tableId: string, bytes: Uint8Array, opts: Omit<ImportOptions, 'target'> & { dryRun?: boolean; confirmRemove?: boolean; zoneOffsetMinutes?: number }): Promise<Result<Awaited<ReturnType<SessionService['importData']>> extends Result<infer T> ? T & { ignoredColumns: string[] } : never>> {
+    if (bytes.length > MAX_CSV_BYTES) return err(forgeError('import.format', `Die Datei ist größer als ${MAX_CSV_BYTES / 1024 / 1024} MB`));
+    const table = requireTable(await this.svc.model(appId), tableId).table;
+    const rows = csvToRows(table, parseCsv(csvText(bytes)), { zoneOffsetMinutes: opts.zoneOffsetMinutes ?? 0 });
+    if (!rows.ok) return rows;
+    const r = await this.importData(appId, rows.value.rows.map((x) => ({ ...(x.id ? { id: x.id } : {}), ...x.values })), { ...opts, target: tableId });
+    return r.ok ? ok({ ...r.value, ignoredColumns: rows.value.unknown }) : r;
+  }
+
+  // ================= JSON-Export und -Import (Stufe E5, ADR-0044) =================
+
+  /** Alle Einträge einer Abfrage (seitenweise, mit berechneten Formeln). */
+  private async allRecords(model: AppModel, tm: TableModel, spec?: QuerySpec): Promise<RecordData[]> {
+    const out: RecordData[] = [];
+    const base: QuerySpec = spec ?? { tableId: tm.table.id, orderBy: [{ fieldId: tm.table.primaryFieldId, dir: 'asc' }] };
+    const where = base.where ? resolveRelativeDates(base.where, this.today()) : undefined;
+    // Große Seiten: OFFSET wird mit jeder Seite teurer (Stufe S1, Lasttest)
+    const PAGE_ALL = 5000;
+    for (let offset = 0; offset < 500_000; offset += PAGE_ALL) {
+      const page = await this.ws.storage.transaction(async (tx) => {
+        const r = await runQuery(tx, tm, { ...base, ...(where ? { where } : {}), scope: 'alive', limit: PAGE_ALL, offset });
+        return computeFormulas(tx, model, tm, r.records, this.today());
+      }, 'read');
+      out.push(...page);
+      if (page.length < PAGE_ALL) break;
+    }
+    return out;
+  }
+
+  /**
+   * Verknüpfungen im Import dürfen statt der ID den Namen des Ziels enthalten (CSV, Listen aus anderen Werkzeugen):
+   * eindeutige Namen werden durch die ID ersetzt (in `rows`), fehlende oder mehrdeutige als Fehler je Zeile gemeldet.
+   */
+  private async resolveReferenceNames(model: AppModel, t: TableDef, rows: { values: Record<string, unknown> }[]): Promise<{ row: number; message: string }[]> {
+    const errors: { row: number; message: string }[] = [];
+    const looksLikeId = (x: string): boolean => isUuidV7(x);
+    for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === t.id)) {
+      const f = t.fields.find((x) => x.id === rel.from.fieldId && !x.archived);
+      const target = model.tables.get(rel.to.tableId);
+      if (!f || !target) continue;
+      const keyOf = (values: Record<string, unknown>) => Object.keys(values).find((k) => findBridgeField(t, k)?.id === f.id);
+      const wanted = rows.some((r) => {
+        const k = keyOf(r.values);
+        return k !== undefined && typeof r.values[k] === 'string' && r.values[k] !== '';
+      });
+      if (!wanted) continue;
+      const { ids, byName } = await this.ws.storage.transaction(async (tx) => {
+        const alive = (await listRecordsForExport(tx, target)).filter((r) => !r.deletedAt).map((r) => r.id);
+        const labels = await recordLabels(tx, target, alive);
+        const byName = new Map<string, string[]>();
+        for (const id of alive) {
+          const n = (labels[id] ?? '').trim().toLowerCase();
+          if (n) byName.set(n, [...(byName.get(n) ?? []), id]);
+        }
+        return { ids: new Set(alive), byName };
+      }, 'read');
+      rows.forEach((r, i) => {
+        const k = keyOf(r.values);
+        const v = k === undefined ? undefined : r.values[k];
+        // IDs (auch von Einträgen, die derselbe Import erst anlegt) bleiben; nur Namen werden aufgelöst
+        if (typeof v !== 'string' || !v || ids.has(v) || looksLikeId(v)) return;
+        const hits = byName.get(v.trim().toLowerCase()) ?? [];
+        if (hits.length === 1) r.values[k!] = hits[0];
+        else errors.push({ row: i + 1, message: `„${f.label}“: ${hits.length ? `„${v.slice(0, 60)}“ ist in „${target.table.name}“ nicht eindeutig` : `„${v.slice(0, 60)}“ gibt es in „${target.table.name}“ nicht`}` });
+      });
+    }
+    return errors;
+  }
+
+  /**
+   * Daten als JSON (Format „forge.data“): ganze App, eine Tabelle oder die aktuelle Ansicht (Abfrage mit Filter, Suche, Sortierung).
+   * Werte wie in der Datenbrücke – nach Feldschlüssel, Auswahl als Bezeichnung, Beträge als exakter Text.
+   */
+  async exportData(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[] } = {}): Promise<{ text: string; fileName: string }> {
+    const model = await this.svc.model(appId);
+    const tables = opts.query ? [requireTable(model, opts.query.tableId)] : opts.tableId ? [requireTable(model, opts.tableId)] : [...model.tables.values()].filter((tm) => !tm.table.archived);
+    const data: { table: TableDef; records: RecordData[] }[] = [];
+    const only = opts.recordIds ? new Set(opts.recordIds) : null;
+    for (const tm of tables) data.push({ table: tm.table, records: (await this.allRecords(model, tm, opts.query)).filter((r) => !only || only.has(r.id)) });
+    const file = buildDataFile(model.def, data, this.ws.nowIso());
+    const name = tables.length === 1 ? `${model.def.app.key}-${tables[0]!.table.key}` : model.def.app.key;
+    return { text: `${JSON.stringify(file, null, 2)}\n`, fileName: `${name}-${this.ws.nowIso().slice(0, 10)}.forgedata.json` };
+  }
+
+  /**
+   * Daten aus JSON importieren – erst planen (Vorschau), dann alles in EINER Transaktion: neue Einträge, Änderungen und
+   * (Modus „sync“) Papierkorb für fehlende. Mit Fehlern wird nichts ausgeführt. Als Ganzes per Rückgängig umkehrbar.
+   */
+  async importData(appId: string, input: unknown, opts: ImportOptions & { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<{ executed: boolean; txId?: string; tables: (Omit<TablePlan, 'create' | 'update' | 'remove'> & { create: number; update: number; remove: number; removeSample: string[] })[] }>> {
+    if (!['add', 'upsert', 'sync'].includes(opts.mode)) return err(forgeError('import.mode', 'Unbekannter Importmodus'));
+    const parsed = parseImport(input);
+    if (!parsed.ok) return parsed;
+    const model = await this.svc.model(appId);
+    const plans: { tm: TableModel; plan: TablePlan }[] = [];
+    for (const t of parsed.value.tables) {
+      const ref = t.ref ?? opts.target;
+      const table = ref ? resolveImportTable(model.def, ref) : undefined;
+      if (!table) return err(forgeError('import.table', t.ref ? `Tabelle „${t.name}“ gibt es in „${model.def.app.name}“ nicht` : 'Bitte eine Zieltabelle wählen'));
+      const tm = requireTable(model, table.id);
+      const all = await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read');
+      const refErrors = await this.resolveReferenceNames(model, table, t.rows);
+      const plan = planTableImport(table, all.filter((r) => !r.deletedAt), t.rows, { mode: opts.mode, match: opts.match?.[table.id] ?? opts.match?.[table.key] ?? 'id', writable: (fid) => tm.fields.get(fid)?.writable === true });
+      // IDs aus der Datei nur übernehmen, wenn sie gültig und hier unbenutzt sind (auch nicht im Papierkorb)
+      const used = new Set(all.map((r) => r.id));
+      for (const c of plan.create) if (c.id && (!isUuidV7(c.id) || used.has(c.id))) delete c.id;
+      // Fachliche Prüfung wie bei jedem Command
+      for (const c of plan.create) {
+        const issues = validateValues(tm, withDefaults(tm, c.values), 'create');
+        if (issues.length) plan.errors.push({ row: c.row, message: issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ') });
+      }
+      for (const u of plan.update) {
+        const issues = validateValues(tm, u.patch, 'update');
+        if (issues.length) plan.errors.push({ row: u.row, message: issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ') });
+      }
+      plan.errors.push(...refErrors.filter((e) => !plan.errors.some((x) => x.row === e.row)));
+      plan.errors.sort((a, b) => a.row - b.row);
+      plans.push({ tm, plan });
+    }
+    const summary = plans.map(({ plan }) => ({
+      tableId: plan.tableId,
+      name: plan.name,
+      create: plan.create.length,
+      update: plan.update.length,
+      remove: plan.remove.length,
+      removeSample: plan.remove.slice(0, 10).map((r) => r.label),
+      skipped: plan.skipped,
+      unchanged: plan.unchanged,
+      errors: plan.errors.slice(0, 100),
+    }));
+    const removes = plans.reduce((n, p) => n + p.plan.remove.length, 0);
+    if (opts.dryRun || plans.some((p) => p.plan.errors.length)) return ok({ executed: false, tables: summary });
+    if (removes && !opts.confirmRemove) return err(forgeError('command.confirm', `Der Abgleich legt ${removes} Einträge in den Papierkorb – bitte ausdrücklich bestätigen`));
+    if (!plans.some((p) => p.plan.create.length || p.plan.update.length || p.plan.remove.length)) return ok({ executed: true, tables: summary });
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        // Zieltabellen von Verknüpfungen zuerst
+        const order = [...plans].sort((a, b) => Number([...model.relations.values()].some((rel) => rel.from.tableId === a.tm.table.id && rel.to.tableId === b.tm.table.id)) - Number([...model.relations.values()].some((rel) => rel.from.tableId === b.tm.table.id && rel.to.tableId === a.tm.table.id)));
+        for (const { tm, plan } of order) {
+          for (const c of plan.create) await createRecord(tx, ctx, tm, withDefaults(tm, c.values), { reload: false, ...(c.id ? { id: c.id } : {}) });
+          for (const u of plan.update) await updateRecord(tx, ctx, tm, u.id, u.patch, u.version);
+        }
+        for (const { tm, plan } of order) for (const d of plan.remove) await deleteWithReferences(tx, ctx, model, tm, d.id, new Set());
+      },
+      plans.length === 1 ? plans[0]!.tm : undefined,
+      { txId },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(txId, 'import');
+    return ok({ executed: true, txId, tables: summary });
+  }
+
+  /**
+   * Mehrfachbearbeitung (Stufe M1, ADR-0050): markierte Einträge einer Tabelle gemeinsam ändern – ein Feld setzen oder leeren,
+   * in den Papierkorb legen oder wiederherstellen. Erst Vorschau (dryRun), dann EINE Transaktion → als Ganzes rückgängig.
+   * Prüfung wie bei jedem Command; Löschregeln der Verknüpfungen gelten.
+   */
+  async bulkEdit(appId: string, tableId: string, recordIds: readonly string[], op: BulkOp, opts: { dryRun?: boolean } = {}): Promise<Result<BulkResult>> {
+    if (!recordIds.length) return err(forgeError('bulk.empty', 'Keine Einträge markiert'));
+    if (recordIds.length > MAX_BULK) return err(forgeError('bulk.too_many', `Höchstens ${MAX_BULK.toLocaleString('de-DE')} Einträge auf einmal`));
+    if (!['set', 'trash', 'restore'].includes(op.kind)) return err(forgeError('bulk.op', 'Unbekannte Mehrfachaktion'));
+    const model = await this.svc.model(appId);
+    const tm = requireTable(model, tableId);
+    const ids = [...new Set(recordIds)];
+    let patch: FieldValues | null = null;
+    if (op.kind === 'set') {
+      const m = tm.fields.get(op.fieldId);
+      if (!m) return err(forgeError('bulk.field', 'Unbekanntes Feld'));
+      patch = { [op.fieldId]: op.value } as FieldValues;
+      const issues = validateValues(tm, patch, 'update');
+      if (issues.length) return err(forgeError('bulk.invalid', `${m.field.label}: ${issues.map((i) => i.message).join('; ')}`, { details: { fieldId: op.fieldId } }));
+      if (m.field.unique && op.value !== null && ids.length > 1) return err(forgeError('bulk.unique', `„${m.field.label}“ ist eindeutig – mehrere Einträge können nicht denselben Wert bekommen`, { details: { fieldId: op.fieldId } }));
+    }
+    const selected = new Set(ids);
+    const plan = await this.ws.storage.transaction(async (tx) => {
+      const change: RecordData[] = [];
+      const errors: { recordId: string; label: string; message: string }[] = [];
+      let unchanged = 0;
+      let skipped = 0;
+      const labels = await recordLabels(tx, tm, ids);
+      for (const id of ids) {
+        const r = await getRecord(tx, tm, id, { includeDeleted: true });
+        const alive = !!r && r.deletedAt === null;
+        if (!r || (op.kind === 'restore' ? alive : !alive)) {
+          skipped++;
+          continue;
+        }
+        if (op.kind === 'set') {
+          const m = tm.fields.get(op.fieldId)!;
+          const same = JSON.stringify(m.module.toJson((r.values[op.fieldId] ?? null) as never, m.spec)) === JSON.stringify(m.module.toJson(op.value as never, m.spec));
+          if (same) {
+            unchanged++;
+            continue;
+          }
+        }
+        if (op.kind === 'trash') {
+          // Löschregel „verhindern“: Verweise von Einträgen, die nicht selbst mit in den Papierkorb gehen
+          const blocking = (await findIncoming(tx, model, tm.table.id, id)).filter((inc) => inc.onDelete === 'restrict' && inc.ids.some((x) => !(inc.tm.table.id === tm.table.id && selected.has(x))));
+          if (blocking.length) {
+            const b = blocking[0]!;
+            errors.push({ recordId: id, label: labels[id] ?? id, message: `wird noch von ${b.ids.length} ${b.ids.length === 1 ? 'Eintrag' : 'Einträgen'} in „${b.tm.table.name}“ verwendet` });
+            continue;
+          }
+        }
+        change.push(r);
+      }
+      return { change, errors, unchanged, skipped, labels };
+    }, 'read');
+    const summary: BulkResult = {
+      executed: false,
+      total: ids.length,
+      change: plan.change.length,
+      unchanged: plan.unchanged,
+      skipped: plan.skipped,
+      errors: plan.errors.slice(0, 100),
+      sample: plan.change.slice(0, 10).map((r) => plan.labels[r.id] ?? r.id),
+    };
+    if (opts.dryRun || plan.errors.length || !plan.change.length) return ok(summary);
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        const visited = new Set<string>();
+        for (const rec of plan.change) {
+          if (op.kind === 'set') await updateRecord(tx, ctx, tm, rec.id, patch!, rec.version);
+          else if (op.kind === 'restore') await restoreRecord(tx, ctx, tm, rec.id);
+          else if (!visited.has(`${tm.table.id}:${rec.id}`)) await deleteWithReferences(tx, ctx, model, tm, rec.id, visited);
+        }
+      },
+      tm,
+      { txId },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(txId, this.session.origin);
+    return ok({ ...summary, executed: true, txId });
+  }
+
+  /**
+   * Markdown-Export (Stufe E6): ganze App, Tabelle, aktuelle Ansicht (Abfrage), markierte oder einzelne Einträge –
+   * als Tabelle oder Abschnitt je Eintrag, optional mit YAML-Kopf. Nur lesend.
+   */
+  async exportMarkdown(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[]; columns?: string[]; layout: MarkdownLayout; frontmatter?: boolean; title?: string }): Promise<{ text: string; fileName: string }> {
+    const model = await this.svc.model(appId);
+    const tableId = opts.query?.tableId ?? opts.tableId;
+    const tms = tableId ? [requireTable(model, tableId)] : [...model.tables.values()].filter((tm) => !tm.table.archived);
+    const parts: { table: TableDef; records: RecordData[]; fields?: TableDef['fields'] }[] = [];
+    for (const tm of tms) {
+      let records: RecordData[];
+      if (opts.recordIds) {
+        const wanted = opts.recordIds.slice(0, 5000);
+        records = (await Promise.all(wanted.map((id) => this.getRecord(appId, tm.table.id, id)))).filter((r): r is RecordData => !!r && !r.deletedAt);
+      } else records = await this.allRecords(model, tm, opts.query);
+      const cols = tms.length === 1 && opts.columns?.length ? opts.columns.map((id) => tm.table.fields.find((f) => f.id === id && !f.archived)).filter((f): f is TableDef['fields'][number] => !!f) : undefined;
+      if (cols && !cols.some((f) => f.id === tm.table.primaryFieldId)) cols.unshift(tm.table.fields.find((f) => f.id === tm.table.primaryFieldId)!);
+      parts.push({ table: tm.table, records, ...(cols ? { fields: cols } : {}) });
+    }
+    // Namen verknüpfter Einträge
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const p of parts)
+        for (const f of (p.fields ?? p.table.fields).filter((x) => x.type === 'reference' && !x.archived)) {
+          const rel = [...model.relations.values()].find((r) => r.from.tableId === p.table.id && r.from.fieldId === f.id);
+          const target = rel ? model.tables.get(rel.to.tableId) : undefined;
+          const ids = [...new Set(p.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
+          if (target && ids.length) labels[f.id] = { ...(labels[f.id] ?? {}), ...(await recordLabels(tx, target, ids)) };
+        }
+    }, 'read');
+    const single = opts.recordIds?.length === 1 && parts[0]?.records.length === 1 ? parts[0] : null;
+    const primaryOf = (t: TableDef, r: RecordData) => String(r.values[t.primaryFieldId] ?? '').trim();
+    const title = opts.title?.trim() || (single ? primaryOf(single.table, single.records[0]!) || single.table.name : parts.length === 1 ? `${model.def.app.name} – ${parts[0]!.table.name}` : model.def.app.name);
+    const text = toMarkdown(parts, { layout: opts.layout, frontmatter: !!opts.frontmatter, title, app: { key: model.def.app.key, name: model.def.app.name }, exportedAt: this.ws.nowIso(), labels });
+    const slug = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'export';
+    return { text, fileName: `${slug(title)}.md` };
+  }
+
+  async listSnapshots(): Promise<SnapshotInfo[]> {
+    return this.svc.options.snapshots ? this.svc.options.snapshots.list() : [];
+  }
+
+  async getSnapshot(ref: string): Promise<Uint8Array | null> {
+    return this.svc.options.snapshots ? this.svc.options.snapshots.get(ref) : null;
+  }
+
+  /**
+   * Stellt einen Schnappschuss wieder her (nur `designer`): erst in einer temporären Datenbank prüfen,
+   * dann den aktuellen Stand als Backup sichern, dann ersetzen.
+   */
+  async restoreSnapshot(ref: string, opts: { passphrase?: string } = {}): Promise<Result<{ preRestore: CreatedBackup }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const bytes = await this.getSnapshot(ref);
+    if (!bytes) return err(forgeError('snapshot.not_found', 'Schnappschuss nicht gefunden'));
+    const temp = await this.svc.options.openTempStorage();
+    try {
+      await temp.restore(bytes);
+      const m = await migratePlatform(temp);
+      if (!m.ok) return m;
+      const ic = await temp.transaction(integrityCheck, 'read');
+      if (ic.integrity.join() !== 'ok' || ic.foreignKeys) return err(forgeError('snapshot.corrupt', 'Schnappschuss ist beschädigt'));
+    } catch (e) {
+      return err(forgeError('snapshot.corrupt', `Schnappschuss nicht lesbar: ${(e as Error).message}`));
+    } finally {
+      await temp.close();
+    }
+    return this.restoreVerified(bytes, {}, opts);
+  }
+
+  // ================= Systemzustand (Stufe E4) =================
+
+  /** Bewerteter Systemzustand; Browser-Fakten liefert die Oberfläche. */
+  async systemHealth(browser: BrowserFacts): Promise<{ items: HealthItem[]; overall: 'ok' | 'warn' | 'bad'; checkedAt: string }> {
+    const apps = await this.listApps();
+    const models = await Promise.all(apps.map((a) => this.svc.model(a.id)));
+    const integrity = await this.checkIntegrity();
+    const info = await this.storageInfo();
+    const { lastBackupAt } = await this.settings();
+    const snaps = await this.listSnapshots();
+    const latest = snaps.map((x) => x.createdAt).sort().pop() ?? null;
+    const facts = await this.ws.storage.transaction(async (tx) => {
+      let missing = 0;
+      for (const m of models) missing += await missingSearchIndexes(tx, m);
+      return { version: await platformVersion(tx), missing, stats: await recordAndTrashStats(tx, models) };
+    }, 'read');
+    const files = await this.fileFacts(models);
+    const items = assessHealth(
+      {
+        integrity,
+        platformVersion: facts.version,
+        platformLatest: PLATFORM_SCHEMA_VERSION,
+        journalEntries: info.journalEntries,
+        dbBytes: info.sizeBytes,
+        lastBackupAt,
+        backupProtection: (await this.backupProtection()).kind,
+        snapshots: { count: snaps.length, latestAt: latest },
+        drafts: apps.filter((a) => a.hasDraft).map((a) => ({ appId: a.id, name: a.name })),
+        missingSearchIndexes: facts.missing,
+        trash: { count: facts.stats.trash, oldestAt: facts.stats.oldestTrashAt },
+        records: facts.stats.records,
+        files,
+      },
+      browser,
+      this.ws.clock.nowMs(),
+    );
+    return { items, overall: overallHealth(items), checkedAt: this.ws.nowIso() };
+  }
+
+  /** Reparatur: Suchindex aller Apps neu aufbauen (abgeleitete Daten, kein Journal). */
+  async rebuildSearch(): Promise<number> {
+    let n = 0;
+    for (const a of await this.listApps()) {
+      const m = await this.svc.model(a.id);
+      n += await this.ws.storage.transaction((tx) => rebuildSearchIndexes(tx, m), 'write');
+    }
+    return n;
+  }
+
+  /** Einrichtungshilfe ausgeblendet? (Arbeitsbereichs-Einstellung, Teil des Backups) */
+  // ================= REST-Verbindungen und Netz-Freigaben (Stufe R1, ADR-0046) =================
+
+  /** Freigegebene Herkünfte für Netzzugriffe von CUONG OS (Standard: localhost). */
+  async networkAllow(): Promise<string[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    return Array.isArray(s.networkAllow) ? (s.networkAllow as unknown[]).filter((x): x is string => typeof x === 'string' && normalizeOrigin(x) === x) : [...DEFAULT_NETWORK_ALLOW];
+  }
+
+  /** Freigaben ersetzen (nur Designer). Ungültige Einträge werden abgelehnt; wirksam nach dem Neuladen (Netzwerkregel). */
+  async setNetworkAllow(list: string[]): Promise<Result<string[]>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const out: string[] = [];
+    for (const raw of list.slice(0, 50)) {
+      const n = normalizeOrigin(String(raw));
+      if (!n) return err(forgeError('network.invalid', `„${String(raw).slice(0, 80)}“ ist keine gültige Adresse (z. B. https://api.example.org oder http://localhost:1880)`));
+      if (!out.includes(n)) out.push(n);
+    }
+    await updateWorkspaceSettings(this.ws, { networkAllow: out });
+    return ok(out);
+  }
+
+  async listConnections(): Promise<Connection[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    return Array.isArray(s.connections) ? (s.connections as Connection[]) : [];
+  }
+
+  /** Verbindung anlegen oder ändern (nur Designer); Adresse muss freigegeben, Zieltabelle vorhanden sein. */
+  async saveConnection(input: unknown): Promise<Result<Connection>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const c = parseConnection(input, await this.networkAllow());
+    if (!c.ok) return c;
+    const apps = new Set((await this.listApps()).map((a) => a.id));
+    if (!apps.has(c.value.target.appId) || !(await this.svc.model(c.value.target.appId)).def.tables.some((t) => t.id === c.value.target.tableId && !t.archived)) return err(forgeError('connection.target', 'Zieltabelle nicht gefunden'));
+    const list = await this.listConnections();
+    const conn: Connection = { ...c.value, id: c.value.id && list.some((x) => x.id === c.value.id) ? c.value.id : newId('con', this.ws.random) };
+    const next = list.some((x) => x.id === conn.id) ? list.map((x) => (x.id === conn.id ? conn : x)) : [...list, conn];
+    await updateWorkspaceSettings(this.ws, { connections: next });
+    return ok(conn);
+  }
+
+  async deleteConnection(id: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    await updateWorkspaceSettings(this.ws, { connections: (await this.listConnections()).filter((c) => c.id !== id) });
+    return ok(true);
+  }
+
+  /** Abruf über den HTTP-Port: nur freigegebene Adressen, nur JSON, Größe begrenzt. */
+  private async fetchJson(c: Pick<Connection, 'method' | 'url' | 'headers' | 'body'>): Promise<Result<{ status: number; json: unknown }>> {
+    const http = this.svc.options.http;
+    if (!http) return err(forgeError('connection.unavailable', 'Verbindungen sind in dieser Umgebung nicht verfügbar'));
+    if (!isAllowed(c.url, await this.networkAllow())) return err(forgeError('connection.not_allowed', 'Die Adresse ist nicht (mehr) freigegeben'));
+    let res;
+    try {
+      res = await http.request({ method: c.method, url: c.url, headers: Object.fromEntries(c.headers.map((h) => [h.name, h.value])), ...(c.body ? { body: c.body } : {}) });
+    } catch (e) {
+      return err(forgeError('connection.network', `Keine Antwort von ${new URL(c.url).origin}: ${(e as Error).message}. Läuft der Dienst, erlaubt er Zugriffe von CUONG OS (CORS), und hat CUONG OS nach dem Freigeben neu geladen?`));
+    }
+    if (res.text.length > MAX_RESPONSE_BYTES) return err(forgeError('connection.too_large', 'Die Antwort ist zu groß'));
+    if (res.status < 200 || res.status >= 300) return err(forgeError('connection.status', `Der Dienst antwortet mit ${res.status}: ${res.text.slice(0, 200)}`));
+    try {
+      return ok({ status: res.status, json: JSON.parse(res.text) as unknown });
+    } catch {
+      return err(forgeError('connection.json', `Die Antwort ist kein JSON (${res.contentType || 'ohne Typ'})`));
+    }
+  }
+
+  /** Probeabruf für den Dialog: Listen in der Antwort, Feldpfade der ersten Elemente, Anzahl. */
+  async probeConnection(input: unknown): Promise<Result<{ status: number; listPaths: string[]; fields: string[]; count: number }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const c = parseConnection(input, await this.networkAllow());
+    if (!c.ok) return c;
+    const r = await this.fetchJson(c.value);
+    if (!r.ok) return r;
+    const rows = responseRows(r.value.json, { path: c.value.path, mapping: [] });
+    return ok({ status: r.value.status, listPaths: listPaths(r.value.json), fields: samplePaths(r.value.json, c.value.path), count: rows.ok ? rows.value.length : 0 });
+  }
+
+  /** Verbindung abrufen und über den Importplan übernehmen (Vorschau mit dryRun). */
+  async runConnection(id: string, opts: { dryRun?: boolean; confirmRemove?: boolean } = {}): Promise<Result<Awaited<ReturnType<SessionService['importData']>> extends Result<infer T> ? T & { fetched: number } : never>> {
+    const c = (await this.listConnections()).find((x) => x.id === id);
+    if (!c) return err(forgeError('connection.missing', 'Verbindung nicht gefunden'));
+    const r = await this.fetchJson(c);
+    if (!r.ok) return r;
+    const rows = responseRows(r.value.json, c);
+    if (!rows.ok) return rows;
+    const res = await this.importData(c.target.appId, rows.value.map((x) => x.values), { mode: c.mode, target: c.target.tableId, match: { [c.target.tableId]: c.match }, ...opts });
+    return res.ok ? ok({ ...res.value, fetched: rows.value.length }) : res;
+  }
+
+  async setOnboardingDismissed(dismissed: boolean): Promise<void> {
+    await updateWorkspaceSettings(this.ws, { onboardingDismissed: dismissed });
+  }
+
+  async checkIntegrity(): Promise<IntegrityReport> {
+    const apps = await listApps(this.ws);
+    return this.ws.storage.transaction(async (tx) => {
+      const ic = await integrityCheck(tx);
+      const reports: SchemaReport[] = [];
+      for (const a of apps) {
+        const def = loadDefinition(a.definition).definition;
+        if (def) reports.push(await schemaReport(tx, buildAppModel(def)));
+      }
+      const ok = ic.integrity.join() === 'ok' && ic.foreignKeys === 0 && reports.every((r) => !r.missingColumns.length);
+      return { ok, sqlite: ic.integrity, foreignKeyViolations: ic.foreignKeys, apps: reports };
+    }, 'read');
+  }
+}
+
+export type BackupProtectionSetting = { kind: 'none' } | { kind: 'passphrase' } | { kind: 'key'; recipient: string };
+
+export interface NexusOverview {
+  apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];
+  recent: RecentRecord[];
+}
+
+export interface ConversionPreview {
+  kind: 'studio3' | 'generic';
+  name: string;
+  report: ConversionReport;
+  /** Allgemeine Umwandlung: erkannte Tabellen-Kandidaten zur Auswahl. */
+  candidates: { id: string; name: string; origin: string; suggested: boolean; records: number; fields: { label: string; type: string }[] }[];
+}
+
+/** Obergrenze für Einträge bei der Umwandlung einer HTML-App (Stufe K1b). */
+const MAX_CONVERTED_RECORDS = 50_000;
+
+/** Widget mit aufgelösten relativen Datumswerten in seinem Quellfilter (ADR-0034). */
+function withResolvedDates(w: WidgetDef, today: string): WidgetDef {
+  return w.source.filter ? { ...w, source: { ...w.source, filter: resolveRelativeDates(w.source.filter, today) } } : w;
+}
+
+export type WidgetOutcome = { widgetId: string; ok: true; data: WidgetData } | { widgetId: string; ok: false; error: ForgeError };
+
+async function outcome(widgetId: string, run: () => Promise<WidgetData>): Promise<WidgetOutcome> {
+  try {
+    return { widgetId, ok: true, data: await run() };
+  } catch (e) {
+    if (e instanceof ForgeFailure) return { widgetId, ok: false, error: e.error };
+    throw e;
+  }
+}
+
+/**
+ * Beispieldaten einer Vorlage übernehmen: Tabellen in Abhängigkeitsreihenfolge (Ziel einer Verknüpfung zuerst),
+ * Verknüpfungen auf noch nicht angelegte Einträge (Zyklen) werden danach nachgetragen.
+ */
+async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data: Record<string, TemplateRecord[]>): Promise<number> {
+  const tables = [...model.tables.values()].filter((tm) => data[tm.table.id]?.length);
+  const deps = new Map(tables.map((tm) => [tm.table.id, new Set([...model.relations.values()].filter((r) => r.from.tableId === tm.table.id && r.to.tableId !== tm.table.id).map((r) => r.to.tableId))] as const));
+  const order: TableModel[] = [];
+  const done = new Set<string>();
+  while (order.length < tables.length) {
+    const next = tables.find((tm) => !done.has(tm.table.id) && [...deps.get(tm.table.id)!].every((d) => done.has(d) || !deps.has(d))) ?? tables.find((tm) => !done.has(tm.table.id))!;
+    order.push(next);
+    done.add(next.table.id);
+  }
+  const newIds = new Map<string, string>();
+  const later: { tm: TableModel; id: string; field: string; ref: string }[] = [];
+  let n = 0;
+  for (const tm of order) {
+    for (const row of data[tm.table.id]!) {
+      const values: Record<string, unknown> = {};
+      for (const [fieldId, raw] of Object.entries(row.values)) {
+        const m = tm.fields.get(fieldId);
+        if (!m || !m.writable || raw === null) continue;
+        if (m.field.type === 'reference') {
+          const target = newIds.get(String(raw));
+          if (target) values[fieldId] = target;
+          else later.push({ tm, id: row.id, field: fieldId, ref: String(raw) });
+          continue;
+        }
+        const v = m.module.fromJson(raw, m.spec);
+        if (!v.ok) return fail(forgeError('template.sample', `Beispieldaten „${tm.table.name}“ / „${m.field.label}“: ${v.error.message}`));
+        values[fieldId] = v.value;
+      }
+      const full = withDefaults(tm, values as FieldValues);
+      const issues = validateValues(tm, full, 'create').filter((i) => !(i.code === 'record.required' && later.some((l) => l.id === row.id && l.field === i.fieldId)));
+      if (issues.length) return fail(forgeError('template.sample', `Beispieldaten „${tm.table.name}“: ${tm.fields.get(issues[0]!.fieldId)?.field.label ?? ''} – ${issues[0]!.message}`));
+      const rec = await createRecord(tx, ctx, tm, full);
+      newIds.set(row.id, rec.id);
+      n++;
+    }
+  }
+  for (const l of later) {
+    const id = newIds.get(l.id);
+    const target = newIds.get(l.ref);
+    if (!id || !target) continue; // Verweis ins Leere: Feld bleibt leer
+    const cur = await getRecord(tx, l.tm, id);
+    if (cur) await updateRecord(tx, ctx, l.tm, id, { [l.field]: target } as FieldValues, cur.version);
+  }
+  return n;
+}
+
+// ---------- fachliche Prüfung ----------
+
+/**
+ * Löschen (Papierkorb) unter Beachtung der Beziehungsregel `onDelete` – in DERSELBEN Transaktion:
+ * restrict → blockiert, set_null → Verweise leeren, cascade → abhängige Datensätze ebenfalls in den Papierkorb.
+ */
+async function deleteWithReferences(tx: SqlTx, ctx: WriteContext, model: AppModel, tm: TableModel, recordId: string, visited: Set<string>): Promise<void> {
+  const key = `${tm.table.id}:${recordId}`;
+  if (visited.has(key)) return;
+  visited.add(key);
+  for (const inc of await findIncoming(tx, model, tm.table.id, recordId)) {
+    if (inc.onDelete === 'restrict') {
+      fail(
+        forgeError('record.referenced', `Wird noch von ${inc.ids.length} ${inc.ids.length === 1 ? 'Eintrag' : 'Einträgen'} in „${inc.tm.table.name}“ (Feld „${inc.field.field.label}“) verwendet`, {
+          details: { tableId: inc.tm.table.id, fieldId: inc.field.field.id, count: inc.ids.length },
+        }),
+      );
+    }
+    for (const id of inc.ids) {
+      if (inc.onDelete === 'set_null') {
+        const cur = await getRecord(tx, inc.tm, id);
+        if (cur) await updateRecord(tx, ctx, inc.tm, id, { [inc.field.field.id]: null } as FieldValues, cur.version);
+      } else await deleteWithReferences(tx, ctx, model, inc.tm, id, visited);
+    }
+  }
+  await deleteRecord(tx, ctx, tm, recordId);
+}
+
+const invalid = (fieldIssues: FieldIssue[]): CommandResult => ({ ok: false, error: forgeError('record.invalid', 'Bitte Eingaben prüfen'), fieldIssues });
+
+/** Standardwerte der Definition für nicht angegebene Felder neuer Datensätze. */
+export function withDefaults(tm: TableModel, values: FieldValues): FieldValues {
+  const out: Record<string, unknown> = { ...values };
+  for (const m of tm.ordered) {
+    if (!m.writable || m.field.default === undefined || m.field.id in out) continue;
+    const r = m.module.fromJson(m.field.default, m.spec);
+    if (r.ok) out[m.field.id] = r.value;
+  }
+  return out as FieldValues;
+}
+
+/**
+ * Pflicht und Regeln. Neu: alle Pflichtfelder müssen gefüllt sein. Ändern: nur die geänderten Felder werden geprüft –
+ * Altdaten mit leeren Pflichtfeldern (nach nachträglicher Pflicht) blockieren andere Änderungen nicht (docs/architecture/03 §3).
+ */
+export function validateValues(tm: TableModel, values: FieldValues, mode: 'create' | 'update'): FieldIssue[] {
+  const issues: FieldIssue[] = [];
+  for (const [fieldId, v] of Object.entries(values)) {
+    const m = tm.fields.get(fieldId);
+    if (!m) {
+      issues.push({ fieldId, code: 'record.field_unknown', message: 'Unbekanntes Feld' });
+      continue;
+    }
+    if (!m.writable) {
+      issues.push({ fieldId, code: 'record.field_readonly', message: `„${m.field.label}“ ist nicht schreibbar` });
+      continue;
+    }
+    if (v === null) {
+      if (m.field.required) issues.push({ fieldId, code: 'record.required', message: 'Pflichtfeld' });
+      continue;
+    }
+    for (const i of m.module.validate(v, m.spec)) issues.push({ fieldId, code: i.code, message: i.message });
+  }
+  if (mode === 'create') {
+    for (const m of tm.ordered) {
+      if (m.writable && m.field.required && !(m.field.id in values)) issues.push({ fieldId: m.field.id, code: 'record.required', message: 'Pflichtfeld' });
+    }
+  }
+  return issues;
+}
+
+export type { Role };
+
+/** Mehrfachbearbeitung (Stufe M1): höchstens so viele Einträge in einer Aktion. */
+export const MAX_BULK = 5000;
+export type BulkOp = { kind: 'set'; fieldId: string; value: unknown } | { kind: 'trash' } | { kind: 'restore' };
+export interface BulkResult {
+  executed: boolean;
+  txId?: string;
+  /** markiert (ohne doppelte) */
+  total: number;
+  /** werden geändert */
+  change: number;
+  /** haben den Wert schon */
+  unchanged: number;
+  /** passen nicht zur Aktion (z. B. schon im Papierkorb) oder gibt es nicht mehr */
+  skipped: number;
+  errors: { recordId: string; label: string; message: string }[];
+  /** Namen der ersten betroffenen Einträge */
+  sample: string[];
+}

@@ -1,0 +1,71 @@
+/**
+ * Kurze Hilfe in der App (Stufe S1c): die wichtigsten Abläufe auf einer Seite, aufklappbar, ohne Netz.
+ * Reiner Text über textContent – kein innerHTML (Projektregel 4).
+ */
+import { el } from './dom.ts';
+
+/** [Überschrift, Absätze bzw. Listenpunkte (beginnen mit „• “)] */
+const TOPICS: readonly (readonly [string, readonly string[]])[] = [
+  ['Wo liegen meine Daten?', [
+    'Alle Daten liegen nur in diesem Browser – genauer: im Speicher dieser Adresse (OPFS). Es gibt keinen Server und keine Anmeldung.',
+    'Oben rechts zeigt „OPFS · dauerhaft“, dass gespeichert wird. Steht dort „Nur Arbeitsspeicher“, gehen Änderungen beim Schließen verloren (z. B. bei Öffnen per Doppelklick).',
+    'CUONG OS schickt nichts ins Internet. Verbindungen nach außen gibt es nur zu Adressen, die Sie unter „Integrationen“ freigeben.',
+  ]],
+  ['Sichern und wiederherstellen', [
+    '• „Backup“ oben rechts erstellt eine Datei mit allen Apps, Einträgen, Dateien und dem Verlauf. Auf iPhone und iPad: „In Dateien sichern“.',
+    '• Unter „Daten & Sicherung“ lassen sich Backups mit Passwort oder Schlüssel verschlüsseln. Ohne Passwort ist ein verschlüsseltes Backup nicht lesbar.',
+    '• „Backup wiederherstellen“ prüft die Datei vollständig, bevor sie den aktuellen Stand ersetzt; vorher wird der bisherige Stand gesichert.',
+    '• Schnappschüsse entstehen automatisch vor Veröffentlichungen und vor dem Löschen einer App.',
+  ]],
+  ['Einträge bearbeiten', [
+    '• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.',
+    '• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.',
+    '• Löschen verschiebt in den Papierkorb; dort lässt sich ein Eintrag wiederherstellen.',
+    '• Mehrere Einträge gemeinsam ändern: links in der Liste markieren, dann „Bearbeiten …“ – ein Feld setzen oder leeren, in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Vorher zeigt CUONG OS, was sich ändert.',
+    '• Fast jede Änderung lässt sich über „Rückgängig“ in der Meldung unten zurücknehmen – auch ein ganzer Import.',
+    '• Lange Listen zeigen zuerst 500 Einträge und laden beim Scrollen ans Ende weitere nach.',
+  ]],
+  ['Import und Export', [
+    '• „Export …“ in einer App: JSON (zum Wiedereinlesen), Markdown (z. B. für Obsidian) oder CSV (für Excel und Numbers) – für die Ansicht, markierte Einträge, die Tabelle oder die ganze App.',
+    '• „Import …“ liest JSON oder CSV mit Vorschau: nur hinzufügen, hinzufügen und aktualisieren oder abgleichen (entfernt, was in der Datei fehlt – erst nach Bestätigung).',
+    '• Dateien und Bilder gehen per CSV nicht mit; dafür JSON oder das Backup verwenden.',
+  ]],
+  ['Apps gestalten (Studio)', [
+    '• „Neue App“ startet aus einer Vorlage, einer Vorlagendatei oder leer. „Studio“ oben rechts öffnet Felder, Ansichten, Formular und Dashboards.',
+    '• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt CUONG OS, was mit den vorhandenen Daten geschieht.',
+    '• Felder werden archiviert statt gelöscht; ihre Werte bleiben erhalten.',
+    '• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange CUONG OS offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.',
+  ]],
+  ['Bedienung mit Tastatur', [
+    '• Tabulator wechselt zwischen Bedienelementen, Eingabe oder Leertaste löst sie aus, Escape schließt Dialoge.',
+    '• In Kalender und Zeitleiste verschieben Alt + ← / → einen Eintrag um einen Tag, Alt + ↑ / ↓ um eine Woche.',
+  ]],
+  ['Auf iPhone und iPad', [
+    '• In Safari öffnen und „Teilen → Zum Home-Bildschirm“ wählen; dann startet CUONG OS wie eine App.',
+    '• Regelmäßig ein Backup in iCloud Drive sichern – Safari kann Browserdaten von Websites löschen, die lange nicht geöffnet wurden.',
+  ]],
+];
+
+export function renderHelpPage(root: HTMLElement): void {
+  const head = el('header', 'page-head');
+  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Hilfe'), el('p', 'muted', 'Die wichtigsten Abläufe in Kürze. CUONG OS arbeitet vollständig offline.'));
+  const list = el('div', 'help-topics');
+  list.dataset.role = 'help';
+  TOPICS.forEach(([title, lines], i) => {
+    const d = el('details', 'help-topic');
+    if (i === 0) d.open = true;
+    d.append(el('summary', undefined, title));
+    let ul: HTMLUListElement | null = null;
+    for (const line of lines) {
+      if (line.startsWith('• ')) {
+        if (!ul) d.append((ul = el('ul')));
+        ul.append(el('li', undefined, line.slice(2)));
+      } else {
+        ul = null;
+        d.append(el('p', undefined, line));
+      }
+    }
+    list.append(d);
+  });
+  root.replaceChildren(head, list);
+}

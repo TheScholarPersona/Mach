@@ -1,0 +1,270 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Haushaltsbuch",
+    "description": "Einnahmen und Ausgaben mit Kategorien und Monatsübersicht.",
+    "createdAt": "2026-11-30T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_haushaltsb01",
+      "key": "haushaltsbuch",
+      "name": "Haushaltsbuch",
+      "description": "Einnahmen und Ausgaben, exakt in Euro und Cent.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_buchungen001",
+        "key": "buchungen",
+        "name": "Buchungen",
+        "primaryFieldId": "fld_buchtitel001",
+        "fields": [
+          {
+            "id": "fld_buchtitel001",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_buchbetrag01",
+            "key": "betrag",
+            "label": "Betrag",
+            "type": "currency",
+            "required": true,
+            "options": {
+              "currency": "EUR",
+              "scale": 2
+            },
+            "validation": {
+              "min": 0
+            }
+          },
+          {
+            "id": "fld_buchdatum001",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_buchart00001",
+            "key": "art",
+            "label": "Art",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_artausgabe01",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_artausgabe01",
+                  "label": "Ausgabe",
+                  "color": "red"
+                },
+                {
+                  "id": "opt_arteinnahme1",
+                  "label": "Einnahme",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_buchkategor1",
+            "key": "kategorie",
+            "label": "Kategorie",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_katlebensmit",
+                  "label": "Lebensmittel"
+                },
+                {
+                  "id": "opt_katwohnen000",
+                  "label": "Wohnen"
+                },
+                {
+                  "id": "opt_katmobilitae",
+                  "label": "Mobilität"
+                },
+                {
+                  "id": "opt_katfreizeit0",
+                  "label": "Freizeit"
+                },
+                {
+                  "id": "opt_katsonstiges",
+                  "label": "Sonstiges"
+                },
+                {
+                  "id": "opt_katgehalt000",
+                  "label": "Gehalt"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_buchnotiz001",
+            "key": "notiz",
+            "label": "Notiz",
+            "type": "long_text"
+          }
+        ]
+      }
+    ],
+    "views": [
+      {
+        "id": "viw_buchalle0001",
+        "tableId": "tbl_buchungen001",
+        "name": "Alle Buchungen",
+        "type": "table",
+        "config": {
+          "sort": [
+            {
+              "fieldId": "fld_buchdatum001",
+              "dir": "desc"
+            }
+          ],
+          "columns": [
+            {
+              "fieldId": "fld_buchdatum001"
+            },
+            {
+              "fieldId": "fld_buchtitel001"
+            },
+            {
+              "fieldId": "fld_buchart00001"
+            },
+            {
+              "fieldId": "fld_buchkategor1"
+            },
+            {
+              "fieldId": "fld_buchbetrag01"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_buchkalend01",
+        "tableId": "tbl_buchungen001",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_buchdatum001"
+        }
+      }
+    ],
+    "dashboards": [
+      {
+        "id": "dsh_buchmonat001",
+        "name": "Monatsübersicht",
+        "filters": [
+          {
+            "id": "flt_buchzeitr001",
+            "kind": "period",
+            "label": "Zeitraum",
+            "tableId": "tbl_buchungen001",
+            "fieldId": "fld_buchdatum001",
+            "defaultPeriod": "this_month"
+          }
+        ],
+        "widgets": [
+          {
+            "id": "wdg_buchausg0001",
+            "type": "kpi",
+            "title": "Ausgaben",
+            "source": {
+              "tableId": "tbl_buchungen001",
+              "filter": {
+                "op": "eq",
+                "field": "fld_buchart00001",
+                "value": "opt_artausgabe01"
+              }
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_buchbetrag01"
+            }
+          },
+          {
+            "id": "wdg_buchein00001",
+            "type": "kpi",
+            "title": "Einnahmen",
+            "source": {
+              "tableId": "tbl_buchungen001",
+              "filter": {
+                "op": "eq",
+                "field": "fld_buchart00001",
+                "value": "opt_arteinnahme1"
+              }
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_buchbetrag01"
+            }
+          },
+          {
+            "id": "wdg_buchkat00001",
+            "type": "bar",
+            "title": "Ausgaben je Kategorie",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_buchungen001",
+              "filter": {
+                "op": "eq",
+                "field": "fld_buchart00001",
+                "value": "opt_artausgabe01"
+              }
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_buchbetrag01"
+            },
+            "groupBy": {
+              "fieldId": "fld_buchkategor1"
+            }
+          },
+          {
+            "id": "wdg_buchverl0001",
+            "type": "line",
+            "title": "Ausgaben je Monat",
+            "width": 4,
+            "source": {
+              "tableId": "tbl_buchungen001",
+              "filter": {
+                "op": "eq",
+                "field": "fld_buchart00001",
+                "value": "opt_artausgabe01"
+              }
+            },
+            "measure": {
+              "fn": "sum",
+              "fieldId": "fld_buchbetrag01"
+            },
+            "groupBy": {
+              "fieldId": "fld_buchdatum001",
+              "bucket": "month"
+            },
+            "limit": 12
+          }
+        ]
+      }
+    ],
+    "navigation": {
+      "items": [
+        {
+          "id": "nav_buchmonat001",
+          "label": "Monatsübersicht",
+          "target": {
+            "type": "dashboard",
+            "id": "dsh_buchmonat001"
+          }
+        }
+      ]
+    }
+  }
+}

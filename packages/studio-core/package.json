@@ -1,0 +1,20 @@
+{
+  "name": "@forge/studio-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reine Operationen zum Bearbeiten von App-Definitionsentwürfen (ohne DOM). Grundlage von FORGE Studio.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@forge/foundation": "workspace:*",
+    "@forge/field-types": "workspace:*",
+    "@forge/definition": "workspace:*",
+    "@forge/formula": "workspace:*"
+  },
+  "devDependencies": {
+    "@forge/data-engine": "workspace:*",
+    "@forge/adapter-sqlite-wasm": "workspace:*"
+  }
+}

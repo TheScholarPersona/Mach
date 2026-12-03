@@ -1,0 +1,162 @@
+# Bereich „Vorlagen“.
+area: vorlagen
+features:
+  - id: vorlagen.galerie
+    title: Vorlagen speichern, exportieren und installieren
+    group: vorlagen.galerie
+    summary: Eine App wird als Vorlage gespeichert oder als Datei exportiert (wahlweise mit Beispieldaten) und aus der Galerie oder einer Datei installiert; jede Installation erhält neue IDs und ist unabhängig.
+    usage:
+      - channel: studio
+        text: Studio → „Als Vorlage speichern“ bzw. „Exportieren“.
+      - channel: oberflaeche
+        text: Nexus → „+ Neue App“ → Vorlage wählen oder Vorlagendatei öffnen.
+      - channel: dateien
+        text: Vorlagendatei `*.forgetemplate.json`.
+      - channel: api
+        text: exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate
+    rules:
+      - text: Defekte oder fremde Dateien werden abgelehnt.
+        code: template.definition
+      - Bei der Installation werden alle IDs neu vergeben, auch in Formeln, Filtern und Navigation.
+    technical:
+      components: [packages/data-engine/src/templates.ts, packages/app-service/src/service.ts, packages/definition/src/templates.ts, apps/forge-web/src/ui/templates.ts]
+      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate]
+    acceptance:
+      - id: installieren
+        kind: effekt
+        text: Eine Vorlage mit Beispieldaten ergibt bei zweimaliger Installation zwei unabhängige Apps mit Verknüpfungen, Formeln und Dashboard.
+      - id: verwalten
+        kind: effekt
+        text: Vorlagen lassen sich ohne Daten installieren, speichern, auflisten, laden und löschen; die Datei trägt einen sprechenden Namen.
+      - id: neue-ids
+        kind: effekt
+        text: Die Neuvergabe der IDs ersetzt auch Verweise in Formeln, Filtern und Navigation.
+      - id: ablehnen
+        kind: regel
+        text: Kaputte oder fremde Dateien werden abgelehnt.
+        code: template.definition
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/templates.test.ts
+        test: 'Vorlage mit Beispieldaten: zweimal installiert = zwei unabhängige Apps; Verknüpfungen, Formeln, Dashboard'
+        covers: [installieren]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: App aus Vorlage nicht angelegt
+        covers: [installieren]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Dashboard der Vorlage fehlt
+        covers: [installieren]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Tabelle der Vorlage fehlt
+        covers: [installieren]
+      - kind: integration
+        file: packages/app-service/test/templates.test.ts
+        test: ohne Beispieldaten installieren; speichern, auflisten, laden, löschen; Rollen
+        covers: [verwalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorlage nicht gespeichert
+        covers: [verwalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: gespeicherte Vorlage fehlt in der Galerie
+        covers: [verwalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: App aus Vorlagendatei nicht angelegt
+        covers: [verwalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: importierte App unvollständig
+        covers: [verwalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Vorlage nicht gelöscht
+        covers: [verwalten]
+      - kind: integration
+        file: packages/app-service/test/templates.test.ts
+        test: Neuvergabe der IDs ersetzt auch Verweise in Formeln, Filtern und Navigation
+        covers: [neue-ids]
+      - kind: integration
+        file: packages/app-service/test/templates.test.ts
+        test: kaputte oder fremde Dateien werden abgelehnt
+        covers: [ablehnen]
+    comparisons: { studio-3.0: besser }
+
+  - id: vorlagen.leadership
+    title: Fachvorlage „Project Leadership OS“
+    group: vorlagen.fach
+    summary: Eingebaute Fachvorlage für Projektleitung – Portfolios, Projekte, RAID, Aufgaben, Stakeholder, Notizen – mit Formeln (Budgetabweichung, Terminverzug, Risikowert), Executive Cockpit, „Mein Tag – Top 3“ und Wiki-Verweisen.
+    usage:
+      - channel: oberflaeche
+        text: Nexus → „+ Neue App“ → „Project Leadership OS“ (mit Beispieldaten).
+      - channel: dateien
+        text: schema/templates/leadership.forgetemplate.json (aus dem Generator erzeugt).
+    dependsOn: [vorlagen.galerie, formeln.bedingt, dashboards.auswertung]
+    technical:
+      components: [schema/templates/leadership.forgetemplate.json, packages/studio-core/test/templates/leadership.ts, packages/definition/src/templates.ts]
+      api: [installTemplate]
+      notes: [ADR-0033; die Vorlagendatei wird aus dem Generator erzeugt (FORGE_WRITE_TEMPLATES=1).]
+    acceptance:
+      - id: gueltig
+        kind: effekt
+        text: Die Vorlagendatei entspricht dem Generator, ist gültig ohne Warnungen, Formeln sind geprüft, und die Vorlage lässt sich instanziieren.
+      - id: rechnet
+        kind: effekt
+        text: Nach der Installation mit Beispieldaten rechnen die Formeln, das Cockpit zeigt die richtigen Kennzahlen und Farben, der Portfolio-Filter wirkt.
+      - id: bedienung
+        kind: effekt
+        text: Die Vorlage steht in der Galerie, die App wird angelegt, „Mein Tag – Top 3“ zeigt drei Aufgaben, die Spalte „Höchster Risikowert“ ist da.
+    evidence:
+      - kind: unit
+        file: packages/studio-core/test/leadership-template.test.ts
+        test: 'Datei entspricht der Quelle (Neu erzeugen: FORGE_WRITE_TEMPLATES=1)'
+        covers: [gueltig]
+      - kind: unit
+        file: packages/studio-core/test/leadership-template.test.ts
+        test: gültige Definition ohne Warnungen, Formeln geprüft, Vorlage instanziierbar
+        covers: [gueltig]
+      - kind: integration
+        file: packages/app-service/test/leadership.test.ts
+        test: 'Installation mit Beispieldaten; Formeln: Budgetabweichung, Terminverzug, Risikowert, Stakeholder-Strategie, Anzahl'
+        covers: [rechnet]
+      - kind: integration
+        file: packages/app-service/test/leadership.test.ts
+        test: Executive Cockpit rechnet; Portfolio-Filter wirkt; Wiki-Verweise in Notizen; Graph verbindet Projekte
+        covers: [rechnet]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Cockpit: Kennzahl „Projekte auf Rot“ falsch'
+        covers: [rechnet]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Ampel-Diagramm ohne Statusfarbe Rot
+        covers: [rechnet]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'RAID: Risikowert nicht berechnet'
+        covers: [rechnet]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: MAX über Formel der RAID-Tabelle falsch
+        covers: [rechnet]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Leadership-Vorlage fehlt in der Galerie
+        covers: [bedienung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Leadership-App nicht angelegt
+        covers: [bedienung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: „Mein Tag – Top 3“ zeigt nicht drei Aufgaben
+        covers: [bedienung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Spalte „Höchster Risikowert“ fehlt
+        covers: [bedienung]
+    comparisons: { studio-3.0: teilweise }

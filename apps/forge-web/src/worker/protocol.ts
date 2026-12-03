@@ -1,0 +1,165 @@
+/**
+ * RPC-Vertrag zwischen Oberfläche (Haupt-Thread) und Worker. Werte werden per structured clone übertragen
+ * (BigInt eingeschlossen). Der Worker reicht an @forge/app-service durch; Fachlogik liegt NICHT hier.
+ */
+import type { Result } from '@forge/foundation';
+import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
+import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
+import type { AppSummary, AutomationRun, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { SnapshotInfo } from '@forge/ports';
+import type { BackupSecret, BackupVerification } from '@forge/vault';
+
+export interface InitInfo {
+  sqliteVersion: string;
+  persistent: boolean;
+  fallbackReason?: string;
+  workspaceId: string;
+  deviceId: string;
+}
+
+export type WriteResult = CommandResult;
+
+export interface RestApiSettings {
+  url: string;
+  token: string;
+  enabled: boolean;
+  grants: HtmlGrant[];
+}
+
+/** Ergebnis von Vorschau bzw. Ausführung eines Imports (JSON und CSV). */
+export interface ImportSummary {
+  executed: boolean;
+  txId?: string;
+  tables: { tableId: string; name: string; create: number; update: number; remove: number; removeSample: string[]; skipped: number; unchanged: number; errors: { row: number; message: string }[] }[];
+}
+
+export interface FileOut {
+  bytes: Uint8Array;
+  fileName: string;
+  mime: string;
+}
+
+export interface ForgeApi {
+  init(wasmGz: Uint8Array): Promise<InitInfo>;
+  listApps(): Promise<AppSummary[]>;
+  installApp(definition: unknown): Promise<Result<string>>;
+  getDefinition(appId: string): Promise<AppDefinition>;
+  query(appId: string, spec: QuerySpec): Promise<QueryResult>;
+  getRecord(appId: string, tableId: string, recordId: string): Promise<RecordData | null>;
+  create(appId: string, tableId: string, values: FieldValues, clientOpId: string): Promise<WriteResult>;
+  update(appId: string, tableId: string, id: string, patch: FieldValues, expectedVersion: number, clientOpId: string): Promise<WriteResult>;
+  remove(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
+  restore(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
+  undo(txId: string): Promise<Result<{ txId: string }>>;
+  storageInfo(): Promise<{ sizeBytes: number; persistent: boolean; vfs?: string; journalEntries: number }>;
+  settings(): Promise<{ lastBackupAt: string | null; onboardingDismissed: boolean }>;
+  /** Stufe E4: Systemzustand (Browser-Fakten kommen von der Oberfläche), Reparatur Suchindex, Einrichtungshilfe. */
+  systemHealth(browser: BrowserFacts): Promise<{ items: HealthItem[]; overall: 'ok' | 'warn' | 'bad'; checkedAt: string }>;
+  rebuildSearch(): Promise<number>;
+  setOnboardingDismissed(dismissed: boolean): Promise<void>;
+  /** Backup gemäß Schutz-Einstellung (Stufe F3); bei Passwortschutz mit Passwort. */
+  createBackup(opts?: { passphrase?: string }): Promise<Result<FileOut & { encrypted: 'none' | 'passphrase' | 'key' }>>;
+  backupProtection(): Promise<BackupProtectionSetting>;
+  setBackupProtection(input: { kind: 'none' } | { kind: 'passphrase'; passphrase: string; repeat: string } | { kind: 'key'; identity: string }): Promise<Result<BackupProtectionSetting>>;
+  newBackupKey(): Promise<{ identity: string; recipient: string }>;
+  /** Prüft ein Backup; bei Erfolg wird es im Worker vorgehalten und über `token` wiederhergestellt. */
+  verifyBackup(bytes: Uint8Array, secret?: BackupSecret): Promise<{ token: string | null; report: Omit<BackupVerification, 'sqlite' | 'blobs'>; needsSecret?: 'passphrase' | 'key' }>;
+  restoreBackup(token: string, opts?: { passphrase?: string }): Promise<Result<{ preRestore: FileOut; info: InitInfo }>>;
+  exportCsv(appId: string, tableId: string, opts?: { query?: QuerySpec; recordIds?: string[]; idColumn?: boolean }): Promise<FileOut>;
+  /** CSV-Import (Stufe E7): gleicher Plan wie JSON; Spalten ohne Feld werden ignoriert. */
+  importCsv(appId: string, tableId: string, bytes: Uint8Array, opts: Omit<ImportOptions, 'target'> & { dryRun?: boolean; confirmRemove?: boolean; zoneOffsetMinutes?: number }): Promise<Result<ImportSummary & { ignoredColumns: string[] }>>;
+  /** JSON-Export und -Import (Stufe E5) und Markdown-Export (Stufe E6). */
+  exportData(appId: string, opts?: { tableId?: string; query?: QuerySpec; recordIds?: string[] }): Promise<FileOut>;
+  importData(appId: string, input: unknown, opts: ImportOptions & { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary>>;
+  /** Mehrfachbearbeitung (Stufe M1, ADR-0050): Feld setzen, Papierkorb, Wiederherstellen – mit Vorschau, eine Transaktion. */
+  bulkEdit(appId: string, tableId: string, recordIds: string[], op: BulkOp, opts?: { dryRun?: boolean }): Promise<Result<BulkResult>>;
+  /** Automationen (ADR-0051): Protokoll der Läufe; zeitgesteuerte von Hand starten (Designer). */
+  automationRuns(appId?: string): Promise<AutomationRun[]>;
+  runAutomationNow(appId: string, automationId: string): Promise<Result<AutomationRun>>;
+  exportMarkdown(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[]; columns?: string[]; layout: MarkdownLayout; frontmatter?: boolean; title?: string }): Promise<FileOut>;
+  lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
+  recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
+  related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
+  /** HTML-Apps (Stufe K1, ADR-0035). */
+  listHtmlApps(): Promise<HtmlAppSummary[]>;
+  importHtmlApp(input: { bytes: Uint8Array; fileName?: string; name?: string; files?: BundleFile[] }): Promise<Result<{ id: string; name: string; analysis: HtmlAnalysis; inlined: string[] }>>;
+  /** Fehlende Begleitdateien einbetten (Stufe K2a). */
+  addHtmlResources(id: string, files: BundleFile[]): Promise<Result<{ version: number | null; inlined: string[]; missing: string[] }>>;
+  /** Datenbrücke (Stufe K2b): Freigaben setzen und Aufrufe aus der HTML-App ausführen. */
+  setHtmlGrants(id: string, grants: HtmlGrant[]): Promise<Result<HtmlGrant[]>>;
+  htmlBridge(id: string, call: unknown): Promise<Result<unknown>>;
+  /** Netz-Freigaben und REST-Verbindungen (Stufe R1). */
+  networkAllow(): Promise<string[]>;
+  setNetworkAllow(list: string[]): Promise<Result<string[]>>;
+  listConnections(): Promise<Connection[]>;
+  saveConnection(c: unknown): Promise<Result<Connection>>;
+  deleteConnection(id: string): Promise<Result<true>>;
+  probeConnection(c: unknown): Promise<Result<{ status: number; listPaths: string[]; fields: string[]; count: number }>>;
+  runConnection(id: string, opts?: { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary & { fetched: number }>>;
+  /** Eigene REST-API über das lokale Relay (Stufe R2). */
+  restApiSettings(): Promise<RestApiSettings>;
+  /** App endgültig löschen (Stufe A2): Bestätigung durch den Namen, vorher Schnappschuss. */
+  deleteApp(appId: string, opts: { confirmName: string }): Promise<Result<{ appId: string; key: string; name: string; tables: number; records: number; snapshot: string | null }>>;
+  setRestApiSettings(s: RestApiSettings): Promise<Result<RestApiSettings>>;
+  apiBridge(call: unknown): Promise<Result<unknown>>;
+  updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
+  restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;
+  htmlVersions(id: string): Promise<HtmlVersionInfo[]>;
+  openHtmlApp(id: string, version?: number): Promise<{ id: string; name: string; version: number; html: string; state: Record<string, string> } | null>;
+  htmlFile(id: string, version?: number): Promise<FileOut | null>;
+  saveHtmlState(id: string, diff: unknown): Promise<Result<{ bytes: number }>>;
+  renameHtmlApp(id: string, name: string): Promise<Result<true>>;
+  deleteHtmlApp(id: string): Promise<Result<true>>;
+  /** Umwandlung in eine CUONG-OS-App (Stufe K1b). */
+  htmlConversionPreview(id: string, structure?: unknown): Promise<Result<ConversionPreview>>;
+  convertHtmlApp(id: string, opts: { name?: string; withData?: boolean; archive?: boolean; structure?: unknown; include?: string[] }): Promise<Result<{ appId: string; records: number; report: ConversionReport; dataError?: string; archived: boolean }>>;
+  unarchiveHtmlApp(id: string): Promise<Result<true>>;
+  /** Wissensgraph (Stufe G3). */
+  mindGraph(q: MindQuery): Promise<MindGraph>;
+  /** Zeitstrahl und Verlauf (Stufe G2). */
+  timeline(q: TimelineQuery): Promise<{ items: TimelineItem[]; next: number | null }>;
+  recordHistory(appId: string, tableId: string, recordId: string): Promise<RecordHistory>;
+  /** Wiki (Stufe G1): Titel auflösen, Rückverweise, Verweise beim Umbenennen mitändern. */
+  wikiResolve(appId: string, tableId: string, titles: string[]): Promise<Record<string, { id: string; label: string }>>;
+  wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]>;
+  wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number>;
+  wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }>;
+  /** Stufe F1: Dateien ablegen (liefert kodierten Verweis), lesen (Hash geprüft), aufräumen (Designer). */
+  putFile(bytes: Uint8Array, mime: string, name: string): Promise<Result<string>>;
+  getFile(sha256: string): Promise<Uint8Array | null>;
+  /** Stufe F2: Versionen eines Datei-/Bildfelds (aus dem Journal). */
+  fileHistory(appId: string, tableId: string, recordId: string, fieldId: string): Promise<FieldVersion[]>;
+  collectGarbage(graceDays?: number): Promise<Result<{ files: number; bytes: number }>>;
+  /** Stufe E3: Vorlagen (exportieren, speichern, auflisten, laden, löschen, installieren). */
+  exportTemplate(appId: string, meta: { name: string; description?: string; withData?: boolean }): Promise<Result<AppTemplate>>;
+  saveTemplate(template: unknown): Promise<Result<{ id: string }>>;
+  listTemplates(): Promise<StoredTemplate[]>;
+  getTemplate(id: string): Promise<Result<AppTemplate>>;
+  deleteTemplate(id: string): Promise<Result<true>>;
+  installTemplate(template: unknown, opts?: { name?: string; withData?: boolean }): Promise<Result<{ appId: string; records: number; dataError?: string }>>;
+  /** Stufe E2: Startseite (Apps mit Kennzahlen, zuletzt bearbeitet) und Suche über alle Apps. */
+  nexus(recentLimit?: number): Promise<NexusOverview>;
+  searchAll(text: string, limitPerTable?: number): Promise<(SearchHit & { appId: string })[]>;
+  /** Stufe E1: app-weite Volltextsuche (Treffer mit Auszug). */
+  search(appId: string, text: string, limitPerTable?: number): Promise<SearchHit[]>;
+  /** Stufe D: Werte aller Widgets eines Dashboards (Fehler je Widget isoliert). */
+  dashboardData(appId: string, dashboardId: string, opts?: WidgetOptions & { selections?: DashboardSelections }): Promise<Result<{ dashboardId: string; today: string; widgets: WidgetOutcome[] }>>;
+  /** Stufe D: Vorschau eines Widgets aus dem Entwurf gegen die aktiven Daten. */
+  widgetPreview(appId: string, widget: WidgetDef, opts?: WidgetOptions): Promise<WidgetOutcome>;
+
+  // ---------- Studio (Rolle designer) ----------
+  /** Entwurf, falls vorhanden, sonst aktive Definition. */
+  getDraft(appId: string): Promise<{ definition: AppDefinition; isDraft: boolean }>;
+  saveDraft(appId: string, draft: AppDefinition): Promise<Result<ValidationReport>>;
+  discardDraft(appId: string): Promise<Result<true>>;
+  planPublish(appId: string): Promise<Result<MigrationPlan>>;
+  publish(appId: string, expectedDefinitionHash: string, confirmedSteps: string[]): Promise<Result<{ revision: number; migrationId: string }>>;
+  createNewApp(definition: AppDefinition): Promise<Result<string>>;
+  listSnapshots(): Promise<SnapshotInfo[]>;
+  downloadSnapshot(ref: string): Promise<FileOut | null>;
+  restoreSnapshot(ref: string, opts?: { passphrase?: string }): Promise<{ preRestore: FileOut } | { error: string; code?: string }>;
+  checkIntegrity(): Promise<IntegrityReport>;
+}
+
+export type RpcRequest = { id: number; method: keyof ForgeApi; args: unknown[] };
+export type RpcResponse = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: string };
