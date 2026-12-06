@@ -405,15 +405,15 @@ export class SessionService {
   // ================= Verknüpfungen (Stufe A) =================
 
   /** Anzeigenamen (Primärfeld) für Datensatz-IDs einer Tabelle. */
-  async lookupLabels(appId: string, tableId: string, ids: readonly string[]): Promise<Record<string, string>> {
+  async lookupLabels(appId: string, tableId: string, ids: readonly string[], fieldId?: string): Promise<Record<string, string>> {
     const tm = requireTable(await this.svc.model(appId), tableId);
-    return this.ws.storage.transaction((tx) => recordLabels(tx, tm, ids), 'read');
+    return this.ws.storage.transaction((tx) => recordLabels(tx, tm, ids, undefined, fieldId), 'read');
   }
 
   /** Auswahlliste für ein Verknüpfungsfeld (lebende Datensätze der Zieltabelle). */
-  async recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]> {
+  async recordOptions(appId: string, tableId: string, search?: string, details?: boolean): Promise<{ id: string; label: string }[]> {
     const tm = requireTable(await this.svc.model(appId), tableId);
-    return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
+    return this.ws.storage.transaction((tx) => recordOptions(tx, tm, { search, details }), 'read');
   }
 
   // ================= Dateien (Stufe F1) =================

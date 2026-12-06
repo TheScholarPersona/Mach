@@ -33,6 +33,7 @@ export interface EditorExtras {
   options?: { id: string; label: string }[];
   /** Anzeigename des aktuellen Werts, falls nicht in `options`. */
   currentLabel?: string;
+  searchOptions?: (query: string) => Promise<{ id: string; label: string }[]>;
   /** Datei-/Bildfelder (Stufe F1b): Hochladen, Vorschau, Herunterladen. */
   files?: FileApi;
   /** Versionen öffnen (Stufe F2); ruft `apply` mit der gewählten Fassung auf. */
@@ -117,6 +118,33 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
         s.append(opt);
       }
       root.append(label, s);
+      const searchOptions = extras.searchOptions;
+      if (searchOptions) {
+        const search = el('input');
+        search.type = 'search';
+        search.placeholder = 'Name oder weiteres Feld suchen';
+        search.setAttribute('aria-label', f.label + ' durchsuchen');
+        const status = el('small');
+        status.setAttribute('role', 'status');
+        let serial = 0;
+        search.addEventListener('input', async () => {
+          const request = ++serial;
+          try {
+            const hits = search.value.trim() ? await searchOptions(search.value) : opts;
+            if (request !== serial) return;
+            const selected = s.selectedOptions[0];
+            const keep = s.value;
+            s.replaceChildren(none);
+            if (selected && keep && !hits.some(o => o.id === keep)) s.append(selected);
+            for (const o of hits) s.append(new Option(o.label || '(ohne Namen)', o.id));
+            s.value = keep;
+            status.textContent = hits.length ? '' : 'Keine Treffer';
+          } catch {
+            if (request === serial) status.textContent = 'Suche fehlgeschlagen';
+          }
+        });
+        root.append(search, status);
+      }
       read = () => m.parse(s.value, spec, { locale: LOCALE });
       break;
     }

@@ -159,6 +159,32 @@ for (const colorScheme of ['light', 'dark']) {
     await target.close();
   }
   await checkWebLink(lab, lab.locator('.grid a[href="https://linktest.invalid/probe"]'), true);
+  await labButton('Verknüpfte Spalten').click();
+  await lab.getByLabel('Ziel → Kundennummer').check();
+  await lab.getByLabel('Ziel → E-Mail').check();
+  await labButton('Übernehmen').click();
+  await lab.getByRole('cell', {name:'eins@example.org', exact:true}).click();
+  const findTarget = lab.getByLabel('Ziel durchsuchen');
+  await findTarget.fill('Alter Wert');
+  await lab.waitForFunction(() => document.querySelectorAll('dialog select option').length >= 3 && document.querySelector('dialog select').textContent.includes('K002'));
+  const selectTarget = lab.getByLabel('Ziel', {exact:true});
+  check((await selectTarget.innerText()).includes('eins@example.org') && (await selectTarget.innerText()).includes('zwei@example.org'), `${tag} Gleichnamige Verknüpfungsziele sind anhand ihrer Zusatzfelder unterscheidbar`);
+  await findTarget.fill('K001');
+  await lab.waitForFunction(() => !document.querySelector('dialog select').textContent.includes('K002') && document.querySelector('dialog select').textContent.includes('K001'));
+  await findTarget.fill('fehlender-treffer');
+  await lab.getByText('Keine Treffer', {exact:true}).waitFor();
+  await findTarget.fill('zwei@example.org');
+  await selectTarget.selectOption({label:'Alter Wert · E-Mail: zwei@example.org · Kundennummer: K002'});
+  await lab.locator('dialog button[type=submit]').click();
+  await lab.getByRole('cell', {name:'K002', exact:true}).waitFor();
+  await labButton('Alte Ziele').click();
+  await lab.getByRole('cell', {name:'zwei@example.org', exact:true}).click();
+  await lab.getByLabel('E-Mail', {exact:true}).fill('aktuell@example.org');
+  await lab.locator('dialog button[type=submit]').click();
+  await lab.getByRole('cell', {name:'aktuell@example.org', exact:true}).waitFor();
+  await labButton('Quellen').click();
+  await lab.getByRole('cell', {name:'aktuell@example.org', exact:true}).waitFor();
+  check(await lab.getByRole('cell', {name:'K002', exact:true}).isVisible(), `${tag} Verknüpfte Spalten zeigen aktuelle Werte desselben Ziels`);
   await lab.click('[data-role="mode-studio"]');
   const csvFile = async (text) => {
     const [chooser] = await Promise.all([lab.waitForEvent('filechooser'), labButton('Tabelle aus CSV importieren').click()]);

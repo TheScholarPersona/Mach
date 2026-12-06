@@ -164,7 +164,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   // Suche mit Lupe (Stufe U2)
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
-  toolbar.append(searchWrap, count, bulkBtn, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
+  const relatedButton = button('Verknüpfte Spalten', 'ghost', chooseRelated);
+  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -185,6 +186,51 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   function columns(t: TableDef): FieldDef[] {
     return viewFields(t, currentView(), (f) => fieldType(f.type).supported && !f.archived && !isInverse(f, def));
+  }
+
+  // Persönliche Spaltenauswahl je Tabellenansicht; ausschließlich Definitions-IDs speichern.
+  function relatedKey() {
+    return JSON.stringify(['cuong.related', appId, state.tableId, state.viewId]);
+  }
+  function relatedChoices() {
+    return table().fields.filter(f => !f.archived).flatMap(source => {
+      const rel = def.relations?.find(r => r.from.fieldId === source.id && r.kind !== 'many_to_many');
+      const target = def.tables.find(t => t.id === rel?.to.tableId && !t.archived);
+      return target ? target.fields.filter(f => !f.archived && fieldType(f.type).supported && !fieldType(f.type).system && !['reference','formula','file','image'].includes(f.type)).map(field => ({
+        source, target, field, key: source.id + '/' + field.id, label: source.label + ' → ' + field.label,
+      })) : [];
+    });
+  }
+  const preferences = new Map<string, Set<string>>();
+  function relatedSelection() {
+    const key = relatedKey();
+    if (!preferences.has(key)) {
+      let ids: unknown = [];
+      try { ids = JSON.parse(localStorage.getItem(key) ?? '[]'); } catch { /* lokale Einstellungen optional */ }
+      preferences.set(key, new Set<string>(Array.isArray(ids) ? ids.filter(x => typeof x === 'string') : []));
+    }
+    return preferences.get(key)!;
+  }
+  function chooseRelated() {
+    const selected = relatedSelection();
+    const next = new Set(selected);
+    dialog.replaceChildren(el('h2', undefined, 'Verknüpfte Spalten'));
+    for (const choice of relatedChoices()) {
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = next.has(choice.key);
+      box.onchange = () => { if (box.checked) next.add(choice.key); else next.delete(choice.key); };
+      const label = el('label', 'check');
+      label.append(box, choice.label);
+      dialog.append(label);
+    }
+    dialog.append(button('Abbrechen', 'ghost', () => dialog.close()), button('Übernehmen', 'primary', async () => {
+      preferences.set(relatedKey(), next);
+      try { localStorage.setItem(relatedKey(), JSON.stringify([...next])); } catch { /* Auswahl gilt für diese Sitzung */ }
+      dialog.close();
+      await refresh();
+    }));
+    dialog.showModal();
   }
 
   function renderViewBar(): void {
@@ -321,6 +367,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   /** Namen verknüpfter Einträge für die angezeigten Datensätze nachladen (ergänzt state.labels). */
   async function loadLabels(records: RecordData[]): Promise<void> {
+    if (renderer().kind === 'table') {
+      for (const choice of relatedChoices().filter(c => relatedSelection().has(c.key))) {
+        const ids = records.map(r => r.values[choice.source.id]).filter((v): v is string => typeof v === 'string');
+        if (ids.length) state.labels[choice.key] = { ...state.labels[choice.key], ...await api.lookupLabels(appId, choice.target.id, ids, choice.field.id) };
+      }
+    }
     // Graph-Ansicht braucht die Namen aller Verknüpfungsziele, sonst nur die der angezeigten Spalten
     const labelFields = renderer().kind === 'graph' ? table().fields.filter((x) => !x.archived) : [...columns(table()), table().fields.find((x) => x.id === table().primaryFieldId)!];
     for (const f of labelFields.filter((x) => x.type === 'reference')) {
@@ -413,6 +465,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const r = renderer();
     const range = visibleRange();
     updateCount();
+    const choices = r.kind === 'table' ? relatedChoices() : [];
+    relatedButton.hidden = !choices.length;
+    const related = choices.filter(c => relatedSelection().has(c.key));
     newBtn.disabled = state.scope === 'trash';
     listWrap.className = `list-wrap view-${r.kind}`;
     if (r.kind !== 'table') {
@@ -499,6 +554,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       }
       hr.append(th);
     }
+    for (const c of related) hr.append(el('th', undefined, c.label));
     if (state.scope === 'trash') hr.append(el('th'));
     thead.append(hr);
     const tbody = el('tbody');
@@ -544,6 +600,13 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           td.title = fe.message;
           td.classList.add('formula-error');
         }
+        tr.append(td);
+      }
+      for (const c of related) {
+        const id = r.values[c.source.id];
+        const value = typeof id === 'string' ? state.labels[c.key]?.[id] ?? '' : '';
+        const td = el('td', undefined, value);
+        if (c.field.type === 'url' && value) td.replaceChildren(webLink(value));
         tr.append(td);
       }
       if (state.scope === 'trash') {
@@ -671,7 +734,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           const target = targetOf(f);
           const options = target ? await api.recordOptions(state.appId, target) : [];
           const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
-          extras = { options, ...(currentLabel ? { currentLabel } : {}) };
+          extras = { options, ...(target ? { searchOptions: (query: string) => api.recordOptions(state.appId, target, query, true) } : {}), ...(currentLabel ? { currentLabel } : {}) };
         }
         if (f.type === 'file' || f.type === 'image') {
           extras = {

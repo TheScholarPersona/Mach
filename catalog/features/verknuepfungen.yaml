@@ -7,7 +7,7 @@ features:
     summary: Ein Eintrag verweist auf einen Eintrag einer anderen Tabelle (z. B. Fahrzeug → Halter); Auswahl im Formular mit Suche, Anzeige mit Namen, Rückwärtsanzeige beim Ziel.
     usage:
       - channel: oberflaeche
-        text: Verknüpfungsfeld im Formular wählen; beim Ziel erscheint die Rückwärtsliste.
+        text: Im Formular nach Name, Kundennummer oder E-Mail suchen und den Treffer wählen. In der Tabellenansicht unter „Verknüpfte Spalten“ einzelne Zielfelder einblenden. Die Auswahl wird je Ansicht in diesem Browser gemerkt.
       - channel: api
         text: related, lookupLabels, recordOptions
     rules:
@@ -26,7 +26,18 @@ features:
         kind: regel
         text: Ein Verweis auf einen fehlenden oder gelöschten Eintrag wird abgelehnt.
         code: record.reference_missing
+      - id: zusatzfelder
+        kind: effekt
+        text: Gleichnamige Ziele lassen sich im Suchergebnis unterscheiden. Eingeblendete Spalten zeigen nach Änderungen am verknüpften Eintrag dessen aktuelle Werte.
     evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Gleichnamige Verknüpfungsziele sind anhand ihrer Zusatzfelder unterscheidbar
+        covers: [zusatzfelder]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Verknüpfte Spalten zeigen aktuelle Werte desselben Ziels
+        covers: [zusatzfelder]
       - kind: integration
         file: packages/app-service/test/service.test.ts
         test: speichert, löst Anzeigenamen auf und zeigt die Rückwärtsseite
