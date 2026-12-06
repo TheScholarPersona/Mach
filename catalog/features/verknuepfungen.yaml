@@ -118,3 +118,62 @@ features:
         test: 'Beziehungsdesigner: falsche Anzahl Tabellen'
         covers: [grafik]
     comparisons: { studio-3.0: vorhanden }
+
+  - id: verknuepfungen.bearbeiten
+    title: Bestehende Beziehungen lösen und umstellen
+    group: verknuepfungen.designer
+    summary: Bisherige Belegung prüfen und Beziehungsänderung mit Schnappschuss veröffentlichen.
+    usage:
+      - channel: studio
+        text: Beziehungen oder Tabellenarchivierung → Beziehung lösen oder Zieltabelle ändern.
+    technical:
+      components: [apps/forge-web/src/ui/studio-data.ts, packages/data-engine/src/migration/studio-data.ts, packages/studio-core/src/index.ts]
+      api: [relationUsage]
+    acceptance:
+      - { id: zuordnung, kind: effekt, text: "Ziele ausdrücklich und vollständig zuordnen und gegen den aktuellen Bestand prüfen." }
+      - { id: unbelegt, kind: effekt, text: "Ohne belegte Werte ist ein Wechsel ohne Zuordnung möglich." }
+      - { id: blocker, kind: effekt, text: "Quelle, Feld und Ziel über die Archivierung erreichen und Lösen abbrechen." }
+      - { id: sicherung, kind: effekt, text: "Lösen erhält Daten und ermöglicht getrenntes Archivieren und Löschen. Der Schnappschuss stellt die Zuordnung wieder her." }
+      - { id: kardinalitaet, kind: effekt, text: Zielwechsel für 1:1- und n:m-Beziehungen weist kollidierende Zuordnungen zurück und erhält die Linkpositionen. }
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/studio-data.test.ts
+        test: "Verknüpfungstabelle und 1:1-Beziehung behalten ihre geprüften Zielwerte und Kardinalitäten"
+        covers: [kardinalitaet]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "Zielwechsel ohne ausdrückliche Zuordnung freigegeben"
+        covers: [zuordnung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "Zielwechsel verliert die Quelle"
+        covers: [zuordnung]
+      - kind: integration
+        file: packages/app-service/test/studio-data.test.ts
+        test: "Zielwechsel verwirft fehlende, ungültige und veraltete Zuordnungen und übernimmt nur ausdrücklich gewählte Ziele"
+        covers: [zuordnung]
+      - kind: integration
+        file: packages/app-service/test/studio-data.test.ts
+        test: "Unbelegte Beziehung wechselt ohne Zuordnung; ein verworfener Entwurf verändert das aktive Ziel nicht"
+        covers: [unbelegt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "Archivierungsblocker verschweigt Beziehungsenden"
+        covers: [blocker]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "Abgebrochenes Lösen hinterlässt einen Entwurf"
+        covers: [blocker]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "Gelöste Zieltabelle nicht separat löschbar"
+        covers: [sicherung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "Schnappschuss stellt Ziel und alte Zuordnung nicht wieder her"
+        covers: [sicherung]
+      - kind: integration
+        file: packages/app-service/test/studio-data.test.ts
+        test: "Lösen erhält beide Datensätze, ermöglicht separates Archivieren und Löschen und der Schnappschuss stellt die Zuordnung wieder her"
+        covers: [sicherung]
+    comparisons: { studio-3.0: neu }

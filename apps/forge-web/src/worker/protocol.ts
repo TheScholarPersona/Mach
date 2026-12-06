@@ -153,6 +153,7 @@ export interface ForgeApi {
   getDraft(appId: string): Promise<{ definition: AppDefinition; isDraft: boolean }>;
   saveDraft(appId: string, draft: AppDefinition): Promise<Result<ValidationReport>>;
   discardDraft(appId: string): Promise<Result<true>>;
+  relationUsage(appId:string, relationId:string):Promise<{count:number;fingerprint:string;targets:string[]}>;
   planPublish(appId: string): Promise<Result<MigrationPlan>>;
   publish(appId: string, expectedDefinitionHash: string, confirmedSteps: string[]): Promise<Result<{ revision: number; migrationId: string }>>;
   createNewApp(definition: AppDefinition): Promise<Result<string>>;

@@ -10,6 +10,7 @@ import { checkDefinitionFormulas } from '@forge/formula';
 import type { SqlTx, SqlValue } from '@forge/ports';
 import { buildAppModel, type AppModel, type FieldModel, type TableModel } from '../model.ts';
 import { rowToRecord, selectList } from '../records.ts';
+import { changes, studioDataPlan } from './studio-data.ts';
 import { q } from '../sql.ts';
 
 export type StepSeverity = 'safe' | 'lossy' | 'destructive';
@@ -48,6 +49,8 @@ export type MigrationStep = StepBase &
         failedRows: number;
         samples: ValueSample[];
       }
+    | { op: 'relation_edit'; relationId: string }
+    | { op: 'csv_seed'; tableId: string }
     | { op: 'create_link_table'; relationId: string }
     | { op: 'sync_indexes'; tableId: string }
     | { op: 'metadata' }
@@ -116,6 +119,9 @@ export async function computePlan(tx: SqlTx, from: AppModel, to: AppDefinition):
       steps.push({ id: `create_table:${t.id}`, op: 'create_table', tableId: t.id, severity: 'safe', description: `Tabelle „${t.name}“ anlegen` });
       continue;
     }
+    if (!old.archived && t.archived && to.relations?.some(r=>r.from.tableId===t.id || r.to.tableId===t.id)) {
+      errors.push({code:'migration.table_related',message:'Vor der Archivierung von „'+t.name+'“ zuerst alle betroffenen Beziehungen lösen oder umstellen.'});
+    }
     if (!old.archived && t.archived) steps.push({ id: `archive_table:${t.id}`, op: 'archive_table', tableId: t.id, severity: 'safe', description: `Tabelle „${t.name}“ archivieren (Daten bleiben erhalten)` });
     if (old.archived && !t.archived) steps.push({ id: `unarchive_table:${t.id}`, op: 'unarchive_table', tableId: t.id, severity: 'safe', description: `Tabelle „${t.name}“ wiederherstellen` });
   }
@@ -129,13 +135,18 @@ export async function computePlan(tx: SqlTx, from: AppModel, to: AppDefinition):
     steps.push({ id: `purge_table:${old.id}`, op: 'purge_table', tableId: old.id, rows, severity: 'destructive', description: `Tabelle „${old.name}“ mit ${rows} Datensätzen endgültig löschen` });
   }
 
+  const editedEnds = new Set<string | undefined>();
+  for (const edit of changes(to)) {
+    const rel = from.relations.get(edit?.relationId);
+    if (rel) { editedEnds.add(rel.from.fieldId); editedEnds.add(rel.to.inverseFieldId); }
+  }
   // ---------- Felder ----------
   for (const t of to.tables) {
     const oldT = fromTables.get(t.id);
     if (!oldT) continue;
     const fromTm = from.tables.get(t.id)!;
     const toTm = toModel.tables.get(t.id)!;
-    await diffFields(tx, oldT, t, fromTm, toTm, steps, errors, warnings);
+    await diffFields(tx, oldT, t, fromTm, toTm, steps, errors, warnings, editedEnds);
   }
 
   // ---------- Beziehungen ----------
@@ -146,13 +157,15 @@ export async function computePlan(tx: SqlTx, from: AppModel, to: AppDefinition):
       if (r.kind === 'many_to_many') steps.push({ id: `create_link_table:${r.id}`, op: 'create_link_table', relationId: r.id, severity: 'safe', description: 'Verknüpfungstabelle anlegen' });
       continue;
     }
-    if (old.kind !== r.kind || old.from.fieldId !== r.from.fieldId || old.to.tableId !== r.to.tableId) {
+    if (!changes(to).some(c => c?.relationId === r.id) && (old.kind !== r.kind || old.from.fieldId !== r.from.fieldId || old.to.tableId !== r.to.tableId)) {
       errors.push({ code: 'migration.relation_change', message: 'Änderungen an bestehenden Beziehungen werden ab CUONG OS 0.3 unterstützt' });
     }
   }
   for (const old of fromDef.relations ?? []) {
-    if (!(to.relations ?? []).some((r) => r.id === old.id)) errors.push({ code: 'migration.relation_change', message: 'Entfernen von Beziehungen wird ab CUONG OS 0.3 unterstützt' });
+    if (!changes(to).some(c => c?.relationId === old.id) && !(to.relations ?? []).some((r) => r.id === old.id)) errors.push({ code: 'migration.relation_change', message: 'Entfernen von Beziehungen wird ab CUONG OS 0.3 unterstützt' });
   }
+
+  await studioDataPlan(tx, from, to, steps, errors);
 
   // ---------- Indizes je Tabelle (deklarativer Abgleich bei der Ausführung) ----------
   for (const t of to.tables) {
@@ -183,6 +196,7 @@ async function diffFields(
   steps: MigrationStep[],
   errors: PlanIssue[],
   warnings: PlanIssue[],
+  relationFields: Set<string | undefined>,
 ): Promise<void> {
   const oldFields = new Map(oldT.fields.map((f) => [f.id, f] as const));
   const newFields = new Map(t.fields.map((f) => [f.id, f] as const));
@@ -240,7 +254,7 @@ async function diffFields(
   }
 
   for (const old of oldT.fields) {
-    if (newFields.has(old.id)) continue;
+    if (newFields.has(old.id) || (old.type === 'reference' && relationFields.has(old.id))) continue;
     const om = fromTm.fields.get(old.id)!;
     if (!old.archived) {
       errors.push({ code: 'migration.delete_requires_archive', message: `Feld „${old.label}“ muss zuerst archiviert und veröffentlicht werden, bevor es gelöscht werden kann` });

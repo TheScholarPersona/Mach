@@ -27,3 +27,5 @@ Regeln für die Weiterentwicklung (Menschen und LLMs): [`AGENTS.md`](AGENTS.md).
 ## Persönliches CRM
 
 In Nexus über **Neue App → Persönliches CRM → Verwenden** anlegen. Unter **Heute** einen Kontakt hinzufügen, ein Gespräch festhalten oder eine Erinnerung erstellen. Neue Arbeitsbereiche starten ohne Beispiel-App. [Produktentwurf und Lea-Ablauf](docs/produkt/persoenliches-crm.md).
+
+Im **Studio → Beziehungen** lassen sich bestehende Verknüpfungen lösen oder auf ein ausdrücklich zugeordnetes neues Ziel umstellen. **Studio → Tabelle aus CSV importieren** zeigt neue Textspalten und die ersten Datenzeilen zur Prüfung. Beide Änderungen werden mit **Veröffentlichen** wirksam. [Bedienung und Wiederherstellung](docs/README.md#beziehungen-und-csv-im-studio).

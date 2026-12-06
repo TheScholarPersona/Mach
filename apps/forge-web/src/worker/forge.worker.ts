@@ -218,6 +218,7 @@ const api: ForgeApi = {
   },
   saveDraft: (appId, draft) => ds().saveDraft(appId, draft),
   discardDraft: (appId) => ds().discardDraft(appId),
+  relationUsage: (appId,id) => ds().relationUsage(appId,id),
   planPublish: (appId) => ds().planPublish(appId),
   publish: (appId, expectedDefinitionHash, confirmedSteps) => ds().publish(appId, { expectedDefinitionHash, confirmedSteps }),
   createNewApp: (definition) => ds().installApp(definition, 'studio'),

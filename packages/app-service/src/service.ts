@@ -44,7 +44,7 @@ import {
 } from '@forge/data-engine';
 import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
 import {
-  applyMigration,
+  applyMigration, relationUsage,
   buildAppModel,
   computeWidget,
   fieldHistory,
@@ -315,7 +315,7 @@ export class SessionService {
     if (deny) return err(deny);
     if (typeof draft !== 'object' || draft === null || Array.isArray(draft)) return err(forgeError('draft.not_object', 'Entwurf muss ein JSON-Objekt sein'));
     const json = JSON.stringify(draft);
-    if (json.length > 5 * 1024 * 1024) return err(forgeError('draft.too_large', 'Entwurf größer als 5 MB'));
+    if (new TextEncoder().encode(json).length > 5 * 1024 * 1024) return err(forgeError('draft.too_large', 'Entwurf größer als 5 MB'));
     await saveDraft(this.ws, appId, json, this.session.actor);
     return ok(validateDefinition(draft));
   }
@@ -325,6 +325,13 @@ export class SessionService {
     if (deny) return err(deny);
     await deleteDraft(this.ws, appId);
     return ok(true);
+  }
+
+  async relationUsage(appId:string, relationId:string) {
+    const model=await this.svc.model(appId);
+    const rel=model.relations.get(relationId);
+    if(!rel) throw new Error('Beziehung wurde nicht veröffentlicht.');
+    return this.ws.storage.transaction(tx=>relationUsage(tx,rel),'read');
   }
 
   async planPublish(appId: string): Promise<Result<MigrationPlan>> {
@@ -352,7 +359,7 @@ export class SessionService {
               (await this.svc.options.snapshots!.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
           }
         : {}),
-      afterApply: (tx) => deleteDraftTx(tx, appId),
+      afterApply: (tx) => deleteDraftTx(tx, appId,d.definition),
     });
     if (!r.ok) return r;
     this.svc.invalidate(appId);

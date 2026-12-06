@@ -6,11 +6,11 @@
  */
 import { conversionClass, fieldType, type FieldType } from '@forge/field-types';
 import { withIcon } from './icons.ts';
-import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';
+import type { AppDefinition, FieldDef, TableDef, RelationDef } from '@forge/definition';
 import type { MigrationPlan } from '@forge/data-engine';
 import type { Result } from '@forge/foundation';
 import {
-  FIELD_TYPE_CATALOG,
+  changeRelation, tableFromCsv, FIELD_TYPE_CATALOG,
   addField,
   addReferenceField,
   addDashboard,
@@ -47,6 +47,7 @@ import { relationGraph } from './graph.ts';
 import { formPanel, viewsPanel, type DesignerContext } from './studio-views.ts';
 import { dashboardPanel } from './studio-dashboards.ts';
 import { automationsPanel } from './studio-automations.ts';
+import { csvTableDialog, relationDialog } from './studio-data.ts';
 import { openSaveTemplateDialog } from './templates.ts';
 
 interface StudioState {
@@ -115,6 +116,16 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     return r.value;
   }
 
+  function relationActions(rel:RelationDef) {
+    const row=el('div','diag-actions');
+    const src=state.draft.tables.find(t=>t.id===rel.from.tableId)!;
+    const field=src?.fields.find(f=>f.id===rel.from.fieldId);
+    const target=state.draft.tables.find(t=>t.id===rel.to.tableId)!;
+    if(!src || !field || !target) {row.append(el('p','form-error','Unvollständige Beziehungsenden: '+rel.from.tableId+' · '+rel.from.fieldId+' → '+rel.to.tableId));return row;}
+    const edit=(retarget:boolean)=>relationDialog(dialog,api,state.active,state.draft,rel,retarget,async c=>!!await apply(d=>changeRelation(d,c,!!state.active.relations?.some(r=>r.id===c.relationId))));
+    row.append(el('strong',undefined,src.name+' · '+field.label+' → '+target.name),button('Beziehung lösen','ghost',()=>edit(false)),button('Zieltabelle ändern','ghost',()=>edit(true)));
+    return row;
+  }
   function render(): void {
     renderBar();
     renderTables();
@@ -126,6 +137,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
           state.panel = 'table';
           render();
         }, state.tableId),
+        ...(state.draft.relations ?? []).map(relationActions),
       );
     } else if (state.panel === 'dashboard') {
       const dash = (state.draft.dashboards ?? []).find((d) => d.id === state.dashboardId);
@@ -254,6 +266,11 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       addDash,
       el('div', 'side-label', 'Tabellen'),
       ...items,
+      button('Tabelle aus CSV importieren','ghost small',()=>csvTableDialog(dialog,async(name,headers,rows)=>{
+        const result=await apply(d=>tableFromCsv(d,name,headers,rows),r=>r.def);
+        if(!result)return false;
+        state.tableId=result.tableId;state.panel='table';render();return true;
+      })),
       button('+ Tabelle', 'ghost small', () =>
         prompt('Neue Tabelle', '', async (v) => {
           const r = await apply(
@@ -275,7 +292,12 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     head.append(el('h2', undefined, t.name));
     const tActions = el('div', 'studio-actions');
     tActions.append(button('Umbenennen', 'ghost small', () => prompt('Tabelle umbenennen', t.name, (v) => apply((d) => renameTable(d, t.id, v)))));
-    if (!t.archived) tActions.append(button('Archivieren', 'ghost small', () => apply((d) => setTableArchived(d, t.id, true))));
+    if (!t.archived) tActions.append(button('Archivieren', 'ghost small', () => {
+      const blockers=(state.draft.relations??[]).filter(r=>r.from.tableId===t.id || r.to.tableId===t.id);
+      if(!blockers.length) return apply(d=>setTableArchived(d,t.id,true));
+      const box=el('div','form');box.append(el('h2',undefined,'Archivierung von „'+t.name+'“ blockiert'),el('p',undefined,'Zuerst alle betroffenen Beziehungen lösen oder umstellen.'),...blockers.map(relationActions),button('Schließen','ghost',()=>dialog.close()));
+      dialog.replaceChildren(box);dialog.showModal();
+    }));
     else {
       tActions.append(button('Wiederherstellen', 'ghost small', () => apply((d) => setTableArchived(d, t.id, false))));
       const wasArchived = activeTable(t.id)?.archived || !activeTable(t.id);
@@ -447,6 +469,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
         } else {
           const target = state.draft.tables.find((x) => x.id === relOf?.to.tableId);
           opts.append(el('p', 'meta', `Verknüpft mit „${target?.name ?? '?'}“`));
+          if(relOf) opts.append(relationActions(relOf));
         }
         ruleSel = el('select');
         for (const [v, l] of [['restrict', 'Löschen blockieren, solange verknüpft'], ['set_null', 'Verknüpfung leeren'], ['cascade', 'Mitlöschen (Papierkorb)']] as const) {
@@ -701,7 +724,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
         li.append(t);
       }
       if (s.severity !== 'safe') {
-        const c = checkbox(s.severity === 'destructive' ? 'Ich bestätige das endgültige Löschen' : 'Ich bestätige die Umwandlung (Originale bleiben in einer Schattenspalte erhalten)', false);
+        const c = checkbox(s.op === 'relation_edit' ? 'Ich bestätige die Beziehungsänderung mit Schnappschuss' : s.severity === 'destructive' ? 'Ich bestätige das endgültige Löschen' : 'Ich bestätige die Umwandlung (Originale bleiben in einer Schattenspalte erhalten)', false);
         c.box.dataset.step = s.id;
         confirms.push({ id: s.id, box: c.box });
         li.append(c.root);

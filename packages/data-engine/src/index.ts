@@ -25,3 +25,5 @@ export { journalEvents, recordChanges, recordStates, TIMELINE_KINDS, type Journa
 export { graphRows, type GraphRow } from './graph.ts';
 export { listHtmlApps, insertHtmlApp, addHtmlVersion, htmlVersions, loadHtmlContent, loadHtmlState, htmlStateBytes, applyHtmlState, renameHtmlApp, deleteHtmlApp, setHtmlAppArchived, isHtmlAppArchived, htmlGrants, setHtmlGrants, HTML_VERSIONS_KEPT, type HtmlAppSummary, type HtmlVersionInfo, type HtmlGrant } from './html-apps.ts';
 export { deleteApp, type DeletedApp } from './delete-app.ts';
+
+export { relationUsage } from './migration/studio-data.ts';

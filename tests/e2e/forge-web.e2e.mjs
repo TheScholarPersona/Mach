@@ -3,6 +3,7 @@
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
+import { studioDataFixture } from './setup/studio-data.mjs';
 import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
 import { createRelay } from '../../tools/forge-relay/relay.mjs';
@@ -134,6 +135,124 @@ for (const colorScheme of ['light', 'dark']) {
     await audit(selector);
     return r;
   };
+
+  const studioContext = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+  const lab = await studioContext.newPage();
+  const labButton = (label) => lab.getByRole('button', { name: label, exact: true });
+  await lab.goto(url);
+  await lab.click('[data-role="new-app"]');
+  const [fixtureFile] = await Promise.all([lab.waitForEvent('filechooser'), lab.click('[data-role="template-file"]')]);
+  await fixtureFile.setFiles({
+    name: 'Beziehungsprobe.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(studioDataFixture())),
+  });
+  await lab.locator('.grid tbody tr').filter({ hasText: 'Alter Wert' }).waitFor();
+  await lab.click('[data-role="mode-studio"]');
+  const csvFile = async (text) => {
+    const [chooser] = await Promise.all([lab.waitForEvent('filechooser'), labButton('Tabelle aus CSV importieren').click()]);
+    await chooser.setFiles({ name: 'Lieferliste.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+  };
+  const publishLab = async () => {
+    await labButton('Veröffentlichen …').click();
+    const d = lab.locator('dialog[open]');
+    await d.getByRole('button', { name: 'Jetzt veröffentlichen' }).waitFor();
+    for (const c of await d.getByRole('checkbox').all()) await c.check();
+    await d.getByRole('button', { name: 'Jetzt veröffentlichen' }).click();
+    await d.waitFor({ state: 'hidden' });
+    await lab.locator('[data-role="draft-status"]').filter({ hasText: 'Veröffentlicht' }).waitFor();
+  };
+  await csvFile('Name;Name\nA;B');
+  await lab.getByText('Doppelte Überschrift in der Kopfzeile.').waitFor();
+  check(
+    (await lab.getByText('Doppelte Überschrift in der Kopfzeile.').isVisible()) && (await labButton('Lieferliste').count()) === 0,
+    `${tag} CSV-Tabellenfehler erzeugt eine Tabelle`,
+  );
+  await labButton('Abbrechen').click();
+  const sampleCsv = '\uFEFFID;Ort\r\n001;"Hamburg; Mitte"\r\n001;Köln';
+  await csvFile(sampleCsv);
+  await labButton('Abbrechen').click();
+  check(
+    (await labButton('Lieferliste').count()) === 0 && (await labButton('Veröffentlichen …').count()) === 0,
+    `${tag} CSV-Abbruch verändert den Entwurf`,
+  );
+  await csvFile(sampleCsv);
+  await lab.getByLabel('CSV-Spalte ID als normale Textspalte übernehmen').check();
+  await labButton('Tabelle in Entwurf übernehmen').click();
+  await lab.locator('dialog[open]').waitFor({ state: 'hidden' });
+  await csvFile('Ort,PLZ\nBerlin,01234');
+  await lab.getByLabel('Neue Tabelle').fill('Ortsliste');
+  await labButton('Tabelle in Entwurf übernehmen').click();
+  await publishLab();
+  await lab.click('[data-role="mode-data"]');
+  await labButton('Ortsliste').click();
+  await lab.locator('.grid tbody tr').filter({hasText:'Berlin'}).waitFor();
+  check((await lab.locator('.grid').innerText()).includes('01234'), `${tag} CSV-Tabelle ohne ID-Spalte verliert Textwerte`);
+  await labButton('Lieferliste').click();
+  const csvGrid = lab.locator('.grid tbody tr');
+  await csvGrid.filter({ hasText: 'Hamburg; Mitte' }).waitFor();
+  check(
+    (await csvGrid.count()) === 2 &&
+      (await lab.locator('.grid td').filter({ hasText: /^001$/ }).count()) === 2 &&
+      (await lab.locator('.grid').innerText()).includes('Hamburg; Mitte'),
+    `${tag} Neue CSV-Tabelle verliert Zeilen oder führende Nullen`,
+  );
+  await lab.click('[data-role="export"]');
+  const [csvProof] = await Promise.all([lab.waitForEvent('download'), labButton('Exportieren').click()]);
+  const importedRecords = JSON.parse(readFileSync(await csvProof.path(), 'utf8')).tables[0].records;
+  check(
+    importedRecords.length === 2 &&
+      new Set(importedRecords.map((r) => r.id)).size === 2 &&
+      importedRecords.every((r) => r.id && r.id !== '001' && Object.values(r.values).includes('001')),
+    `${tag} CSV-Spalte überschreibt interne Datensatz-ID`,
+  );
+  await lab.click('[data-role="mode-studio"]');
+  await lab.click('[data-role="relations"]');
+  await labButton('Zieltabelle ändern').click();
+  await lab.getByLabel('Neue Zieltabelle').selectOption({ label: 'Neue Ziele' });
+  const mapping = lab.getByLabel(/^Alter Wert/);
+  await mapping.waitFor();
+  check(
+    (await labButton('Änderung in Entwurf übernehmen').isDisabled()) &&
+      (await lab.getByText('1 betroffene Zuordnung, einschließlich Papierkorb.').isVisible()),
+    `${tag} Zielwechsel ohne ausdrückliche Zuordnung freigegeben`,
+  );
+  await mapping.selectOption({ index: 1 });
+  await labButton('Änderung in Entwurf übernehmen').click();
+  await publishLab();
+  await lab.click('[data-role="mode-data"]');
+  await lab.locator('.grid tbody tr').filter({ hasText: 'Neuer Wert' }).waitFor();
+  check((await lab.locator('.grid').innerText()).includes('Brief'), `${tag} Zielwechsel verliert die Quelle`);
+  await lab.click('[data-role="mode-studio"]');
+  await labButton('Neue Ziele').click();
+  await labButton('Archivieren').click();
+  check(
+    await lab.getByText('Quellen · Ziel → Neue Ziele', { exact: true }).isVisible(),
+    `${tag} Archivierungsblocker verschweigt Beziehungsenden`,
+  );
+  await labButton('Beziehung lösen').click();
+  await labButton('Abbrechen').click();
+  check((await labButton('Veröffentlichen …').count()) === 0, `${tag} Abgebrochenes Lösen hinterlässt einen Entwurf`);
+  await lab.click('[data-role="relations"]');
+  await labButton('Beziehung lösen').click();
+  await labButton('Änderung in Entwurf übernehmen').click();
+  await publishLab();
+  await labButton('Neue Ziele').click();
+  await labButton('Archivieren').click();
+  await publishLab();
+  await labButton('Endgültig löschen').click();
+  await labButton('Bestätigen').click();
+  await publishLab();
+  check((await labButton('Neue Ziele (archiviert)').count()) === 0, `${tag} Gelöste Zieltabelle nicht separat löschbar`);
+  await lab.click('[data-role="settings-link"]');
+  await lab.locator('[data-role="snapshot"]').filter({ hasText: 'Revision 4 ' }).getByRole('button', { name: 'Wiederherstellen' }).click();
+  await lab.locator('dialog[open]').getByRole('button', { name: 'Wiederherstellen' }).click();
+  await lab.locator('.grid tbody tr').filter({ hasText: 'Neuer Wert' }).waitFor();
+  check(
+    (await lab.locator('.grid').innerText()).includes('Brief') && (await labButton('Neue Ziele').isVisible()),
+    `${tag} Schnappschuss stellt Ziel und alte Zuordnung nicht wieder her`,
+  );
+  await studioContext.close();
 
   const crmContext = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
   const crm = await crmContext.newPage();
