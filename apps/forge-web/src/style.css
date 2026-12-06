@@ -916,3 +916,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .run-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .run-list .run { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.9rem; }
 .automation-runs { margin-top: 18px; }
+
+.crm { display: grid; gap: .65rem; max-width: 60rem; }
+.crm article { margin: 0; overflow-wrap: anywhere; }
+.crm article p, .crm details p { white-space: pre-line; }
+.crm .toolbar { flex-wrap: wrap; }
+.crm button { min-height: 2.5rem; }

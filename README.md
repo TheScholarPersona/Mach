@@ -23,3 +23,7 @@ pnpm build               # → apps/forge-web/dist/cuong-os.html
 ```
 
 Regeln für die Weiterentwicklung (Menschen und LLMs): [`AGENTS.md`](AGENTS.md).
+
+## Persönliches CRM
+
+In Nexus über **Neue App → Persönliches CRM → Verwenden** anlegen. Unter **Heute** einen Kontakt hinzufügen, ein Gespräch festhalten oder eine Erinnerung erstellen. Neue Arbeitsbereiche starten ohne Beispiel-App. [Produktentwurf und Lea-Ablauf](docs/produkt/persoenliches-crm.md).

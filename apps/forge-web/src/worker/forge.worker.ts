@@ -103,6 +103,7 @@ const api: ForgeApi = {
   create: (appId, tableId, values, clientOpId) => settled(rt().execute({ type: 'record.create', appId, tableId, values, clientOpId })),
   update: (appId, tableId, recordId, patch, expectedVersion, clientOpId) => settled(rt().execute({ type: 'record.update', appId, tableId, recordId, patch, expectedVersion, clientOpId })),
   remove: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.delete', appId, tableId, recordId, clientOpId }),
+  purge: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.purge', appId, tableId, recordId, clientOpId, confirm: 'purge' }),
   restore: (appId, tableId, recordId, clientOpId) => rt().execute({ type: 'record.restore', appId, tableId, recordId, clientOpId }),
   undo: (txId) => rt().undo(txId),
   lookupLabels: (appId, tableId, ids) => rt().lookupLabels(appId, tableId, ids),

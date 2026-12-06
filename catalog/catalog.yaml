@@ -15,7 +15,7 @@ areas:
     summary: Einträge anlegen, ändern, prüfen, in den Papierkorb legen und Änderungen rückgängig machen.
     status: katalogisiert
     owns:
-      api: [query, getRecord, create, update, remove, restore, undo, bulkEdit]
+      api: [query, getRecord, create, update, remove, restore, purge, undo, bulkEdit]
       commands: [record]
       events: [record]
       routes: [app:data]

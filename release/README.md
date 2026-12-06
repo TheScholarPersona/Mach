@@ -23,6 +23,8 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.
 
+**Persönliches CRM:** Unter „Neue App“ die Vorlage „Persönliches CRM“ verwenden. In ihrer Ansicht „Heute“ Kontakte hinzufügen, Gespräche festhalten und Erinnerungen erstellen. Unter „Einstellungen“ die eigenen CRM-Daten als JSON exportieren.
+
 **Mehrere Einträge gemeinsam ändern:** Einträge links in der Liste markieren → „Bearbeiten (n) …“: ein Feld setzen oder leeren,
 in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Mit Vorschau, als Ganzes rückgängig.
 

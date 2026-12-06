@@ -25,8 +25,8 @@ export interface OnboardingStep {
 
 export function onboardingSteps(f: OnboardingFacts): OnboardingStep[] {
   const steps: OnboardingStep[] = [
-    { id: 'record', title: 'Ersten Eintrag anlegen', hint: 'Öffnen Sie die Beispiel-App „Fahrzeugverwaltung“ und legen Sie mit „+ Neu“ einen Eintrag an.', done: f.records > 0, action: 'open_app' },
-    { id: 'app', title: 'Eigene App anlegen', hint: 'Über „Neue App“: leer beginnen oder eine Vorlage wählen (Aufgaben, Haushaltsbuch …).', done: f.apps > 1, action: 'new_app' },
+    { id: 'record', title: 'Ersten Eintrag anlegen', hint: 'Legen Sie in Ihrer App den ersten Eintrag an.', done: f.records > 0, action: f.apps ? 'open_app' : 'new_app' },
+    { id: 'app', title: 'Eigene App anlegen', hint: 'Über „Neue App“: leer beginnen oder eine Vorlage wählen (Aufgaben, Haushaltsbuch …).', done: f.apps > 0, action: 'new_app' },
     { id: 'backup', title: 'Backup erstellen', hint: 'Ihre Daten liegen nur in diesem Browser. Ein Backup sichert sie als Datei – auf dem iPhone über „In Dateien sichern“.', done: !!f.lastBackupAt, action: 'backup' },
   ];
   if (f.touch) steps.push({ id: 'home', title: 'Zum Home-Bildschirm hinzufügen', hint: 'In Safari: Teilen → „Zum Home-Bildschirm“. So bleibt CUONG OS wie eine App erreichbar und der Speicher geschützt.', done: f.standalone, action: 'home_screen' });

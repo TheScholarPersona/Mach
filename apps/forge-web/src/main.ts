@@ -1,10 +1,8 @@
 /**
  * CUONG-OS-Hülle (Vorschau): eine HTML-Datei mit SQLite-WASM (OPFS) im Worker, Data Engine und Runtime-Oberfläche.
- * Beim ersten Start wird die Beispiel-App „Fahrzeugverwaltung“ installiert.
  */
 import './style.css';
 import { wasmGzBase64 } from 'virtual:forge-sqlite-wasm';
-import { fahrzeugverwaltungTemplate } from './templates/fahrzeugverwaltung.ts';
 import { startNexus, type NexusTarget } from './ui/nexus.ts';
 import { openNewAppDialog } from './ui/templates.ts';
 import { renderHealthPage } from './ui/health.ts';
@@ -82,17 +80,17 @@ function diagnostics(api: ForgeApi | null, info: InitInfo | null, appId: string 
     row('Workspace · Gerät', `${info.workspaceId} · ${info.deviceId}`);
   }
   const persistRow = el('div', 'diag-actions');
-  if (api && appId) {
+  if (api) {
     persistRow.append(
       button('Speicher dauerhaft anfordern', 'ghost', async () => {
         const ok = await navigator.storage?.persist?.();
         toast(ok ? 'Dauerhafter Speicher gewährt' : 'Nicht gewährt (Safari gewährt das meist nur für Home-Bildschirm-Apps)', ok ? 'ok' : 'bad');
       }),
-      button('Beispieldaten einfügen', 'ghost', async () => {
+      ...(appId ? [button('Beispieldaten einfügen', 'ghost', async () => {
         const n = await insertSamples(api, appId);
         toast(n ? `${n} Beispieleinträge angelegt` : 'Beispieldaten sind bereits vorhanden', n ? 'ok' : 'bad');
         await onChange();
-      }),
+      })] : []),
       button('Speicherbelegung', 'ghost', async () => {
         const s = await api.storageInfo();
         toast(`${(s.sizeBytes / 1024).toFixed(0)} KB, ${s.journalEntries} Journal-Einträge`);
@@ -238,18 +236,12 @@ async function boot(): Promise<void> {
   const api = connect(worker);
   let info = await api.init(b64ToBytes(wasmGzBase64));
   g.__forgeInfo = info;
-  if (!(await api.listApps()).length) {
-    const r = await api.installApp(fahrzeugverwaltungTemplate());
-    if (!r.ok) throw new Error(r.error.message);
-  }
-
   // Hülle wie in Studio 3.0 (Stufe U1): Seitenleiste, Kopfzeile mit Pfad und Aktionen, Inhalt
   const shell = el('div', 'shell');
   const side = el('aside', 'sidebar');
   const workspace = el('div', 'workspace');
   const topbar = el('header', 'app-topbar');
-  const content = el('section', 'content');
-  workspace.append(topbar, content);
+  workspace.append(topbar);
   shell.append(side, workspace);
   root.replaceChildren(shell);
   // Startseite ist Nexus (Stufe E2) – wie in Studio 3.0
@@ -395,7 +387,11 @@ async function boot(): Promise<void> {
   }
 
   async function render(): Promise<void> {
+    // Späte Antworten einer früheren Seite dürfen eine neuere Navigation nicht überschreiben.
+    const content = el('section', 'content');
+    workspace.replaceChildren(topbar, content);
     await renderSidebar();
+    if (!content.isConnected) return;
     if (route.kind === 'nexus') {
       const { lastBackupAt, onboardingDismissed } = await api.settings();
       await startNexus(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }), {
@@ -462,7 +458,7 @@ async function boot(): Promise<void> {
         const apps = await api.listApps();
         await go(apps.length ? { kind: 'app', appId: apps[0]!.id, mode: 'data' } : { kind: 'settings' });
       };
-      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info, EXAMPLE_APP, render));
+      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info, (await api.listApps()).some(a => a.id === EXAMPLE_APP) ? EXAMPLE_APP : null, render));
       return;
     }
     const r = route;
@@ -470,7 +466,7 @@ async function boot(): Promise<void> {
     content.replaceChildren(view);
     if (r.mode === 'studio') await startStudio(view, api, r.appId, renderSidebar, () => go({ kind: 'nexus' }));
     else await startApp(view, api, r.appId, info, [], [], r.open ?? {});
-    if (r.open) route = { kind: 'app', appId: r.appId, mode: r.mode }; // Einstieg nur einmal anwenden
+    if (r.open && route === r) route = { kind: 'app', appId: r.appId, mode: r.mode }; // Einstieg nur einmal anwenden
   }
 
   // Netz-Freigaben für das Boot-Skript spiegeln (wirksam nach dem Neuladen, Stufe R1)

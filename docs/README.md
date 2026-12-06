@@ -57,3 +57,7 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 - Architekturentscheidungen werden **nur über ADRs** geändert. Ein ADR wird nie umgeschrieben, sondern durch ein neues ersetzt (`Status: Ersetzt durch ADR-00xx`).
 - Ändert ein Spike eine **[ANNAHME]**, wird das Ergebnis in `docs/spikes/` dokumentiert und die betroffenen Dokumente werden angepasst.
 - Das JSON-Schema in `schema/` ist **normativ**. Bei Widersprüchen zu Prosa gilt das Schema; der Widerspruch wird als Fehler behoben.
+
+## Persönliches CRM
+
+Der [Produktentwurf](produkt/persoenliches-crm.md) beschreibt Ansichten und Abnahme. [ADR-0054](adr/0054-persoenliches-crm.md) dokumentiert Definition, Datenhaltung und Datenschutz. Die Vorlage steht unter `schema/templates/crm.forgetemplate.json`, die Fachansicht unter `apps/forge-web/src/ui/crm.ts`. Der Browserlauf in `tests/e2e/forge-web.e2e.mjs` installiert sie über die Galerie. Für ein vorhandenes Chromium kann beim Prüflauf `CHROMIUM_PATH` gesetzt werden.

@@ -57,3 +57,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0051](0051-automationen.md) | Eingebaute Automationen in der App-Definition: angelegt/geändert/zeitgesteuert → Bedingung → Felder setzen, Eintrag anlegen, Webhook; keine Schleifen, Protokoll mit Rückgängig | Akzeptiert | [EMPFEHLUNG] | mittel |
 | [0052](0052-produktname-cuong-os.md) | Produktname „CUONG OS“ (Logo „C“); technische Bezeichner (forge.*-Formate, window.forge, @forge/*, forge.html) bleiben | Akzeptiert | [FEST] | gering |
 | [0053](0053-dateiname-cuong-os-html.md) | Ausgelieferte Datei `cuong-os.html`, Relay `cuong-os-relay.mjs` (löst den Dateinamen aus ADR-0021 ab); Daten bleiben, da an die Herkunft gebunden | Akzeptiert | [FEST] | gering |
+| [0054](0054-persoenliches-crm.md) | Persönliches CRM als Nexus-Vorlage, lokale Erinnerungen und Archiv | Akzeptiert | [FEST] | mittel |

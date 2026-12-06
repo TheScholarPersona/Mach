@@ -1,9 +1,9 @@
 /**
- * Vorlage „Fahrzeugverwaltung“ für neue Arbeitsbereiche: die Beispieldefinition (unverändertes Fixture, Regel 8)
+ * Explizite Browser-Testvorlage „Fahrzeugverwaltung“: die Beispieldefinition (unverändertes Fixture, Regel 8)
  * plus ein Start-Dashboard (Stufe D) sowie Fotos und Galerie (Stufe F1b). IDs sind fest, damit die Vorlage reproduzierbar ist.
  */
 import type { AppDefinition } from '@forge/definition';
-import example from '../../../../schema/examples/fahrzeugverwaltung.forge.json';
+import example from '../../../schema/examples/fahrzeugverwaltung.forge.json' with { type: 'json' };
 
 const FZ = 'tbl_8k2m4q7x1p';
 

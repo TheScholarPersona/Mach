@@ -121,7 +121,7 @@ features:
         code: command.confirm
     technical:
       components: [packages/data-engine/src/records.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
-      api: [remove, restore]
+      api: [remove, restore, purge]
       commands: [record.delete, record.restore, record.purge]
       events: [record.deleted, record.restored, record.purged]
     acceptance:

@@ -49,6 +49,7 @@ export interface ForgeApi {
   create(appId: string, tableId: string, values: FieldValues, clientOpId: string): Promise<WriteResult>;
   update(appId: string, tableId: string, id: string, patch: FieldValues, expectedVersion: number, clientOpId: string): Promise<WriteResult>;
   remove(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
+  purge(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
   restore(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
   undo(txId: string): Promise<Result<{ txId: string }>>;
   storageInfo(): Promise<{ sizeBytes: number; persistent: boolean; vfs?: string; journalEntries: number }>;

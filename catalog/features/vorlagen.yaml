@@ -160,3 +160,183 @@ features:
         test: Spalte „Höchster Risikowert“ fehlt
         covers: [bedienung]
     comparisons: { studio-3.0: teilweise }
+  - id: vorlagen.crm
+    title: Persönliches CRM
+    group: vorlagen.fach
+    summary: Kontakte pflegen, Gespräche festhalten und fällige Zusagen auf Heute wiederfinden.
+    usage:
+      - channel: oberflaeche
+        text: Nexus → Neue App → Persönliches CRM → Verwenden.
+    technical:
+      components: [apps/forge-web/src/ui/crm.ts, schema/templates/crm.forgetemplate.json]
+    acceptance:
+      - { id: name, kind: effekt, text: "Kontakt allein mit Anzeigenamen anlegen und finden." }
+      - { id: gruppe, kind: effekt, text: "Ergänzten Kontakt über die Gruppe finden." }
+      - { id: rhythmus, kind: effekt, text: "Gespräch setzt den Rhythmus neu und lässt die Zusage offen." }
+      - { id: reihenfolge, kind: effekt, text: "Rückdatierte Gespräche chronologisch einordnen." }
+      - { id: aendern, kind: effekt, text: "Änderung des jüngsten Gesprächs berücksichtigt den nun jüngsten Eintrag." }
+      - { id: loeschen, kind: effekt, text: "Löschen des jüngsten Gesprächs berechnet die Fälligkeit neu." }
+      - { id: archiv, kind: effekt, text: "Archivierte Zusage auf Heute ausblenden." }
+      - { id: stichtag, kind: effekt, text: "Wiederhergestellte Zusage am 5. April unter Heute anzeigen." }
+      - { id: geburtstag, kind: effekt, text: "Geburtstag ohne Jahr anzeigen." }
+      - { id: ursprung, kind: effekt, text: "Vom Profil zum wiederhergestellten Ausgangsgespräch springen." }
+      - { id: verschieben, kind: effekt, text: "Verschobene Zusage mit Anlass als geplant führen." }
+      - { id: erledigen, kind: effekt, text: "Konkrete Zusage erledigen." }
+      - { id: paar, kind: effekt, text: "Unvollständige Folgeerinnerung vor dem Speichern ablehnen." }
+      - { id: datum, kind: effekt, text: "Unmöglichen Geburtstag ablehnen." }
+      - { id: letzter-kontakt, kind: effekt, text: Letzten Kontakt nach Löschen des jüngsten Gesprächs in der Kontaktliste ausweisen. }
+      - { id: notizsuche, kind: effekt, text: Profilnotiz mit Auszug finden und bisherigen letzten Kontakt bewahren. }
+      - { id: exportieren, kind: effekt, text: Nach Gruppenentfernung alle persönlichen Inhalte ohne die frühere Zuordnung exportieren. }
+      - { id: abbrechen, kind: effekt, text: Nach Abbruch der endgültigen Löschung bleibt die Wiederherstellung erreichbar. }
+      - { id: endgueltig, kind: effekt, text: Bestätigte Löschung entfernt den Kontakt mit seinen Inhalten aus dem Export. }
+      - { id: leerstart, kind: effekt, text: Neuer Arbeitsbereich startet leer und bietet die Fahrzeugverwaltung nicht als Vorlage an. }
+      - { id: mobil, kind: effekt, text: Heute und das Kontaktformular passen bei 390 Pixeln ins Fenster. Ein leerer Anzeigename hält das Formular offen. }
+      - { id: kontaktdaten, kind: effekt, text: "Kontaktdaten erst nach bewusster Auswahl anzeigen." }
+      - { id: mehrfach, kind: effekt, text: "Spitzname, mehrere Kontaktdaten und beide Gruppen über die Suche finden." }
+      - { id: sortierung, kind: effekt, text: "Nach Name, letztem Kontakt und nächster Erinnerung sortieren." }
+      - { id: filter, kind: effekt, text: "Gruppe und offene Erinnerung filtern." }
+      - { id: erledigt-mit-gespraech, kind: effekt, text: "Beim Erledigen das neue Gespräch speichern." }
+      - { id: jaehrlich, kind: effekt, text: "Geburtstag jährlich mit Vorlauf über den Jahreswechsel berechnen." }
+      - { id: lokal, kind: effekt, text: "Die geprüften Abläufe lösen keine externen Netzabrufe aus." }
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Anzeigename nicht auffindbar"
+        covers: [name]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM ergänzte Gruppe nicht auffindbar"
+        covers: [gruppe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Rhythmus oder separate Zusage falsch"
+        covers: [rhythmus]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Rückdatierung falsch sortiert"
+        covers: [reihenfolge]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM jüngstes Gespräch nach Änderung falsch"
+        covers: [aendern]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM jüngstes Gespräch nach Löschung falsch"
+        covers: [loeschen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM archivierte Zusage auf Heute sichtbar"
+        covers: [archiv]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Lea am Stichtag nicht fällig"
+        covers: [stichtag]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Geburtstag ohne Jahr falsch"
+        covers: [geburtstag]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Ausgangsgespräch nach Wiederherstellung fehlt"
+        covers: [ursprung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Verschieben verliert Anlass oder bleibt fällig"
+        covers: [verschieben]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM Zusage nicht erledigt"
+        covers: [erledigen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM unvollständige Folgeerinnerung gespeichert"
+        covers: [paar]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CRM unmöglicher Geburtstag akzeptiert"
+        covers: [datum]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM letzter Kontakt in Liste falsch
+        covers: [letzter-kontakt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Profilnotiz verändert letzten Kontakt oder Suchauszug fehlt
+        covers: [notizsuche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Datenexport oder Entfernen der Gruppe fehlerhaft
+        covers: [exportieren]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Löschabbruch verliert Kontakt
+        covers: [abbrechen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM endgültig gelöschter Kontakt im Export
+        covers: [endgueltig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Neuer Arbeitsbereich enthält vorinstallierte Apps
+        covers: [leerstart]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Fahrzeugverwaltung in der Vorlagengalerie
+        covers: [leerstart]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Heute mit horizontalem Überlauf
+        covers: [mobil]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Kontaktformular ohne Pflichtprüfung oder mit Überlauf
+        covers: [mobil]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Kontaktdaten zunächst sichtbar
+        covers: [kontaktdaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Kontaktdaten nicht aufklappbar
+        covers: [kontaktdaten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Mehrfachangaben nicht auffindbar
+        covers: [mehrfach]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Namenssortierung
+        covers: [sortierung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Sortierung letzter Kontakt
+        covers: [sortierung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Sortierung nächste Erinnerung
+        covers: [sortierung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Filter offen
+        covers: [filter]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Gruppenfilter
+        covers: [filter]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Erledigen mit Gespräch
+        covers: [erledigt-mit-gespraech]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Jahreswechsel Geburtstag mit Vorlauf
+        covers: [jaehrlich]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM Jährlicher Geburtstag
+        covers: [jaehrlich]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CRM unerwarteter Netzabruf
+        covers: [lokal]
+    comparisons: { studio-3.0: neu }

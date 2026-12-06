@@ -5,6 +5,7 @@
 import { fieldType, type CanonicalValue } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
 import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
+import { startCrm } from './crm.ts';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
 import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
@@ -93,6 +94,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   pills.append(...headerExtras);
   header.append(title, pills);
 
+  if (def['x-cuong-crm'] === 1 && await startCrm(root, header, api, def, initial, below)) return;
   const tabs = el('nav', 'tabs');
   tabs.setAttribute('aria-label', 'Tabellen');
   const viewBar = el('nav', 'viewbar');
