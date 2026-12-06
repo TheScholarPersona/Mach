@@ -44,7 +44,7 @@ import {
 } from '@forge/data-engine';
 import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
 import {
-  applyMigration,
+  applyMigration, relationUsage,
   buildAppModel,
   computeWidget,
   fieldHistory,
@@ -315,7 +315,7 @@ export class SessionService {
     if (deny) return err(deny);
     if (typeof draft !== 'object' || draft === null || Array.isArray(draft)) return err(forgeError('draft.not_object', 'Entwurf muss ein JSON-Objekt sein'));
     const json = JSON.stringify(draft);
-    if (json.length > 5 * 1024 * 1024) return err(forgeError('draft.too_large', 'Entwurf größer als 5 MB'));
+    if (new TextEncoder().encode(json).length > 5 * 1024 * 1024) return err(forgeError('draft.too_large', 'Entwurf größer als 5 MB'));
     await saveDraft(this.ws, appId, json, this.session.actor);
     return ok(validateDefinition(draft));
   }
@@ -325,6 +325,13 @@ export class SessionService {
     if (deny) return err(deny);
     await deleteDraft(this.ws, appId);
     return ok(true);
+  }
+
+  async relationUsage(appId:string, relationId:string) {
+    const model=await this.svc.model(appId);
+    const rel=model.relations.get(relationId);
+    if(!rel) throw new Error('Beziehung wurde nicht veröffentlicht.');
+    return this.ws.storage.transaction(tx=>relationUsage(tx,rel),'read');
   }
 
   async planPublish(appId: string): Promise<Result<MigrationPlan>> {
@@ -352,7 +359,7 @@ export class SessionService {
               (await this.svc.options.snapshots!.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
           }
         : {}),
-      afterApply: (tx) => deleteDraftTx(tx, appId),
+      afterApply: (tx) => deleteDraftTx(tx, appId,d.definition),
     });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
@@ -398,15 +405,15 @@ export class SessionService {
   // ================= Verknüpfungen (Stufe A) =================
 
   /** Anzeigenamen (Primärfeld) für Datensatz-IDs einer Tabelle. */
-  async lookupLabels(appId: string, tableId: string, ids: readonly string[]): Promise<Record<string, string>> {
+  async lookupLabels(appId: string, tableId: string, ids: readonly string[], fieldId?: string): Promise<Record<string, string>> {
     const tm = requireTable(await this.svc.model(appId), tableId);
-    return this.ws.storage.transaction((tx) => recordLabels(tx, tm, ids), 'read');
+    return this.ws.storage.transaction((tx) => recordLabels(tx, tm, ids, undefined, fieldId), 'read');
   }
 
   /** Auswahlliste für ein Verknüpfungsfeld (lebende Datensätze der Zieltabelle). */
-  async recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]> {
+  async recordOptions(appId: string, tableId: string, search?: string, details?: boolean): Promise<{ id: string; label: string }[]> {
     const tm = requireTable(await this.svc.model(appId), tableId);
-    return this.ws.storage.transaction((tx) => recordOptions(tx, tm, search ? { search } : {}), 'read');
+    return this.ws.storage.transaction((tx) => recordOptions(tx, tm, { search, details }), 'read');
   }
 
   // ================= Dateien (Stufe F1) =================

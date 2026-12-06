@@ -11,7 +11,7 @@ import { runBackup } from './backup.ts';
 import { healthSummaryCard } from './health.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
 
-const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: 'Beispiel öffnen', new_app: 'Neue App …', backup: 'Backup erstellen', persist: 'Speicher schützen', home_screen: 'So geht’s' };
+const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: 'App öffnen', new_app: 'Neue App …', backup: 'Backup erstellen', persist: 'Speicher schützen', home_screen: 'So geht’s' };
 
 export interface NexusTarget {
   appId: string;
@@ -225,6 +225,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   // Apps
   const apps = el('section', 'nexus-card');
   apps.append(el('h2', undefined, 'Apps'));
+  if (!overview.apps.length) apps.append(el('p', 'meta', 'Noch keine Apps. Unter „Neue App“ können Sie eine Vorlage auswählen oder leer beginnen.'));
   for (const a of overview.apps) {
     const card = el('article', 'app-card');
     card.dataset.appId = a.appId;

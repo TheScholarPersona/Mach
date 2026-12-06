@@ -3,6 +3,8 @@
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
+import { studioDataFixture } from './setup/studio-data.mjs';
+import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
 import { createRelay } from '../../tools/forge-relay/relay.mjs';
 import { createServer } from 'node:http';
@@ -102,7 +104,7 @@ const a11yAudit = () => {
 };
 const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog ohne Namen', img: 'Bild ohne Alternativtext', ids: 'doppelte IDs', lang: 'Dokumentsprache nicht Deutsch', target: 'Bedienelement kleiner als 24 × 24 px' };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
 for (const colorScheme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
   const page = await ctx.newPage();
@@ -134,6 +136,413 @@ for (const colorScheme of ['light', 'dark']) {
     return r;
   };
 
+  const studioContext = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+  const lab = await studioContext.newPage();
+  const labButton = (label) => lab.getByRole('button', { name: label, exact: true });
+  await lab.goto(url);
+  await lab.click('[data-role="new-app"]');
+  const [fixtureFile] = await Promise.all([lab.waitForEvent('filechooser'), lab.click('[data-role="template-file"]')]);
+  await fixtureFile.setFiles({
+    name: 'Beziehungsprobe.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(studioDataFixture())),
+  });
+  await lab.locator('.grid tbody tr').filter({ hasText: 'Alter Wert' }).waitFor();
+  async function checkWebLink(page, link, key) {
+    await page.context().route('https://linktest.invalid/**', route => route.fulfill({ contentType: 'text/plain', body: 'Lokales Testziel' }));
+    const popup = page.context().waitForEvent('page');
+    if (key) await link.press('Enter');
+    else await link.click();
+    const target = await popup;
+    await target.getByText('Lokales Testziel').waitFor();
+    check(target.url() === 'https://linktest.invalid/probe' && !(await page.locator('dialog[open]').count()), `${tag} Webadresse öffnet per ${key ? 'Tastatur' : 'Klick'} das Ziel`);
+    await target.close();
+  }
+  await checkWebLink(lab, lab.locator('.grid a[href="https://linktest.invalid/probe"]'), true);
+  await labButton('Verknüpfte Spalten').click();
+  await lab.getByLabel('Ziel → Kundennummer').check();
+  await lab.getByLabel('Ziel → E-Mail').check();
+  await labButton('Übernehmen').click();
+  await lab.getByRole('cell', {name:'eins@example.org', exact:true}).click();
+  const findTarget = lab.getByLabel('Ziel durchsuchen');
+  await findTarget.fill('Alter Wert');
+  await lab.waitForFunction(() => document.querySelectorAll('dialog select option').length >= 3 && document.querySelector('dialog select').textContent.includes('K002'));
+  const selectTarget = lab.getByLabel('Ziel', {exact:true});
+  check((await selectTarget.innerText()).includes('eins@example.org') && (await selectTarget.innerText()).includes('zwei@example.org'), `${tag} Gleichnamige Verknüpfungsziele sind anhand ihrer Zusatzfelder unterscheidbar`);
+  await findTarget.fill('K001');
+  await lab.waitForFunction(() => !document.querySelector('dialog select').textContent.includes('K002') && document.querySelector('dialog select').textContent.includes('K001'));
+  await findTarget.fill('fehlender-treffer');
+  await lab.getByText('Keine Treffer', {exact:true}).waitFor();
+  await findTarget.fill('zwei@example.org');
+  await selectTarget.selectOption({label:'Alter Wert · E-Mail: zwei@example.org · Kundennummer: K002'});
+  await lab.locator('dialog button[type=submit]').click();
+  await lab.getByRole('cell', {name:'K002', exact:true}).waitFor();
+  await labButton('Alte Ziele').click();
+  await lab.getByRole('cell', {name:'zwei@example.org', exact:true}).click();
+  await lab.getByLabel('E-Mail', {exact:true}).fill('aktuell@example.org');
+  await lab.locator('dialog button[type=submit]').click();
+  await lab.getByRole('cell', {name:'aktuell@example.org', exact:true}).waitFor();
+  await labButton('Quellen').click();
+  await lab.getByRole('cell', {name:'aktuell@example.org', exact:true}).waitFor();
+  check(await lab.getByRole('cell', {name:'K002', exact:true}).isVisible(), `${tag} Verknüpfte Spalten zeigen aktuelle Werte desselben Ziels`);
+  await lab.click('[data-role="mode-studio"]');
+  const csvFile = async (text) => {
+    const [chooser] = await Promise.all([lab.waitForEvent('filechooser'), labButton('Tabelle aus CSV importieren').click()]);
+    await chooser.setFiles({ name: 'Lieferliste.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+  };
+  const publishLab = async () => {
+    await labButton('Veröffentlichen …').click();
+    const d = lab.locator('dialog[open]');
+    await d.getByRole('button', { name: 'Jetzt veröffentlichen' }).waitFor();
+    for (const c of await d.getByRole('checkbox').all()) await c.check();
+    await d.getByRole('button', { name: 'Jetzt veröffentlichen' }).click();
+    await d.waitFor({ state: 'hidden' });
+    await lab.locator('[data-role="draft-status"]').filter({ hasText: 'Veröffentlicht' }).waitFor();
+  };
+  await csvFile('Name;Name\nA;B');
+  await lab.getByText('Doppelte Überschrift in der Kopfzeile.').waitFor();
+  check(
+    (await lab.getByText('Doppelte Überschrift in der Kopfzeile.').isVisible()) && (await labButton('Lieferliste').count()) === 0,
+    `${tag} CSV-Tabellenfehler erzeugt eine Tabelle`,
+  );
+  await labButton('Abbrechen').click();
+  const sampleCsv = '\uFEFFID;Ort\r\n001;"Hamburg; Mitte"\r\n001;Köln';
+  await csvFile(sampleCsv);
+  await labButton('Abbrechen').click();
+  check(
+    (await labButton('Lieferliste').count()) === 0 && (await labButton('Veröffentlichen …').count()) === 0,
+    `${tag} CSV-Abbruch verändert den Entwurf`,
+  );
+  await csvFile(sampleCsv);
+  await lab.getByLabel('CSV-Spalte ID als normale Textspalte übernehmen').check();
+  await labButton('Tabelle in Entwurf übernehmen').click();
+  await lab.locator('dialog[open]').waitFor({ state: 'hidden' });
+  await csvFile('Ort,PLZ\nBerlin,01234');
+  await lab.getByLabel('Neue Tabelle').fill('Ortsliste');
+  await labButton('Tabelle in Entwurf übernehmen').click();
+  await publishLab();
+  await lab.click('[data-role="mode-data"]');
+  await labButton('Ortsliste').click();
+  await lab.locator('.grid tbody tr').filter({hasText:'Berlin'}).waitFor();
+  check((await lab.locator('.grid').innerText()).includes('01234'), `${tag} CSV-Tabelle ohne ID-Spalte verliert Textwerte`);
+  await labButton('Lieferliste').click();
+  const csvGrid = lab.locator('.grid tbody tr');
+  await csvGrid.filter({ hasText: 'Hamburg; Mitte' }).waitFor();
+  check(
+    (await csvGrid.count()) === 2 &&
+      (await lab.locator('.grid td').filter({ hasText: /^001$/ }).count()) === 2 &&
+      (await lab.locator('.grid').innerText()).includes('Hamburg; Mitte'),
+    `${tag} Neue CSV-Tabelle verliert Zeilen oder führende Nullen`,
+  );
+  await lab.click('[data-role="export"]');
+  const [csvProof] = await Promise.all([lab.waitForEvent('download'), labButton('Exportieren').click()]);
+  const importedRecords = JSON.parse(readFileSync(await csvProof.path(), 'utf8')).tables[0].records;
+  check(
+    importedRecords.length === 2 &&
+      new Set(importedRecords.map((r) => r.id)).size === 2 &&
+      importedRecords.every((r) => r.id && r.id !== '001' && Object.values(r.values).includes('001')),
+    `${tag} CSV-Spalte überschreibt interne Datensatz-ID`,
+  );
+  await lab.click('[data-role="mode-studio"]');
+  await lab.click('[data-role="relations"]');
+  await labButton('Zieltabelle ändern').click();
+  await lab.getByLabel('Neue Zieltabelle').selectOption({ label: 'Neue Ziele' });
+  const mapping = lab.getByLabel(/^Alter Wert/);
+  await mapping.waitFor();
+  check(
+    (await labButton('Änderung in Entwurf übernehmen').isDisabled()) &&
+      (await lab.getByText('1 betroffene Zuordnung, einschließlich Papierkorb.').isVisible()),
+    `${tag} Zielwechsel ohne ausdrückliche Zuordnung freigegeben`,
+  );
+  await mapping.selectOption({ index: 1 });
+  await labButton('Änderung in Entwurf übernehmen').click();
+  await publishLab();
+  await lab.click('[data-role="mode-data"]');
+  await lab.locator('.grid tbody tr').filter({ hasText: 'Neuer Wert' }).waitFor();
+  check((await lab.locator('.grid').innerText()).includes('Brief'), `${tag} Zielwechsel verliert die Quelle`);
+  await lab.click('[data-role="mode-studio"]');
+  await labButton('Neue Ziele').click();
+  await labButton('Archivieren').click();
+  check(
+    await lab.getByText('Quellen · Ziel → Neue Ziele', { exact: true }).isVisible(),
+    `${tag} Archivierungsblocker verschweigt Beziehungsenden`,
+  );
+  await labButton('Beziehung lösen').click();
+  await labButton('Abbrechen').click();
+  check((await labButton('Veröffentlichen …').count()) === 0, `${tag} Abgebrochenes Lösen hinterlässt einen Entwurf`);
+  await lab.click('[data-role="relations"]');
+  await labButton('Beziehung lösen').click();
+  await labButton('Änderung in Entwurf übernehmen').click();
+  await publishLab();
+  await labButton('Neue Ziele').click();
+  await labButton('Archivieren').click();
+  await publishLab();
+  await labButton('Endgültig löschen').click();
+  await labButton('Bestätigen').click();
+  await publishLab();
+  check((await labButton('Neue Ziele (archiviert)').count()) === 0, `${tag} Gelöste Zieltabelle nicht separat löschbar`);
+  await lab.click('[data-role="settings-link"]');
+  await lab.locator('[data-role="snapshot"]').filter({ hasText: 'Revision 4 ' }).getByRole('button', { name: 'Wiederherstellen' }).click();
+  await lab.locator('dialog[open]').getByRole('button', { name: 'Wiederherstellen' }).click();
+  await lab.locator('.grid tbody tr').filter({ hasText: 'Neuer Wert' }).waitFor();
+  check(
+    (await lab.locator('.grid').innerText()).includes('Brief') && (await labButton('Neue Ziele').isVisible()),
+    `${tag} Schnappschuss stellt Ziel und alte Zuordnung nicht wieder her`,
+  );
+  await studioContext.close();
+
+  const crmContext = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+  const crm = await crmContext.newPage();
+  await crm.clock.setFixedTime(new Date('2026-04-05T12:00:00Z'));
+  const crmRequests = [];
+  crm.on('request', request => { if (request.url() !== url && !/^(data|blob):/.test(request.url())) crmRequests.push(request.url()); });
+  await crm.goto(url);
+  await crm.click('[data-role="new-app"]');
+  await crm.click('[data-template="Persönliches CRM"] button');
+  await crm.locator('.crm').waitFor();
+  const crmOverflow = () => crm.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  check(!(await crmOverflow()), `${tag} CRM Heute mit horizontalem Überlauf`);
+  const btn = (name) => crm.getByRole('button', { name, exact: true });
+  const clickCrm = (name) => btn(name).click();
+  const fillCrm = (name, value) => crm.getByLabel(name, { exact: true }).fill(value);
+  const saveCrm = async () => {
+    await clickCrm('Speichern');
+    await crm.locator('dialog[open]').waitFor({ state: 'detached' });
+  };
+  await clickCrm('Kontakt hinzufügen');
+  await clickCrm('Speichern');
+  check(
+    (await crm.getByLabel('Anzeigename').evaluate((e) => e.validity.valueMissing)) && !(await crmOverflow()),
+    `${tag} CRM Kontaktformular ohne Pflichtprüfung oder mit Überlauf`,
+  );
+  await fillCrm('Anzeigename', 'Lea');
+  await saveCrm();
+  await clickCrm('Einstellungen');
+  await clickCrm('Gruppe hinzufügen');
+  await fillCrm('Gruppenname', 'Freunde');
+  await saveCrm();
+  await clickCrm('Kontakte');
+  await clickCrm('Lea');
+  await clickCrm('Kontakt bearbeiten');
+  await crm.getByLabel('Gruppe · Freunde').check();
+  await fillCrm('Links (eine Angabe je Zeile)', 'linktest.invalid/probe\nhttps://example.org\njavascript:void(0)');
+  await fillCrm('Geburtstag (TT.MM.)', '07.04.');
+  await fillCrm('Kontaktrhythmus in Tagen', '30');
+  await fillCrm('Rhythmus ab', '2026-01-01');
+  await saveCrm();
+  await crm.getByText('Kontaktdaten öffnen', { exact: true }).click();
+  check(await crm.locator('details a').count() === 2, `${tag} CRM rendert nur gültige Webadressen als Links`);
+  await checkWebLink(crm, crm.getByRole('link', { name: 'linktest.invalid/probe' }), false);
+  await clickCrm('Zur Kontaktliste');
+  await fillCrm('Suche', 'Lea');
+  check(await btn('Lea').isVisible(), `${tag} CRM Anzeigename nicht auffindbar`);
+  await fillCrm('Suche', 'Freunde');
+  check(await btn('Lea').isVisible(), `${tag} CRM ergänzte Gruppe nicht auffindbar`);
+  await clickCrm('Lea');
+  await clickCrm('Kontakt festhalten');
+  await fillCrm('Datum', '2026-02-12');
+  await fillCrm('Notiz', 'Lea zieht im März um');
+  await fillCrm('Folgeerinnerung am', '2026-04-05');
+  await fillCrm('Anlass der Folgeerinnerung', 'Lea fragen, wie der Umzug gelaufen ist');
+  await saveCrm();
+  const promise = 'Lea · Lea fragen, wie der Umzug gelaufen ist';
+  const rhythm = crm.locator('article').filter({ has: btn('Lea · Kontaktrhythmus') });
+  check(
+    (await rhythm.textContent()).includes('14.03.2026') && (await btn(promise).isVisible()),
+    `${tag} CRM Rhythmus oder separate Zusage falsch`,
+  );
+  await clickCrm('Kontakt festhalten');
+  await fillCrm('Datum', '2026-01-11');
+  await fillCrm('Notiz', 'Früher');
+  await saveCrm();
+  const history = crm.locator('article[id^="talk-"]');
+  check(
+    (await history.first().textContent()).includes('12.02.2026') && (await history.last().textContent()).includes('11.01.2026'),
+    `${tag} CRM Rückdatierung falsch sortiert`,
+  );
+  await history.first().getByText('Gespräch bearbeiten').click();
+  await fillCrm('Datum', '2026-01-02');
+  await saveCrm();
+  check(
+    (await history.first().textContent()).includes('11.01.2026') && (await rhythm.textContent()).includes('10.02.2026'),
+    `${tag} CRM jüngstes Gespräch nach Änderung falsch`,
+  );
+  await history.first().getByText('Gespräch löschen').click();
+  await clickCrm('Löschen');
+  await crm.waitForFunction(() => document.querySelectorAll('article[id^="talk-"]').length === 1);
+  check((await rhythm.textContent()).includes('01.02.2026'), `${tag} CRM jüngstes Gespräch nach Löschung falsch`);
+  await clickCrm('Zur Kontaktliste');
+  check((await crm.locator('.crm article').innerText()).includes('Letzter Kontakt 02.01.2026'), `${tag} CRM letzter Kontakt in Liste falsch`);
+  await clickCrm('Lea');
+  await clickCrm('Kontakt bearbeiten');
+  await fillCrm('Persönliche Notizen', 'Mag Kaffee');
+  await saveCrm();
+  await clickCrm('Zur Kontaktliste');
+  await fillCrm('Suche', 'Kaffee');
+  check(
+    (await crm.locator('.crm article').innerText()).includes('Letzter Kontakt 02.01.2026') &&
+      (await crm.getByText('Mag Kaffee', { exact: true }).isVisible()),
+    `${tag} CRM Profilnotiz verändert letzten Kontakt oder Suchauszug fehlt`,
+  );
+  await clickCrm('Lea');
+  await history.first().getByText('Gespräch bearbeiten').click();
+  await fillCrm('Datum', '2026-02-12');
+  await saveCrm();
+  await clickCrm('Archivieren');
+  await crm.getByLabel('Suche', { exact: true }).waitFor();
+  await clickCrm('Heute');
+  check((await btn(promise).count()) === 0, `${tag} CRM archivierte Zusage auf Heute sichtbar`);
+  await clickCrm('Einstellungen');
+  await clickCrm('Wiederherstellen');
+  await crm.getByText('Das Archiv ist leer.').waitFor();
+  await clickCrm('Heute');
+  const coffee = crm.locator('article').filter({ has: btn(promise) });
+  await coffee.waitFor();
+  check((await coffee.textContent()).includes('Heute · 05.04.2026'), `${tag} CRM Lea am Stichtag nicht fällig`);
+  check(
+    (await btn('Lea · Geburtstag am 07.04.2026').count()) > 0 && !/Jahre alt/.test(await crm.locator('.crm').innerText()),
+    `${tag} CRM Geburtstag ohne Jahr falsch`,
+  );
+  await clickCrm(promise);
+  await clickCrm('Ausgangsgespräch');
+  check(
+    (await crm.locator(':focus').textContent()).includes('Lea zieht im März um'),
+    `${tag} CRM Ausgangsgespräch nach Wiederherstellung fehlt`,
+  );
+  await coffee.getByText('Bearbeiten / Verschieben').click();
+  await fillCrm('Datum', '2026-04-09');
+  await saveCrm();
+  await clickCrm('Heute');
+  check((await coffee.textContent()).includes('Geplant · 09.04.2026'), `${tag} CRM Verschieben verliert Anlass oder bleibt fällig`);
+  await clickCrm(promise);
+  await coffee.getByText('Erledigen', { exact: true }).click();
+  await coffee.waitFor({ state: 'detached' });
+  await clickCrm('Erinnerungen');
+  check((await coffee.textContent()).includes('Erledigt'), `${tag} CRM Zusage nicht erledigt`);
+  await clickCrm('Kontakte');
+  await clickCrm('Lea');
+  await clickCrm('Kontakt festhalten');
+  await fillCrm('Folgeerinnerung am', '2026-04-15');
+  await clickCrm('Speichern');
+  check(
+    (await crm.getByRole('alert').getByText('Für eine Folgeerinnerung bitte Datum und Anlass angeben.').isVisible()) &&
+      (await history.count()) === 1,
+    `${tag} CRM unvollständige Folgeerinnerung gespeichert`,
+  );
+  await clickCrm('Abbrechen');
+  await clickCrm('Kontakt bearbeiten');
+  await fillCrm('Geburtstag (TT.MM.)', '31.02.');
+  await clickCrm('Speichern');
+  check(await crm.getByText('Bitte einen gültigen Geburtstag eingeben.').isVisible(), `${tag} CRM unmöglicher Geburtstag akzeptiert`);
+  await clickCrm('Abbrechen');
+  await clickCrm('Einstellungen');
+  await clickCrm('Gruppe entfernen');
+  await clickCrm('Entfernen');
+  await crm.getByText('Noch keine Gruppen.').waitFor();
+  const [exportedCrm] = await Promise.all([crm.waitForEvent('download'), clickCrm('CRM-Daten exportieren')]);
+  const exportedPeople = JSON.parse(readFileSync(await exportedCrm.path(), 'utf8'));
+  const lea = exportedPeople.kontakte[0];
+  check(
+    exportedPeople.gruppen.length === 0 &&
+      lea.gruppen.length === 0 &&
+      lea.name === 'Lea' &&
+      lea.notizen === 'Mag Kaffee' &&
+      lea.verlauf.some((t) => t.note === 'Lea zieht im März um') &&
+      lea.erinnerungen.some((r) => r.reason === 'Lea fragen, wie der Umzug gelaufen ist' && r.done),
+    `${tag} CRM Datenexport oder Entfernen der Gruppe fehlerhaft`,
+  );
+  await clickCrm('Kontakte');
+  await clickCrm('Lea');
+  await clickCrm('Archivieren');
+  await crm.getByLabel('Suche', { exact: true }).waitFor();
+  await clickCrm('Einstellungen');
+  await clickCrm('Endgültig löschen');
+  await clickCrm('Abbrechen');
+  check(await btn('Wiederherstellen').isVisible(), `${tag} CRM Löschabbruch verliert Kontakt`);
+  await clickCrm('Endgültig löschen');
+  await crm.locator('dialog').getByRole('button', { name: 'Endgültig löschen' }).click();
+  await crm.getByText('Das Archiv ist leer.').waitFor();
+  const [emptyExport] = await Promise.all([crm.waitForEvent('download'), clickCrm('CRM-Daten exportieren')]);
+  check(
+    JSON.parse(readFileSync(await emptyExport.path(), 'utf8')).kontakte.length === 0,
+    `${tag} CRM endgültig gelöschter Kontakt im Export`,
+  );
+  const groups = ['Familie', 'Sport'];
+  await clickCrm('Einstellungen');
+  for (const group of groups) {
+    await clickCrm('Gruppe hinzufügen');
+    await fillCrm('Gruppenname', group);
+    await saveCrm();
+  }
+  await clickCrm('Heute');
+  await clickCrm('Kontakt hinzufügen');
+  await fillCrm('Anzeigename', 'Zoë');
+  await fillCrm('Spitzname', 'Zuzu');
+  await fillCrm('Telefonnummern (eine Angabe je Zeile)', '030 123\n040 456');
+  await fillCrm('E-Mail-Adressen (eine Angabe je Zeile)', 'z@example.test\nz2@example.test');
+  await fillCrm('Links (eine Angabe je Zeile)', 'https://example.test/a\nhttps://example.test/b');
+  await crm.getByLabel('Gruppe · Familie').check();
+  await crm.getByLabel('Gruppe · Sport').check();
+  await fillCrm('Geburtstag (TT.MM.)', '01.01.');
+  await fillCrm('Geburtstagsvorlauf in Tagen', '4');
+  await saveCrm();
+  check(!(await crm.getByText('030 123', { exact: false }).isVisible()), `${tag} CRM Kontaktdaten zunächst sichtbar`);
+  await crm.getByText('Kontaktdaten öffnen').click();
+  check(await crm.getByText('040 456', { exact: false }).isVisible(), `${tag} CRM Kontaktdaten nicht aufklappbar`);
+  await clickCrm('Zur Kontaktliste');
+  const found = [];
+  for (const q of ['Zuzu', '040 456', 'z2@example.test', 'example.test/b', 'Familie', 'Sport']) {
+    await fillCrm('Suche', q);
+    found.push(await btn('Zoë').isVisible());
+  }
+  check(found.every(Boolean), `${tag} CRM Mehrfachangaben nicht auffindbar`);
+  await fillCrm('Suche', '');
+  await clickCrm('Kontakt hinzufügen');
+  await fillCrm('Anzeigename', 'Anton');
+  await saveCrm();
+  await clickCrm('Zur Kontaktliste');
+  check((await crm.locator('.crm article button').allTextContents()).join(',') === 'Anton,Zoë', `${tag} CRM Namenssortierung`);
+  await crm.getByLabel('Mit offener Erinnerung').check();
+  check((await btn('Anton').count()) === 0 && (await btn('Zoë').isVisible()), `${tag} CRM Filter offen`);
+  await crm.getByLabel('Mit offener Erinnerung').uncheck();
+  await crm.getByLabel('Gruppe', { exact: true }).selectOption({ label: 'Sport' });
+  check((await btn('Anton').count()) === 0 && (await btn('Zoë').isVisible()), `${tag} CRM Gruppenfilter`);
+  await clickCrm('Zoë');
+  await clickCrm('Erinnerung erstellen');
+  await fillCrm('Anlass', 'Gartentreffen');
+  await fillCrm('Datum', '2026-04-07');
+  await saveCrm();
+  const garden = crm.locator('article').filter({ has: btn('Zoë · Gartentreffen') });
+  await garden.getByText('Erledigen mit Gespräch').click();
+  await fillCrm('Notiz', 'Termin vereinbart');
+  await saveCrm();
+  check(
+    (await crm.getByText('Termin vereinbart', { exact: true }).isVisible()) && (await garden.count()) === 0,
+    `${tag} CRM Erledigen mit Gespräch`,
+  );
+  await clickCrm('Kontakte');
+  await crm.getByLabel('Gruppe', { exact: true }).selectOption('');
+  await crm.getByLabel('Sortierung').selectOption('Letzter Kontakt');
+  check((await crm.locator('.crm article button').allTextContents()).join(',') === 'Zoë,Anton', `${tag} CRM Sortierung letzter Kontakt`);
+  await crm.getByLabel('Sortierung').selectOption('Nächste Erinnerung');
+  check((await crm.locator('.crm article button').allTextContents()).join(',') === 'Zoë,Anton', `${tag} CRM Sortierung nächste Erinnerung`);
+  await crm.clock.setFixedTime(new Date('2026-12-28T12:00:00Z'));
+  await clickCrm('Heute');
+  const bd = crm.locator('article').filter({ has: btn('Zoë · Geburtstag am 01.01.2027') });
+  check((await bd.innerText()).includes('Heute · 28.12.2026'), `${tag} CRM Jahreswechsel Geburtstag mit Vorlauf`);
+  await crm.clock.setFixedTime(new Date('2027-12-28T12:00:00Z'));
+  await clickCrm('Heute');
+  check(
+    (
+      await crm
+        .locator('article')
+        .filter({ has: btn('Zoë · Geburtstag am 01.01.2028') })
+        .innerText()
+    ).includes('Heute · 28.12.2027'),
+    `${tag} CRM Jährlicher Geburtstag`,
+  );
+  check(crmRequests.length === 0, `${tag} CRM unerwarteter Netzabruf`);
+  await crmContext.close();
   await page.goto(url);
   await page.waitForSelector('body[data-ready="true"]', { timeout: 30_000 });
   const checks = await page.evaluate(() => globalThis.__forgeSelfTest);
@@ -144,6 +553,16 @@ for (const colorScheme of ['light', 'dark']) {
   if (info?.persistent !== true) console.error(`${tag} Speicher-Info: ${JSON.stringify(info)}`);
   check(info?.persistent === true, `${tag} keine dauerhafte Speicherung`);
   // Startseite ist Nexus (Stufe E2)
+  await page.waitForSelector('.nexus');
+  check(await page.locator('.nexus .app-card').count() === 0, `${tag} Neuer Arbeitsbereich enthält vorinstallierte Apps`);
+  await page.click('[data-role="new-app"]');
+  check(await page.locator('[data-template="Fahrzeugverwaltung"]').count() === 0, `${tag} Fahrzeugverwaltung in der Vorlagengalerie`);
+  const [fixturePicker] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="template-file"]')]);
+  await fixturePicker.setFiles({name:'fahrzeuge.forgetemplate.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+    format:'forge.template',formatVersion:1,template:{name:'Fahrzeugverwaltung',createdAt:'2026-12-06T00:00:00.000Z'},definition:fahrzeugverwaltungTemplate(),
+  }))});
+  await page.waitForSelector('.tabs button:has-text("Fahrzeuge")');
+  await page.click('[data-role="nexus-link"]');
   check(await appears(page, '.nexus .app-card:has-text("Fahrzeugverwaltung")'), `${tag} Nexus-Startseite fehlt`);
   check(await appears(page, '[data-role="onboarding"] [data-step="record"]:not(.done)'), `${tag} Einrichtungshilfe beim ersten Start fehlt`);
   check(await appears(page, '[data-role="health-summary"]'), `${tag} Systemzustand auf Nexus fehlt`);
@@ -436,7 +855,7 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('button:has-text("Veröffentlichen …")');
   check(await appears(page, 'dialog .plan-step:has-text("Farbe")'), `${tag} Plan zeigt neues Feld nicht`);
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
-  check(await appears(page, '.toast:has-text("Revision 4 veröffentlicht")'), `${tag} Veröffentlichung nicht bestätigt`);
+  check(await appears(page, '.toast:has-text("Revision 2 veröffentlicht")'), `${tag} Veröffentlichung nicht bestätigt`);
 
   await page.click('[data-role="mode-data"]');
   await page.click('.grid tbody tr:has-text("M-AB 1234")');
@@ -447,7 +866,7 @@ for (const colorScheme of ['light', 'dark']) {
 
   // ---------- Studio: verlustbehaftete Typänderung braucht Bestätigung ----------
   await page.click('[data-role="mode-studio"]');
-  await page.click('.field-row[data-field-id="fld_6h8j0k2l4z"] button:has-text("Bearbeiten")');
+  await page.click('.field-row:has-text("Modell") button:has-text("Bearbeiten")');
   await page.selectOption('dialog select', 'integer');
   await page.click('dialog button[type="submit"]');
   await page.click('button:has-text("Veröffentlichen …")');
@@ -456,11 +875,11 @@ for (const colorScheme of ['light', 'dark']) {
   check(await page.isDisabled('dialog button:has-text("Jetzt veröffentlichen")'), `${tag} Veröffentlichen ohne Bestätigung möglich`);
   await page.check('dialog input[data-step]');
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
-  check(await appears(page, '.toast:has-text("Revision 5 veröffentlicht")'), `${tag} verlustbehaftete Veröffentlichung fehlgeschlagen`);
+  check(await appears(page, '.toast:has-text("Revision 3 veröffentlicht")'), `${tag} verlustbehaftete Veröffentlichung fehlgeschlagen`);
 
-  // Schnappschüsse wurden abgelegt (vor Revision 4 und 5)
+  // Schnappschüsse wurden abgelegt (vor Revision 2 und 3)
   await toSettings();
-  check(await appears(page, '[data-role="snapshot"]:has-text("Revision 5")'), `${tag} Schnappschuss vor Revision 5 fehlt`);
+  check(await appears(page, '[data-role="snapshot"]:has-text("Revision 3")'), `${tag} Schnappschuss vor Revision 3 fehlt`);
   check((await page.$$('[data-role="snapshot"]')).length >= 2, `${tag} zu wenige Schnappschüsse`);
 
   // ---------- Studio: Formel mit Live-Prüfung → veröffentlichen → in Liste und Formular ----------
@@ -479,7 +898,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.field-row:has-text("Anzahl Fahrzeuge") code.formula-src'), `${tag} Formel nicht in der Feldliste`);
   await page.click('button:has-text("Veröffentlichen …")');
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
-  check(await appears(page, '.toast:has-text("Revision 6 veröffentlicht")'), `${tag} Formel nicht veröffentlicht`);
+  check(await appears(page, '.toast:has-text("Revision 4 veröffentlicht")'), `${tag} Formel nicht veröffentlicht`);
   await page.click('[data-role="mode-data"]');
   await page.click('.tabs button:has-text("Halter")');
   check(await appears(page, '.grid th:has-text("ƒ Anzahl Fahrzeuge")'), `${tag} Formelspalte fehlt`);
@@ -524,13 +943,13 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.studio-table:has-text("Halter")');
   await page.click('[data-sub="form"]');
   await page.click('button:has-text("Formular gestalten")');
-  await page.click('.fds-item[data-field-id="fld_0x2c4v6b8n"] button:has-text("Ausblenden")');
+  await page.click('.fds-item:has-text("E-Mail") button:has-text("Ausblenden")');
   check(await appears(page, '.form-designer-section:has-text("Nicht im Formular") .fds-item:has-text("E-Mail")'), `${tag} Feld nicht ausgeblendet`);
   await page.click('button:has-text("+ Abschnitt")');
   check(await appears(page, '.form-designer-section[data-section-id] >> nth=1'), `${tag} Abschnitt nicht angelegt`);
   await page.click('button:has-text("Veröffentlichen …")');
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
-  check(await appears(page, '.toast:has-text("Revision 7 veröffentlicht")'), `${tag} Ansichten/Formular nicht veröffentlicht`);
+  check(await appears(page, '.toast:has-text("Revision 5 veröffentlicht")'), `${tag} Ansichten/Formular nicht veröffentlicht`);
 
   await page.click('[data-role="mode-data"]');
   await page.click('.tabs button:has-text("Fahrzeuge")');
@@ -595,23 +1014,23 @@ for (const colorScheme of ['light', 'dark']) {
   await toData();
   await page.click('.tabs [data-dashboard-id]');
   check(await appears(page, '.dashboard .widget .kpi-value'), `${tag} Dashboard zeigt keine Kennzahl`);
-  const total = await page.textContent('.widget[data-widget-id="wdg_wert0000001"] .kpi-value');
+  const total = await page.textContent('.widget:has-text("Kaufpreis gesamt") .kpi-value');
   check(/€/.test(total ?? ''), `${tag} Kaufpreis gesamt nicht als Betrag formatiert: ${total}`);
-  check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .seg, .widget[data-widget-id="wdg_kraftstoff1"] .hbar'), `${tag} Anteile werden nicht gezeichnet`);
+  check(await appears(page, '.widget:has-text("Fahrzeuge je Kraftstoff") .seg, .widget:has-text("Fahrzeuge je Kraftstoff") .hbar'), `${tag} Anteile werden nicht gezeichnet`);
   // Stufe D5: Dashboard-Filter wirken auf die Werte
-  const countAll = Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'));
+  const countAll = Number(await page.textContent('.widget:has-text("Fahrzeuge im Bestand") .kpi-value'));
   await page.selectOption('.dash-filters select[aria-label="Kraftstoff"]', { label: '(ohne Angabe)' });
   await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
-  const countEmpty = Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'));
+  const countEmpty = Number(await page.textContent('.widget:has-text("Fahrzeuge im Bestand") .kpi-value'));
   check(countEmpty <= countAll, `${tag} Filter „ohne Angabe“ erhöht die Anzahl (${countAll} → ${countEmpty})`);
   await page.selectOption('.dash-filters select[aria-label="Kaufdatum"]', 'today');
   await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
-  check((await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value'))?.trim() === '0', `${tag} Zeitraum „Heute“ filtert nicht`);
+  check((await page.textContent('.widget:has-text("Fahrzeuge im Bestand") .kpi-value'))?.trim() === '0', `${tag} Zeitraum „Heute“ filtert nicht`);
   await page.click('.dash-filters button:has-text("Zurücksetzen")');
   await page.waitForFunction(() => !document.querySelector('.dash-grid.loading'));
-  check(Number(await page.textContent('.widget[data-widget-id="wdg_anzahl00001"] .kpi-value')) === countAll, `${tag} Zurücksetzen stellt die Werte nicht wieder her`);
-  await page.click('.widget[data-widget-id="wdg_kraftstoff1"] button:has-text("Tabelle")');
-  check(await appears(page, '.widget[data-widget-id="wdg_kraftstoff1"] .viz-table td'), `${tag} Tabellenansicht des Widgets fehlt`);
+  check(Number(await page.textContent('.widget:has-text("Fahrzeuge im Bestand") .kpi-value')) === countAll, `${tag} Zurücksetzen stellt die Werte nicht wieder her`);
+  await page.click('.widget:has-text("Fahrzeuge je Kraftstoff") button:has-text("Tabelle")');
+  check(await appears(page, '.widget:has-text("Fahrzeuge je Kraftstoff") .viz-table td'), `${tag} Tabellenansicht des Widgets fehlt`);
   const bar = await page.$('.widget .hbar');
   if (bar) {
     await bar.hover();
@@ -643,7 +1062,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.fds-item[data-filter-id]:has-text("wirkt auf 1 Widget")'), `${tag} Dashboard-Filter nicht angelegt`);
   await page.click('button:has-text("Veröffentlichen …")');
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
-  check(await appears(page, '.toast:has-text("Revision 8 veröffentlicht")'), `${tag} Dashboard nicht veröffentlicht`);
+  check(await appears(page, '.toast:has-text("Revision 6 veröffentlicht")'), `${tag} Dashboard nicht veröffentlicht`);
   await page.click('[data-role="mode-data"]');
   await page.click('.tabs button:has-text("Kosten")');
   check((await page.inputValue('.dash-filters select[aria-label="Kauf"]')) === 'this_year', `${tag} Voreinstellung des Filters nicht aktiv`);

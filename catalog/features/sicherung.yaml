@@ -262,7 +262,7 @@ features:
         covers: [automatisch]
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
-        test: Schnappschuss vor Revision 5 fehlt
+        test: Schnappschuss vor Revision 3 fehlt
         covers: [automatisch]
     comparisons: { studio-3.0: neu }
 

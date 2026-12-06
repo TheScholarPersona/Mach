@@ -57,3 +57,17 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 - Architekturentscheidungen werden **nur über ADRs** geändert. Ein ADR wird nie umgeschrieben, sondern durch ein neues ersetzt (`Status: Ersetzt durch ADR-00xx`).
 - Ändert ein Spike eine **[ANNAHME]**, wird das Ergebnis in `docs/spikes/` dokumentiert und die betroffenen Dokumente werden angepasst.
 - Das JSON-Schema in `schema/` ist **normativ**. Bei Widersprüchen zu Prosa gilt das Schema; der Widerspruch wird als Fehler behoben.
+
+## Persönliches CRM
+
+Der [Produktentwurf](produkt/persoenliches-crm.md) beschreibt Ansichten und Abnahme. [ADR-0054](adr/0054-persoenliches-crm.md) dokumentiert Definition, Datenhaltung und Datenschutz. Die Vorlage steht unter `schema/templates/crm.forgetemplate.json`, die Fachansicht unter `apps/forge-web/src/ui/crm.ts`. Der Browserlauf in `tests/e2e/forge-web.e2e.mjs` installiert sie über die Galerie. Für ein vorhandenes Chromium kann beim Prüflauf `CHROMIUM_PATH` gesetzt werden.
+
+## Beziehungen und CSV im Studio
+
+1. Unter **Beziehungen** die Zeile mit Quelle, Feld und Ziel suchen. Auch **Archivieren** an einer beteiligten Tabelle öffnet die blockierenden Beziehungen.
+2. **Beziehung lösen** zeigt die Anzahl belegter Zuordnungen. Bei **Zieltabelle ändern** zusätzlich die neue Tabelle und für jedes verwendete alte Ziel einen gültigen Eintrag auswählen. Gleichnamige Einträge sind anhand ihrer internen IDs unterscheidbar.
+3. Änderung in den Entwurf übernehmen, betroffene Definitionen prüfen und **Veröffentlichen** bestätigen. Eine Tabelle mit weiteren ein- oder ausgehenden Beziehungen bleibt geschützt. Eine beziehungsfreie Tabelle zuerst archivieren und veröffentlichen. **Endgültig löschen** ist anschließend ein eigener bestätigter Vorgang.
+4. Zur Wiederherstellung unter **Daten & Sicherung → Schnappschüsse** den Stand vor der betreffenden Revision wählen. Dabei wird der gesamte Arbeitsbereich wiederhergestellt. Den mitgesicherten unveröffentlichten Entwurf bei Bedarf im Studio verwerfen.
+5. Unter **Tabelle aus CSV importieren** eine lokale Datei wählen, neue Tabelle benennen, Kopf und Vorschau prüfen. Eine Spalte **ID** ausdrücklich als Text bestätigen. **Tabelle in Entwurf übernehmen** und **Veröffentlichen** legt alle Zeilen an. Vorher kann der Entwurf verworfen werden.
+
+[ADR-0055](adr/0055-studio-beziehungen-und-csv.md) beschreibt die Transaktionsgrenze und den Umgang mit Schnappschüssen. Die Fachtests liegen unter `packages/app-service/test/studio-data.test.ts`, der Browserlauf unter `tests/e2e/forge-web.e2e.mjs`.

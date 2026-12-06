@@ -249,3 +249,42 @@ features:
         test: Schnappschuss vor dem Löschen fehlt
         covers: [oberflaeche]
     comparisons: { studio-3.0: vorhanden }
+
+  - id: studio.csv-tabelle
+    title: Neue Tabelle aus CSV
+    group: studio.struktur
+    summary: Lokale CSV als neue Tabelle mit Textspalten und intern vergebenen IDs veröffentlichen.
+    usage:
+      - channel: studio
+        text: Studio → Tabelle aus CSV importieren → Vorschau → Entwurf → Veröffentlichen.
+    technical:
+      components: [apps/forge-web/src/ui/studio-data.ts, packages/app-service/src/csv-import.ts, packages/data-engine/src/migration/studio-data.ts]
+    acceptance:
+      - { id: ids, kind: effekt, text: "Textwerte und führende Nullen erhalten, interne IDs für jede Zeile neu vergeben." }
+      - { id: atomar, kind: effekt, text: "Fehler oder Abbruch hinterlassen keine Teilimporte." }
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: CSV-Tabelle ohne ID-Spalte verliert Textwerte
+        covers: [ids]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "Neue CSV-Tabelle verliert Zeilen oder führende Nullen"
+        covers: [ids]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CSV-Spalte überschreibt interne Datensatz-ID"
+        covers: [ids]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CSV-Tabellenfehler erzeugt eine Tabelle"
+        covers: [atomar]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: "CSV-Abbruch verändert den Entwurf"
+        covers: [atomar]
+      - kind: integration
+        file: packages/app-service/test/studio-data.test.ts
+        test: "CSV-Tabelle vergibt interne IDs und rollt bei Fehlern auch nach der ersten Zeile die neue Tabelle zurück"
+        covers: [atomar]
+    comparisons: { studio-3.0: neu }

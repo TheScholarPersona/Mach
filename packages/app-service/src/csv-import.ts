@@ -27,11 +27,12 @@ export function detectSeparator(text: string): ';' | ',' | '\t' {
 }
 
 /** CSV nach RFC 4180 (mit wählbarem Trennzeichen). Leere Zeilen werden übersprungen. */
-export function parseCsv(text: string, separator = detectSeparator(text)): string[][] {
+export function parseCsv(text: string, separator = detectSeparator(text), strict = false): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
   let quoted = false;
+  let closed = false;
   const s = text.replace(/^\uFEFF/, '');
   for (let i = 0; i < s.length; i++) {
     const ch = s[i]!;
@@ -40,24 +41,28 @@ export function parseCsv(text: string, separator = detectSeparator(text)): strin
         if (s[i + 1] === '"') {
           cell += '"';
           i++;
-        } else quoted = false;
+        } else { quoted = false; closed = true; }
       } else cell += ch;
       continue;
     }
+    if (strict && ((closed && ch !== separator && ch !== '\n' && ch !== '\r') || (ch === '"' && cell !== ''))) throw new Error('Ungültige Anführungszeichen in CSV-Zeile ' + (rows.length + 1) + '.');
     if (ch === '"' && cell === '') quoted = true;
     else if (ch === separator) {
       row.push(cell);
+      closed = false;
       cell = '';
     } else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && s[i + 1] === '\n') i++;
       row.push(cell);
-      if (row.some((c) => c !== '')) rows.push(row);
+      if (row.some((c) => c !== '') || (strict && (row.length > 1 || closed))) rows.push(row);
+      closed = false;
       row = [];
       cell = '';
     } else cell += ch;
   }
+  if (strict && quoted) throw new Error('Nicht geschlossenes Anführungszeichen am Dateiende.');
   row.push(cell);
-  if (row.some((c) => c !== '')) rows.push(row);
+  if (row.some((c) => c !== '') || (strict && (row.length > 1 || closed))) rows.push(row);
   return rows;
 }
 
@@ -116,4 +121,16 @@ export function csvToRows(t: TableDef, table: string[][], opts: { zoneOffsetMinu
     return { ...(id ? { id } : {}), values };
   });
   return ok({ rows, unknown: cols.filter((c) => c.kind === 'unknown').map((c) => c.name) });
+}
+
+
+export function newTableCsv(bytes:Uint8Array) {
+  const [head,...rows]=parseCsv(csvText(bytes),undefined,true);
+  if (!head) throw new Error('Die CSV-Datei benötigt eine Kopfzeile.');
+  const headers=head.map(h=>h.trim());
+  if (headers.some(h=>!h || h.length>200)) throw new Error('Jede Überschrift benötigt 1 bis 200 Zeichen.');
+  if (new Set(headers.map(h=>h.toLocaleLowerCase('de'))).size!==headers.length) throw new Error('Doppelte Überschrift in der Kopfzeile.');
+  const wrong=rows.findIndex(row=>row.length!==headers.length);
+  if(wrong>=0) throw new Error('CSV-Datensatz '+(wrong+1)+' enthält '+rows[wrong]!.length+' statt '+headers.length+' Spalten.');
+  return {headers,rows};
 }

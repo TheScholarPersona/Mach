@@ -1,0 +1,170 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Persönliches CRM",
+    "description": "Kontakte pflegen, Gespräche festhalten und Zusagen wiederfinden.",
+    "createdAt": "2026-12-06T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_crmkontakte01",
+      "key": "crm",
+      "name": "Persönliches CRM",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_crmkontakte",
+        "key": "kontakte",
+        "name": "Kontakte",
+        "primaryFieldId": "fld_crmkoname000",
+        "fields": [
+          {
+            "id": "fld_crmkoname000",
+            "key": "name",
+            "label": "Anzeigename",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_crmkoalias00",
+            "key": "alias",
+            "label": "Spitzname",
+            "type": "text"
+          },
+          {
+            "id": "fld_crmkotelefon",
+            "key": "telefon",
+            "label": "Telefonnummern",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_crmkoemail00",
+            "key": "email",
+            "label": "E-Mail-Adressen",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_crmkolinks00",
+            "key": "links",
+            "label": "Links",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_crmkokontext",
+            "key": "kontext",
+            "label": "Kennenlernkontext",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_crmkonotizen",
+            "key": "notizen",
+            "label": "Persönliche Notizen",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_crmkogeburtstag",
+            "key": "geburtstag",
+            "label": "Geburtstag (TT.MM.)",
+            "type": "text"
+          },
+          {
+            "id": "fld_crmkojahr000",
+            "key": "jahr",
+            "label": "Geburtsjahr",
+            "type": "integer"
+          },
+          {
+            "id": "fld_crmkovorlauf",
+            "key": "vorlauf",
+            "label": "Geburtstagsvorlauf in Tagen",
+            "type": "integer"
+          },
+          {
+            "id": "fld_crmkorhythmus",
+            "key": "rhythmus",
+            "label": "Kontaktrhythmus in Tagen",
+            "type": "integer"
+          },
+          {
+            "id": "fld_crmkostart00",
+            "key": "start",
+            "label": "Rhythmus ab",
+            "type": "date"
+          },
+          {
+            "id": "fld_crmkogruppen",
+            "key": "gruppen",
+            "label": "Gruppenzuordnungen",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_crmkoverlauf",
+            "key": "verlauf",
+            "label": "Gesprächsverlauf",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_crmkotermine",
+            "key": "termine",
+            "label": "Erinnerungen",
+            "type": "long_text"
+          }
+        ]
+      },
+      {
+        "id": "tbl_crmgruppen0",
+        "key": "gruppen",
+        "name": "Gruppen",
+        "primaryFieldId": "fld_crmgrname000",
+        "fields": [
+          {
+            "id": "fld_crmgrname000",
+            "key": "name",
+            "label": "Gruppenname",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_crmgroupuuid",
+            "key": "kennung",
+            "label": "Gruppenkennung",
+            "type": "text"
+          }
+        ]
+      }
+    ],
+    "x-cuong-crm": 1,
+    "views": [
+      {
+        "id": "viw_crmkontakte",
+        "type": "table",
+        "name": "Kontakte",
+        "tableId": "tbl_crmkontakte",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_crmkoname000"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_crmgruppen0",
+        "type": "table",
+        "name": "Gruppen",
+        "tableId": "tbl_crmgruppen0",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_crmgrname000"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -63,3 +63,20 @@ Schritt 3 (Dokumente, Vorlagen, HTML-Apps): Zwei weitere E2E-Prüfungen (Isolati
 [ANNAHME] Die Einstufungen von Rückverweisen (vorhanden), Umbenennen mit Mitändern und Verlauf je Eintrag (beide „anders“) stützen sich nur auf Zeile 16 der Paritätsliste; Studio 3.0 wurde dafür nicht erneut bedient.
 Beim Bereich Sicherung nachgeschärft: Der Test „beschädigte SQLite-Datei“ sicherte nur `ok === false` zu und prüft jetzt auch Meldung und fehlende Freigabe.
 Befund beim Pilot: Eine E2E-Prüfung („Filter ‚Angelegt‘ wirkt nicht“) lief nur im Fehlerfall – vom Werkzeug als „kam im Testlauf nicht vor“ erkannt und korrigiert.
+
+### Persönliches CRM prüfen
+
+Die Fachvorlage gehört zum Bereich „Vorlagen“. Der Eintrag `vorlagen.crm` ordnet die Browserprüfungen den einzelnen Kriterien zu. Der Browserlauf öffnet Nexus mit einem frischen Arbeitsbereich, installiert die Vorlage über „Neue App“ und verwendet für Lea den 5. April 2026 als Stichtag. Beide Farbschemata laufen mit 390 Pixeln Fensterbreite.
+
+| Abnahme aus dem Produktentwurf | Kriterien im Katalog |
+|---|---|
+| 1 · Name allein, ergänzen, finden | `name`, `gruppe`, `mehrfach` |
+| 2 · Rückdatieren, ändern, löschen, letzter Kontakt | `reihenfolge`, `aendern`, `loeschen`, `letzter-kontakt`, `notizsuche` |
+| 3 · Kaffee, Umzugsnotiz und Zusage am Stichtag | `stichtag`, `ursprung`, `paar` |
+| 4 · Rhythmus und separate Zusage | `rhythmus` |
+| 5 · Verschieben mit Anlass | `verschieben` |
+| 6 · Geburtstag ohne Jahr | `geburtstag`, `datum`, `jaehrlich` |
+| 7 · Archiv und gespeicherte Termine | `archiv`, `stichtag`, `ursprung` |
+| 8 · Fälligkeit, Profil, Gespräch, Erledigen | `ursprung`, `erledigen`, `erledigt-mit-gespraech` |
+
+[OFFEN] Die Auslieferung freiwilliger Systemhinweise auf echten iPhones, iPads und Macs erfordert einen Gerätetest. Die Browserabnahme verwendet In-App-Erinnerungen.

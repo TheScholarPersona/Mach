@@ -16,3 +16,5 @@ export { parseStudio3Schemas, studio3Template, studio3Data, type ConversionRepor
 export { findCandidates, genericTemplate, parseStructure, inferType, parseNumber, parseDate, type PageStructure, type Candidate } from './html-structure.ts';
 export type { ConversionPreview } from './service.ts';
 export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, type AutomationRun } from './automation-engine.ts';
+
+export { newTableCsv } from './csv-import.ts';

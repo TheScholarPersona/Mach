@@ -1,4 +1,6 @@
 /** Entwürfe aus dem Studio (Plattformschema 2). Entwürfe ändern nie Fachdaten (docs/architecture/01 §5.2). */
+import { forgeError } from '@forge/foundation';
+import { fail } from './write.ts';
 import type { SqlTx } from '@forge/ports';
 import type { Workspace } from './workspace.ts';
 
@@ -16,8 +18,11 @@ export async function loadDraft(ws: Workspace, appId: string): Promise<{ definit
   return r ? { definition: r.definition, updatedAt: r.updated_at } : null;
 }
 
-export async function deleteDraftTx(tx: SqlTx, appId: string): Promise<void> {
-  await tx.run('DELETE FROM _forge_app_draft WHERE app_id = ?', [appId]);
+export async function deleteDraftTx(tx: SqlTx, appId: string, expected?:string): Promise<void> {
+  if(expected!==undefined){
+    const r=await tx.run('DELETE FROM _forge_app_draft WHERE app_id = ? AND definition = ?', [appId,expected]);
+    if(r.changes!==1) fail(forgeError('migration.draft_changed','Der Entwurf wurde zwischenzeitlich verändert. Bitte erneut prüfen.'));
+  }else await tx.run('DELETE FROM _forge_app_draft WHERE app_id = ?', [appId]);
 }
 
 export async function deleteDraft(ws: Workspace, appId: string): Promise<void> {

@@ -5,7 +5,7 @@
  */
 import { err, forgeError, keyFromLabel, newId, ok, type RandomSource, type Result } from '@forge/foundation';
 import { conversionClass, fieldType, MVP_FIELD_TYPES, type Choice, type FieldType } from '@forge/field-types';
-import { dashboardFieldIds, type AppDefinition, type FieldDef, type FieldOptions, type Filter, type TableDef } from '@forge/definition';
+import { CSV_SEED, RELATION_CHANGES, type RelationChange, dashboardFieldIds, type AppDefinition, type FieldDef, type FieldOptions, type Filter, type TableDef } from '@forge/definition';
 import { formulaUsages } from './formula.ts';
 
 export * from './formula.ts';
@@ -132,7 +132,7 @@ export function setTableArchived(def: AppDefinition, tableId: string, archived: 
   const t = tableOf(d, tableId);
   if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
   if (archived && d.tables.filter((x) => !x.archived).length <= 1) return fail('last_table', 'Die letzte aktive Tabelle kann nicht archiviert werden');
-  if (archived && (d.relations ?? []).some((r) => r.to.tableId === tableId || r.from.tableId === tableId)) return fail('table_related', 'Tabellen mit Beziehungen können erst ab CUONG OS 0.3 archiviert werden');
+  if (archived && (d.relations ?? []).some((r) => r.to.tableId === tableId || r.from.tableId === tableId)) return fail('table_related', 'Bitte zuerst die betroffenen Beziehungen unter „Beziehungen“ lösen');
   t.archived = archived;
   return ok(d);
 }
@@ -329,7 +329,7 @@ export function setFieldArchived(def: AppDefinition, tableId: string, fieldId: s
 }
 
 /** Entfernt ein archiviertes Feld samt Verweisen (Ansichten, Formulare, Indizes, Filter). Daten werden erst beim Veröffentlichen gelöscht. */
-export function removeField(def: AppDefinition, tableId: string, fieldId: string): Result<AppDefinition> {
+export function removeField(def: AppDefinition, tableId: string, fieldId: string, keepDisplay = false): Result<AppDefinition> {
   const d = clone(def);
   const t = tableOf(d, tableId);
   const f = t && fieldOf(t, fieldId);
@@ -344,22 +344,22 @@ export function removeField(def: AppDefinition, tableId: string, fieldId: string
   for (const v of d.views ?? []) {
     if (v.tableId !== tableId || !v.config) continue;
     const c = v.config;
-    if (c.columns) c.columns = c.columns.filter((x) => x.fieldId !== fieldId);
-    if (c.sort) c.sort = c.sort.filter((x) => x.fieldId !== fieldId);
-    if (c.groupBy) c.groupBy = c.groupBy.filter((x) => x !== fieldId);
+    if (!keepDisplay && c.columns) c.columns = c.columns.filter((x) => x.fieldId !== fieldId);
+    if (!keepDisplay && c.sort) c.sort = c.sort.filter((x) => x.fieldId !== fieldId);
+    if (!keepDisplay && c.groupBy) c.groupBy = c.groupBy.filter((x) => x !== fieldId);
     if (c.filter) {
       const f2 = pruneFilter(c.filter, fieldId);
       if (f2) c.filter = f2;
       else delete c.filter;
     }
-    for (const k of ['groupFieldId', 'dateFieldId', 'endDateFieldId', 'imageFieldId'] as const) if (c[k] === fieldId) delete c[k];
+    for (const k of ['groupFieldId', 'dateFieldId', 'endDateFieldId', 'imageFieldId'] as const) if (!keepDisplay && c[k] === fieldId) delete c[k];
   }
   // Kanban ohne Spaltenfeld wäre ungültig → solche Ansichten entfernen.
   if (d.views) d.views = d.views.filter((v) => !(v.tableId === tableId && v.type === 'kanban' && !v.config?.groupFieldId));
   for (const form of d.forms ?? []) {
     if (form.tableId !== tableId) continue;
     for (const s of form.layout.sections) {
-      s.items = s.items.filter((i) => i.fieldId !== fieldId).map((i) => (i.visibleIf ? { ...i, visibleIf: pruneFilter(i.visibleIf, fieldId) ?? undefined } : i));
+      s.items = s.items.filter((i) => keepDisplay || i.fieldId !== fieldId).map((i) => (i.visibleIf ? { ...i, visibleIf: pruneFilter(i.visibleIf, fieldId) ?? undefined } : i));
       if (s.visibleIf) s.visibleIf = pruneFilter(s.visibleIf, fieldId) ?? undefined;
       for (const i of s.items) if (i.visibleIf === undefined) delete i.visibleIf;
       if (s.visibleIf === undefined) delete s.visibleIf;
@@ -425,6 +425,7 @@ export function addReferenceField(def: AppDefinition, tableId: string, input: Ne
   const t = tableOf(d, tableId);
   const target = tableOf(d, input.targetTableId);
   if (!t || !target) return fail('table_missing', 'Tabelle nicht gefunden');
+  if (t.archived) return fail('source_archived', 'Die Quelltabelle ist archiviert');
   if (target.archived) return fail('target_archived', 'Die Zieltabelle ist archiviert');
   const relationId = newId('rel', ctx.random);
   const fieldId = newId('fld', ctx.random);
@@ -472,4 +473,87 @@ export function setRelationOnDelete(def: AppDefinition, relationId: string, onDe
   if (onDelete === 'set_null' && from?.required) return fail('set_null_required', '„Leeren“ ist bei einem Pflichtfeld nicht möglich');
   r.onDelete = onDelete;
   return ok(d);
+}
+
+/** Beziehungsenden aus dem Entwurf entfernen. Abhängigkeiten wie bei der Feldentfernung prüfen. */
+export function changeRelation(def: AppDefinition, change: RelationChange, published = true): Result<AppDefinition> {
+  let next = clone(def);
+  const relation = next.relations?.find((r) => r.id === change.relationId);
+  if (!relation) return fail('relation_missing', 'Beziehung nicht gefunden.');
+  const source = tableOf(next, relation.from.tableId)!;
+  const oldTarget = tableOf(next, relation.to.tableId)!;
+  const owner = source.fields.find((f) => f.id === relation.from.fieldId)!;
+  const inverse = oldTarget.fields.find((f) => f.id === relation.to.inverseFieldId);
+  const target = change.target ? tableOf(next, change.target) : undefined;
+  if (change.target && (!target || target.archived || target.id === oldTarget.id))
+    return fail('target', 'Bitte eine andere aktive Zieltabelle wählen.');
+  const pending = (next[RELATION_CHANGES] ?? []) as RelationChange[];
+  if (pending.some((x) => x.relationId === relation.id))
+    return fail('pending', 'Diese Änderung ist bereits im Entwurf. Bitte veröffentlichen oder den Entwurf verwerfen.');
+  for (const [table, field] of [
+    [source, owner],
+    [oldTarget, inverse],
+  ] as const) {
+    if (!field) continue;
+    if (field.id === table.primaryFieldId) return fail('primary', 'Das Primärfeld wird von dieser Beziehung verwendet.');
+    const used = (next.automations ?? []).find((a) => JSON.stringify(a).includes(JSON.stringify(field.id)));
+    if (used) return fail('automation', 'Bitte zuerst die Automation „' + used.name + '“ anpassen.');
+    const formula = next.tables
+      .flatMap((t) => t.fields)
+      .find((f) => f.type === 'formula' && JSON.stringify(f.options).includes(JSON.stringify(relation.id)));
+    if (formula) return fail('formula', 'Bitte zuerst die Formel „' + formula.label + '“ anpassen.');
+    tableOf(next, table.id)!.fields.find((f) => f.id === field.id)!.archived = true;
+    const result = removeField(next, table.id, field.id, !!target && field.id === owner.id);
+    if (!result.ok) return result;
+    next = result.value;
+  }
+  const updated = next.relations!.find((r) => r.id === relation.id)!;
+  if (!target) next.relations = next.relations!.filter((r) => r.id !== relation.id);
+  else {
+    const restored = structuredClone(def.tables.find((t) => t.id === source.id)!.fields.find((f) => f.id === owner.id)!);
+    tableOf(next, source.id)!.fields.splice(
+      source.fields.findIndex((f) => f.id === owner.id),
+      0,
+      restored,
+    );
+    updated.to = { tableId: target.id };
+    if (inverse) {
+      const t = tableOf(next, target.id)!;
+      const field = { ...inverse, id: newId('fld'), key: keyFromLabel(inverse.label, new Set(t.fields.map((f) => f.key))) };
+      delete field.archived;
+      t.fields.push(field);
+      updated.to.inverseFieldId = field.id;
+    }
+  }
+  if (published) next[RELATION_CHANGES] = [...pending, change];
+  return ok(next);
+}
+
+export function tableFromCsv(
+  def: AppDefinition,
+  name: string,
+  headers: string[],
+  rows: string[][],
+): Result<{ def: AppDefinition; tableId: string }> {
+  if (name.trim().length > 200) return fail('table_name', 'Der Tabellenname darf höchstens 200 Zeichen lang sein.');
+  if (def.tables.some((t) => t.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase()))
+    return fail('duplicate_table', 'Bitte einen neuen Tabellennamen wählen.');
+  if (
+    !headers.length ||
+    headers.some((h) => !h.trim() || h.length > 200) ||
+    new Set(headers.map((h) => h.trim().toLocaleLowerCase('de'))).size !== headers.length ||
+    rows.some((r) => r.length !== headers.length)
+  )
+    return fail('csv_shape', 'Kopfzeile und Spaltenanzahl prüfen.');
+  const result = addTable(def, name);
+  if (!result.ok) return result;
+  const table = result.value.def.tables.at(-1)!;
+  const keys = new Set<string>(['id']);
+  table.fields = headers.map((label, i) => {
+    const key = keyFromLabel(label, keys);
+    keys.add(key);
+    return { id: i ? newId('fld') : table.primaryFieldId, key, label, type: 'text' };
+  });
+  table[CSV_SEED] = { fields: table.fields.map((f) => f.id), rows };
+  return result;
 }

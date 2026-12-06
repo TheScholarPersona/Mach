@@ -49,6 +49,7 @@ export interface ForgeApi {
   create(appId: string, tableId: string, values: FieldValues, clientOpId: string): Promise<WriteResult>;
   update(appId: string, tableId: string, id: string, patch: FieldValues, expectedVersion: number, clientOpId: string): Promise<WriteResult>;
   remove(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
+  purge(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
   restore(appId: string, tableId: string, id: string, clientOpId: string): Promise<WriteResult>;
   undo(txId: string): Promise<Result<{ txId: string }>>;
   storageInfo(): Promise<{ sizeBytes: number; persistent: boolean; vfs?: string; journalEntries: number }>;
@@ -77,8 +78,8 @@ export interface ForgeApi {
   automationRuns(appId?: string): Promise<AutomationRun[]>;
   runAutomationNow(appId: string, automationId: string): Promise<Result<AutomationRun>>;
   exportMarkdown(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[]; columns?: string[]; layout: MarkdownLayout; frontmatter?: boolean; title?: string }): Promise<FileOut>;
-  lookupLabels(appId: string, tableId: string, ids: string[]): Promise<Record<string, string>>;
-  recordOptions(appId: string, tableId: string, search?: string): Promise<{ id: string; label: string }[]>;
+  lookupLabels(appId: string, tableId: string, ids: string[], fieldId?: string): Promise<Record<string, string>>;
+  recordOptions(appId: string, tableId: string, search?: string, details?: boolean): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;
   /** HTML-Apps (Stufe K1, ADR-0035). */
   listHtmlApps(): Promise<HtmlAppSummary[]>;
@@ -152,6 +153,7 @@ export interface ForgeApi {
   getDraft(appId: string): Promise<{ definition: AppDefinition; isDraft: boolean }>;
   saveDraft(appId: string, draft: AppDefinition): Promise<Result<ValidationReport>>;
   discardDraft(appId: string): Promise<Result<true>>;
+  relationUsage(appId:string, relationId:string):Promise<{count:number;fingerprint:string;targets:string[]}>;
   planPublish(appId: string): Promise<Result<MigrationPlan>>;
   publish(appId: string, expectedDefinitionHash: string, confirmedSteps: string[]): Promise<Result<{ revision: number; migrationId: string }>>;
   createNewApp(definition: AppDefinition): Promise<Result<string>>;

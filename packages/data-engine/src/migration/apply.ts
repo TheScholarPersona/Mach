@@ -8,7 +8,7 @@
  * Ausgangsdaten ableitbar; andere Geräte wenden später denselben Plan an (docs/architecture/06 §3.3).
  */
 import { forgeError, type Result } from '@forge/foundation';
-import { canonicalDefinition, loadDefinition, type AppDefinition } from '@forge/definition';
+import { CSV_SEED, RELATION_CHANGES, definitionHash, canonicalDefinition, loadDefinition, type AppDefinition } from '@forge/definition';
 import type { SqlTx, SqlValue } from '@forge/ports';
 import { convertValue } from '@forge/field-types';
 import { columnDefinition, createTableStatements, indexStatements, linkTableStatementsFor, listAppViewsQuery } from '../ddl.ts';
@@ -19,6 +19,7 @@ import { dropSearchIndex, dropSearchTriggers, syncSearchIndexes } from '../searc
 import { q, shadowColumnName } from '../sql.ts';
 import { fail, inWriteTransaction } from '../write.ts';
 import type { Workspace } from '../workspace.ts';
+import { changes, applyRelationEdit, seedCsv } from './studio-data.ts';
 import { computePlan, type MigrationPlan } from './plan.ts';
 
 export interface PlanResult {
@@ -70,7 +71,11 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
 
   const snapshot = await ws.storage.snapshot();
   const snapshotRef = (await opts.storeSnapshot?.(snapshot, preview.value.plan)) ?? null;
-  const toModel = buildAppModel(draft);
+  if (changes(draft).length && !snapshotRef) return {ok:false,error:forgeError('migration.snapshot_required','Die Beziehung erfordert einen gespeicherten Schnappschuss.')};
+  const published = structuredClone(draft);
+  delete published[RELATION_CHANGES];
+  for (const t of published.tables) delete t[CSV_SEED];
+  const toModel = buildAppModel(published);
   const migrationId = ws.uuid.next();
 
   return inWriteTransaction(ws, opts.actor, async (tx, ctx) => {
@@ -120,6 +125,7 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
       for (const c of await columnsOf(tx, tm.sqlName)) if (c.startsWith(`${m.storage.column}__r`)) await tx.run(`ALTER TABLE ${q(tm.sqlName)} DROP COLUMN ${q(c)}`);
       await tx.run(`ALTER TABLE ${q(tm.sqlName)} DROP COLUMN ${q(m.storage.column)}`);
     }
+    for (const change of changes(draft)) await applyRelationEdit(tx,ctx,from.relations.get(change.relationId)!,toModel,change,dropIndexesOnColumn);
     for (const s of plan.steps) if (s.op === 'purge_table') {
       await dropSearchIndex(tx, s.tableId);
       await tx.run(`DROP TABLE ${q(from.tables.get(s.tableId)!.sqlName)}`);
@@ -131,11 +137,12 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
     // 4. Views, Revision, Protokoll, Journal.
     await rebuildViews(tx, toModel);
     await syncSearchIndexes(tx, toModel);
+    await seedCsv(tx,ctx,toModel,draft);
     const now = ws.nowIso();
     await tx.run("UPDATE _forge_app_revision SET status = 'superseded' WHERE app_id = ? AND status = 'published'", [appId]);
     await tx.run(
       'INSERT INTO _forge_app_revision (app_id, revision, format_version, status, definition, sha256, parent_revision, created_at, created_by, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [appId, draft.app.revision, draft.formatVersion, 'published', canonicalDefinition(draft), plan.definitionHash, plan.fromRevision, now, opts.actor, opts.source ?? 'studio'],
+      [appId, draft.app.revision, draft.formatVersion, 'published', canonicalDefinition(published), definitionHash(published), plan.fromRevision, now, opts.actor, opts.source ?? 'studio'],
     );
     await tx.run('UPDATE _forge_app SET active_revision = ?, key = ?, updated_at = ? WHERE id = ?', [draft.app.revision, draft.app.key, now, appId]);
     const hlc = ws.hlc.now();
@@ -143,7 +150,7 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
       'INSERT INTO _forge_schema_migration (id, app_id, from_revision, to_revision, plan, confirmed_steps, snapshot_ref, applied_at, hlc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [migrationId, appId, plan.fromRevision, plan.toRevision, JSON.stringify(plan), JSON.stringify([...confirmed]), snapshotRef, now, hlc],
     );
-    await writeJournal(tx, ctx, { kind: 'definition.publish', appId, payload: { revision: draft.app.revision, parentRevision: plan.fromRevision, sha256: plan.definitionHash, migrationId } }, hlc);
+    await writeJournal(tx, ctx, { kind: 'definition.publish', appId, payload: { revision: draft.app.revision, parentRevision: plan.fromRevision, sha256: definitionHash(published), migrationId } }, hlc);
     await opts.afterApply?.(tx);
     return { model: toModel, plan, migrationId };
   });
