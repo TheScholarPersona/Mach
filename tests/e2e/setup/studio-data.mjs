@@ -18,6 +18,7 @@ export function studioDataFixture() {
     onDelete: 'restrict',
   };
   source.fields.push({ id: rel.from.fieldId, key: 'ziel', label: 'Ziel', type: 'reference', options: { relationId: rel.id } });
+  source.fields.push({ id: 'fld_studiotesturl', key: 'website', label: 'Website', type: 'url' });
   old.fields.push({ id: rel.to.inverseFieldId, key: 'quellen', label: 'Quellen', type: 'reference', options: { relationId: rel.id } });
   return {
     format: 'forge.template',
@@ -31,7 +32,7 @@ export function studioDataFixture() {
       relations: [rel],
     },
     sampleData: {
-      [source.id]: [{ id: 's1', values: { [source.primaryFieldId]: 'Brief', [rel.from.fieldId]: 'a1' } }],
+      [source.id]: [{ id: 's1', values: { [source.primaryFieldId]: 'Brief', fld_studiotesturl: 'https://linktest.invalid/probe', [rel.from.fieldId]: 'a1' } }],
       [old.id]: [{ id: 'a1', values: { [old.primaryFieldId]: 'Alter Wert' } }],
       [target.id]: [{ id: 'n1', values: { [target.primaryFieldId]: 'Neuer Wert' } }],
     },

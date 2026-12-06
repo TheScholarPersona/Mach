@@ -1,7 +1,7 @@
 import type { AppDefinition, TableDef } from '@forge/definition';
 import type { FieldValues, RecordData } from '@forge/data-engine';
 import type { ForgeApi } from '../worker/protocol.ts';
-import { button, confirmBox, el, newOpId, toast } from './dom.ts';
+import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { input, labeled } from './controls.ts';
 import { download } from './files.ts';
 import crmTemplate from '../../../../schema/templates/crm.forgetemplate.json';
@@ -406,8 +406,19 @@ export async function startCrm(
     empty(p.data.notizen || 'Noch keine persönlichen Notizen.');
     const detail = el('details', 'data-panel');
     detail.append(el('summary', undefined, 'Kontaktdaten öffnen'));
-    for (const key of ['alias', 'telefon', 'email', 'links', 'kontext', 'geburtstag', 'jahr'])
-      if (p.data[key]) detail.append(el('p', undefined, contacts.fields.find((f) => f.key === key)!.label + ' · ' + p.data[key]));
+    for (const key of ['alias', 'telefon', 'email', 'links', 'kontext', 'geburtstag', 'jahr']) {
+      const value = p.data[key];
+      if (!value) continue;
+      const line = el('p', undefined, contacts.fields.find((f) => f.key === key)!.label + ' · ');
+      if (key === 'links') {
+        const links = value.split(/\r?\n/).map((v) => v.trim()).filter(Boolean);
+        links.forEach((v, index) => {
+          if (index) line.append(el('br'));
+          line.append(webLink(v));
+        });
+      } else line.append(value);
+      detail.append(line);
+    }
     body.append(
       detail,
       action('Archivieren', async () => {

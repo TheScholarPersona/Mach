@@ -922,3 +922,4 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .crm article p, .crm details p { white-space: pre-line; }
 .crm .toolbar { flex-wrap: wrap; }
 .crm button { min-height: 2.5rem; }
+.web-link { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }

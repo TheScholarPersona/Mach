@@ -1,9 +1,22 @@
+import { fieldType } from '@forge/field-types';
+
 /** Kleine DOM-Helfer. Text immer über textContent (AGENTS.md Regel 4, Sicherheitskonzept T1). */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+/** Webadressen mit denselben Regeln öffnen, die beim Speichern gelten. */
+export function webLink(text: string): Node {
+  const parsed = fieldType('url').parse(text, { type: 'url' }, { locale: 'de-DE' });
+  if (!parsed.ok || typeof parsed.value !== 'string') return document.createTextNode(text);
+  const a = el('a', 'web-link', text);
+  a.href = parsed.value;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
 }
 
 export function button(label: string, cls: string, onClick: () => unknown, title?: string): HTMLButtonElement {

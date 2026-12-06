@@ -17,7 +17,7 @@ import { openRecordHistory } from './timeline.ts';
 import { MIND_EVENT, type MindFocus } from './mind.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
-import { button, confirmBox, el, newOpId, toast } from './dom.ts';
+import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
 
@@ -528,6 +528,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       for (const f of cols) {
         const v = r.values[f.id] ?? null;
         const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        if (f.type === 'url' && typeof v === 'string') td.replaceChildren(webLink(v));
         if (f.type === 'image') {
           // Vorschauen (höchstens 3) statt Dateinamen
           const refs = refsOf(v);
@@ -558,8 +559,11 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         tr.append(td);
       } else {
         const open = () => openForm(r);
-        tr.addEventListener('click', open);
+        tr.addEventListener('click', (e) => {
+          if (!(e.target instanceof Element && e.target.closest('a'))) open();
+        });
         tr.addEventListener('keydown', (e) => {
+          if (e.target !== tr) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             open();

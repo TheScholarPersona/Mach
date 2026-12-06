@@ -148,6 +148,17 @@ for (const colorScheme of ['light', 'dark']) {
     buffer: Buffer.from(JSON.stringify(studioDataFixture())),
   });
   await lab.locator('.grid tbody tr').filter({ hasText: 'Alter Wert' }).waitFor();
+  async function checkWebLink(page, link, key) {
+    await page.context().route('https://linktest.invalid/**', route => route.fulfill({ contentType: 'text/plain', body: 'Lokales Testziel' }));
+    const popup = page.context().waitForEvent('page');
+    if (key) await link.press('Enter');
+    else await link.click();
+    const target = await popup;
+    await target.getByText('Lokales Testziel').waitFor();
+    check(target.url() === 'https://linktest.invalid/probe' && !(await page.locator('dialog[open]').count()), `${tag} Webadresse öffnet per ${key ? 'Tastatur' : 'Klick'} das Ziel`);
+    await target.close();
+  }
+  await checkWebLink(lab, lab.locator('.grid a[href="https://linktest.invalid/probe"]'), true);
   await lab.click('[data-role="mode-studio"]');
   const csvFile = async (text) => {
     const [chooser] = await Promise.all([lab.waitForEvent('filechooser'), labButton('Tabelle aus CSV importieren').click()]);
@@ -288,10 +299,14 @@ for (const colorScheme of ['light', 'dark']) {
   await clickCrm('Lea');
   await clickCrm('Kontakt bearbeiten');
   await crm.getByLabel('Gruppe · Freunde').check();
+  await fillCrm('Links (eine Angabe je Zeile)', 'linktest.invalid/probe\nhttps://example.org\njavascript:void(0)');
   await fillCrm('Geburtstag (TT.MM.)', '07.04.');
   await fillCrm('Kontaktrhythmus in Tagen', '30');
   await fillCrm('Rhythmus ab', '2026-01-01');
   await saveCrm();
+  await crm.getByText('Kontaktdaten öffnen', { exact: true }).click();
+  check(await crm.locator('details a').count() === 2, `${tag} CRM rendert nur gültige Webadressen als Links`);
+  await checkWebLink(crm, crm.getByRole('link', { name: 'linktest.invalid/probe' }), false);
   await clickCrm('Zur Kontaktliste');
   await fillCrm('Suche', 'Lea');
   check(await btn('Lea').isVisible(), `${tag} CRM Anzeigename nicht auffindbar`);
