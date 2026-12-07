@@ -3,7 +3,8 @@
  * Rein darstellend; Bearbeitung erfolgt über den Felddialog („Verknüpfung“).
  */
 import type { AppDefinition } from '@forge/definition';
-import { typeLabel } from '@forge/studio-core';
+import { fieldTypeLabel } from './labels.ts';
+import { __ } from './i18n.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -50,7 +51,7 @@ export function relationGraph(def: AppDefinition, onSelect: (tableId: string) =>
   const height = 40 + rowH.reduce((a, b) => a + b + GAP_Y, 0) - GAP_Y;
 
   const root = svg('svg', { viewBox: `0 0 ${width} ${height}`, width, height, role: 'img', class: 'rel-graph' });
-  root.setAttribute('aria-label', `Beziehungen: ${tables.length} Tabellen, ${(def.relations ?? []).length} Verknüpfungen`);
+  root.setAttribute('aria-label', __('Beziehungen: {t} Tabellen, {r} Verknüpfungen', { t: tables.length, r: (def.relations ?? []).length }));
   const defs = svg('defs', {});
   const marker = svg('marker', { id: 'rel-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: 'auto-start-reverse' });
   marker.append(svg('path', { d: 'M 0 0 L 10 5 L 0 10 z', class: 'rel-arrow-head' }));
@@ -78,7 +79,7 @@ export function relationGraph(def: AppDefinition, onSelect: (tableId: string) =>
       path = `M ${x1} ${y1} C ${c1} ${y1}, ${c2} ${y2}, ${x2} ${y2}`;
     }
     const e = svg('path', { d: path, class: `rel-edge ${r.onDelete ?? 'restrict'}`, 'marker-end': 'url(#rel-arrow)' });
-    const title = svg('title', {}, `${def.tables.find((t) => t.id === r.from.tableId)?.name} → ${def.tables.find((t) => t.id === r.to.tableId)?.name} · beim Löschen: ${r.onDelete === 'cascade' ? 'mitlöschen' : r.onDelete === 'set_null' ? 'leeren' : 'blockieren'}`);
+    const title = svg('title', {}, `${def.tables.find((t) => t.id === r.from.tableId)?.name} → ${def.tables.find((t) => t.id === r.to.tableId)?.name} · ${r.onDelete === 'cascade' ? __('beim Löschen: mitlöschen') : r.onDelete === 'set_null' ? __('beim Löschen: leeren') : __('beim Löschen: blockieren')}`);
     e.append(title);
     root.append(e);
   }
@@ -86,7 +87,7 @@ export function relationGraph(def: AppDefinition, onSelect: (tableId: string) =>
   for (const t of tables) {
     const p = pos.get(t.id)!;
     const g = svg('g', { class: `rel-card${t.id === selected ? ' selected' : ''}`, tabindex: 0, role: 'button' });
-    g.setAttribute('aria-label', `Tabelle ${t.name} öffnen`);
+    g.setAttribute('aria-label', __('Tabelle {name} öffnen', { name: t.name }));
     g.append(svg('rect', { x: p.x, y: p.y, width: W, height: p.h, rx: 10, class: 'rel-box' }));
     g.append(svg('rect', { x: p.x, y: p.y, width: W, height: HEAD - 6, rx: 10, class: 'rel-head' }));
     g.append(svg('text', { x: p.x + 12, y: p.y + 21, class: 'rel-title' }, t.name.length > 26 ? `${t.name.slice(0, 25)}…` : t.name));
@@ -95,9 +96,9 @@ export function relationGraph(def: AppDefinition, onSelect: (tableId: string) =>
       const y = p.fieldY.get(f.id)! + 4;
       const isRef = f.type === 'reference';
       g.append(svg('text', { x: p.x + 12, y, class: `rel-field${isRef ? ' ref' : ''}${f.id === t.primaryFieldId ? ' primary' : ''}` }, f.label.length > 20 ? `${f.label.slice(0, 19)}…` : f.label));
-      g.append(svg('text', { x: p.x + W - 12, y, class: 'rel-type', 'text-anchor': 'end' }, isRef ? '↗' : typeLabel(f.type)));
+      g.append(svg('text', { x: p.x + W - 12, y, class: 'rel-type', 'text-anchor': 'end' }, isRef ? '↗' : fieldTypeLabel(f.type)));
     });
-    if (fields.length > MAX_ROWS) g.append(svg('text', { x: p.x + 12, y: p.y + HEAD + MAX_ROWS * ROW + 14, class: 'rel-more' }, `+ ${fields.length - MAX_ROWS} weitere Felder`));
+    if (fields.length > MAX_ROWS) g.append(svg('text', { x: p.x + 12, y: p.y + HEAD + MAX_ROWS * ROW + 14, class: 'rel-more' }, __('+ {n} weitere Felder', { n: fields.length - MAX_ROWS })));
     g.addEventListener('click', () => onSelect(t.id));
     g.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -112,7 +113,7 @@ export function relationGraph(def: AppDefinition, onSelect: (tableId: string) =>
   wrap.className = 'rel-graph-wrap';
   const legend = document.createElement('p');
   legend.className = 'meta';
-  legend.textContent = `${tables.length} Tabellen · ${(def.relations ?? []).length} Verknüpfungen · Pfeil = verweist auf · gestrichelt = beim Löschen mitlöschen · Klick öffnet die Tabelle`;
+  legend.textContent = __('{t} Tabellen · {r} Verknüpfungen · Pfeil = verweist auf · gestrichelt = beim Löschen mitlöschen · Klick öffnet die Tabelle', { t: tables.length, r: (def.relations ?? []).length });
   wrap.append(root, legend);
   return wrap;
 }

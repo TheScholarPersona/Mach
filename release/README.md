@@ -45,7 +45,7 @@ mit allen Anhängen und Bildern, lesbar mit jedem SQLite-Werkzeug und über „A
 SQLite-Dateien werden abgelehnt). Bei eingeschaltetem Backup-Schutz nicht verfügbar.
 
 **Sprache / Language (ADR-0068):** Unten in der Seitenleiste zwischen Deutsch und English umschalten; die Seite lädt neu.
-Übersetzt sind Seitenleiste, Kopfzeile, „Daten & Sicherung“ (Etappe 1) Datenansichten und Formulare (Etappe 2) sowie Import/Export, Nexus, Zeitstrahl und Mind (Etappe 3); weitere Bereiche folgen. Zahlen und Datum bleiben deutsch.
+Übersetzt sind Seitenleiste, Kopfzeile, „Daten & Sicherung“ (Etappe 1) Datenansichten und Formulare (Etappe 2), Import/Export, Nexus, Zeitstrahl und Mind (Etappe 3) sowie Studio, Integrationen, HTML-Apps, Systemzustand, Dashboards und Vorlagen (Etappe 4). Noch deutsch: Hilfetexte, CRM- und Life-OS-Spezialansichten, Meldungen aus dem Kern. Zahlen und Datum bleiben deutsch.
 
 **Obsidian (ADR-0067):** Der Markdown-Ordner passt zu Obsidian – Verknüpfungen als `[[Name]]`, Dateien und Bilder unter `attachments/`,
 Unterordner nach einem Feld (z. B. „Bereich“), auch Tabellen ohne Markdown-Feld als Notizen. Ein Vault als .zip lässt sich mit

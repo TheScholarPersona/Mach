@@ -7,6 +7,7 @@ import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { createEditor, isEditable, type Editor } from './editors.ts';
 import { dialog, radios } from './exchange.ts';
+import { __ } from './i18n.ts';
 
 export interface BulkContext {
   appId: string;
@@ -20,25 +21,25 @@ export interface BulkContext {
 /** Felder, die sich gemeinsam setzen lassen: bearbeitbar, keine Dateien (die brauchen je Eintrag eigene Uploads). */
 export const bulkFields = (t: TableDef, def: AppDefinition): FieldDef[] => t.fields.filter((f) => isEditable(f, def) && f.type !== 'file' && f.type !== 'image');
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString('de-DE')} ${n === 1 ? one : many}`;
+const num = (n: number) => n.toLocaleString('de-DE');
 
 export async function openBulkDialog(api: ForgeApi, ctx: BulkContext): Promise<void> {
   const { d, form } = dialog('bulk-dialog');
   const n = ctx.selected.length;
-  const head = el('h2', undefined, `${plural(n, 'markierten Eintrag', 'markierte Einträge')} bearbeiten`);
+  const head = el('h2', undefined, (n === 1 ? __('1 markierten Eintrag bearbeiten') : __('{n} markierte Einträge bearbeiten', { n: num(n) })));
   head.id = 'bulk-title';
   d.setAttribute('aria-labelledby', head.id);
   const fields = bulkFields(ctx.table, ctx.def);
   const action = radios(
     'bulk-op',
-    'Aktion',
+    __('Aktion'),
     ctx.scope === 'trash'
-      ? ([['restore', 'Wiederherstellen']] as const)
-      : ([['set', 'Feld setzen', !fields.length], ['clear', 'Feld leeren', !fields.length], ['trash', 'In den Papierkorb legen']] as const),
+      ? ([['restore', __('Wiederherstellen')]] as const)
+      : ([['set', __('Feld setzen'), !fields.length], ['clear', __('Feld leeren'), !fields.length], ['trash', __('In den Papierkorb legen')]] as const),
     ctx.scope === 'trash' ? 'restore' : fields.length ? 'set' : 'trash',
   );
   const fieldRow = el('label', 'field');
-  fieldRow.append(el('span', 'field-label', 'Feld'));
+  fieldRow.append(el('span', 'field-label', __('Feld')));
   const fieldSel = el('select');
   fieldSel.dataset.role = 'bulk-field';
   for (const f of fields) {
@@ -51,11 +52,11 @@ export async function openBulkDialog(api: ForgeApi, ctx: BulkContext): Promise<v
   const result = el('div', 'bulk-preview');
   result.dataset.role = 'bulk-preview';
   result.setAttribute('aria-live', 'polite');
-  const go = el('button', 'primary', 'Anwenden');
+  const go = el('button', 'primary', __('Anwenden'));
   go.type = 'submit';
   go.disabled = true;
   const actions = el('div', 'actions');
-  actions.append(button('Abbrechen', 'ghost', () => d.close()), go);
+  actions.append(button(__('Abbrechen'), 'ghost', () => d.close()), go);
   form.append(head, action.box, fieldRow, valueBox, result, actions);
 
   let editor: Editor | null = null;
@@ -83,7 +84,7 @@ export async function openBulkDialog(api: ForgeApi, ctx: BulkContext): Promise<v
     if (a === 'clear') return { kind: 'set', fieldId: fieldSel.value, value: null };
     const v = editor?.read();
     if (!v || !v.ok) {
-      editor?.setError(v && !v.ok ? v.error.message : 'Bitte einen Wert eingeben');
+      editor?.setError(v && !v.ok ? v.error.message : __('Bitte einen Wert eingeben'));
       return null;
     }
     editor?.setError(null);
@@ -109,18 +110,19 @@ export async function openBulkDialog(api: ForgeApi, ctx: BulkContext): Promise<v
       return void result.append(el('p', 'form-error', r.error.message));
     }
     const p = r.value;
-    const verb = o.kind === 'trash' ? 'in den Papierkorb' : o.kind === 'restore' ? 'wiederhergestellt' : 'geändert';
-    const lines = [`${plural(p.change, 'Eintrag wird', 'Einträge werden')} ${verb}`];
-    if (p.unchanged) lines.push(`${plural(p.unchanged, 'hat', 'haben')} den Wert schon`);
-    if (p.skipped) lines.push(`${plural(p.skipped, 'Eintrag', 'Einträge')} übersprungen (${o.kind === 'restore' ? 'nicht im Papierkorb' : 'im Papierkorb oder nicht mehr vorhanden'})`);
+    const one = p.change === 1;
+    const vars = { n: num(p.change) };
+    const lines = [o.kind === 'trash' ? (one ? __('1 Eintrag wird in den Papierkorb gelegt') : __('{n} Einträge werden in den Papierkorb gelegt', vars)) : o.kind === 'restore' ? (one ? __('1 Eintrag wird wiederhergestellt') : __('{n} Einträge werden wiederhergestellt', vars)) : one ? __('1 Eintrag wird geändert') : __('{n} Einträge werden geändert', vars)];
+    if (p.unchanged) lines.push((p.unchanged === 1 ? __('1 hat den Wert schon') : __('{n} haben den Wert schon', { n: num(p.unchanged) })));
+    if (p.skipped) lines.push((p.skipped === 1 ? __('1 Eintrag übersprungen') : __('{n} Einträge übersprungen', { n: num(p.skipped) })) + ' (' + (o.kind === 'restore' ? __('nicht im Papierkorb') : __('im Papierkorb oder nicht mehr vorhanden')) + ')');
     result.append(el('p', 'bulk-summary', lines.join(' · ')));
-    if (p.sample.length) result.append(el('p', 'meta', `z. B. ${p.sample.slice(0, 5).join(', ')}${p.change > 5 ? ' …' : ''}`));
+    if (p.sample.length) result.append(el('p', 'meta', __('z. B. {list}', { list: p.sample.slice(0, 5).join(', ') + (p.change > 5 ? ' …' : '') })));
     if (p.errors.length) {
       const ul = el('ul', 'import-errors');
       for (const e of p.errors.slice(0, 20)) ul.append(el('li', undefined, `${e.label}: ${e.message}`));
-      result.append(el('p', 'form-error', 'Mit Fehlern wird nichts geändert:'), ul);
+      result.append(el('p', 'form-error', __('Mit Fehlern wird nichts geändert:')), ul);
     }
-    go.textContent = p.change ? `Auf ${plural(p.change, 'Eintrag', 'Einträge')} anwenden` : 'Nichts zu ändern';
+    go.textContent = p.change ? (p.change === 1 ? __('Auf 1 Eintrag anwenden') : __('Auf {n} Einträge anwenden', { n: num(p.change) })) : __('Nichts zu ändern');
     go.disabled = !p.change || p.errors.length > 0;
   }
 
@@ -149,8 +151,9 @@ export async function openBulkDialog(api: ForgeApi, ctx: BulkContext): Promise<v
     }
     if (!r.value.executed) return void (await preview());
     d.close();
-    const what = o.kind === 'trash' ? 'in den Papierkorb gelegt' : o.kind === 'restore' ? 'wiederhergestellt' : 'geändert';
-    await ctx.onDone(r.value.txId, `${plural(r.value.change, 'Eintrag', 'Einträge')} ${what}`);
+    const c = r.value.change;
+    const vs = { n: num(c) };
+    await ctx.onDone(r.value.txId, o.kind === 'trash' ? (c === 1 ? __('1 Eintrag in den Papierkorb gelegt') : __('{n} Einträge in den Papierkorb gelegt', vs)) : o.kind === 'restore' ? (c === 1 ? __('1 Eintrag wiederhergestellt') : __('{n} Einträge wiederhergestellt', vs)) : c === 1 ? __('1 Eintrag geändert') : __('{n} Einträge geändert', vs));
   });
   await renderValue();
   d.showModal();

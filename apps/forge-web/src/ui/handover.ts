@@ -10,6 +10,7 @@ import type { ForgeApi } from '../worker/protocol.ts';
 import { button, confirmBox, el, toast } from './dom.ts';
 import { deliver } from './files.ts';
 import { dialog } from './exchange.ts';
+import { __ } from './i18n.ts';
 
 export interface HandoverContext {
   appId: string;
@@ -21,10 +22,10 @@ export interface HandoverContext {
 }
 
 const SECTIONS: readonly [HandoverSection, string][] = [
-  ['context', 'Kontext (App, Tabellen, Anzahl)'],
-  ['model', 'Datenmodell (Felder, Typen, Pflicht, Auswahlwerte, Formeln)'],
-  ['rules', 'Regeln (Automationen)'],
-  ['data', 'Daten (Einträge)'],
+  ['context', __('Kontext (App, Tabellen, Anzahl)')],
+  ['model', __('Datenmodell (Felder, Typen, Pflicht, Auswahlwerte, Formeln)')],
+  ['rules', __('Regeln (Automationen)')],
+  ['data', __('Daten (Einträge)')],
 ];
 
 /** Vorlagen, die zum Aufruf passen: aus einer Tabelle die mit dieser Tabelle und die für die ganze App; sonst alle. */
@@ -54,10 +55,10 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   // ---------- Vorlage ----------
   const pick = el('select');
   pick.dataset.role = 'handover-template';
-  pick.setAttribute('aria-label', 'Vorlage');
+  pick.setAttribute('aria-label', __('Vorlage'));
   const fillPick = (selected: string) => {
     pick.replaceChildren();
-    const fresh = el('option', undefined, 'Neues Handover (Standard)');
+    const fresh = el('option', undefined, __('Neues Handover (Standard)'));
     fresh.value = '';
     pick.append(fresh);
     for (const h of matchingHandovers(def, ctx.tableId)) {
@@ -68,18 +69,18 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     pick.value = selected;
   };
   const pickBox = el('label', 'field');
-  pickBox.append(el('span', 'field-label', 'Vorlage'), pick);
+  pickBox.append(el('span', 'field-label', __('Vorlage')), pick);
 
   const nameIn = el('input');
   nameIn.type = 'text';
   nameIn.maxLength = 120;
   nameIn.dataset.role = 'handover-name';
   const nameBox = el('label', 'field');
-  nameBox.append(el('span', 'field-label', 'Name der Vorlage'), nameIn);
+  nameBox.append(el('span', 'field-label', __('Name der Vorlage')), nameIn);
 
   // ---------- Tabellen mit Ansicht und Feldern ----------
   const scope = el('fieldset', 'form-section handover-tables');
-  scope.append(el('legend', undefined, 'Tabellen'), el('p', 'meta', 'Ohne Auswahl gilt das Handover für alle Tabellen der App. Die Ansicht bestimmt Filter und Sortierung.'));
+  scope.append(el('legend', undefined, __('Tabellen')), el('p', 'meta', __('Ohne Auswahl gilt das Handover für alle Tabellen der App. Die Ansicht bestimmt Filter und Sortierung.')));
   const rows = tables.map((t) => {
     const box = el('div', 'handover-table');
     box.dataset.tableId = t.id;
@@ -89,15 +90,15 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     on.dataset.role = 'handover-table';
     lab.append(on, el('span', 'field-label', t.name));
     const row = el('details');
-    const sum = el('summary', undefined, 'Ansicht und Felder');
+    const sum = el('summary', undefined, __('Ansicht und Felder'));
     const view = el('select');
     view.dataset.role = 'handover-view';
-    view.setAttribute('aria-label', `Ansicht für „${t.name}“`);
-    const all = el('option', undefined, 'Alle Einträge');
+    view.setAttribute('aria-label', __('Ansicht für „{table}“', { table: t.name }));
+    const all = el('option', undefined, __('Alle Einträge'));
     all.value = '';
     view.append(all);
     for (const v of viewsOf(t.id)) {
-      const o = el('option', undefined, `Ansicht „${v.name}“`);
+      const o = el('option', undefined, __('Ansicht „{view}“', { view: v.name }));
       o.value = v.id;
       view.append(o);
     }
@@ -115,7 +116,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
         fieldsBox.append(lab);
         return c;
       });
-    row.append(sum, view, el('p', 'meta', 'Felder (abgewählte werden weder beschrieben noch übergeben):'), fieldsBox);
+    row.append(sum, view, el('p', 'meta', __('Felder (abgewählte werden weder beschrieben noch übergeben):')), fieldsBox);
     box.append(lab, row);
     scope.append(box);
     return { table: t, row, on, view, fieldChecks };
@@ -123,7 +124,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
 
   // ---------- Abschnitte und Umfang ----------
   const secBox = el('fieldset', 'form-section');
-  secBox.append(el('legend', undefined, 'Abschnitte'));
+  secBox.append(el('legend', undefined, __('Abschnitte')));
   const secChecks = SECTIONS.map(([key, label]) => {
     const lab = el('label', 'check');
     const c = el('input');
@@ -136,7 +137,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   });
   const layout = el('select');
   layout.dataset.role = 'handover-layout';
-  for (const [v, l] of [['table', 'Daten als Tabelle (kompakt)'], ['sections', 'Daten als Abschnitt je Eintrag']] as const) {
+  for (const [v, l] of [['table', __('Daten als Tabelle (kompakt)')], ['sections', __('Daten als Abschnitt je Eintrag')]] as const) {
     const o = el('option', undefined, l);
     o.value = v;
     layout.append(o);
@@ -148,23 +149,23 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   limit.step = '1';
   limit.dataset.role = 'handover-limit';
   const limitBox = el('label', 'field');
-  limitBox.append(el('span', 'field-label', 'Höchstens Einträge je Tabelle'), limit);
+  limitBox.append(el('span', 'field-label', __('Höchstens Einträge je Tabelle')), limit);
   const layoutBox = el('label', 'field');
-  layoutBox.append(el('span', 'field-label', 'Darstellung'), layout);
+  layoutBox.append(el('span', 'field-label', __('Darstellung')), layout);
   const grid = el('div', 'form-grid');
   grid.append(layoutBox, limitBox);
   secBox.append(grid);
 
-  const task = textField('Auftrag an das Sprachmodell (Platzhalter: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}})', '', 4, 'handover-task');
-  const answer = textField('Antwortformat (optional)', '', 3, 'handover-answer');
-  const description = textField('Zusätzlicher Kontext (optional)', '', 2, 'handover-description');
+  const task = textField(__('Auftrag an das Sprachmodell (Platzhalter: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}})'), '', 4, 'handover-task');
+  const answer = textField(__('Antwortformat (optional)'), '', 3, 'handover-answer');
+  const description = textField(__('Zusätzlicher Kontext (optional)'), '', 2, 'handover-description');
 
   // ---------- Vorschau ----------
   const preview = el('textarea', 'handover-preview');
   preview.readOnly = true;
   preview.rows = 14;
   preview.dataset.role = 'handover-preview';
-  preview.setAttribute('aria-label', 'Vorschau des Handovers');
+  preview.setAttribute('aria-label', __('Vorschau des Handovers'));
   const stats = el('p', 'meta');
   stats.dataset.role = 'handover-stats';
 
@@ -174,7 +175,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     const excluded = rows.flatMap((r) => r.fieldChecks.filter((c) => !c.checked && !c.disabled).map((c) => c.value));
     const n = Number(limit.value);
     return {
-      name: nameIn.value.trim() || 'Handover',
+      name: nameIn.value.trim() || __('Handover'),
       ...(description.input.value.trim() ? { description: description.input.value.trim() } : {}),
       ...(chosen.length ? { tables: chosen.map((r) => (r.view.value ? { tableId: r.table.id, viewId: r.view.value } : { tableId: r.table.id })) } : {}),
       ...(task.input.value.trim() ? { task: task.input.value.trim() } : {}),
@@ -209,16 +210,16 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const render = async () => {
     const my = ++gen;
-    stats.textContent = 'Erzeuge Vorschau …';
+    stats.textContent = __('Erzeuge Vorschau …');
     try {
       const r = await api.handover(ctx.appId, current());
       if (my !== gen) return;
       preview.value = r.markdown;
-      const n = r.counts.map((c) => (c.included < c.total ? `${c.name}: ${c.included} von ${c.total}` : `${c.name}: ${c.total}`)).join(' · ');
-      stats.textContent = `≈ ${r.tokens.toLocaleString('de-DE')} Token · ${r.chars.toLocaleString('de-DE')} Zeichen${n ? ` · ${n}` : ''}`;
+      const n = r.counts.map((c) => (c.included < c.total ? __('{table}: {n} von {total}', { table: c.name, n: c.included, total: c.total }) : `${c.name}: ${c.total}`)).join(' · ');
+      stats.textContent = __('≈ {tokens} Token · {chars} Zeichen', { tokens: r.tokens.toLocaleString('de-DE'), chars: r.chars.toLocaleString('de-DE') }) + (n ? ` · ${n}` : '');
       lastFile = r.fileName;
     } catch (e) {
-      if (my === gen) stats.textContent = `Vorschau fehlgeschlagen: ${(e as Error)?.message ?? String(e)}`;
+      if (my === gen) stats.textContent = __('Vorschau fehlgeschlagen: {message}', { message: (e as Error)?.message ?? String(e) });
     }
   };
   const schedule = () => {
@@ -228,22 +229,22 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   let lastFile = 'handover.md';
 
   // ---------- Aktionen ----------
-  const copy = button('Kopieren', 'primary', async () => {
+  const copy = button(__('Kopieren'), 'primary', async () => {
     await render();
     try {
       await navigator.clipboard.writeText(preview.value);
-      toast('Handover kopiert – jetzt in das Sprachmodell einfügen');
+      toast(__('Handover kopiert – jetzt in das Sprachmodell einfügen'));
     } catch {
       preview.focus();
       preview.select();
-      toast('Kopieren nicht erlaubt – der Text ist markiert, bitte selbst kopieren', 'bad');
+      toast(__('Kopieren nicht erlaubt – der Text ist markiert, bitte selbst kopieren'), 'bad');
     }
   });
   copy.dataset.role = 'handover-copy';
-  const save = button('Als .md speichern', 'ghost', async () => {
+  const save = button(__('Als .md speichern'), 'ghost', async () => {
     await render();
     const how = await deliver({ bytes: new TextEncoder().encode(preview.value), fileName: lastFile, mime: 'text/markdown' });
-    if (how !== 'cancelled') toast(`Gespeichert: ${lastFile}`);
+    if (how !== 'cancelled') toast(__('Gespeichert: {file}', { file: lastFile }));
   });
   save.dataset.role = 'handover-download';
 
@@ -258,26 +259,26 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     toast(message);
     schedule();
   };
-  const store = button('Als Vorlage speichern', 'ghost', async () => {
+  const store = button(__('Als Vorlage speichern'), 'ghost', async () => {
     const input = current();
     const id = pick.value;
     if (id) {
       const r = updateHandover(def, id, input);
       if (!r.ok) return void toast(r.error.message, 'bad');
-      await publish(r.value.handovers ?? [], `Vorlage „${input.name}“ gespeichert`, id);
+      await publish(r.value.handovers ?? [], __('Vorlage „{name}“ gespeichert', { name: input.name }), id);
     } else {
       const r = addHandover(def, input);
       if (!r.ok) return void toast(r.error.message, 'bad');
-      await publish(r.value.def.handovers ?? [], `Vorlage „${input.name}“ angelegt`, r.value.handoverId);
+      await publish(r.value.def.handovers ?? [], __('Vorlage „{name}“ angelegt', { name: input.name }), r.value.handoverId);
     }
-  }, 'Vorlage in der App-Definition speichern (wird sofort veröffentlicht)');
+  }, __('Vorlage in der App-Definition speichern (wird sofort veröffentlicht)'));
   store.dataset.role = 'handover-save';
-  const del = button('Vorlage löschen', 'ghost danger', async () => {
+  const del = button(__('Vorlage löschen'), 'ghost danger', async () => {
     const h = (def.handovers ?? []).find((x) => x.id === pick.value);
-    if (!h || !(await confirmBox(`Vorlage „${h.name}“ löschen?`, 'Die Vorlage wird aus der App-Definition entfernt. Frühere Revisionen der App enthalten sie weiterhin.', 'Löschen'))) return;
+    if (!h || !(await confirmBox(__('Vorlage „{name}“ löschen?', { name: h.name }), __('Die Vorlage wird aus der App-Definition entfernt. Frühere Revisionen der App enthalten sie weiterhin.'), __('Löschen')))) return;
     const r = removeHandover(def, h.id);
     if (!r.ok) return void toast(r.error.message, 'bad');
-    await publish(r.value.handovers ?? [], `Vorlage „${h.name}“ gelöscht`, '');
+    await publish(r.value.handovers ?? [], __('Vorlage „{name}“ gelöscht', { name: h.name }), '');
   });
   del.dataset.role = 'handover-delete';
 
@@ -296,18 +297,18 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   const top = el('div', 'form-grid');
   top.append(pickBox, nameBox);
   const more = el('details', 'handover-more');
-  more.append(el('summary', undefined, 'Abschnitte, Umfang und Kontext'), secBox, description.box);
+  more.append(el('summary', undefined, __('Abschnitte, Umfang und Kontext')), secBox, description.box);
   const actions = el('div', 'form-actions');
-  actions.append(store, del, el('span', 'spacer'), button('Schließen', 'ghost', () => d.close()), save, copy);
+  actions.append(store, del, el('span', 'spacer'), button(__('Schließen'), 'ghost', () => d.close()), save, copy);
   form.append(
-    el('h2', undefined, 'AI Handover'),
-    el('p', 'meta', 'Ein Markdown-Dokument zum Kopieren in ein Sprachmodell (z. B. Claude oder ChatGPT). Es verlässt CUONG OS erst, wenn Sie es kopieren oder speichern – prüfen Sie vorher, welche Daten enthalten sind.'),
+    el('h2', undefined, __('AI Handover')),
+    el('p', 'meta', __('Ein Markdown-Dokument zum Kopieren in ein Sprachmodell (z. B. Claude oder ChatGPT). Es verlässt CUONG OS erst, wenn Sie es kopieren oder speichern – prüfen Sie vorher, welche Daten enthalten sind.')),
     top,
     scope,
     task.box,
     answer.box,
     more,
-    el('h3', undefined, 'Vorschau'),
+    el('h3', undefined, __('Vorschau')),
     preview,
     stats,
     actions,
