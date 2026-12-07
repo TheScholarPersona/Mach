@@ -152,7 +152,7 @@ features:
         covers: [namen]
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
-        test: 'Barrierefreiheit: Dokumentsprache nicht Deutsch'
+        test: 'Barrierefreiheit: Dokumentsprache passt nicht zur gewählten Sprache'
         covers: [dokument]
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
@@ -263,3 +263,41 @@ features:
         test: Plattform-Schema nicht aktuell
         covers: [anzeige]
     comparisons: { studio-3.0: besser }
+  - id: betrieb.sprache
+    title: Sprache umschalten (Deutsch/Englisch)
+    group: betrieb.speicher
+    summary: Die Oberfläche lässt sich zwischen Deutsch und Englisch umschalten; die Wahl gilt auf diesem Gerät nach dem Neuladen. Etappe 1 übersetzt Seitenleiste, Kopfzeile, „Daten & Sicherung“, gemeinsame Dialoge und die Dateiauswahl; Zahlen und Datum bleiben deutsch (ADR-0068).
+    usage:
+      - channel: oberflaeche
+        text: Unten in der Seitenleiste „Deutsch / English“ wählen – die Seite lädt neu in der gewählten Sprache.
+    rules:
+      - Jeder übersetzbare Text braucht einen englischen Eintrag mit denselben Platzhaltern; pnpm lint prüft das.
+      - Inhalte des Anwenders (Namen von Apps, Tabellen, Feldern, Einträgen) werden nicht übersetzt.
+    technical:
+      components: [apps/forge-web/src/ui/i18n.ts, apps/forge-web/src/i18n/en.json, tools/check-i18n.mjs, apps/forge-web/src/main.ts]
+      routes: [settings]
+    acceptance:
+      - id: pruefung
+        kind: regel
+        text: Fehlende, leere oder ungenutzte Übersetzungen, abweichende Platzhalter und nicht feste Schlüssel werden abgelehnt.
+      - id: umschalten
+        kind: effekt
+        text: Nach Wahl von English erscheinen Seitenleiste und „Daten & Sicherung“ englisch; zurück auf Deutsch wieder deutsch. Vorgabe ist Deutsch.
+    evidence:
+      - kind: unit
+        file: tools/test/check-i18n.test.mjs
+        test: meldet fehlende, leere und ungenutzte Übersetzungen sowie abweichende Platzhalter
+        covers: [pruefung]
+      - kind: unit
+        file: tools/test/check-i18n.test.mjs
+        test: lehnt Template-Strings und Variablen als Schlüssel ab
+        covers: [pruefung]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Sprache: Englisch nicht angezeigt'
+        covers: [umschalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Sprache: Vorgabe nicht Deutsch'
+        covers: [umschalten]
+    comparisons: { studio-3.0: neu }

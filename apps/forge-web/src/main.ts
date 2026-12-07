@@ -25,6 +25,7 @@ import { databasesPanel, pickVerifiedBackup } from './ui/databases.ts';
 import { onProposal, restartRelayClient } from './ui/rest-api.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
+import { __, LANGS, lang, setLang, applyLang, type Lang } from './ui/i18n.ts';
 
 const root = document.getElementById('app')!;
 /** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
@@ -48,7 +49,7 @@ function message(title: string, text: string, kind: 'warn' | 'bad' = 'warn'): HT
 
 function diagnostics(api: ForgeApi | null, info: InitInfo | null): HTMLElement {
   const d = el('details', 'diagnostics');
-  d.append(el('summary', undefined, `Diagnose · CUONG OS ${__FORGE_VERSION__}`));
+  d.append(el('summary', undefined, __('Diagnose · CUONG OS {v}', { v: __FORGE_VERSION__ })));
   const t = el('table', 'kv');
   const row = (k: string, v: string, status?: Check['status']) => {
     const tr = el('tr');
@@ -61,20 +62,20 @@ function diagnostics(api: ForgeApi | null, info: InitInfo | null): HTMLElement {
   for (const c of checks) row(c.name, c.detail, c.status);
   if (info) {
     row('SQLite', info.sqliteVersion, 'ok');
-    row('Speicher', info.persistent ? 'OPFS (opfs-sahpool), dauerhaft' : `Arbeitsspeicher – ${info.fallbackReason ?? ''}`, info.persistent ? 'ok' : 'warn');
-    row('Adresse der Daten', location.origin);
-    row('Workspace · Gerät', `${info.workspaceId} · ${info.deviceId}`);
+    row(__('Speicher'), info.persistent ? __('OPFS (opfs-sahpool), dauerhaft') : __('Arbeitsspeicher – {reason}', { reason: info.fallbackReason ?? '' }), info.persistent ? 'ok' : 'warn');
+    row(__('Adresse der Daten'), location.origin);
+    row(__('Workspace · Gerät'), `${info.workspaceId} · ${info.deviceId}`);
   }
   const persistRow = el('div', 'diag-actions');
   if (api) {
     persistRow.append(
-      button('Speicher dauerhaft anfordern', 'ghost', async () => {
+      button(__('Speicher dauerhaft anfordern'), 'ghost', async () => {
         const ok = await navigator.storage?.persist?.();
-        toast(ok ? 'Dauerhafter Speicher gewährt' : 'Nicht gewährt (Safari gewährt das meist nur für Home-Bildschirm-Apps)', ok ? 'ok' : 'bad');
+        toast(ok ? __('Dauerhafter Speicher gewährt') : __('Nicht gewährt (Safari gewährt das meist nur für Home-Bildschirm-Apps)'), ok ? 'ok' : 'bad');
       }),
-      button('Speicherbelegung', 'ghost', async () => {
+      button(__('Speicherbelegung'), 'ghost', async () => {
         const s = await api.storageInfo();
-        toast(`${(s.sizeBytes / 1024).toFixed(0)} KB, ${s.journalEntries} Journal-Einträge`);
+        toast(__('{kb} KB, {n} Journal-Einträge', { kb: (s.sizeBytes / 1024).toFixed(0), n: s.journalEntries }));
       }),
     );
   }
@@ -86,9 +87,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const BACKUP_WARN_DAYS = 7;
 
 function backupAge(lastBackupAt: string | null): { text: string; warn: boolean } {
-  if (!lastBackupAt) return { text: 'Noch kein Backup', warn: true };
+  if (!lastBackupAt) return { text: __('Noch kein Backup'), warn: true };
   const days = Math.floor((Date.now() - Date.parse(lastBackupAt)) / DAY);
-  const text = days <= 0 ? 'Backup: heute' : days === 1 ? 'Backup: gestern' : `Backup: vor ${days} Tagen`;
+  const text = days <= 0 ? __('Backup: heute') : days === 1 ? __('Backup: gestern') : __('Backup: vor {days} Tagen', { days });
   return { text, warn: days >= BACKUP_WARN_DAYS };
 }
 
@@ -97,21 +98,21 @@ function confirmRestore(report: Awaited<ReturnType<ForgeApi['verifyBackup']>>['r
   return new Promise((resolve) => {
     const d = el('dialog', 'sheet');
     const box = el('div', 'form');
-    box.append(el('h2', undefined, 'Backup wiederherstellen?'));
+    box.append(el('h2', undefined, __('Backup wiederherstellen?')));
     const s = report.summary!;
-    box.append(el('p', undefined, `Backup „${s.workspaceName}“ vom ${new Date(s.createdAt).toLocaleString('de-DE')} – geprüft, Prüfsummen und Datenbank in Ordnung.`));
+    box.append(el('p', undefined, __('Backup „{name}“ vom {date} – geprüft, Prüfsummen und Datenbank in Ordnung.', { name: s.workspaceName, date: new Date(s.createdAt).toLocaleString('de-DE') })));
     const ul = el('ul');
-    for (const a of s.apps) for (const t of a.tables) ul.append(el('li', undefined, `${a.name} · ${t.name}: ${t.records} Einträge`));
+    for (const a of s.apps) for (const t of a.tables) ul.append(el('li', undefined, __('{app} · {table}: {n} Einträge', { app: a.name, table: t.name, n: t.records })));
     box.append(ul);
-    for (const w of report.warnings) box.append(el('p', 'meta', `Hinweis: ${w}`));
-    box.append(el('p', 'notice-text', 'Der aktuelle Stand wird dabei ERSETZT. Vorher wird er automatisch als Backup-Datei gesichert.'));
+    for (const w of report.warnings) box.append(el('p', 'meta', __('Hinweis: {text}', { text: w })));
+    box.append(el('p', 'notice-text', __('Der aktuelle Stand wird dabei ERSETZT. Vorher wird er automatisch als Backup-Datei gesichert.')));
     const actions = el('div', 'form-actions');
     const close = (v: boolean) => {
       d.close();
       d.remove();
       resolve(v);
     };
-    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(false)), button('Wiederherstellen', 'danger solid', () => close(true)));
+    actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => close(false)), button(__('Wiederherstellen'), 'danger solid', () => close(true)));
     box.append(actions);
     d.append(box);
     d.addEventListener('cancel', () => close(false));
@@ -122,15 +123,15 @@ function confirmRestore(report: Awaited<ReturnType<ForgeApi['verifyBackup']>>['r
 
 function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitInfo) => Promise<void>, onBackup: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
-  s.append(el('h2', undefined, 'Daten & Sicherung'));
+  s.append(el('h2', undefined, __('Daten & Sicherung')));
   const age = backupAge(last);
-  s.append(el('p', age.warn ? 'warn-text' : 'muted', last ? `Letztes Backup: ${new Date(last).toLocaleString('de-DE')}` : 'Es wurde noch kein Backup erstellt. Bitte regelmäßig sichern – die Daten liegen nur in diesem Browser.'));
+  s.append(el('p', age.warn ? 'warn-text' : 'muted', last ? __('Letztes Backup: {date}', { date: new Date(last).toLocaleString('de-DE') }) : __('Es wurde noch kein Backup erstellt. Bitte regelmäßig sichern – die Daten liegen nur in diesem Browser.')));
   const actions = el('div', 'diag-actions');
   actions.append(
-    button('Backup erstellen', 'primary', async () => {
+    button(__('Backup erstellen'), 'primary', async () => {
       if (await runBackup(api)) await onBackup();
     }),
-    button('Backup wiederherstellen …', 'ghost', async () => {
+    button(__('Backup wiederherstellen …'), 'ghost', async () => {
       const v = await pickVerifiedBackup(api);
       if (!v) return;
       const { token, report } = v;
@@ -141,7 +142,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
       if (!out.ok) return toast(out.error.message, 'bad');
       const res = out.value;
       await deliver(res.preRestore);
-      toast('Backup wiederhergestellt; bisheriger Stand wurde gesichert');
+      toast(__('Backup wiederhergestellt; bisheriger Stand wurde gesichert'));
       await onRestored(res.info);
     }),
   );
@@ -153,23 +154,23 @@ type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: Nexus
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
-  s.append(el('h2', undefined, 'Schnappschüsse'), el('p', 'muted', 'Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt CUONG OS automatisch einen Schnappschuss an (die letzten 5).'));
+  s.append(el('h2', undefined, __('Schnappschüsse')), el('p', 'muted', __('Vor jeder Veröffentlichung im Studio und vor Plattform-Updates legt CUONG OS automatisch einen Schnappschuss an (die letzten 5).')));
   const list = el('div', 'snapshot-list');
   s.append(list);
   void api.listSnapshots().then((items) => {
-    if (!items.length) return void list.append(el('p', 'muted', 'Noch keine Schnappschüsse.'));
+    if (!items.length) return void list.append(el('p', 'muted', __('Noch keine Schnappschüsse.')));
     for (const it of items) {
       const row = el('div', 'snapshot-row');
       row.dataset.role = 'snapshot';
       row.append(el('span', undefined, `${new Date(it.createdAt).toLocaleString('de-DE')} · ${it.reason} · ${(it.sizeBytes / 1024).toFixed(0)} KB`));
       const actions = el('span', 'diag-actions');
       actions.append(
-        button('Herunterladen', 'ghost small', async () => {
+        button(__('Herunterladen'), 'ghost small', async () => {
           const f = await api.downloadSnapshot(it.ref);
           if (f) await deliver(f);
         }),
-        button('Wiederherstellen', 'ghost small danger', async () => {
-          if (!(await confirmBox('Schnappschuss wiederherstellen?', 'Der aktuelle Stand wird vorher als Backup gesichert und dann ersetzt.', 'Wiederherstellen'))) return;
+        button(__('Wiederherstellen'), 'ghost small danger', async () => {
+          if (!(await confirmBox(__('Schnappschuss wiederherstellen?'), __('Der aktuelle Stand wird vorher als Backup gesichert und dann ersetzt.'), __('Wiederherstellen')))) return;
           let r = await api.restoreSnapshot(it.ref);
           if ('error' in r && r.code === 'backup.passphrase_required') {
             const opts = await preRestorePassphrase(api);
@@ -178,7 +179,7 @@ function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElem
           }
           if ('error' in r) return toast(r.error, 'bad');
           await deliver(r.preRestore);
-          toast('Schnappschuss wiederhergestellt; bisheriger Stand wurde gesichert');
+          toast(__('Schnappschuss wiederhergestellt; bisheriger Stand wurde gesichert'));
           await onRestored();
         }),
       );
@@ -186,13 +187,30 @@ function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElem
       list.append(row);
     }
   });
-  const integrity = button('Integrität prüfen', 'ghost', async () => {
+  const integrity = button(__('Integrität prüfen'), 'ghost', async () => {
     const r = await api.checkIntegrity();
-    const warn = r.apps.flatMap((a) => a.requiredEmpty.map((x) => `${x.label}: ${x.count} leer`));
-    toast(r.ok ? `Integrität in Ordnung${warn.length ? ` · Hinweise: ${warn.join(', ')}` : ''}` : `Probleme gefunden: ${[...r.sqlite.filter((x) => x !== 'ok'), ...r.apps.flatMap((a) => a.missingColumns.map((m) => `Spalte fehlt: ${m.label}`))].join('; ')}`, r.ok ? 'ok' : 'bad');
+    const warn = r.apps.flatMap((a) => a.requiredEmpty.map((x) => __('{label}: {n} leer', { label: x.label, n: x.count })));
+    toast(r.ok ? __('Integrität in Ordnung') + (warn.length ? __(' · Hinweise: {list}', { list: warn.join(', ') }) : '') : __('Probleme gefunden: {list}', { list: [...r.sqlite.filter((x) => x !== 'ok'), ...r.apps.flatMap((a) => a.missingColumns.map((m) => __('Spalte fehlt: {label}', { label: m.label })))].join('; ') }), r.ok ? 'ok' : 'bad');
   });
   s.append(el('div', 'diag-actions'), integrity);
   return s;
+}
+
+/** Sprachwahl (ADR-0068): Deutsch oder Englisch, gilt nach dem Neuladen der Seite. */
+function langSwitch(): HTMLElement {
+  const box = el('label', 'lang-switch');
+  const sel = el('select');
+  sel.dataset.role = 'lang-switch';
+  sel.setAttribute('aria-label', 'Sprache / Language');
+  for (const l of LANGS) {
+    const o = el('option', undefined, l.label);
+    o.value = l.id;
+    sel.append(o);
+  }
+  sel.value = lang();
+  sel.addEventListener('change', () => setLang(sel.value as Lang));
+  box.append(icon('globe', 'icon'), sel);
+  return box;
 }
 
 async function boot(): Promise<void> {
@@ -232,7 +250,7 @@ async function boot(): Promise<void> {
         toast(r.error.message, 'bad');
         return null;
       }
-      toast(`App „${name}“ angelegt`);
+      toast(__('App „{name}“ angelegt', { name }));
       return r.value;
     });
     if (res) await go({ kind: 'app', appId: res.appId, mode: res.mode });
@@ -253,36 +271,36 @@ async function boot(): Promise<void> {
     const age = backupAge(lastBackupAt);
     const brand = el('div', 'brand-row');
     const names = el('div', 'brand-names');
-    names.append(el('span', 'brand', 'CUONG OS'), el('span', 'brand-sub', `Studio · ${__FORGE_VERSION__}`));
+    names.append(el('span', 'brand', 'CUONG OS'), el('span', 'brand-sub', __('Studio · {v}', { v: __FORGE_VERSION__ })));
     brand.append(logoMark(), names);
     const list = el('nav', 'app-nav');
-    list.setAttribute('aria-label', 'Navigation');
+    list.setAttribute('aria-label', __('Navigation'));
     list.append(
-      el('div', 'side-label', 'Arbeitsbereich'),
+      el('div', 'side-label', __('Arbeitsbereich')),
       navItem(info.database.name, 'data', 'nav-item db-switch', () => go({ kind: 'settings' }), 'db-switch'),
       navItem('Nexus', 'nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }), 'nexus-link'),
-      navItem('Zeitstrahl', 'timeline', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }), 'timeline-link'),
+      navItem(__('Zeitstrahl'), 'timeline', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }), 'timeline-link'),
       navItem('Mind', 'mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }), 'mind-link'),
-      el('div', 'side-label', 'Anwendungen'),
+      el('div', 'side-label', __('Anwendungen')),
     );
     for (const a of apps) {
       const b = navItem(a.name + (a.hasDraft ? ' •' : ''), 'app', `nav-item${route.kind === 'app' && route.appId === a.id ? ' active' : ''}`, () => go({ kind: 'app', appId: a.id, mode: route.kind === 'app' ? route.mode : 'data' }), 'app-link');
-      if (a.hasDraft) b.title = 'Unveröffentlichter Entwurf vorhanden';
+      if (a.hasDraft) b.title = __('Unveröffentlichter Entwurf vorhanden');
       list.append(b);
     }
-    list.append(navItem('Neue App', 'plus', 'nav-item add', () => newApp(), 'new-app'));
+    list.append(navItem(__('Neue App'), 'plus', 'nav-item add', () => newApp(), 'new-app'));
     // HTML-Apps (Stufe K1): eingelesene interaktive HTML-Dateien, isoliert ausgeführt
     const htmlApps = await api.listHtmlApps();
-    list.append(el('div', 'side-label', 'HTML-Apps'));
+    list.append(el('div', 'side-label', __('HTML-Apps')));
     for (const h of htmlApps) {
-      list.append(navItem(h.archived ? `${h.name} · abgelöst` : h.name, 'html', `nav-item${h.archived ? ' archived' : ''}${route.kind === 'html' && route.id === h.id ? ' active' : ''}`, () => go({ kind: 'html', id: h.id }), 'html-link'));
+      list.append(navItem(h.archived ? __('{name} · abgelöst', { name: h.name }) : h.name, 'html', `nav-item${h.archived ? ' archived' : ''}${route.kind === 'html' && route.id === h.id ? ' active' : ''}`, () => go({ kind: 'html', id: h.id }), 'html-link'));
     }
-    list.append(navItem('HTML einlesen', 'upload', 'nav-item add', async () => {
+    list.append(navItem(__('HTML einlesen'), 'upload', 'nav-item add', async () => {
       const id = await importHtmlFile(api);
       if (id) await go({ kind: 'html', id });
     }, 'html-import'));
     if (canImportFolder()) {
-      list.append(navItem('Ordner einlesen', 'upload', 'nav-item add', async () => {
+      list.append(navItem(__('Ordner einlesen'), 'upload', 'nav-item add', async () => {
         const id = await importHtmlFile(api, { directory: true });
         if (id) await go({ kind: 'html', id });
       }, 'html-import-folder'));
@@ -291,35 +309,36 @@ async function boot(): Promise<void> {
     const pill = el('span', `status ${age.warn ? 'warn' : 'ok'}`, age.text);
     pill.dataset.role = 'backup-status';
     bottom.append(
-      el('div', 'side-label', 'System'),
-      navItem('Systemzustand', 'health', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }), 'health-link'),
-      navItem('Daten & Sicherung', 'data', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }), 'settings-link'),
-      navItem(openProposals ? `Integrationen (${openProposals})` : 'Integrationen', 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
-      navItem('Hilfe', 'help', `nav-item${route.kind === 'help' ? ' active' : ''}`, () => go({ kind: 'help' }), 'help-link'),
+      el('div', 'side-label', __('System')),
+      navItem(__('Systemzustand'), 'health', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }), 'health-link'),
+      navItem(__('Daten & Sicherung'), 'data', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }), 'settings-link'),
+      navItem(openProposals ? __('Integrationen ({n})', { n: openProposals }) : __('Integrationen'), 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
+      navItem(__('Hilfe'), 'help', `nav-item${route.kind === 'help' ? ' active' : ''}`, () => go({ kind: 'help' }), 'help-link'),
       pill,
+      langSwitch(),
     );
     side.replaceChildren(brand, list, bottom);
     // Schmale Ansicht: aktiven Eintrag in der waagerechten Leiste sichtbar halten
     if (matchMedia('(max-width: 760px)').matches) side.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 
     // Kopfzeile: Pfad (Arbeitsbereich › Seite › Bereich) und globale Aktionen
-    const crumbs: string[] = ['Arbeitsbereich'];
+    const crumbs: string[] = [__('Arbeitsbereich')];
     if (route.kind === 'nexus') crumbs.push('Nexus');
-    else if (route.kind === 'timeline') crumbs.push('Zeitstrahl');
+    else if (route.kind === 'timeline') crumbs.push(__('Zeitstrahl'));
     else if (route.kind === 'mind') crumbs.push('Mind');
-    else if (route.kind === 'health') crumbs.push('Systemzustand');
-    else if (route.kind === 'settings') crumbs.push('Daten & Sicherung');
-    else if (route.kind === 'integrations') crumbs.push('Integrationen');
-    else if (route.kind === 'help') crumbs.push('Hilfe');
+    else if (route.kind === 'health') crumbs.push(__('Systemzustand'));
+    else if (route.kind === 'settings') crumbs.push(__('Daten & Sicherung'));
+    else if (route.kind === 'integrations') crumbs.push(__('Integrationen'));
+    else if (route.kind === 'help') crumbs.push(__('Hilfe'));
     else if (route.kind === 'html') {
       const id = route.id;
-      crumbs.push('HTML-Apps', htmlApps.find((h) => h.id === id)?.name ?? 'HTML-App');
+      crumbs.push(__('HTML-Apps'), htmlApps.find((h) => h.id === id)?.name ?? __('HTML-App'));
     } else {
       const r = route;
-      crumbs.push(apps.find((a) => a.id === r.appId)?.name ?? 'App', r.mode === 'studio' ? 'Studio' : 'Daten');
+      crumbs.push(apps.find((a) => a.id === r.appId)?.name ?? __('App'), r.mode === 'studio' ? __('Studio') : __('Daten'));
     }
     const trail = el('nav', 'crumbs');
-    trail.setAttribute('aria-label', 'Pfad');
+    trail.setAttribute('aria-label', __('Pfad'));
     crumbs.forEach((c, i) => {
       if (i) trail.append(icon('chevron', 'icon crumb-sep'));
       const last = i === crumbs.length - 1;
@@ -327,19 +346,19 @@ async function boot(): Promise<void> {
       if (last) span.setAttribute('aria-current', 'page');
       trail.append(span);
     });
-    const storage = el('span', `storage-state ${info.persistent ? 'ok' : 'warn'}`, info.persistent ? 'OPFS · dauerhaft' : 'Nur Arbeitsspeicher');
-    storage.title = info.persistent ? 'Daten liegen dauerhaft im Browserspeicher (OPFS) dieser Adresse.' : `Keine dauerhafte Speicherung: ${info.fallbackReason ?? 'unbekannt'}`;
-    const backupBtn = withIcon(button('Backup', 'ghost top-action', async () => {
+    const storage = el('span', `storage-state ${info.persistent ? 'ok' : 'warn'}`, info.persistent ? __('OPFS · dauerhaft') : __('Nur Arbeitsspeicher'));
+    storage.title = info.persistent ? __('Daten liegen dauerhaft im Browserspeicher (OPFS) dieser Adresse.') : __('Keine dauerhafte Speicherung: {reason}', { reason: info.fallbackReason ?? __('unbekannt') });
+    const backupBtn = withIcon(button(__('Backup'), 'ghost top-action', async () => {
       if (await runBackup(api)) await render();
-    }, 'Backup jetzt erstellen'), 'download');
+    }, __('Backup jetzt erstellen')), 'download');
     const actions = el('div', 'top-actions');
     // Umschalter Daten | Studio einer App sitzt in der Kopfzeile (wie in Studio 3.0)
     if (route.kind === 'app') {
       const r = route;
       const tabs = el('div', 'mode-tabs');
       tabs.setAttribute('role', 'tablist');
-      tabs.setAttribute('aria-label', 'Bereich der App');
-      for (const [mode, label] of [['data', 'Daten'], ['studio', 'Studio']] as const) {
+      tabs.setAttribute('aria-label', __('Bereich der App'));
+      for (const [mode, label] of [['data', __('Daten')], ['studio', __('Studio')]] as const) {
         const b = button(label, `mode-tab${r.mode === mode ? ' active' : ''}`, () => go({ kind: 'app', appId: r.appId, mode }));
         b.setAttribute('role', 'tab');
         b.setAttribute('aria-selected', String(r.mode === mode));
@@ -397,7 +416,7 @@ async function boot(): Promise<void> {
         openStudio: (appId) => void go({ kind: 'app', appId, mode: 'studio' }),
         openSettings: () => void go({ kind: 'settings' }),
       });
-      const again = button('„Erste Schritte“ wieder einblenden', 'ghost small', async () => {
+      const again = button(__('„Erste Schritte“ wieder einblenden'), 'ghost small', async () => {
         await api.setOnboardingDismissed(false);
         await go({ kind: 'nexus' });
       });
@@ -411,14 +430,14 @@ async function boot(): Promise<void> {
     if (route.kind === 'integrations') {
       await renderIntegrationsPage(content, api, async (txId) => {
         const r = await api.undo(txId);
-        toast(r.ok ? 'Rückgängig gemacht' : r.error.message, r.ok ? 'ok' : 'bad');
+        toast(r.ok ? __('Rückgängig gemacht') : r.error.message, r.ok ? 'ok' : 'bad');
       });
       return;
     }
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
       const h = el('header', 'page-head');
-      h.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Daten & Sicherung'), el('p', 'muted', 'Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.'));
+      h.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Daten & Sicherung')), el('p', 'muted', __('Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.')));
       const restored = async (i?: InitInfo) => {
         if (i) info = i;
         const apps = await api.listApps();
@@ -431,7 +450,7 @@ async function boot(): Promise<void> {
         await render();
       };
       const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
-      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;
@@ -446,25 +465,26 @@ async function boot(): Promise<void> {
   // Hinweis nur, wenn die geladene Netzwerkregel tatsächlich abweicht (beim ersten Start gilt die Vorgabe bereits)
   const allow = await api.networkAllow();
   const active = effectiveConnectSrc();
-  if (mirrorNetworkAllow(allow) && (allow.length !== active.length || allow.some((o) => !active.includes(o)))) toast('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen');
+  if (mirrorNetworkAllow(allow) && (allow.length !== active.length || allow.some((o) => !active.includes(o)))) toast(__('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen'));
   // Eigene REST-API (Stufe R2): mit dem lokalen Relay verbinden, falls eingeschaltet
   void restartRelayClient(api);
   // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
   onProposal((p) => {
-    toast(`${p.agent} schlägt eine Änderung in „${p.tableName}“ vor`, 'ok', { label: 'Ansehen', run: () => void go({ kind: 'integrations' }) });
+    toast(__('{agent} schlägt eine Änderung in „{table}“ vor', { agent: p.agent, table: p.tableName }), 'ok', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) });
     void (route.kind === 'integrations' ? render() : renderSidebar());
   });
   await render();
-  if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung', 'bad');
+  if (!info.persistent) toast(__('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung'), 'bad');
 }
 
 async function main(): Promise<void> {
-  root.replaceChildren(el('p', 'loading', 'CUONG OS wird gestartet …'));
+  applyLang();
+  root.replaceChildren(el('p', 'loading', __('CUONG OS wird gestartet …')));
   const run = async () => {
     try {
       await boot();
     } catch (e) {
-      root.replaceChildren(message('Start fehlgeschlagen', String((e as Error)?.message ?? e), 'bad'), diagnostics(null, null));
+      root.replaceChildren(message(__('Start fehlgeschlagen'), String((e as Error)?.message ?? e), 'bad'), diagnostics(null, null));
     }
     document.body.dataset.ready = 'true';
   };
@@ -472,7 +492,7 @@ async function main(): Promise<void> {
   if (!('locks' in navigator)) return run();
   await navigator.locks.request('forge-db', { ifAvailable: true }, async (lock) => {
     if (!lock) {
-      root.replaceChildren(message('CUONG OS ist bereits geöffnet', 'CUONG OS läuft schon in einem anderen Tab oder Fenster dieser Adresse. Bitte dort weiterarbeiten oder den anderen Tab schließen und diese Seite neu laden.'));
+      root.replaceChildren(message(__('CUONG OS ist bereits geöffnet'), __('CUONG OS läuft schon in einem anderen Tab oder Fenster dieser Adresse. Bitte dort weiterarbeiten oder den anderen Tab schließen und diese Seite neu laden.')));
       document.body.dataset.ready = 'true';
       return;
     }

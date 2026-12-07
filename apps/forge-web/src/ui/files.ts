@@ -1,5 +1,6 @@
 /** Dateien an den Anwender übergeben (iOS: Teilen-Dialog → „In Dateien sichern“) oder auswählen. */
 import type { FileOut } from '../worker/protocol.ts';
+import { __ } from './i18n.ts';
 
 export function download(f: FileOut): void {
   const url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: f.mime }));
@@ -43,7 +44,7 @@ export function pickFiles(accept: string, opts: { directory?: boolean } = {}): P
     input.multiple = true;
     if (opts.directory) input.webkitdirectory = true;
     else input.accept = accept;
-    hiddenPicker(input, opts.directory ? 'Ordner wählen' : 'Dateien wählen');
+    hiddenPicker(input, opts.directory ? __('Ordner wählen') : __('Dateien wählen'));
     input.dataset.role = opts.directory ? 'folder-picker' : 'files-picker';
     input.addEventListener('change', () => {
       resolve([...(input.files ?? [])]);
@@ -66,7 +67,7 @@ export function pickFile(accept: string): Promise<File | null> {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    hiddenPicker(input, 'Datei wählen');
+    hiddenPicker(input, __('Datei wählen'));
     input.dataset.role = 'file-picker';
     input.addEventListener('change', () => {
       resolve(input.files?.[0] ?? null);

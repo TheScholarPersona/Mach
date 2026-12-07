@@ -44,6 +44,9 @@ mit ihrem Namen (z. B. in iCloud Drive). Der Name der geöffneten Datenbank steh
 mit allen Anhängen und Bildern, lesbar mit jedem SQLite-Werkzeug und über „Aus Datei öffnen …“ vollständig wieder ladbar (fremde
 SQLite-Dateien werden abgelehnt). Bei eingeschaltetem Backup-Schutz nicht verfügbar.
 
+**Sprache / Language (ADR-0068):** Unten in der Seitenleiste zwischen Deutsch und English umschalten; die Seite lädt neu.
+Etappe 1: Seitenleiste, Kopfzeile und „Daten & Sicherung“ sind übersetzt, weitere Bereiche folgen. Zahlen und Datum bleiben deutsch.
+
 **Obsidian (ADR-0067):** Der Markdown-Ordner passt zu Obsidian – Verknüpfungen als `[[Name]]`, Dateien und Bilder unter `attachments/`,
 Unterordner nach einem Feld (z. B. „Bereich“), auch Tabellen ohne Markdown-Feld als Notizen. Ein Vault als .zip lässt sich mit
 eingebetteten Bildern einlesen. „In Obsidian öffnen“ im Eintrag springt direkt zur Notiz.

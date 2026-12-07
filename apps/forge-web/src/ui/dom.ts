@@ -1,4 +1,5 @@
 import { fieldType } from '@forge/field-types';
+import { __ } from './i18n.ts';
 
 /** Kleine DOM-Helfer. Text immer über textContent (AGENTS.md Regel 4, Sicherheitskonzept T1). */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -64,7 +65,7 @@ export function toast(message: string, kind: 'ok' | 'bad' = 'ok', action?: Toast
 export const newOpId = (): string => globalThis.crypto.randomUUID();
 
 /** Bestätigungsdialog (statt window.confirm: einheitlich gestaltet, barrierearm, testbar). */
-export function confirmBox(title: string, text: string, confirmLabel = 'Bestätigen'): Promise<boolean> {
+export function confirmBox(title: string, text: string, confirmLabel = __('Bestätigen')): Promise<boolean> {
   return new Promise((resolve) => {
     const d = el('dialog', 'sheet');
     const box = el('div', 'form');
@@ -75,7 +76,7 @@ export function confirmBox(title: string, text: string, confirmLabel = 'Bestäti
       d.remove();
       resolve(v);
     };
-    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(false)), button(confirmLabel, 'danger solid', () => close(true)));
+    actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => close(false)), button(confirmLabel, 'danger solid', () => close(true)));
     box.append(actions);
     d.append(box);
     d.addEventListener('cancel', () => close(false));
@@ -106,7 +107,7 @@ export function askText(title: string, text: string, label: string, initial = ''
     };
     const ok = el('button', 'primary', confirmLabel);
     ok.type = 'submit';
-    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(null)), ok);
+    actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => close(null)), ok);
     form.append(actions);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
