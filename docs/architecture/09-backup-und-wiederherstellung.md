@@ -9,6 +9,8 @@
 - Ein Backup trägt die Geräte-ID des Ursprungsgeräts. Beim Wiederherstellen **behält das Gerät seine eigene ID**; das Ursprungsgerät wird als fremd markiert (wichtig für die spätere Synchronisation).
 - JSON-Export und SQLite-Schnappschuss müssen denselben Stand zeigen; ändert sich das Journal dazwischen, wird das Backup neu erstellt.
 
+**Einzelne SQLite-Datei (seit 2026-12-07, ADR-0064):** „Als SQLite-Datei speichern …“ liefert die geöffnete Datenbank als `.sqlite3` (ohne Anhänge, nur ohne Backup-Schutz). Beim Öffnen wird eine Datei mit SQLite-Kopf ohne Manifest geprüft (§4 Schritt 2, ohne JSON-Abgleich); fremde SQLite-Dateien werden vor jeder Migration abgelehnt.
+
 **Schnappschüsse (seit 2026-11-30):** im OPFS abgelegt (letzte 5) vor jeder Veröffentlichung im Studio und vor Plattform-Updates; Herunterladen als `.sqlite3` und Wiederherstellen (mit Integritätsprüfung und vorheriger Sicherung des aktuellen Stands) unter „Daten & Sicherung“.
 
 **Offen:** Verschlüsselung (Spike S4), Wiederherstellung aus dem JSON-Export allein (§4 Schritt 5), „als neuen Workspace öffnen“ (erfordert mehrere Workspaces, D5), monatliche Probe-Wiederherstellung mit Protokoll, `forge-cli backup verify`.

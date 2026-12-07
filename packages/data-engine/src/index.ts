@@ -1,5 +1,5 @@
 export { openWorkspace, type Workspace, type OpenWorkspaceOptions } from './workspace.ts';
-export { migratePlatform, platformVersion } from './platform/platform.ts';
+export { forgeDatabaseInfo, migratePlatform, platformVersion, type ForgeDatabaseInfo } from './platform/platform.ts';
 export { PLATFORM_MIGRATIONS, PLATFORM_SCHEMA_VERSION } from './platform/migrations.ts';
 export { buildAppModel, requireTable, specOf, type AppModel, type TableModel, type FieldModel, type FieldStorage } from './model.ts';
 export { createTableStatements, createLinkTableStatements, createViewStatements, indexStatements, exactDecimalExpr } from './ddl.ts';

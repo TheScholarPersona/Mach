@@ -117,6 +117,6 @@ export function activateDatabase(reg: DatabaseRegistry, id: string): Result<Data
 /** Dateiname zum Speichern: Name der Datenbank und Zeitpunkt, z. B. „cuong-privat-2026-12-07-10-15-00.forgebackup“. */
 export function databaseFileName(name: string, original: string): string {
   const slug = name.toLocaleLowerCase('de-DE').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'datenbank';
-  const m = /(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})(\.forgebackup(?:\.age)?)$/.exec(original);
+  const m = /(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})(\.forgebackup(?:\.age)?|\.sqlite3)$/.exec(original);
   return m ? `cuong-${slug}-${m[1]}${m[2]}` : original;
 }

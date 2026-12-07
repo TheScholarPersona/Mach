@@ -128,7 +128,7 @@ import {
   type Workspace,
   type WriteContext,
 } from '@forge/data-engine';
-import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, verifyBackup, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
+import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -1665,10 +1665,27 @@ export class SessionService {
   }
 
   /**
+   * Die geöffnete Datenbank als einzelne SQLite-Datei (ADR-0064) – lesbar mit jedem SQLite-Werkzeug.
+   * Ohne Dateien (Anhänge, Bilder) und unverschlüsselt; deshalb abgelehnt, solange Backup-Schutz eingeschaltet ist
+   * (sonst ließe sich der Schutz mit einer ungeschützten Vollkopie umgehen).
+   */
+  async exportSqlite(): Promise<Result<{ bytes: Uint8Array; fileName: string; blobCount: number }>> {
+    const p = await this.backupProtection();
+    if (p.kind !== 'none') return err(forgeError('backup.sqlite_protected', 'Backup-Schutz ist eingeschaltet – eine SQLite-Datei wäre ungeschützt. Bitte „Speichern unter …“ (geschütztes Backup) verwenden.'));
+    const bytes = await this.ws.storage.snapshot();
+    const blobCount = (await this.ws.storage.transaction(listBlobMeta, 'read')).length;
+    const stamp = this.ws.nowIso().slice(0, 19).replace(/[:T]/g, '-');
+    const slug = this.ws.name.toLocaleLowerCase('de-DE').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'datenbank';
+    return ok({ bytes, fileName: `cuong-${slug}-${stamp}.sqlite3`, blobCount });
+  }
+
+  /**
    * Prüft ein Backup. Verschlüsselte Dateien: ohne passendes Geheimnis `needsSecret`, mit Geheimnis wird entschlüsselt
    * und das enthaltene Paket wie gewohnt geprüft.
    */
   async verifyBackup(bytes: Uint8Array, secret?: BackupSecret): Promise<BackupVerification & { needsSecret?: 'passphrase' | 'key'; encrypted?: boolean }> {
+    // Einzelne SQLite-Datei (ADR-0064): eigene Prüfung ohne Manifest; fremde SQLite-Dateien werden abgelehnt
+    if (looksLikeSqlite(bytes)) return verifySqlite(bytes, { openTempStorage: this.svc.options.openTempStorage });
     const need = requiredSecret(bytes);
     if (need === 'none') return verifyBackup(bytes, { openTempStorage: this.svc.options.openTempStorage });
     if (!secret) return { ok: false, errors: [need === 'key' ? 'Dieses Backup ist verschlüsselt – bitte den Backup-Schlüssel angeben' : 'Dieses Backup ist verschlüsselt – bitte das Passwort angeben'], warnings: [], needsSecret: need, encrypted: true };

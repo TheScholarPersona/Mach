@@ -290,6 +290,11 @@ const api: ForgeApi = {
     return { ok: true, value: { bytes: r.value.bytes, fileName: databaseFileName(activeDb.name, r.value.fileName), mime: r.value.encrypted === 'none' ? MIME_BACKUP : 'application/octet-stream', encrypted: r.value.encrypted } };
   },
   backupProtection: () => rt().backupProtection(),
+  async exportSqlite() {
+    const r = await rt().exportSqlite();
+    if (!r.ok) return r;
+    return { ok: true, value: { bytes: r.value.bytes, fileName: databaseFileName(activeDb.name, r.value.fileName), mime: 'application/vnd.sqlite3', blobCount: r.value.blobCount } };
+  },
   setBackupProtection: (input) => ds().setBackupProtection(input),
   newBackupKey: () => ds().newBackupKey(),
   async verifyBackup(bytes, secret) {

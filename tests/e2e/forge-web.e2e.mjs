@@ -913,6 +913,25 @@ for (const colorScheme of ['light', 'dark']) {
   // Die Liste wird nach jedem Löschen neu gezeichnet – auf den Endzustand warten statt einmal zu zählen
   check(await page.waitForFunction((s) => document.querySelectorAll(s).length === 1, `${dbs} li.db-item`, { timeout: 5000 }).then(() => true, () => false), `${tag} Datenbank nicht gelöscht`);
 
+  // ADR-0064: Datenbank als SQLite-Datei speichern und als neue Datenbank wieder öffnen
+  const [sqlDl] = await Promise.all([page.waitForEvent('download'), page.click(`${dbs} [data-role="db-save-sqlite"]`)]);
+  const sqlPath = await sqlDl.path();
+  check(/^cuong-meine-daten-.*\.sqlite3$/.test(sqlDl.suggestedFilename()), `${tag} SQLite-Datei: falscher Dateiname ${sqlDl.suggestedFilename()}`);
+  check(readFileSync(sqlPath).subarray(0, 16).toString('latin1') === 'SQLite format 3\u0000', `${tag} SQLite-Datei ist keine SQLite-Datenbank`);
+  const [sqlChooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${dbs} [data-role="db-from-file"]`)]);
+  await sqlChooser.setFiles(sqlPath);
+  await page.waitForSelector(dbName);
+  await page.fill(dbName, 'SQL-Kopie');
+  await reloadVia(() => page.click('dialog button:has-text("Anlegen und öffnen")'));
+  await openApp();
+  check(await appears(page, '.grid tbody tr:has-text("N-AC 1")'), `${tag} SQLite-Datei: geöffnete Datenbank enthält nicht den gespeicherten Stand`);
+  await toSettings();
+  await reloadVia(() => page.click(`${dbs} li.db-item:has-text("Meine Daten") [data-role="db-open"]`));
+  await toSettings();
+  await page.click(`${dbs} li.db-item:has-text("SQL-Kopie") [data-role="db-delete"]`);
+  await page.click('dialog button:has-text("Endgültig löschen")');
+  check(await page.waitForFunction((s) => document.querySelectorAll(s).length === 1, `${dbs} li.db-item`, { timeout: 5000 }).then(() => true, () => false), `${tag} SQLite-Kopie nicht gelöscht`);
+
   // ---------- Verknüpfungen: Halter anlegen, Fahrzeug verknüpfen, Rückwärtsanzeige, Löschen blockiert ----------
   await toData();
   await page.click('.tabs button:has-text("Halter")');
