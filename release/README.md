@@ -42,6 +42,12 @@ Eigene REST-API: `node cuong-os-relay.mjs` starten (Node 18 oder neuer; gibt Adr
 „Integrationen → REST-API“ eintragen, Tabellen freigeben, einschalten. Dann z. B.
 `curl -H "Authorization: Bearer <Schlüssel>" http://127.0.0.1:8787/api/fahrzeuge` – funktioniert, solange CUONG OS geöffnet ist.
 
+**KI-Agenten (ADR-0060):** Je Tabelle „Nur lesen“, „Lesen, Ändern als Vorschlag“ oder „Lesen und schreiben“ wählen. Agenten lesen die
+Beschreibung unter `GET /api/openapi.json`, suchen mit `GET /api/_search?q=…` und nennen sich mit der Kopfzeile `X-Agent` (Begründung: `X-Reason`).
+Änderungen auf Vorschlags-Tabellen antworten mit 202 und erscheinen unter „Integrationen → Vorschläge von Agenten“ zum Freigeben oder Ablehnen;
+den Status sieht der Agent unter `GET /api/_proposals/<id>`. Beispiel:
+`curl -H "Authorization: Bearer <Schlüssel>" -H "X-Agent: mein-agent" http://127.0.0.1:8787/api/openapi.json`
+
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf CUONG-OS-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in CUONG OS und ist Teil des Backups.
 Dafür muss CUONG OS über http(s) oder localhost geöffnet sein (nicht per Doppelklick/file://).

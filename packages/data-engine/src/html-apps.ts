@@ -32,7 +32,8 @@ export interface HtmlAppSummary {
 export interface HtmlGrant {
   appId: string;
   tableId: string;
-  mode: 'read' | 'write';
+  /** „propose“ nur bei der REST-API (Agenten-Vorschläge, ADR-0060). */
+  mode: 'read' | 'write' | 'propose';
 }
 
 export interface HtmlVersionInfo {

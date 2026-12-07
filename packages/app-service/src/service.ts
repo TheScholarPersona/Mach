@@ -21,7 +21,8 @@ import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normal
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { AUTOMATION_ORIGINS, enabledAutomations, isDue, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
-import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
+import { agentName, buildOpenApi, KEEP_DECIDED, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
+import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
 import {
   addHtmlVersion,
   applyHtmlState,
@@ -659,7 +660,7 @@ export class SessionService {
   /** Einstellungen der REST-API: Relay-Adresse, Zugangsschlüssel, verbunden ja/nein, Freigaben je Tabelle. */
   async restApiSettings(): Promise<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }> {
     const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown } | undefined;
-    const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write')) : [];
+    const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write' || g.mode === 'propose')) : [];
     return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants };
   }
 
@@ -679,7 +680,7 @@ export class SessionService {
     const apps = new Set((await this.listApps()).map((a) => a.id));
     const grants: HtmlGrant[] = [];
     for (const g of Array.isArray(input.grants) ? input.grants.slice(0, 100) : []) {
-      if (!g || (g.mode !== 'read' && g.mode !== 'write') || grants.some((x) => x.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
+      if (!g || (g.mode !== 'read' && g.mode !== 'write' && g.mode !== 'propose') || grants.some((x) => x.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
       if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
       grants.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
     }
@@ -692,17 +693,126 @@ export class SessionService {
   async apiBridge(input: unknown): Promise<Result<unknown>> {
     const s = await this.restApiSettings();
     if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
-    return this.bridgeCall(input, s.grants, { actor: 'api:relay', readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben' });
+    const agent = agentName((input as { agent?: unknown } | null)?.agent);
+    return this.bridgeCall(input, s.grants, { actor: `api:${agent}`, readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben', rest: true });
+  }
+
+  // ================= Agenten-API: Vorschläge mit Freigabe (ADR-0060) =================
+
+  /** Vorschläge von Agenten, neueste zuerst; optional nur offene. */
+  async listProposals(opts: { pendingOnly?: boolean } = {}): Promise<AgentProposal[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const all = Array.isArray(s.agentProposals) ? (s.agentProposals as AgentProposal[]) : [];
+    return opts.pendingOnly ? all.filter((p) => p.status === 'pending') : all;
+  }
+
+  private async saveProposals(list: AgentProposal[]): Promise<void> {
+    const pending = list.filter((p) => p.status === 'pending');
+    const decided = list.filter((p) => p.status !== 'pending').slice(0, KEEP_DECIDED);
+    const keep = new Set([...pending, ...decided]);
+    await updateWorkspaceSettings(this.ws, { agentProposals: list.filter((p) => keep.has(p)) });
+  }
+
+  /**
+   * Vorschlag freigeben oder ablehnen (der Mensch in CUONG OS). Freigeben führt die Änderung als normalen Command aus –
+   * Prüfung, Journal mit Akteur „api:<agent>“, Rückgängig über die zurückgegebene Transaktion.
+   */
+  async decideProposal(id: string, decision: 'approve' | 'reject', note?: string): Promise<Result<AgentProposal>> {
+    const list = await this.listProposals();
+    const p = list.find((x) => x.id === id);
+    if (!p) return err(forgeError('proposal.not_found', 'Vorschlag nicht gefunden'));
+    if (p.status !== 'pending') return err(forgeError('proposal.decided', 'Über diesen Vorschlag wurde schon entschieden'));
+    const decidedAt = this.ws.nowIso();
+    let next: AgentProposal;
+    if (decision === 'reject') next = { ...p, status: 'rejected', decidedAt, ...(note?.trim() ? { message: note.trim().slice(0, 500) } : {}) };
+    else {
+      const r = await this.executeProposal(p);
+      next = r.ok ? { ...p, status: 'approved', decidedAt, txId: r.value.txId, ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message };
+    }
+    await this.saveProposals(list.map((x) => (x.id === id ? next : x)));
+    return ok(next);
+  }
+
+  private async executeProposal(p: AgentProposal): Promise<Result<{ txId: string; resultId?: string }>> {
+    let model: AppModel;
+    try {
+      model = await this.svc.model(p.appId);
+    } catch {
+      return err(forgeError('proposal.app_missing', 'Die App gibt es nicht mehr'));
+    }
+    const t = model.def.tables.find((x) => x.id === p.tableId && !x.archived);
+    if (!t) return err(forgeError('proposal.table_missing', 'Die Tabelle gibt es nicht mehr'));
+    const actor = this.svc.session({ actor: `api:${p.agent}`, role: 'user', origin: 'integration' });
+    const failed = (r: Extract<CommandResult, { ok: false }>) => err(forgeError(r.error.code, r.fieldIssues?.length ? `${r.error.message}: ${r.fieldIssues.map((i) => i.message).join('; ')}` : r.error.message));
+    if (p.method === 'remove') {
+      const r = await actor.execute({ type: 'record.delete', appId: p.appId, tableId: t.id, recordId: p.recordId! });
+      return r.ok ? ok({ txId: r.txId }) : failed(r);
+    }
+    const values = fromBridgeValues(t, p.values ?? {});
+    if (!values.ok) return values;
+    if (p.method === 'create') {
+      const r = await actor.execute({ type: 'record.create', appId: p.appId, tableId: t.id, values: values.value });
+      return r.ok ? ok({ txId: r.txId, resultId: r.record!.id }) : failed(r);
+    }
+    // Ändern auf den aktuellen Stand: Der Mensch hat den Vorschlag gegen die aktuellen Werte geprüft
+    const cur = await actor.getRecord(p.appId, t.id, p.recordId!);
+    if (!cur) return err(forgeError('record.not_found', 'Der Eintrag existiert nicht mehr'));
+    const r = await actor.execute({ type: 'record.update', appId: p.appId, tableId: t.id, recordId: cur.id, patch: values.value, expectedVersion: cur.version });
+    return r.ok ? ok({ txId: r.txId }) : failed(r);
+  }
+
+  /** Vorschlag aufnehmen (Tabelle mit Freigabe „Vorschläge“): Werte vorab prüfen, damit Agenten Fehler sofort sehen. */
+  private async propose(g: HtmlGrant, t: TableDef, call: BridgeCall, agent: string): Promise<Result<{ proposal: AgentProposal }>> {
+    const pending = await this.listProposals({ pendingOnly: true });
+    if (pending.length >= MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${MAX_PENDING} Vorschläge auf Freigabe`));
+    const tm = requireTable(await this.svc.model(g.appId), t.id);
+    let recordLabel: string | undefined;
+    if (call.method !== 'create') {
+      const cur = await this.getRecord(g.appId, t.id, call.id!);
+      if (!cur) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+      recordLabel = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [cur.id]), 'read'))[cur.id] ?? '';
+    }
+    if (call.method !== 'remove') {
+      const values = fromBridgeValues(t, call.values!);
+      if (!values.ok) return values;
+      const issues = validateValues(tm, call.method === 'create' ? withDefaults(tm, values.value as FieldValues) : (values.value as FieldValues), call.method === 'create' ? 'create' : 'update');
+      if (issues.length) return err(forgeError('record.invalid', `Bitte Werte prüfen: ${issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ')}`));
+    }
+    const proposal: AgentProposal = {
+      id: this.ws.uuid.next(),
+      createdAt: this.ws.nowIso(),
+      agent,
+      appId: g.appId,
+      tableId: t.id,
+      tableName: t.name,
+      method: call.method as AgentProposal['method'],
+      ...(call.id ? { recordId: call.id } : {}),
+      ...(recordLabel !== undefined ? { recordLabel } : {}),
+      ...(call.values ? { values: call.values } : {}),
+      ...(call.reason?.trim() ? { reason: call.reason.trim() } : {}),
+      status: 'pending',
+    };
+    await this.saveProposals([proposal, ...(await this.listProposals())]);
+    return ok({ proposal });
   }
 
   /**
    * Gemeinsame Ausführung der Datenbrücke (HTML-Apps, REST-API): fremde Eingabe prüfen, nur freigegebene Tabellen,
    * Schreiben nur mit Schreibfreigabe und über die normalen Commands (Rolle „user“, Journal, Rückgängig).
    */
-  private async bridgeCall(input: unknown, grants: HtmlGrant[], who: { actor: string; readOnlyReason: string | null; grantHint: string }): Promise<Result<unknown>> {
+  private async bridgeCall(input: unknown, grants: HtmlGrant[], who: { actor: string; readOnlyReason: string | null; grantHint: string; rest?: boolean }): Promise<Result<unknown>> {
     const parsed = parseBridgeCall(input);
     if (!parsed.ok) return parsed;
     const call = parsed.value;
+    // Agenten-API (ADR-0060): Beschreibung, Suche und Vorschläge gibt es nur über die REST-API
+    if (!who.rest && ['describe', 'search', 'proposals', 'proposal'].includes(call.method)) return err(forgeError('bridge.invalid', 'Unbekannte Methode'));
+    if (call.method === 'proposals' || call.method === 'proposal') {
+      const agent = agentName(call.agent);
+      const mine = (await this.listProposals()).filter((p) => p.agent === agent);
+      if (call.method === 'proposals') return ok(mine.slice(0, 100).map(publicProposal));
+      const p = mine.find((x) => x.id === call.id);
+      return p ? ok(publicProposal(p)) : err(forgeError('record.not_found', 'Vorschlag nicht gefunden'));
+    }
     const meta = { grants };
     const granted: { g: HtmlGrant; t: TableDef }[] = [];
     const apps = new Set((await this.listApps()).map((a) => a.id));
@@ -712,11 +822,25 @@ export class SessionService {
       if (t) granted.push({ g, t });
     }
     if (call.method === 'tables') return ok(granted.map(({ g, t }) => ({ key: t.key, name: t.name, mode: g.mode, fields: bridgeFields(t) })));
+    if (call.method === 'describe') return ok(buildOpenApi(granted.map(({ g, t }) => ({ key: t.key, name: t.name, mode: g.mode as ApiGrantMode, fields: bridgeFields(t) })), { title: 'CUONG OS – REST-API', version: this.svc.options.forgeVersion }));
+    if (call.method === 'search') {
+      const text = call.options?.search?.trim() ?? '';
+      if (!text) return err(forgeError('bridge.invalid', 'Suchbegriff fehlt (?q=…)'));
+      const limit = Math.min(call.options?.limit ?? 5, 50);
+      const reader = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });
+      const out: { table: string; name: string; total: number; records: BridgeRecord[] }[] = [];
+      for (const { g, t } of granted) {
+        const res = await reader.query(g.appId, { tableId: t.id, search: text, limit });
+        if (res.total) out.push({ table: t.key, name: t.name, total: res.total, records: res.records.map((r) => toBridgeRecord(t, r)) });
+      }
+      return ok(out);
+    }
     const wanted = call.table!.toLowerCase();
     const hit = granted.find(({ t }) => t.id === call.table || t.key.toLowerCase() === wanted || t.name.toLowerCase() === wanted);
     if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – ${who.grantHint}`));
     const { g, t } = hit;
     const writes = call.method === 'create' || call.method === 'update' || call.method === 'remove';
+    if (writes && g.mode === 'propose' && who.rest) return this.propose(g, t, call, agentName(call.agent));
     if (writes && g.mode !== 'write') return err(forgeError('bridge.read_only', `„${t.name}“ ist nur zum Lesen freigegeben`));
     if (writes && who.readOnlyReason) return err(forgeError('html.archived', who.readOnlyReason));
     const bridge = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });
@@ -2268,4 +2392,9 @@ export interface BulkResult {
   errors: { recordId: string; label: string; message: string }[];
   /** Namen der ersten betroffenen Einträge */
   sample: string[];
+}
+
+/** Vorschlag, wie ihn der Agent sieht (ohne interne IDs von App und Tabelle). */
+function publicProposal(p: AgentProposal) {
+  return { id: p.id, status: p.status, method: p.method, table: p.tableName, createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
 }

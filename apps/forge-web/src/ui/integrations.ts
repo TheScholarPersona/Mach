@@ -276,6 +276,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     apiPanel.replaceChildren(
       el('h2', undefined, 'REST-API (für andere Programme)'),
       el('p', 'muted', 'Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale CUONG-OS-Relay – solange CUONG OS geöffnet ist. Relay starten: „node cuong-os-relay.mjs“ (liegt neben cuong-os.html), dann Adresse und Zugangsschlüssel hier eintragen.'),
+      el('p', 'muted', 'KI-Agenten auf diesem Rechner lesen die Beschreibung der Schnittstelle unter /api/openapi.json und nennen sich mit der Kopfzeile „X-Agent“. Mit „Ändern als Vorschlag“ landet jede Änderung erst unten unter „Vorschläge von Agenten“ und wird nur nach deiner Freigabe ausgeführt.'),
     );
     const st = el('p', 'relay-status');
     st.dataset.role = 'relay-status';
@@ -311,7 +312,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
         const row = el('label', 'grant-row');
         const sel = el('select');
         sel.setAttribute('aria-label', `API-Zugriff auf ${a.name} · ${t.name}`);
-        for (const [v, l] of [['', 'Kein Zugriff'], ['read', 'Lesen'], ['write', 'Lesen und schreiben']] as const) sel.append(Object.assign(el('option', undefined, l), { value: v }));
+        for (const [v, l] of [['', 'Kein Zugriff'], ['read', 'Lesen'], ['propose', 'Lesen, Ändern als Vorschlag'], ['write', 'Lesen und schreiben']] as const) sel.append(Object.assign(el('option', undefined, l), { value: v }));
         sel.value = s.grants.find((g) => g.tableId === t.id)?.mode ?? '';
         row.append(el('span', undefined, `${a.name} · ${t.name} (/api/${t.key})`), sel);
         grants.append(row);
@@ -324,12 +325,61 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     form.append(grid, on, grants, save);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const r = await api.setRestApiSettings({ url: url.value.trim(), token: token.value.trim(), enabled: enabled.checked, grants: sels.filter((x) => x.sel.value).map((x) => ({ appId: x.appId, tableId: x.tableId, mode: x.sel.value as 'read' | 'write' })) });
+      const r = await api.setRestApiSettings({ url: url.value.trim(), token: token.value.trim(), enabled: enabled.checked, grants: sels.filter((x) => x.sel.value).map((x) => ({ appId: x.appId, tableId: x.tableId, mode: x.sel.value as 'read' | 'propose' | 'write' })) });
       if (!r.ok) return void toast(r.error.message, 'bad');
       toast(r.value.enabled ? 'REST-API gespeichert – verbinde mit dem Relay' : 'REST-API ausgeschaltet');
       void restartRelayClient(api);
     });
-    apiPanel.append(st, form);
+    apiPanel.append(st, form, await proposalsPanel());
+  }
+
+  // ---------- Vorschläge von Agenten (ADR-0060) ----------
+  async function proposalsPanel(): Promise<HTMLElement> {
+    const box = el('section', 'proposals');
+    box.dataset.role = 'agent-proposals';
+    const all = await api.listProposals();
+    const pending = all.filter((p) => p.status === 'pending');
+    box.append(el('h3', undefined, `Vorschläge von Agenten${pending.length ? ` (${pending.length} offen)` : ''}`));
+    if (!all.length) box.append(el('p', 'meta', 'Noch keine Vorschläge. Gib eine Tabelle mit „Lesen, Ändern als Vorschlag“ frei – Änderungen eines Agenten erscheinen dann hier.'));
+    const verb = { create: 'anlegen', update: 'ändern', remove: 'in den Papierkorb legen' } as const;
+    const statusText = { pending: 'offen', approved: 'freigegeben', rejected: 'abgelehnt', failed: 'fehlgeschlagen' } as const;
+    const valuesList = (v: Record<string, unknown> | undefined) => {
+      const dl = el('dl', 'proposal-values');
+      for (const [k, x] of Object.entries(v ?? {})) dl.append(el('dt', undefined, k), el('dd', undefined, Array.isArray(x) ? x.join(', ') : x === null ? '– leeren –' : String(x)));
+      return dl;
+    };
+    for (const p of [...pending, ...all.filter((x) => x.status !== 'pending').slice(0, 10)]) {
+      const card = el('article', `proposal s-${p.status}`);
+      card.dataset.proposalId = p.id;
+      const head = el('p', 'proposal-head');
+      head.append(el('strong', undefined, `${p.agent}`), document.createTextNode(` möchte in „${p.tableName}“ ${p.recordLabel ? `„${p.recordLabel}“ ` : ''}${verb[p.method]}`), el('span', `tag`, statusText[p.status]));
+      card.append(head, el('p', 'meta', new Date(p.createdAt).toLocaleString('de-DE')));
+      if (p.reason) card.append(el('p', 'proposal-reason', `Begründung: ${p.reason}`));
+      if (p.method !== 'remove') card.append(valuesList(p.values));
+      if (p.message) card.append(el('p', 'meta', p.message));
+      if (p.status === 'pending') {
+        const row = el('div', 'row-actions');
+        const yes = button('Freigeben', 'primary small', async () => {
+          const r = await api.decideProposal(p.id, 'approve');
+          if (!r.ok) return void toast(r.error.message, 'bad');
+          if (r.value.status === 'failed') toast(`Nicht ausgeführt: ${r.value.message ?? ''}`, 'bad');
+          else toast('Vorschlag ausgeführt', 'ok', r.value.txId ? { label: 'Rückgängig', run: async () => { const u = await api.undo(r.value.txId!); toast(u.ok ? 'Rückgängig gemacht' : u.error.message, u.ok ? 'ok' : 'bad'); } } : undefined);
+          box.replaceWith(await proposalsPanel());
+        });
+        yes.dataset.role = 'proposal-approve';
+        const no = button('Ablehnen', 'ghost small', async () => {
+          const r = await api.decideProposal(p.id, 'reject');
+          if (!r.ok) return void toast(r.error.message, 'bad');
+          toast('Vorschlag abgelehnt');
+          box.replaceWith(await proposalsPanel());
+        });
+        no.dataset.role = 'proposal-reject';
+        row.append(yes, no);
+        card.append(row);
+      }
+      box.append(card);
+    }
+    return box;
   }
 
   await renderAllow();

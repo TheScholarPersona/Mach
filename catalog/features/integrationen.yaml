@@ -224,3 +224,98 @@ features:
         test: REST-API lässt sich nicht ausschalten
         covers: [oberflaeche]
     comparisons: { studio-3.0: anders }
+
+  - id: integrationen.agenten
+    title: KI-Agenten über die REST-API
+    group: integrationen.agenten
+    summary: Lokale KI-Agenten arbeiten über die REST-API des Relays mit CUONG OS – mit OpenAPI-3.1-Beschreibung der freigegebenen Tabellen, Suche über alle Tabellen, Kennung des Agenten im Journal und Zugriff je Tabelle „lesen“, „Ändern als Vorschlag“ oder „schreiben“. Vorschläge werden erst nach Freigabe in CUONG OS ausgeführt (ADR-0060).
+    usage:
+      - channel: oberflaeche
+        text: 'Integrationen → REST-API: Tabelle auf „Lesen, Ändern als Vorschlag“ stellen; Vorschläge unten unter „Vorschläge von Agenten“ freigeben oder ablehnen.'
+      - channel: api
+        text: 'GET /api/openapi.json, GET /api/_search?q=…, GET /api/_proposals[/<id>]; Kopfzeilen X-Agent und X-Reason; Schreiben auf Vorschlags-Tabellen antwortet mit 202.'
+    rules:
+      - text: Werte eines Vorschlags werden beim Einreichen geprüft; Fehler sieht der Agent sofort.
+        code: record.invalid
+      - text: Über einen Vorschlag wird genau einmal entschieden.
+        code: proposal.decided
+      - Freigegebene Vorschläge laufen als normale Commands mit Akteur „api:<agent>“ und lassen sich rückgängig machen.
+      - Agenten sehen nur ihre eigenen Vorschläge; die Beschreibung enthält keine internen IDs; HTML-Apps haben diese Methoden nicht.
+    technical:
+      components: [packages/app-service/src/agent-api.ts, packages/app-service/src/service.ts, tools/forge-relay/relay.mjs, apps/forge-web/src/ui/integrations.ts, apps/forge-web/src/ui/rest-api.ts]
+      api: [listProposals, decideProposal]
+    acceptance:
+      - id: openapi
+        kind: effekt
+        text: Die OpenAPI-Beschreibung enthält nur freigegebene Tabellen, Schreibpfade nur bei Vorschlag oder Schreiben, Pflichtfelder und exakte Dezimalzahlen.
+      - id: vorschlag
+        kind: regel
+        code: record.invalid
+        text: Ungültige Vorschläge werden sofort abgelehnt; gültige warten, bis der Mensch sie freigibt, und werden dann mit Agent im Journal ausgeführt und lassen sich rückgängig machen.
+      - id: entscheidung
+        kind: regel
+        code: proposal.decided
+        text: Ändern und Löschen als Vorschlag; Ablehnen mit Notiz; ein entschiedener Vorschlag lässt sich nicht erneut entscheiden.
+      - id: grenzen
+        kind: effekt
+        text: Lesen bleibt lesend, die Suche läuft über freigegebene Tabellen, HTML-Apps erreichen die Agenten-Methoden nicht, Kennungen werden bereinigt.
+      - id: relay
+        kind: effekt
+        text: Das Relay leitet OpenAPI, Suche, Vorschläge und die Kopfzeilen X-Agent/X-Reason weiter und antwortet bei Vorschlägen mit 202.
+      - id: oberflaeche
+        kind: effekt
+        text: Ein Agent schlägt über das Relay eine Änderung vor; CUONG OS meldet sie, zeigt sie mit Begründung im Posteingang, führt sie nach Freigabe aus, der Agent sieht den Status, Rückgängig wirkt.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/agent-api.test.ts
+        test: OpenAPI 3.1 beschreibt nur freigegebene Tabellen; Schreibpfade nur bei Vorschlägen oder Schreiben
+        covers: [openapi]
+      - kind: integration
+        file: packages/app-service/test/agent-api.test.ts
+        test: 'Vorschlag statt Ausführung: geprüft, mit Begründung und Agent; erst nach Freigabe ausgeführt, mit Rückgängig'
+        covers: [vorschlag, entscheidung]
+      - kind: integration
+        file: packages/app-service/test/agent-api.test.ts
+        test: Ändern und Löschen als Vorschlag; Ablehnen mit Notiz; Ändern greift auf den aktuellen Stand
+        covers: [entscheidung]
+      - kind: integration
+        file: packages/app-service/test/agent-api.test.ts
+        test: Lesen-Freigabe bleibt lesend; Suche über freigegebene Tabellen; HTML-Apps haben keine Agenten-Methoden
+        covers: [grenzen]
+      - kind: unit
+        file: packages/app-service/test/agent-api.test.ts
+        test: Kennung des Agenten wird bereinigt
+        covers: [grenzen]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'Agenten-API (ADR-0060): OpenAPI, Suche, Vorschläge mit 202; Kennung und Begründung aus den Kopfzeilen'
+        covers: [relay]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: OpenAPI-Beschreibung der Agenten-API fehlt oder ist falsch
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Agenten-Vorschlag nicht mit 202 angenommen
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Hinweis auf neuen Agenten-Vorschlag fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Agenten-Vorschlag fehlt im Posteingang
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Agenten-Vorschlag nicht ausgeführt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Agent sieht den Status seines Vorschlags nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: freigegebener Agenten-Vorschlag nicht rückgängig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }

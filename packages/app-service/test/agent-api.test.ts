@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createMemoryStorage } from '@forge/adapter-sqlite-wasm';
+import { unwrap } from '@forge/foundation';
+import { openWorkspace } from '@forge/data-engine';
+import type { AppDefinition } from '@forge/definition';
+import { agentName, ForgeService, type AgentProposal } from '../src/index.ts';
+
+// Agenten-API (ADR-0060): Freigabe je Tabelle – lesen, Vorschläge mit Freigabe, schreiben; OpenAPI, Suche, Kennung des Agenten
+const APP = 'app_4f8k2m9q1x';
+const FZ = 'tbl_8k2m4q7x1p';
+const HA = 'tbl_1z3x5c7v9b';
+const F = { kz: 'fld_9b1n3m5k7j', modell: 'fld_6h8j0k2l4z' };
+
+async function setup() {
+  const ws = unwrap(await openWorkspace(await createMemoryStorage()));
+  const svc = new ForgeService(ws, { forgeVersion: '0.6.0', openTempStorage: () => createMemoryStorage('wsp_tmp0000000') });
+  const designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
+  const user = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
+  unwrap(await designer.installApp(JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8')) as AppDefinition));
+  unwrap(await designer.setRestApiSettings({ url: 'http://localhost:8787', token: 'x'.repeat(24), enabled: true, grants: [{ appId: APP, tableId: FZ, mode: 'propose' }, { appId: APP, tableId: HA, mode: 'read' }] }));
+  const vw = await user.execute({ type: 'record.create', appId: APP, tableId: FZ, values: { [F.kz]: 'M-VW 1', fld_3n9v0r2k1a: 'Volkswagen' } as never });
+  if (!vw.ok) throw new Error(vw.error.message);
+  const call = (c: Record<string, unknown>) => designer.apiBridge({ agent: 'Mein Agent', ...c });
+  return { designer, user, call, vw: vw.record! };
+}
+
+describe('Agenten-API (ADR-0060)', () => {
+  it('OpenAPI 3.1 beschreibt nur freigegebene Tabellen; Schreibpfade nur bei Vorschlägen oder Schreiben', async () => {
+    const { call } = await setup();
+    const doc = unwrap(await call({ method: 'describe' })) as { openapi: string; info: { version: string }; paths: Record<string, Record<string, unknown>>; components: { schemas: Record<string, { properties?: Record<string, unknown>; required?: string[] }> } };
+    expect([doc.openapi, doc.info.version]).toEqual(['3.1.0', '0.6.0']);
+    expect(Object.keys(doc.paths)).toEqual(['/api', '/api/_search', '/api/_proposals', '/api/_proposals/{id}', '/api/fahrzeuge', '/api/fahrzeuge/{id}', '/api/halter', '/api/halter/{id}']);
+    expect(Object.keys(doc.paths['/api/fahrzeuge']!)).toEqual(['get', 'post']);
+    expect(Object.keys(doc.paths['/api/halter']!)).toEqual(['get']); // nur lesen
+    expect(Object.keys(doc.paths['/api/fahrzeuge/{id}']!)).toEqual(['get', 'patch', 'delete']);
+    expect(doc.components.schemas.T_fahrzeuge_values!.required).toEqual(['kennzeichen', 'hersteller']);
+    expect(doc.components.schemas.T_fahrzeuge_values!.properties!.kaufpreis).toMatchObject({ type: ['string', 'null'], pattern: '^-?\\d+(\\.\\d+)?$' });
+    expect(JSON.stringify(doc)).not.toContain('tbl_'); // keine internen IDs
+  });
+
+  it('Vorschlag statt Ausführung: geprüft, mit Begründung und Agent; erst nach Freigabe ausgeführt, mit Rückgängig', async () => {
+    const { user, call } = await setup();
+    const bad = await call({ method: 'create', table: 'fahrzeuge', values: { kennzeichen: 'B-KI 1' } });
+    expect(!bad.ok && bad.error.code).toBe('record.invalid'); // Pflichtfeld fehlt – sofort gemeldet
+    const r = unwrap(await call({ method: 'create', table: 'fahrzeuge', values: { kennzeichen: 'B-KI 1', hersteller: 'Tesla' }, reason: 'Aus der Rechnung vom 3.12.' })) as { proposal: AgentProposal };
+    expect(r.proposal).toMatchObject({ status: 'pending', agent: 'mein-agent', method: 'create', tableName: 'Fahrzeuge', reason: 'Aus der Rechnung vom 3.12.' });
+    expect((await user.query(APP, { tableId: FZ, search: 'B-KI' })).total).toBe(0); // noch nicht ausgeführt
+    const done = unwrap(await user.decideProposal(r.proposal.id, 'approve'));
+    expect(done.status).toBe('approved');
+    const rec = (await user.getRecord(APP, FZ, done.resultId!))!;
+    expect(rec.values[F.kz]).toBe('B-KI 1');
+    expect((await user.recordHistory(APP, FZ, rec.id)).entries[0]!.actor).toBe('api:mein-agent');
+    const again = await user.decideProposal(r.proposal.id, 'reject');
+    expect(!again.ok && again.error.code).toBe('proposal.decided'); // schon entschieden
+    unwrap(await user.undo(done.txId!));
+    expect(await user.getRecord(APP, FZ, rec.id)).toBeNull();
+    // Agent fragt den Status ab – sieht nur eigene Vorschläge
+    expect(unwrap(await call({ method: 'proposal', id: r.proposal.id }))).toMatchObject({ status: 'approved', resultId: rec.id });
+    expect((await user.apiBridge({ agent: 'anderer', method: 'proposal', id: r.proposal.id })).ok).toBe(false);
+  });
+
+  it('Ändern und Löschen als Vorschlag; Ablehnen mit Notiz; Ändern greift auf den aktuellen Stand', async () => {
+    const { user, call, vw } = await setup();
+    const upd = unwrap(await call({ method: 'update', table: 'fahrzeuge', id: vw.id, values: { modell: 'ID.3' } })) as { proposal: AgentProposal };
+    expect(upd.proposal.recordLabel).toBe('M-VW 1');
+    const del = unwrap(await call({ method: 'remove', table: 'fahrzeuge', id: vw.id })) as { proposal: AgentProposal };
+    // Zwischenzeitlich ändert der Mensch etwas anderes – der Vorschlag gilt trotzdem
+    const cur = (await user.getRecord(APP, FZ, vw.id))!;
+    await user.execute({ type: 'record.update', appId: APP, tableId: FZ, recordId: vw.id, patch: { fld_3n9v0r2k1a: 'VW' } as never, expectedVersion: cur.version });
+    unwrap(await user.decideProposal(upd.proposal.id, 'approve'));
+    expect((await user.getRecord(APP, FZ, vw.id))!.values[F.modell]).toBe('ID.3');
+    expect(unwrap(await user.decideProposal(del.proposal.id, 'reject', 'Fahrzeug bleibt'))).toMatchObject({ status: 'rejected', message: 'Fahrzeug bleibt' });
+    expect(await user.getRecord(APP, FZ, vw.id)).not.toBeNull();
+    expect((await user.listProposals({ pendingOnly: true }))).toEqual([]);
+  });
+
+  it('Lesen-Freigabe bleibt lesend; Suche über freigegebene Tabellen; HTML-Apps haben keine Agenten-Methoden', async () => {
+    const { designer, user, call } = await setup();
+    const w = await call({ method: 'create', table: 'halter', values: { name: 'X' } });
+    expect(!w.ok && w.error.code).toBe('bridge.read_only');
+    await user.execute({ type: 'record.create', appId: APP, tableId: HA, values: { fld_7c9v1b3n5m: 'Volker Wagner' } as never });
+    const hits = unwrap(await call({ method: 'search', options: { search: 'volk' } })) as { table: string; total: number }[];
+    expect(hits.map((h) => [h.table, h.total])).toEqual([['fahrzeuge', 1], ['halter', 1]]);
+    expect((await call({ method: 'search' })).ok).toBe(false);
+    // Ohne REST (HTML-Apps) gibt es diese Methoden nicht
+    const html = unwrap(await designer.importHtmlApp({ bytes: new TextEncoder().encode('<!doctype html><title>t</title><p>x</p>'), fileName: 't.html' }));
+    unwrap(await designer.setHtmlGrants(html.id, [{ appId: APP, tableId: FZ, mode: 'read' }]));
+    expect((await designer.htmlBridge(html.id, { method: 'describe' })).ok).toBe(false);
+  });
+
+  it('Kennung des Agenten wird bereinigt', () => {
+    expect([agentName('Mein Agent!'), agentName(''), agentName(undefined), agentName('a'.repeat(60)).length]).toEqual(['mein-agent', 'relay', 'relay', 40]);
+  });
+});

@@ -21,6 +21,13 @@ const set = (s: Partial<RelayStatus>) => {
 };
 
 export const relayStatus = (): RelayStatus => status;
+
+/** Agenten-API (ADR-0060): Bescheid, sobald ein Agent einen Vorschlag eingereicht hat. */
+const proposalListeners = new Set<(p: { agent: string; tableName: string; method: string }) => void>();
+export function onProposal(fn: (p: { agent: string; tableName: string; method: string }) => void): () => void {
+  proposalListeners.add(fn);
+  return () => proposalListeners.delete(fn);
+}
 export function onRelayStatus(fn: (s: RelayStatus) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -72,6 +79,8 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
     try {
       await fetch(`${s.url}/_forge/result`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' });
       set({ handled: status.handled + 1 });
+      const p = r.ok ? (r.value as { proposal?: { status?: string; agent?: string; tableName?: string; method?: string } } | null)?.proposal : undefined;
+      if (p?.status === 'pending') for (const l of proposalListeners) l({ agent: p.agent ?? 'relay', tableName: p.tableName ?? '', method: p.method ?? '' });
     } catch {
       /* Relay weg – die nächste Abfrage meldet es */
     }

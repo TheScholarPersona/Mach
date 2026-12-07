@@ -163,12 +163,13 @@ areas:
     summary: Netz-Freigaben, REST-Verbindungen zu fremden Diensten und die eigene REST-API über ein lokales Relay.
     status: katalogisiert
     owns:
-      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge]
+      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, listProposals, decideProposal]
       routes: [integrations]
     groups:
       - { id: integrationen.netz, title: Netz-Freigaben }
       - { id: integrationen.rest-abruf, title: REST-Dienste abrufen }
       - { id: integrationen.rest-api, title: Eigene REST-API }
+      - { id: integrationen.agenten, title: KI-Agenten }
 
   - id: automationen
     title: Automationen

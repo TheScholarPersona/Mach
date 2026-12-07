@@ -69,4 +69,25 @@ describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
     forge.stop = true;
     expect(forge.calls.map((c) => c.method)).toEqual(['list', 'create', 'update', 'remove', 'get', 'get', 'create', 'list']);
   }, 20_000);
+
+  it('Agenten-API (ADR-0060): OpenAPI, Suche, Vorschläge mit 202; Kennung und Begründung aus den Kopfzeilen', async () => {
+    const base = await start();
+    const forge = fakeForge(base, async (call) => {
+      if (call.method === 'describe') return { ok: true, value: { openapi: '3.1.0' } };
+      if (call.method === 'create') return { ok: true, value: { proposal: { id: 'p1', status: 'pending' } } };
+      return { ok: true, value: { echo: call } };
+    });
+    const api = await fetch(`${base}/api/openapi.json`, { headers: auth });
+    expect([api.status, (await api.json()).openapi]).toEqual([200, '3.1.0']);
+    const search = await (await fetch(`${base}/api/_search?q=volk&limit=3`, { headers: { ...auth, 'x-agent': 'planer' } })).json();
+    expect(search.echo).toEqual({ method: 'search', options: { search: 'volk', limit: 3 }, agent: 'planer' });
+    const prop = await fetch(`${base}/api/fahrzeuge`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-agent': 'planer', 'x-reason': encodeURIComponent('Laut Rechnung – Bitte prüfen') }, body: JSON.stringify({ kennzeichen: 'B-A 1' }) });
+    expect([prop.status, (await prop.json()).proposal.status]).toEqual([202, 'pending']);
+    expect(forge.calls.find((c) => c.method === 'create')).toMatchObject({ agent: 'planer', reason: 'Laut Rechnung – Bitte prüfen' });
+    expect((await (await fetch(`${base}/api/_proposals/p1`, { headers: auth })).json()).echo).toEqual({ method: 'proposal', id: 'p1' });
+    expect((await (await fetch(`${base}/api/_proposals`, { headers: auth })).json()).echo).toEqual({ method: 'proposals' });
+    expect((await fetch(`${base}/api/_proposals`, { method: 'POST', headers: auth, body: '{}' })).status).toBe(405);
+    expect((await fetch(`${base}/api/_intern`, { headers: auth })).status).toBe(404);
+    forge.stop = true;
+  });
 });

@@ -21,7 +21,7 @@ import { startRunner } from './runner.ts';
 import { canImportFolder, importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
 import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from './ui/integrations.ts';
 import { renderHelpPage } from './ui/help.ts';
-import { restartRelayClient } from './ui/rest-api.ts';
+import { onProposal, restartRelayClient } from './ui/rest-api.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
@@ -260,6 +260,7 @@ async function boot(): Promise<void> {
 
   /** Seitenleiste und Kopfzeile (Pfad, Speicherstatus, Backup). */
   async function renderSidebar(): Promise<void> {
+    const openProposals = (await api.listProposals({ pendingOnly: true })).length;
     const apps = await api.listApps();
     const { lastBackupAt } = await api.settings();
     const age = backupAge(lastBackupAt);
@@ -305,7 +306,7 @@ async function boot(): Promise<void> {
       el('div', 'side-label', 'System'),
       navItem('Systemzustand', 'health', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }), 'health-link'),
       navItem('Daten & Sicherung', 'data', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }), 'settings-link'),
-      navItem('Integrationen', 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
+      navItem(openProposals ? `Integrationen (${openProposals})` : 'Integrationen', 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
       navItem('Hilfe', 'help', `nav-item${route.kind === 'help' ? ' active' : ''}`, () => go({ kind: 'help' }), 'help-link'),
       pill,
     );
@@ -453,6 +454,11 @@ async function boot(): Promise<void> {
   if (mirrorNetworkAllow(allow) && (allow.length !== active.length || allow.some((o) => !active.includes(o)))) toast('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen');
   // Eigene REST-API (Stufe R2): mit dem lokalen Relay verbinden, falls eingeschaltet
   void restartRelayClient(api);
+  // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
+  onProposal((p) => {
+    toast(`${p.agent} schlägt eine Änderung in „${p.tableName}“ vor`, 'ok', { label: 'Ansehen', run: () => void go({ kind: 'integrations' }) });
+    void (route.kind === 'integrations' ? render() : renderSidebar());
+  });
   await render();
   if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung', 'bad');
 }

@@ -16,6 +16,13 @@
 //   POST   /api/<tabelle>            anlegen (JSON-Werte nach Feldschlüssel)
 //   PATCH  /api/<tabelle>/<id>       ändern (optional Kopfzeile „If-Match: <Version>“)
 //   DELETE /api/<tabelle>/<id>       in den Papierkorb
+//
+// Für KI-Agenten (ADR-0060):
+//   GET    /api/openapi.json         OpenAPI-3.1-Beschreibung der freigegebenen Tabellen
+//   GET    /api/_search?q=…&limit=…  Volltextsuche über alle freigegebenen Tabellen
+//   GET    /api/_proposals           eigene Vorschläge mit Status;  GET /api/_proposals/<id>  einer
+//   Kopfzeilen: „X-Agent: <name>“ (Kennung im Journal), „X-Reason: <Begründung>“ (bei Vorschlägen).
+//   Tabellen mit Freigabe „Vorschläge“: POST/PATCH/DELETE antworten mit 202 { proposal } – ausgeführt erst nach Freigabe in CUONG OS.
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 
@@ -73,12 +80,12 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
       else queue.push(job);
     });
 
-  const STATUS = { 'bridge.not_granted': 403, 'bridge.read_only': 403, 'bridge.invalid': 400, 'bridge.field': 400, 'bridge.choice': 400, 'bridge.value': 400, 'record.invalid': 422, 'record.required': 422, 'record.unique': 409, 'record.version_conflict': 409, 'record.not_found': 404, 'record.referenced': 409, 'record.field_readonly': 400 };
+  const STATUS = { 'proposal.too_many': 429, 'bridge.not_granted': 403, 'bridge.read_only': 403, 'bridge.invalid': 400, 'bridge.field': 400, 'bridge.choice': 400, 'bridge.value': 400, 'record.invalid': 422, 'record.required': 422, 'record.unique': 409, 'record.version_conflict': 409, 'record.not_found': 404, 'record.referenced': 409, 'record.field_readonly': 400 };
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://relay');
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, if-match', 'access-control-max-age': '600' });
+      res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, if-match, x-agent, x-reason', 'access-control-max-age': '600' });
       return res.end();
     }
     if (!authorized(req)) return send(res, 401, { error: { code: 'relay.unauthorized', message: 'Zugangsschlüssel fehlt oder ist falsch' } });
@@ -137,10 +144,34 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
     const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     if (parts[0] !== 'api' || parts.length > 3) return send(res, 404, { error: { code: 'relay.not_found', message: 'Unbekannter Pfad – siehe /api' } });
     const [, table, id] = parts;
+    // Kennung und Begründung eines Agenten (Kopfzeilen; Begründung darf URL-kodiert sein)
+    const header = (name) => {
+      const v = req.headers[name];
+      if (typeof v !== 'string' || !v) return undefined;
+      try {
+        return decodeURIComponent(v);
+      } catch {
+        return v;
+      }
+    };
+    const who = { ...(header('x-agent') ? { agent: header('x-agent').slice(0, 100) } : {}), ...(header('x-reason') ? { reason: header('x-reason').slice(0, 2000) } : {}) };
     let call;
+    const onlyGet = () => send(res, 405, { error: { code: 'relay.method', message: 'Nur GET' } });
     if (!table) {
-      if (req.method !== 'GET') return send(res, 405, { error: { code: 'relay.method', message: 'Nur GET' } });
+      if (req.method !== 'GET') return onlyGet();
       call = { method: 'tables' };
+    } else if (table === 'openapi.json' && !id) {
+      if (req.method !== 'GET') return onlyGet();
+      call = { method: 'describe' };
+    } else if (table === '_search' && !id) {
+      if (req.method !== 'GET') return onlyGet();
+      const limit = Number(url.searchParams.get('limit') ?? 5);
+      call = { method: 'search', options: { search: url.searchParams.get('q') ?? '', ...(Number.isInteger(limit) && limit > 0 ? { limit } : {}) } };
+    } else if (table === '_proposals') {
+      if (req.method !== 'GET') return onlyGet();
+      call = id ? { method: 'proposal', id } : { method: 'proposals' };
+    } else if (table.startsWith('_')) {
+      return send(res, 404, { error: { code: 'relay.not_found', message: 'Unbekannter Pfad – siehe /api/openapi.json' } });
     } else if (!id && req.method === 'GET') {
       const options = {};
       for (const [k, v] of url.searchParams) {
@@ -161,9 +192,11 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
       const version = Number(req.headers['if-match']);
       call = req.method === 'POST' ? { method: 'create', table, values } : { method: 'update', table, id, values, ...(Number.isInteger(version) && version > 0 ? { options: { version } } : {}) };
     } else return send(res, 405, { error: { code: 'relay.method', message: 'Methode nicht erlaubt' } });
-    const r = await dispatch(call);
+    const r = await dispatch({ ...call, ...who });
     if (!r.ok) return send(res, r.status, { error: r.error });
     if (call.method === 'get' && r.value === null) return send(res, 404, { error: { code: 'record.not_found', message: 'Eintrag nicht gefunden' } });
+    // Vorschlag statt Ausführung (Freigabe „Vorschläge“): 202 Accepted
+    if (r.value && typeof r.value === 'object' && r.value.proposal?.status === 'pending') return send(res, 202, r.value);
     return send(res, call.method === 'create' ? 201 : 200, r.value);
   });
   return server;

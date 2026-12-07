@@ -953,3 +953,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .lo-overdue > span:first-child { color: var(--bad); font-weight: 600; }
 .lo-done > span:first-child { text-decoration: line-through; color: var(--muted); }
 button.lo-due { border-color: var(--accent); color: var(--accent); }
+
+/* Vorschläge von Agenten (ADR-0060) */
+.proposals { margin-top: 18px; display: grid; gap: 10px; }
+.proposal { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; background: var(--panel); }
+.proposal.s-pending { border-color: var(--accent); }
+.proposal-head { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.proposal-reason { margin: 6px 0; font-style: italic; }
+.proposal-values { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 6px 0; }
+.proposal-values dt { color: var(--muted); }
+.proposal-values dd { margin: 0; overflow-wrap: anywhere; }

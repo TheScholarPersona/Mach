@@ -784,6 +784,25 @@ for (const colorScheme of ['light', 'dark']) {
   check(apiCreate.status === 201 && created.values?.kaufpreis === '12.50', `${tag} REST-API legt keinen Eintrag an`);
   check((await relayCall('/api/halter')).status === 403, `${tag} REST-API erlaubt nicht freigegebene Tabelle`);
   check((await relayCall(`/api/fahrzeuge/${created.id}`, { method: 'DELETE' })).status === 200, `${tag} REST-API löscht nicht`);
+  // ADR-0060: Agenten-API – OpenAPI-Beschreibung; Tabelle mit „Ändern als Vorschlag“: 202, Vorschlag in CUONG OS, Freigabe, Status für den Agenten
+  await page.selectOption(`${rp} select[aria-label="API-Zugriff auf Fahrzeugverwaltung · Halter"]`, 'propose');
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} Relay nach Änderung der Freigaben nicht verbunden`);
+  const oas = await (await relayCall('/api/openapi.json')).json();
+  check(oas.openapi === '3.1.0' && !!oas.paths?.['/api/halter']?.post && !oas.paths?.['/api/halter/{id}']?.patch === false, `${tag} OpenAPI-Beschreibung der Agenten-API fehlt oder ist falsch`);
+  const prop = await relayCall('/api/halter', { method: 'POST', headers: { 'x-agent': 'e2e-agent', 'x-reason': encodeURIComponent('Neuer Halter laut Kaufvertrag') }, body: JSON.stringify({ name: 'Agentin Ada' }) });
+  const propJson = await prop.json();
+  check(prop.status === 202 && propJson.proposal?.status === 'pending', `${tag} Agenten-Vorschlag nicht mit 202 angenommen`);
+  check(await appears(page, '.toast:has-text("e2e-agent schlägt eine Änderung in „Halter“ vor")'), `${tag} Hinweis auf neuen Agenten-Vorschlag fehlt`);
+  await page.click('[data-role="integrations-link"]');
+  const card = `[data-role="agent-proposals"] article[data-proposal-id="${propJson.proposal?.id}"]`;
+  check(await appears(page, `${card}:has-text("Neuer Halter laut Kaufvertrag"):has-text("Agentin Ada")`), `${tag} Agenten-Vorschlag fehlt im Posteingang`);
+  await page.click(`${card} [data-role="proposal-approve"]`);
+  check(await appears(page, '.toast:has-text("Vorschlag ausgeführt")'), `${tag} Agenten-Vorschlag nicht ausgeführt`);
+  const status = await (await relayCall(`/api/_proposals/${propJson.proposal?.id}`, { headers: { 'x-agent': 'e2e-agent' } })).json();
+  check(status.status === 'approved' && !!status.resultId, `${tag} Agent sieht den Status seines Vorschlags nicht`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} freigegebener Agenten-Vorschlag nicht rückgängig`);
   await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);

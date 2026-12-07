@@ -19,3 +19,4 @@ export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMat
 
 export { newTableCsv } from './csv-import.ts';
 export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';
+export { agentName, buildOpenApi, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
