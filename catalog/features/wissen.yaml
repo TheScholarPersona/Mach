@@ -503,3 +503,75 @@ features:
         test: 'Eigenschaft: endliche Koordinaten im Bereich, ungültige Kanten werden ignoriert'
         covers: [layout]
     comparisons: { studio-3.0: vorhanden }
+
+  - id: wissen.obsidian
+    title: Austausch mit Obsidian
+    group: wissen.wiki
+    summary: 'Der Markdown-Ordner passt zu Obsidian: Verknüpfungen als [[Name]], Dateien und Bilder unter attachments/, Unterordner nach einem Feld, auch Tabellen ohne Inhaltsfeld als Notizen; „In Obsidian öffnen“ springt zur Notiz (ADR-0066).'
+    description: |
+      Export und Einlesen bleiben eine .zip mit einer .md-Datei je Eintrag (ADR-0063). Neu: Eigenschaften mit Verknüpfungen stehen als
+      [[Name]] im Kopf, Datei- und Bildfelder als Links auf attachments/…; Unterordner entstehen aus einem Text-, Auswahl- oder
+      Verknüpfungsfeld und füllen es beim Einlesen. Im Inhalt eingebettete Bilder (![[bild.png]]) aus einem Vault kommen ins Bildfeld.
+    usage:
+      - channel: oberflaeche
+        text: 'Export → „Markdown-Ordner (.zip)“ → Abschnitt „Obsidian“: Unterordner nach, Name des Vaults, Ordner im Vault. Import → .zip des Vaults. Im Eintrag: „In Obsidian öffnen“.'
+      - channel: dateien
+        text: '.zip mit <Unterordner>/<Titel>.md und attachments/<Datei>; ein Vault-Ordner (mit .obsidian) wird als Wurzel erkannt.'
+    rules:
+      - text: Unterordner nur nach einem Text-, Auswahl- oder einfachen Verknüpfungsfeld.
+        code: document.folder_field
+      - Die Vorschau legt keine Dateien ab; erst beim Einlesen kommen Anhänge in die Dateiablage. Gleiche Dateien werden nicht verdoppelt.
+      - Verlinkte Anhänge, die fehlen, werden gemeldet; ein gleichnamiger vorhandener Anhang des Eintrags bleibt erhalten.
+      - Vault-Name und Ordner gelten je Gerät und Tabelle (im Browser gespeichert), nicht in der App-Definition.
+    technical:
+      components: [packages/app-service/src/markdown-document.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/obsidian.ts, apps/forge-web/src/ui/exchange.ts, apps/forge-web/src/ui/app.ts]
+      api: [exportDocuments, importDocuments]
+      routes: [app:data]
+    acceptance:
+      - id: hilfen
+        kind: effekt
+        text: Wikilinks werden zu Namen, eingebettete Dateien werden erkannt, Pfad und Dateityp stimmen.
+      - id: export
+        kind: effekt
+        text: Export mit Unterordnern, [[Name]] für Verknüpfungen und Dateien unter attachments/; zurück in eine leere Datenbank kommt alles wieder an.
+      - id: vault
+        kind: effekt
+        text: Ein Vault mit eingebetteten Bildern und Ordnern wird eingelesen; die Vorschau legt nichts ab, erneutes Einlesen verdoppelt nichts.
+      - id: regeln
+        kind: regel
+        code: document.folder_field
+        text: Auch Tabellen ohne Inhaltsfeld werden Notizen; Unterordner nur nach geeignetem Feld.
+      - id: oberflaeche
+        kind: effekt
+        text: Export-Dialog mit Obsidian-Abschnitt, Unterordner im Ergebnis, „In Obsidian öffnen“ erzeugt die richtige obsidian://-Adresse.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/obsidian.test.ts
+        test: 'Hilfsfunktionen: Wikilinks, eingebettete Dateien, Pfad für „In Obsidian öffnen“, Dateityp'
+        covers: [hilfen]
+      - kind: integration
+        file: packages/app-service/test/obsidian.test.ts
+        test: 'Export: Unterordner nach Feld, Verknüpfungen als [[Name]], Dateien und Bilder unter attachments/'
+        covers: [export]
+      - kind: integration
+        file: packages/app-service/test/obsidian.test.ts
+        test: 'Obsidian-Vault einlesen: eingebettete Bilder ins Bildfeld, Ordner als Eigenschaft, Vorschau legt keine Dateien ab'
+        covers: [vault]
+      - kind: integration
+        file: packages/app-service/test/obsidian.test.ts
+        test: '[regel] auch Tabellen ohne Inhaltsfeld als Notizen; Unterordner nur nach geeignetem Feld'
+        covers: [regeln]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Obsidian: Unterordner nicht vorgeschlagen'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Obsidian: Seiten nicht in Unterordnern nach Bereich'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Obsidian: falsche Adresse beim Öffnen'
+        covers: [oberflaeche]
+    dependsOn: [wissen.markdown-dokument]
+    comparisons: { studio-3.0: besser }

@@ -7,7 +7,8 @@ import type { QuerySpec } from '@forge/data-engine';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { deliver, pickFiles } from './files.ts';
-import { documentLayout } from '@forge/app-service';
+import { noteLayout } from '@forge/app-service';
+import { defaultFolderField, folderSelect, loadObsidian, saveObsidian, vaultFields } from './obsidian.ts';
 
 export interface ExchangeContext {
   appId: string;
@@ -58,8 +59,16 @@ export function dialog(role: string): { d: HTMLDialogElement; form: HTMLFormElem
 export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const { d, form } = dialog('export-dialog');
   const n = ctx.selected().length;
-  const isDoc = !!documentLayout(ctx.table);
-  const format = radios('fmt', 'Format', [['json', 'JSON – zum Austausch und Wiedereinlesen'], ['markdown', 'Markdown – zum Lesen, für Berichte und Notizen'], ['csv', 'CSV – für Excel, Numbers und andere Tabellenkalkulationen'], ...(isDoc ? [['mdfolder', `Markdown-Ordner (.zip) – eine .md-Datei je Seite von „${ctx.table.name}“, z. B. für Obsidian; wieder einlesbar`] as const] : [])] as const, 'json');
+  const isDoc = !!noteLayout(ctx.table);
+  const format = radios('fmt', 'Format', [['json', 'JSON – zum Austausch und Wiedereinlesen'], ['markdown', 'Markdown – zum Lesen, für Berichte und Notizen'], ['csv', 'CSV – für Excel, Numbers und andere Tabellenkalkulationen'], ...(isDoc ? [['mdfolder', `Markdown-Ordner (.zip) – eine .md-Datei je Eintrag von „${ctx.table.name}“ mit Anhängen, z. B. für Obsidian; wieder einlesbar`] as const] : [])] as const, 'json');
+  // Obsidian (ADR-0066): Unterordner nach einem Feld; Vault und Ordner für „In Obsidian öffnen“ (nur auf diesem Gerät)
+  const obs = loadObsidian(ctx.appId, ctx.table.id);
+  const obsBox = el('fieldset', 'form-section');
+  obsBox.dataset.role = 'obsidian-export';
+  obsBox.append(el('legend', undefined, 'Obsidian'));
+  const folder = folderSelect(ctx.table, obs ? obs.folderField : defaultFolderField(ctx.table));
+  const vault = vaultFields(obs);
+  obsBox.append(el('p', 'meta', 'Verknüpfungen erscheinen als [[Name]], Dateien und Bilder im Ordner „attachments“. Die .zip im Vault entpacken.'), folder.box, vault.box);
   const scope = radios<Scope>('scope', 'Umfang', [['view', `Aktuelle Ansicht${ctx.viewName ? ` („${ctx.viewName}“)` : ''} mit Filter und Suche`], ['selected', `Markierte Einträge (${n})`, n === 0], ['table', `Ganze Tabelle „${ctx.table.name}“`], ['app', 'Ganze App (alle Tabellen)']], n ? 'selected' : 'view');
   const layout = radios('layout', 'Darstellung (Markdown)', [['table', 'Tabelle – kompakt, eine Zeile je Eintrag'], ['sections', 'Abschnitte – Überschrift und Feldliste je Eintrag']] as const, 'table');
   const fmLab = el('label', 'check');
@@ -85,6 +94,7 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
     // CSV kennt nur eine Tabelle
     appOption.disabled = f === 'csv';
     scope.box.hidden = f === 'mdfolder';
+    obsBox.hidden = f !== 'mdfolder';
     if (f === 'csv' && appOption.checked) scope.box.querySelector<HTMLInputElement>('input[value="table"]')!.checked = true;
   };
   form.addEventListener('change', sync);
@@ -93,19 +103,27 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const go = el('button', 'primary', 'Exportieren');
   go.type = 'submit';
   actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
-  form.append(el('h2', undefined, 'Exportieren'), format.box, scope.box, layout.box, csvBox, actions);
+  form.append(el('h2', undefined, 'Exportieren'), format.box, scope.box, layout.box, csvBox, obsBox, actions);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const s = scope.get();
     const where = s === 'view' ? { query: ctx.spec() } : s === 'selected' ? { tableId: ctx.table.id, recordIds: ctx.selected() } : s === 'table' ? { tableId: ctx.table.id } : {};
     let out;
-    if (format.get() === 'mdfolder') out = await api.exportDocuments(ctx.appId, ctx.table.id);
+    let note = '';
+    if (format.get() === 'mdfolder') {
+      const folderField = folder.get();
+      saveObsidian(ctx.appId, ctx.table.id, { ...vault.read(), folderField });
+      const r = await api.exportDocuments(ctx.appId, ctx.table.id, folderField ? { folderField } : {});
+      out = r;
+      if (r.attachments) note = ` – ${r.attachments} ${r.attachments === 1 ? 'Anhang' : 'Anhänge'}`;
+      if (r.missingFiles) note += `; ${r.missingFiles} fehlende Dateien übersprungen`;
+    }
     else if (format.get() === 'csv') out = await api.exportCsv(ctx.appId, ctx.table.id, { ...(s === 'view' ? { query: ctx.spec() } : s === 'selected' ? { recordIds: ctx.selected() } : {}), idColumn: idCol.checked });
     else if (format.get() === 'json') out = await api.exportData(ctx.appId, where);
     else out = await api.exportMarkdown(ctx.appId, { ...where, layout: layout.get(), frontmatter: fm.checked, ...(s === 'view' || s === 'selected' ? { columns: ctx.columns() } : {}), ...(s === 'view' && ctx.viewName ? { title: `${ctx.table.name} – ${ctx.viewName}` } : {}) });
     d.close();
     const how = await deliver(out);
-    if (how !== 'cancelled') toast(`Exportiert: ${out.fileName}`);
+    if (how !== 'cancelled') toast(`Exportiert: ${out.fileName}${note}`);
   });
   d.showModal();
 }
@@ -119,7 +137,7 @@ export async function exportRecordMarkdown(api: ForgeApi, appId: string, tableId
 
 /** Import: Datei wählen, Ziel, Modus und Zuordnung festlegen, Vorschau ansehen, dann ausführen. */
 export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Promise<void> {
-  const isDoc = !!documentLayout(ctx.table);
+  const isDoc = !!noteLayout(ctx.table);
   const picked = await pickFiles(`.json,.csv,.tsv,.txt,application/json,text/csv${isDoc ? ',.md,.markdown,.zip,text/markdown,application/zip' : ''}`);
   if (!picked.length) return;
   if (isDoc && picked.every((f) => /\.(md|markdown|zip)$/i.test(f.name))) return openDocumentImport(api, ctx, picked);
@@ -285,6 +303,9 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
   form.append(el('h2', undefined, `Seiten einlesen: ${files.length === 1 ? files[0]!.name : `${files.length} Dateien`}`));
   form.append(el('p', 'meta', `Jede .md-Datei wird eine Seite in „${ctx.table.name}“. Zuordnung: „forge_id“ im YAML-Kopf, sonst gleicher Titel; sonst neue Seite. Titel: „# Überschrift“ oder Dateiname.`));
   const mode = radios('mode', 'Modus', [['add', 'Nur neue Seiten – vorhandene bleiben unberührt'], ['upsert', 'Neue anlegen, vorhandene aktualisieren'], ['sync', 'Abgleich – wie oben, und Seiten, die in den Dateien fehlen, gehen in den Papierkorb']] as const, 'upsert');
+  // Obsidian (ADR-0066): Unterordner füllen ein Feld, wenn die Eigenschaft im Kopf fehlt
+  const obs = loadObsidian(ctx.appId, ctx.table.id);
+  const folder = folderSelect(ctx.table, obs ? obs.folderField : defaultFolderField(ctx.table));
   const result = el('div', 'import-preview');
   result.dataset.role = 'import-preview';
   const confirmLab = el('label', 'check');
@@ -299,9 +320,9 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
   go.type = 'submit';
   go.disabled = true;
   actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
-  form.append(mode.box, result, confirmLab, actions);
+  form.append(mode.box, folder.box, result, confirmLab, actions);
   // Kopie je Aufruf: die Bytes werden an den Worker übertragen
-  const run = (extra: { dryRun?: boolean; confirmRemove?: boolean }) => api.importDocuments(ctx.appId, ctx.table.id, payload.map((p) => ({ name: p.name, bytes: p.bytes.slice() })), { mode: mode.get(), ...extra });
+  const run = (extra: { dryRun?: boolean; confirmRemove?: boolean }) => api.importDocuments(ctx.appId, ctx.table.id, payload.map((p) => ({ name: p.name, bytes: p.bytes.slice() })), { mode: mode.get(), ...(folder.get() ? { folderField: folder.get() } : {}), ...extra });
   let removes = 0;
   async function preview(): Promise<void> {
     const r = await run({ dryRun: true });
@@ -322,6 +343,8 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
     tbl.append(head, row);
     result.append(tbl);
     if (v.ignored.length) result.append(el('p', 'meta', `Eigenschaften ohne passendes Feld, werden übergangen: ${v.ignored.map((c) => `„${c}“`).join(', ')}`));
+    if (v.attachments) result.append(el('p', 'meta', `${v.attachments} ${v.attachments === 1 ? 'Anhang wird' : 'Anhänge werden'} übernommen (Bilder und Dateien aus der .zip).`));
+    if (v.missingFiles?.length) result.append(el('p', 'meta', `Nicht gefunden, wird übergangen: ${v.missingFiles.slice(0, 10).map((c) => `„${c}“`).join(', ')}${v.missingFiles.length > 10 ? ' …' : ''}`));
     const errs = [...v.fileErrors.map((e) => `${e.file}: ${e.message}`), ...(t?.errors ?? []).map((e) => `${e.file || `Datei ${e.row}`}: ${e.message}`)];
     if (errs.length) {
       const ul = el('ul', 'import-errors');
@@ -335,7 +358,8 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
     go.disabled = errs.length > 0;
   }
   form.addEventListener('change', (e) => {
-    if ((e.target as HTMLElement).closest('.radio-group')) void preview();
+    const target = e.target as HTMLElement;
+    if (target.closest('.radio-group') || target.dataset.role === 'obsidian-folder-field') void preview();
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

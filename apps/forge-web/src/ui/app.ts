@@ -22,7 +22,8 @@ import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
-import { documentLayout } from '@forge/app-service';
+import { documentLayout, noteLayout } from '@forge/app-service';
+import { loadObsidian, openInObsidian } from './obsidian.ts';
 
 /** Bis zu so vielen Eigenschaften öffnet eine Tabelle mit Markdown-Inhalt als Dokument (ADR-0063). */
 const DOC_DEFAULT_PROPS = 3;
@@ -994,6 +995,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       }, docMode ? 'Titel, Eigenschaften und Inhalt in einzelnen Feldern bearbeiten' : 'Ganze Seite als einen Markdown-Text bearbeiten');
       sw.dataset.role = 'document-mode';
       actions.append(sw);
+    }
+    // Obsidian (ADR-0066): Notiz direkt in der Obsidian-App öffnen – bei Seiten oder wenn ein Vault eingetragen ist
+    if (record && noteLayout(t) && (docLayout || loadObsidian(appId, t.id)?.vault)) {
+      const ob = button('In Obsidian öffnen', 'ghost', () => openInObsidian(api, appId, def, t, record));
+      ob.dataset.role = 'open-obsidian';
+      actions.append(ob);
     }
     actions.append(el('span', 'spacer'), cancel, save);
 

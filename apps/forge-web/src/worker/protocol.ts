@@ -49,6 +49,9 @@ export interface DocumentImportSummary {
   fileErrors: { file: string; message: string }[];
   ignored: string[];
   tables: (Omit<ImportSummary['tables'][number], 'errors'> & { errors: { row: number; message: string; file?: string }[] })[];
+  /** Übernommene Anhänge und verlinkte, aber fehlende Anhänge (ADR-0066). */
+  attachments?: number;
+  missingFiles?: string[];
 }
 
 export interface FileOut {
@@ -113,8 +116,8 @@ export interface ForgeApi {
   /** Wiki als Markdown (ADR-0063): Seite als ein Dokument; Ordner mit .md-Dateien (.zip) hinaus und herein. */
   getDocument(appId: string, tableId: string, recordId?: string, prefill?: FieldValues): Promise<Result<{ text: string; version: number | null }>>;
   saveDocument(appId: string, tableId: string, input: { recordId?: string; expectedVersion?: number; text: string; extra?: FieldValues; clientOpId?: string }): Promise<WriteResult & { ignored?: string[] }>;
-  exportDocuments(appId: string, tableId: string): Promise<FileOut & { count: number }>;
-  importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<DocumentImportSummary>>;
+  exportDocuments(appId: string, tableId: string, opts?: { folderField?: string }): Promise<FileOut & { count: number; attachments: number; missingFiles: number }>;
+  importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string }): Promise<Result<DocumentImportSummary>>;
   /** AI Handover (ADR-0062): Markdown für ein Sprachmodell; Vorlagen stehen in der App-Definition. */
   handover(appId: string, spec: HandoverSpec): Promise<HandoverResult>;
   saveHandovers(appId: string, handovers: HandoverDef[]): Promise<Result<{ revision: number }>>;

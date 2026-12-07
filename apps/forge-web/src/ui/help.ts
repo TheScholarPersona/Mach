@@ -55,6 +55,13 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• „Als Felder bearbeiten“ zeigt wieder das Formular, „Als Dokument bearbeiten“ den Text – die Wahl gilt je Tabelle.',
     '• „Export … → Markdown-Ordner (.zip)“ gibt jede Seite als .md-Datei aus, z. B. für Obsidian. „Import …“ nimmt .md-Dateien oder eine .zip wieder auf, mit Vorschau und Rückgängig.',
   ]],
+  ['Obsidian', [
+    '• „Export … → Markdown-Ordner (.zip)“ und die .zip im Vault entpacken. Verknüpfungen stehen als [[Name]] im Kopf, Dateien und Bilder im Ordner „attachments“.',
+    '• „Unterordner nach“ legt die Notizen in Ordner, z. B. nach „Bereich“. Beim Einlesen füllt der Ordner das Feld, wenn die Eigenschaft fehlt.',
+    '• Zurück: den Vault als .zip komprimieren (Dateien-App oder Finder) und unter „Import …“ wählen. Eingebettete Bilder (![[bild.png]]) kommen ins Bildfeld; die Vorschau zeigt vorher alles.',
+    '• „In Obsidian öffnen“ im Eintrag springt zur Notiz. Beim ersten Mal den Namen des Vaults und den Ordner im Vault angeben – das gilt nur auf diesem Gerät.',
+    '• Das geht auch mit Tabellen ohne Markdown-Feld, z. B. Kontakten.',
+  ]],
   ['AI Handover', [
     '• „AI Handover …“ in der Tabelle (oder „AI Handover“ im Kopf der App) erzeugt ein Markdown-Dokument für ein Sprachmodell: Auftrag, Kontext, Datenmodell, Regeln, Daten und Antwortformat.',
     '• Tabellen, Ansicht (Filter und Sortierung), Felder, Abschnitte und Höchstzahl der Einträge lassen sich anpassen. Platzhalter im Auftrag: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}.',
