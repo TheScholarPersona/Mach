@@ -99,10 +99,13 @@ const a11yAudit = () => {
   const ids = new Map();
   for (const e of document.querySelectorAll('[id]')) ids.set(e.id, (ids.get(e.id) ?? 0) + 1);
   for (const [id, n] of ids) if (n > 1) out.ids.push(`id="${id}" ${n}×`);
-  if (!/^de\b/.test(document.documentElement.lang)) out.lang.push(`lang="${document.documentElement.lang}"`);
+  // Dokumentsprache muss der gewählten Sprache entsprechen (ADR-0068; Vorgabe Deutsch)
+  let want = 'de';
+  try { want = globalThis.localStorage.getItem('cuong.lang') === 'en' ? 'en' : 'de'; } catch { /* ohne Speicher gilt Deutsch */ }
+  if (!new RegExp(`^${want}\\b`).test(document.documentElement.lang)) out.lang.push(`lang="${document.documentElement.lang}" (gewählt: ${want})`);
   return out;
 };
-const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog ohne Namen', img: 'Bild ohne Alternativtext', ids: 'doppelte IDs', lang: 'Dokumentsprache nicht Deutsch', target: 'Bedienelement kleiner als 24 × 24 px' };
+const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog ohne Namen', img: 'Bild ohne Alternativtext', ids: 'doppelte IDs', lang: 'Dokumentsprache passt nicht zur gewählten Sprache', target: 'Bedienelement kleiner als 24 × 24 px' };
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
 for (const colorScheme of ['light', 'dark']) {
@@ -984,6 +987,23 @@ for (const colorScheme of ['light', 'dark']) {
   const [chooser2] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("Backup wiederherstellen")')]);
   await chooser2.setFiles(junk);
   check(await appears(page, '.toast:has-text("Backup abgelehnt")'), `${tag} ungültige Datei nicht abgelehnt`);
+
+  // ADR-0068: Sprache umschalten – Englisch nach dem Neuladen, Vorgabe Deutsch, zurück auf Deutsch
+  check((await page.getAttribute('html', 'lang')) === 'de' && (await page.inputValue('[data-role="lang-switch"]')) === 'de', `${tag} Sprache: Vorgabe nicht Deutsch`);
+  await Promise.all([page.waitForEvent('load'), page.selectOption('[data-role="lang-switch"]', 'en')]);
+  await page.waitForSelector('body[data-ready="true"]');
+  await toSettings();
+  check((await page.getAttribute('html', 'lang')) === 'en' && (await appears(page, '[data-role="settings-link"]:has-text("Data & backup")')) && (await appears(page, '[data-role="databases"] h2:has-text("Databases")')) && (await appears(page, '[data-role="backup-protection"] h2:has-text("Backup encryption")')), `${tag} Sprache: Englisch nicht angezeigt`);
+  // Etappe 2: Datenansicht und Formular auf Englisch
+  await toData();
+  check((await appears(page, '.toolbar button:has-text("+ New")')) && (await appears(page, 'button:has-text("Export …")')), `${tag} Sprache: Datenansicht nicht englisch`);
+  await page.click('.toolbar button:has-text("+ New")');
+  check(await appears(page, 'dialog h2:has-text("New record")') && (await appears(page, 'dialog button:has-text("Save")')), `${tag} Sprache: Formular nicht englisch`);
+  await page.click('dialog button:has-text("Cancel")');
+  await Promise.all([page.waitForEvent('load'), page.selectOption('[data-role="lang-switch"]', 'de')]);
+  await page.waitForSelector('body[data-ready="true"]');
+  await toSettings();
+  check((await page.getAttribute('html', 'lang')) === 'de' && (await appears(page, '[data-role="settings-link"]:has-text("Daten & Sicherung")')), `${tag} Sprache: zurück auf Deutsch fehlgeschlagen`);
 
   // ADR-0061: mehrere Datenbanken – Backup als neue Datenbank öffnen, wechseln (mit Neuladen), leere anlegen, umbenennen, löschen
   const dbs = '[data-role="databases"]';
@@ -1996,7 +2016,7 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(a11yOk('dialog'), `${tag} Barrierefreiheit: Dialog ohne Namen`);
   check(a11yOk('img'), `${tag} Barrierefreiheit: Bild ohne Alternativtext`);
   check(a11yOk('ids'), `${tag} Barrierefreiheit: doppelte IDs`);
-  check(a11yOk('lang'), `${tag} Barrierefreiheit: Dokumentsprache nicht Deutsch`);
+  check(a11yOk('lang'), `${tag} Barrierefreiheit: Dokumentsprache passt nicht zur gewählten Sprache`);
   check(a11yOk('target'), `${tag} Barrierefreiheit: Bedienelement kleiner als 24 × 24 px`);
   console.log(`${tag} durchlaufen`);
   await ctx.close();

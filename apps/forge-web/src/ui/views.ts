@@ -6,6 +6,7 @@ import type { FieldDef } from '@forge/definition';
 import type { RecordData } from '@forge/data-engine';
 import { calendarMonth, canDrag, daysBetween, kanbanColumns, neighbourColumn, recordGraph, timelineLayout, timelineMonths, type KanbanColumn } from '@forge/view-model';
 import { button, el } from './dom.ts';
+import { __ } from './i18n.ts';
 
 export interface ViewContext {
   records: RecordData[];
@@ -104,7 +105,7 @@ function card(ctx: ViewContext, r: RecordData, max = 4): HTMLElement {
   c.dataset.recordId = r.id;
   const cover = ctx.cover?.(r);
   if (cover) c.append(cover);
-  c.append(el('h3', 'card-title', ctx.text(ctx.primary, r) || '(ohne Namen)'));
+  c.append(el('h3', 'card-title', ctx.text(ctx.primary, r) || __('(ohne Namen)')));
   const dl = el('dl', 'card-fields');
   for (const f of ctx.fields.slice(0, max)) {
     const v = ctx.text(f, r);
@@ -129,7 +130,7 @@ export function renderGallery(ctx: ViewContext): HTMLElement {
 export function renderKanban(ctx: ViewContext, group: FieldDef, move: (r: RecordData, to: KanbanColumn) => void): HTMLElement {
   const cols = kanbanColumns(group, ctx.records);
   const board = el('div', 'kanban');
-  board.setAttribute('aria-label', `Kanban nach ${group.label}`);
+  board.setAttribute('aria-label', __('Kanban nach {field}', { field: group.label }));
   const byId = new Map(ctx.records.map((r) => [r.id, r] as const));
   for (const col of cols) {
     const lane = el('section', 'lane');
@@ -137,7 +138,7 @@ export function renderKanban(ctx: ViewContext, group: FieldDef, move: (r: Record
     if (col.color) lane.dataset.color = col.color;
     const head = el('header', 'lane-head');
     head.append(el('h3', undefined, col.label), el('span', 'lane-count', String(col.records.length)));
-    head.append(button('+', 'ghost small', () => ctx.create({ [group.id]: col.key }), `Neu in „${col.label}“`));
+    head.append(button('+', 'ghost small', () => ctx.create({ [group.id]: col.key }), __('Neu in „{col}“', { col: col.label })));
     const body = el('div', 'lane-body');
     for (const r of col.records as RecordData[]) {
       const c = card(ctx, r, 3);
@@ -157,12 +158,12 @@ export function renderKanban(ctx: ViewContext, group: FieldDef, move: (r: Record
         fn();
       };
       if (left) {
-        const b = button('◀', 'ghost small', () => undefined, `Nach „${left.label}“ verschieben`);
+        const b = button('◀', 'ghost small', () => undefined, __('Nach „{col}“ verschieben', { col: left.label }));
         b.addEventListener('click', stop(() => move(r, left)));
         nav.append(b);
       }
       if (right) {
-        const b = button('▶', 'ghost small', () => undefined, `Nach „${right.label}“ verschieben`);
+        const b = button('▶', 'ghost small', () => undefined, __('Nach „{col}“ verschieben', { col: right.label }));
         b.addEventListener('click', stop(() => move(r, right)));
         nav.append(b);
       }
@@ -193,10 +194,10 @@ export function renderCalendar(ctx: ViewContext, start: FieldDef, end: FieldDef 
   const wrap = el('div', 'calendar');
   const bar = el('div', 'cal-bar');
   bar.append(
-    button('◀', 'ghost small', () => nav(-1), 'Vorheriger Monat'),
+    button('◀', 'ghost small', () => nav(-1), __('Vorheriger Monat')),
     el('h3', 'cal-title', monthLabel(y, m)),
-    button('▶', 'ghost small', () => nav(1), 'Nächster Monat'),
-    button('Heute', 'ghost small', () => nav(0)),
+    button('▶', 'ghost small', () => nav(1), __('Nächster Monat')),
+    button(__('Heute'), 'ghost small', () => nav(0)),
   );
   const grid = el('div', 'cal-grid');
   grid.setAttribute('role', 'grid');
@@ -207,18 +208,18 @@ export function renderCalendar(ctx: ViewContext, start: FieldDef, end: FieldDef 
       const cell = el('div', `cal-day${day.inMonth ? '' : ' out'}${day.isToday ? ' today' : ''}`);
       cell.dataset.day = day.day;
       cell.setAttribute('role', 'gridcell');
-      const num = button(String(+day.day.slice(8, 10)), 'cal-num', () => ctx.create({ [start.id]: start.type === 'date' ? day.day : `${day.day}T09:00:00.000Z` }), `Neu am ${day.day}`);
+      const num = button(String(+day.day.slice(8, 10)), 'cal-num', () => ctx.create({ [start.id]: start.type === 'date' ? day.day : `${day.day}T09:00:00.000Z` }), __('Neu am {date}', { date: day.day }));
       cell.append(num);
       for (const r0 of day.records.slice(0, 4)) {
         const r = byId.get(r0.id)!;
-        const chip = el('div', 'cal-entry', ctx.text(ctx.primary, r) || '(ohne Namen)');
+        const chip = el('div', 'cal-entry', ctx.text(ctx.primary, r) || __('(ohne Namen)'));
         chip.dataset.recordId = r.id;
         activate(chip, () => ctx.open(r));
         // Ziehen auf einen anderen Tag verschiebt den Eintrag (Beginn und Ende gleich weit)
         if (ctx.moveDates && canDrag(start, end, r)) {
           const moveDates = ctx.moveDates;
           chip.classList.add('draggable');
-          chip.title = 'Ziehen oder Alt + Pfeiltasten zum Verschieben';
+          chip.title = __('Ziehen oder Alt + Pfeiltasten zum Verschieben');
           pointerDrag(chip, {
             onDrop: (_dx, _dy, target) => {
               const to = target?.closest<HTMLElement>('.cal-day')?.dataset.day;
@@ -229,7 +230,7 @@ export function renderCalendar(ctx: ViewContext, start: FieldDef, end: FieldDef 
         }
         cell.append(chip);
       }
-      if (day.records.length > 4) cell.append(el('div', 'cal-more', `+${day.records.length - 4} weitere`));
+      if (day.records.length > 4) cell.append(el('div', 'cal-more', __('+{n} weitere', { n: day.records.length - 4 })));
       grid.append(cell);
     }
   wrap.append(bar, grid);
@@ -244,10 +245,10 @@ export function renderTimeline(ctx: ViewContext, start: FieldDef, end: FieldDef 
   const wrap = el('div', 'timeline');
   const bar = el('div', 'cal-bar');
   bar.append(
-    button('◀', 'ghost small', () => nav(-1), 'Früher'),
+    button('◀', 'ghost small', () => nav(-1), __('Früher')),
     el('h3', 'cal-title', `${from.split('-').reverse().join('.')} – ${to.split('-').reverse().join('.')}`),
-    button('▶', 'ghost small', () => nav(1), 'Später'),
-    button('Heute', 'ghost small', () => nav(0)),
+    button('▶', 'ghost small', () => nav(1), __('Später')),
+    button(__('Heute'), 'ghost small', () => nav(0)),
   );
   const scale = el('div', 'tl-scale');
   const months = timelineMonths(from, to);
@@ -269,7 +270,7 @@ export function renderTimeline(ctx: ViewContext, start: FieldDef, end: FieldDef 
   for (const it of items) {
     const r = byId.get(it.record.id)!;
     const row = el('div', 'tl-row');
-    const label = el('span', 'tl-label', ctx.text(ctx.primary, r) || '(ohne Namen)');
+    const label = el('span', 'tl-label', ctx.text(ctx.primary, r) || __('(ohne Namen)'));
     const track = el('div', 'tl-track');
     const b = el('div', `tl-bar${it.clippedStart ? ' cut-start' : ''}${it.clippedEnd ? ' cut-end' : ''}`);
     b.style.left = `${it.left}%`;
@@ -284,7 +285,7 @@ export function renderTimeline(ctx: ViewContext, start: FieldDef, end: FieldDef 
       const moveDates = ctx.moveDates;
       const days = (dx: number) => Math.round((dx / Math.max(1, track.getBoundingClientRect().width)) * span);
       b.classList.add('draggable');
-      b.title += ' · ziehen zum Verschieben';
+      b.title += __(' · ziehen zum Verschieben');
       pointerDrag(b, {
         onMove: (dx) => {
           b.style.transform = `translateX(${dx}px)`;
@@ -300,7 +301,7 @@ export function renderTimeline(ctx: ViewContext, start: FieldDef, end: FieldDef 
       });
       if (end && typeof r.values[end.id] === 'string' && !it.clippedEnd) {
         const grip = el('span', 'tl-grip');
-        grip.title = 'Ziehen ändert das Ende';
+        grip.title = __('Ziehen ändert das Ende');
         grip.addEventListener('pointerdown', (e) => e.stopPropagation());
         const w0 = () => b.getBoundingClientRect().width;
         let base = 0;
@@ -326,7 +327,7 @@ export function renderTimeline(ctx: ViewContext, start: FieldDef, end: FieldDef 
     }
     rows.append(row);
   }
-  if (!items.length) rows.append(el('p', 'empty', 'Keine Einträge in diesem Zeitraum.'));
+  if (!items.length) rows.append(el('p', 'empty', __('Keine Einträge in diesem Zeitraum.')));
   wrap.append(bar, scale, rows);
   return wrap;
 }
@@ -352,10 +353,10 @@ export function renderGraph(ctx: ViewContext, references: GraphReference[], ownT
   const g = recordGraph({ records: ctx.records, primary: ctx.primary, references, ownTableId, labels, title: (r) => ctx.text(ctx.primary, r as RecordData), size: SIZE });
   const wrap = el('div', 'record-graph');
   if (!g.nodes.length) {
-    wrap.append(el('p', 'empty', 'Keine Einträge.'));
+    wrap.append(el('p', 'empty', __('Keine Einträge.')));
     return wrap;
   }
-  if (!references.length) wrap.append(el('p', 'meta', 'Diese Tabelle hat keine Verknüpfungsfelder – es werden nur die Einträge gezeigt.'));
+  if (!references.length) wrap.append(el('p', 'meta', __('Diese Tabelle hat keine Verknüpfungsfelder – es werden nur die Einträge gezeigt.')));
   // Rahmen eng um die Knoten legen
   const pad = 70;
   const xs = g.points.map((p) => p.x);
@@ -364,7 +365,7 @@ export function renderGraph(ctx: ViewContext, references: GraphReference[], ownT
   const minY = Math.min(...ys) - pad;
   const w = Math.max(...xs) - minX + pad;
   const h = Math.max(...ys) - minY + pad;
-  const root = svg('svg', { viewBox: `${minX} ${minY} ${w} ${h}`, class: 'rg-svg', role: 'img', 'aria-label': `Graph mit ${g.nodes.length} Knoten und ${g.edges.length} Verbindungen` });
+  const root = svg('svg', { viewBox: `${minX} ${minY} ${w} ${h}`, class: 'rg-svg', role: 'img', 'aria-label': __('Graph mit {nodes} Knoten und {edges} Verbindungen', { nodes: g.nodes.length, edges: g.edges.length }) });
   const byId = new Map(ctx.records.map((r) => [r.id, r] as const));
   const lines = svg('g', { class: 'rg-edges' });
   for (const e of g.edges) {
@@ -385,7 +386,7 @@ export function renderGraph(ctx: ViewContext, references: GraphReference[], ownT
     if (r) {
       node.setAttribute('tabindex', '0');
       node.setAttribute('role', 'button');
-      node.setAttribute('aria-label', `${n.label} öffnen`);
+      node.setAttribute('aria-label', __('{name} öffnen', { name: n.label }));
       node.addEventListener('click', () => ctx.open(r));
       node.addEventListener('keydown', (ev) => {
         if (ev.key === 'Enter' || ev.key === ' ') {
@@ -398,7 +399,7 @@ export function renderGraph(ctx: ViewContext, references: GraphReference[], ownT
   });
   root.append(lines, nodes);
   const legend = el('p', 'rg-legend');
-  legend.append(el('span', 'rg-dot own'), document.createTextNode(' Einträge dieser Tabelle  '), el('span', 'rg-dot other'), document.createTextNode(' verknüpfte Einträge anderer Tabellen'));
+  legend.append(el('span', 'rg-dot own'), document.createTextNode(__(' Einträge dieser Tabelle  ')), el('span', 'rg-dot other'), document.createTextNode(__(' verknüpfte Einträge anderer Tabellen')));
   wrap.append(root, legend);
   return wrap;
 }

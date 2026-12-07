@@ -62,6 +62,11 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• „In Obsidian öffnen“ im Eintrag springt zur Notiz. Beim ersten Mal den Namen des Vaults und den Ordner im Vault angeben – das gilt nur auf diesem Gerät.',
     '• Das geht auch mit Tabellen ohne Markdown-Feld, z. B. Kontakten.',
   ]],
+  ['Sprache / Language', [
+    '• Unten in der Seitenleiste „Deutsch“ oder „English“ wählen; die Seite lädt neu in der gewählten Sprache. Die Wahl gilt nur auf diesem Gerät.',
+    '• Englisch kommt in Etappen: übersetzt sind Seitenleiste, Kopfzeile, „Daten & Sicherung“, Datenansichten und Formulare; andere Bereiche (z. B. Studio, Nexus, Import/Export) erscheinen vorerst deutsch. Zahlen und Datum bleiben deutsch.',
+    '• Choose “English” at the bottom of the sidebar; the page reloads. Names of your apps, tables and records are never translated.',
+  ]],
   ['AI Handover', [
     '• „AI Handover …“ in der Tabelle (oder „AI Handover“ im Kopf der App) erzeugt ein Markdown-Dokument für ein Sprachmodell: Auftrag, Kontext, Datenmodell, Regeln, Daten und Antwortformat.',
     '• Tabellen, Ansicht (Filter und Sortierung), Felder, Abschnitte und Höchstzahl der Einträge lassen sich anpassen. Platzhalter im Auftrag: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}.',

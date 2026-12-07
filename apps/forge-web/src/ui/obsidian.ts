@@ -7,6 +7,7 @@ import type { RecordData } from '@forge/data-engine';
 import { noteLayout, notePath } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
+import { __ } from './i18n.ts';
 
 export interface ObsidianSettings {
   /** Name des Vaults in Obsidian. */
@@ -53,8 +54,8 @@ export function folderSelect(t: TableDef, value: string): { box: HTMLElement; ge
   const box = el('label', 'field');
   const sel = el('select');
   sel.dataset.role = 'obsidian-folder-field';
-  sel.setAttribute('aria-label', 'Unterordner nach');
-  const none = el('option', undefined, 'Keine Unterordner');
+  sel.setAttribute('aria-label', __('Unterordner nach'));
+  const none = el('option', undefined, __('Keine Unterordner'));
   none.value = '';
   sel.append(none);
   for (const f of folderCandidates(t)) {
@@ -63,7 +64,7 @@ export function folderSelect(t: TableDef, value: string): { box: HTMLElement; ge
     sel.append(o);
   }
   sel.value = folderCandidates(t).some((f) => f.id === value) ? value : '';
-  box.append(el('span', 'field-label', 'Unterordner nach'), sel);
+  box.append(el('span', 'field-label', __('Unterordner nach')), sel);
   return { box, get: () => sel.value };
 }
 
@@ -83,8 +84,8 @@ function textField(label: string, value: string, role: string): { box: HTMLEleme
 /** Eingaben für Vault und Ordner (im Export-Dialog und beim ersten „In Obsidian öffnen“). */
 export function vaultFields(current: ObsidianSettings | null): { box: HTMLElement; read(): Pick<ObsidianSettings, 'vault' | 'base'> } {
   const box = el('div', 'form-grid');
-  const vault = textField('Name des Vaults (für „In Obsidian öffnen“)', current?.vault ?? '', 'obsidian-vault');
-  const base = textField('Ordner im Vault (leer = oberste Ebene)', current?.base ?? '', 'obsidian-base');
+  const vault = textField(__('Name des Vaults (für „In Obsidian öffnen“)'), current?.vault ?? '', 'obsidian-vault');
+  const base = textField(__('Ordner im Vault (leer = oberste Ebene)'), current?.base ?? '', 'obsidian-base');
   box.append(vault.box, base.box);
   return { box, read: () => ({ vault: vault.input.value.trim(), base: base.input.value.trim().replace(/^\/+|\/+$/g, '') }) };
 }
@@ -103,16 +104,16 @@ function askSettings(t: TableDef, current: ObsidianSettings | null, confirmLabel
     const ok = el('button', 'primary', confirmLabel);
     ok.type = 'submit';
     let result: ObsidianSettings | null = null;
-    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), ok);
+    actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), ok);
     form.append(
       el('h2', undefined, 'Obsidian'),
-      el('p', 'meta', `Die Seiten von „${t.name}“ müssen als Markdown-Ordner exportiert und im Vault entpackt sein. Die Angaben gelten nur auf diesem Gerät.`),
+      el('p', 'meta', __('Die Seiten von „{table}“ müssen als Markdown-Ordner exportiert und im Vault entpackt sein. Die Angaben gelten nur auf diesem Gerät.', { table: t.name })),
       fields.box, folder.box, error, actions,
     );
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const v = fields.read();
-      if (!v.vault) return void (error.textContent = 'Bitte den Namen des Vaults angeben, wie er in Obsidian erscheint.');
+      if (!v.vault) return void (error.textContent = __('Bitte den Namen des Vaults angeben, wie er in Obsidian erscheint.'));
       result = { ...v, folderField: folder.get() };
       d.close();
     });
@@ -150,12 +151,12 @@ async function folderValue(api: ForgeApi, appId: string, def: AppDefinition, t: 
 export async function openInObsidian(api: ForgeApi, appId: string, def: AppDefinition, t: TableDef, record: RecordData): Promise<void> {
   let s = loadObsidian(appId, t.id);
   if (!s?.vault) {
-    s = await askSettings(t, s, 'Speichern und öffnen');
+    s = await askSettings(t, s, __('Speichern und öffnen'));
     if (!s) return;
     saveObsidian(appId, t.id, s);
   }
   const title = String(record.values[t.primaryFieldId] ?? '').trim();
-  if (!title) return void toast('Der Eintrag hat noch keinen Titel', 'bad');
+  if (!title) return void toast(__('Der Eintrag hat noch keinen Titel'), 'bad');
   const folder = s.folderField ? await folderValue(api, appId, def, t, record, s.folderField) : null;
   const url = obsidianUrl(s, notePath(title, folder));
   // Über einen Link öffnen – so übergibt Safari (auch auf iPhone/iPad) die Adresse an die Obsidian-App
@@ -166,11 +167,11 @@ export async function openInObsidian(api: ForgeApi, appId: string, def: AppDefin
   document.body.append(a);
   a.click();
   a.remove();
-  toast(`Öffne in Obsidian: ${notePath(title, folder)}`);
+  toast(__('Öffne in Obsidian: {path}', { path: notePath(title, folder) }));
 }
 
 /** Einstellungen ändern (Knopf neben „In Obsidian öffnen“). */
 export async function editObsidianSettings(appId: string, t: TableDef): Promise<void> {
-  const s = await askSettings(t, loadObsidian(appId, t.id), 'Speichern');
+  const s = await askSettings(t, loadObsidian(appId, t.id), __('Speichern'));
   if (s) saveObsidian(appId, t.id, s);
 }
