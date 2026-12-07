@@ -22,6 +22,20 @@ export interface DocumentLayout {
   props: FieldDef[];
 }
 
+/**
+ * Notiz für den Ordner-Austausch (ADR-0067): wie ein Dokument, aber auch ohne Inhaltsfeld (z. B. Kontakte als Notizen);
+ * dazu die Datei- und Bildfelder, deren Inhalte als Anhänge im Ordner `attachments/` liegen.
+ */
+export interface NoteLayout {
+  title: FieldDef;
+  body: FieldDef | null;
+  props: FieldDef[];
+  files?: FieldDef[];
+}
+
+const FILE_TYPES = new Set(['file', 'image']);
+export const ATTACHMENT_DIR = 'attachments';
+
 const isMarkdown = (f: FieldDef) => f.type === 'long_text' && f.options?.format === 'markdown';
 
 /**
@@ -34,6 +48,68 @@ export function documentLayout(t: TableDef, writable: (f: FieldDef) => boolean =
   if (!title || title.type !== 'text' || !body) return null;
   const props = t.fields.filter((f) => !f.archived && f !== title && f !== body && !NOT_IN_DOCUMENT.has(f.type) && writable(f));
   return { title, body, props };
+}
+
+/** Notiz-Layout für den Ordner-Austausch: Hauptfeld Text genügt; Inhalt = erstes Markdown-Feld, falls vorhanden. */
+export function noteLayout(t: TableDef, writable: (f: FieldDef) => boolean = () => true): NoteLayout | null {
+  const title = t.fields.find((f) => f.id === t.primaryFieldId && !f.archived);
+  if (!title || title.type !== 'text') return null;
+  const body = t.fields.find((f) => !f.archived && isMarkdown(f)) ?? null;
+  const props = t.fields.filter((f) => !f.archived && f !== title && f !== body && !NOT_IN_DOCUMENT.has(f.type) && writable(f));
+  const files = t.fields.filter((f) => !f.archived && FILE_TYPES.has(f.type) && writable(f));
+  return { title, body, props, files };
+}
+
+// ---------------- Obsidian: Wikilinks, Anhänge, Pfade ----------------
+
+/** `[[Ziel]]` bzw. `[[Ziel|Text]]` → Ziel; sonst unverändert. */
+export function unwrapWikilink(v: string): string {
+  const m = /^\s*!?\[\[([^\]|\n]+?)(?:\|[^\]\n]*)?\]\]\s*$/.exec(v);
+  return m ? m[1]!.trim() : v;
+}
+
+/** Eingebettete Dateien im Inhalt: `![[bild.png]]` und `![Text](bilder/a.png)` (nur lokale Pfade). */
+export function embedsOf(body: string): string[] {
+  const out: string[] = [];
+  for (const m of body.matchAll(/!\[\[([^\]|\n]+?)(?:\|[^\]\n]*)?\]\]/g)) out.push(m[1]!.trim());
+  for (const m of body.matchAll(/!\[[^\]\n]*\]\(<?([^)<>\s]+)>?(?:\s+"[^"]*")?\)/g)) {
+    const target = m[1]!;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(target)) {
+      try {
+        out.push(decodeURIComponent(target));
+      } catch {
+        out.push(target);
+      }
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** Ein Pfadteil (Ordner oder Datei) ohne Zeichen, die Dateisysteme ablehnen. */
+export function safePathPart(s: string, fallback: string): string {
+  // eslint-disable-next-line no-control-regex
+  return s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 120) || fallback;
+}
+
+/** Pfad einer Notiz im Ordner (ohne „.md“), wie ihn „In Obsidian öffnen“ braucht. */
+export function notePath(title: string, folder?: string | null): string {
+  const name = safePathPart(title.replace(/\s*\n\s*/g, ' ').trim(), 'Seite');
+  const dir = folder ? safePathPart(folder, '') : '';
+  return dir ? `${dir}/${name}` : name;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
+  pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', zip: 'application/zip',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', mp4: 'video/mp4', mov: 'video/quicktime',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
+/** MIME-Typ aus der Dateiendung (Anhänge im Ordner tragen keinen Typ). */
+export function mimeFromName(name: string): string {
+  const ext = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase();
+  return (ext && MIME_BY_EXT[ext]) || 'application/octet-stream';
 }
 
 // ---------------- YAML-Teilmenge ----------------
@@ -154,10 +230,22 @@ export function parseFrontmatter(text: string): Result<Frontmatter> {
  * Seite → Dokument. `values` nach Feldschlüssel wie in der Datenbrücke (Verknüpfungen bereits als Namen).
  * Alle Eigenschaften erscheinen im Kopf, auch leere – so sieht man, was sich setzen lässt.
  */
-export function toDocument(layout: DocumentLayout, values: Readonly<Record<string, unknown>>, opts: { id?: string } = {}): string {
-  const head = [...(opts.id ? [`${DOCUMENT_ID_KEY}: ${opts.id}`] : []), ...layout.props.map((f) => `${f.key}: ${yamlValue(values[f.key] ?? null)}`.trimEnd())];
+export function toDocument(
+  layout: NoteLayout,
+  values: Readonly<Record<string, unknown>>,
+  opts: { id?: string; links?: boolean; attachments?: Readonly<Record<string, readonly string[]>> } = {},
+): string {
+  const link = (x: unknown) => (typeof x === 'string' && x ? `[[${x.replace(/[[\]|\n]/g, ' ').trim()}]]` : x);
+  const prop = (f: FieldDef) => {
+    const v = values[f.key] ?? null;
+    // Obsidian (ADR-0067): Verknüpfungen als [[Name]] – in Obsidian anklickbar, beim Einlesen wieder ein Name
+    if (opts.links && f.type === 'reference' && v !== null) return Array.isArray(v) ? v.map(link) : link(v);
+    return v;
+  };
+  const fileProps = (layout.files ?? []).filter((f) => opts.attachments?.[f.key]?.length).map((f) => `${f.key}: ${yamlValue(opts.attachments![f.key]!.map((p) => `[[${p}]]`))}`);
+  const head = [...(opts.id ? [`${DOCUMENT_ID_KEY}: ${opts.id}`] : []), ...layout.props.map((f) => `${f.key}: ${yamlValue(prop(f))}`.trimEnd()), ...fileProps];
   const title = String(values[layout.title.key] ?? '').replace(/\s*\n\s*/g, ' ').trim();
-  const body = String(values[layout.body.key] ?? '').replace(/\r\n?/g, '\n').trim();
+  const body = layout.body ? String(values[layout.body.key] ?? '').replace(/\r\n?/g, '\n').trim() : '';
   const parts = [...(head.length ? ['---', ...head, '---', ''] : []), `# ${title}`, ''];
   if (body) parts.push(body, '');
   return parts.join('\n');
@@ -169,6 +257,10 @@ export interface ParsedDocument {
   id?: string;
   /** Schlüssel im Kopf ohne passendes Feld (z. B. „aliases“ aus Obsidian) – werden übergangen. */
   ignored: string[];
+  /** Dateifelder (nach Schlüssel) mit den verlinkten Anhängen, z. B. `attachments/bild.png` – löst der Dienst auf. */
+  fileLinks?: Record<string, string[]>;
+  /** Im Inhalt eingebettete Dateien (`![[…]]`, `![](…)`). */
+  embeds?: string[];
 }
 
 const TRUE = new Set(['true', 'ja', 'yes', 'wahr', '1', 'x']);
@@ -178,21 +270,28 @@ const FALSE = new Set(['false', 'nein', 'no', 'falsch', '0']);
  * Dokument → Werte. Titel: Feld im Kopf, sonst erste Überschrift „# …“ (wird aus dem Inhalt entfernt), sonst `fallbackTitle`
  * (beim Einlesen der Dateiname). Werte prüft danach der Dienst wie bei jedem Command.
  */
-export function parseDocument(layout: DocumentLayout, t: TableDef, text: string, opts: { fallbackTitle?: string } = {}): Result<ParsedDocument> {
+export function parseDocument(layout: NoteLayout, t: TableDef, text: string, opts: { fallbackTitle?: string } = {}): Result<ParsedDocument> {
   if (text.length > MAX_DOCUMENT_CHARS) return err(forgeError('document.too_large', `Das Dokument ist zu groß (höchstens ${MAX_DOCUMENT_CHARS.toLocaleString('de-DE')} Zeichen)`));
   const fm = parseFrontmatter(text);
   if (!fm.ok) return fm;
   const values: Record<string, unknown> = Object.fromEntries(layout.props.map((f) => [f.key, null]));
   const ignored: string[] = [];
+  const fileLinks: Record<string, string[]> = {};
   let id: string | undefined;
   let title: string | null = null;
   const seen = new Set<string>();
-  for (const [key, v] of fm.value.entries) {
+  for (const [key, raw] of fm.value.entries) {
+    let v = raw;
     if (key.toLowerCase() === DOCUMENT_ID_KEY) {
       if (typeof v === 'string' && v) id = v;
       continue;
     }
     const f = findBridgeField(t, key);
+    if (f && layout.files?.includes(f)) {
+      if (fileLinks[f.key]) return err(forgeError('document.duplicate', `„${key}“ steht doppelt im YAML-Kopf`));
+      fileLinks[f.key] = (Array.isArray(v) ? v : v ? [v] : []).map(unwrapWikilink).map((x) => x.trim()).filter(Boolean);
+      continue;
+    }
     const inDoc = f && (f === layout.title || f === layout.body || layout.props.includes(f));
     if (!f || !inDoc || f === layout.body) {
       ignored.push(key);
@@ -204,6 +303,8 @@ export function parseDocument(layout: DocumentLayout, t: TableDef, text: string,
       title = Array.isArray(v) ? v.join(', ') : v;
       continue;
     }
+    // Verknüpfungen aus Obsidian: [[Name]] bzw. [[Name|Text]] → Name
+    if (f.type === 'reference' && v !== null) v = Array.isArray(v) ? v.map(unwrapWikilink) : unwrapWikilink(v);
     const multi = LIST_TYPES.has(f.type) || (f.type === 'reference' && f.options?.multiple === true);
     if (Array.isArray(v) && !multi) {
       if (v.length > 1) return err(forgeError('document.value', `„${f.label}“ erwartet einen einzelnen Wert, keine Liste`));
@@ -224,8 +325,10 @@ export function parseDocument(layout: DocumentLayout, t: TableDef, text: string,
   if (!title) return err(forgeError('document.title', 'Bitte eine Überschrift „# Titel“ in die erste Zeile schreiben'));
   values[layout.title.key] = title;
   const content = body.trim();
-  values[layout.body.key] = content ? content : null;
-  return ok({ values, ...(id ? { id } : {}), ignored });
+  if (layout.body) values[layout.body.key] = content ? content : null;
+  else if (content) ignored.push('(Inhalt)');
+  const embeds = embedsOf(content);
+  return ok({ values, ...(id ? { id } : {}), ignored, ...(Object.keys(fileLinks).length ? { fileLinks } : {}), ...(embeds.length ? { embeds } : {}) });
 }
 
 /** Dateiname aus dem Titel: ohne Zeichen, die Dateisysteme ablehnen; eindeutig ohne Rücksicht auf Groß- und Kleinschreibung. */

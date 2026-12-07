@@ -70,3 +70,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0064](0064-sqlite-datei-speichern.md) | Datenbank lokal als .sqlite3-Datei speichern (ohne Anhänge, nur ohne Backup-Schutz) und geprüft wieder öffnen; fremde SQLite-Dateien werden abgelehnt | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0065](0065-sqlite-datei-mit-dateien.md) | Die SQLite-Datei enthält die gesamte Datenbank: Anhänge und Bilder eingebettet in `_forge_blob_content`, beim Öffnen geprüft entnommen (ersetzt ADR-0064 Punkt 3) | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0066](0066-app-verweise.md) | Navigierbare Verweise zwischen Apps und Rückverweise ohne Löschfolgen | Akzeptiert | [FEST] | mittel |
+| [0067](0067-obsidian-austausch.md) | Austausch mit Obsidian: Verknüpfungen als [[Name]], Anhänge unter attachments/, Unterordner nach Feld, Notizen auch ohne Inhaltsfeld, „In Obsidian öffnen“ (obsidian://) | Akzeptiert | [EMPFEHLUNG] | gering |

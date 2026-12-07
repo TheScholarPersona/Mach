@@ -1561,9 +1561,13 @@ for (const colorScheme of ['light', 'dark']) {
   // Ordner mit .md-Dateien (ADR-0063): Export als .zip, eine Datei wieder einlesen (Vorschau, dann neu)
   await page.click('[data-role="export"]');
   await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="mdfolder"]');
+  // Obsidian (ADR-0067): Unterordner nach „Bereich“ (Vorschlag), Vault-Name für „In Obsidian öffnen“
+  check(await appears(page, 'dialog[data-role="export-dialog"] [data-role="obsidian-export"]:visible') && (await page.inputValue('dialog[data-role="export-dialog"] [data-role="obsidian-folder-field"]')) !== '', `${tag} Obsidian: Unterordner nicht vorgeschlagen`);
+  await page.fill('dialog[data-role="export-dialog"] [data-role="obsidian-vault"]', 'Mein Vault');
   const [mdZip] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
   const zipBytes = readFileSync(await mdZip.path());
   check(mdZip.suggestedFilename() === 'wissen-seiten-markdown.zip' && zipBytes.subarray(0, 2).toString() === 'PK' && zipBytes.includes(Buffer.from('Gartenhaus 2027.md')), `${tag} Markdown-Ordner nicht als .zip mit einer Datei je Seite exportiert`);
+  check(zipBytes.includes(Buffer.from('Projekt/Gartenhaus 2027.md')), `${tag} Obsidian: Seiten nicht in Unterordnern nach Bereich`);
   const [mdChooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
   await mdChooser.setFiles([{ name: 'Teich.md', mimeType: 'text/markdown', buffer: Buffer.from('---\nbereich: Projekt\naliases: [Gartenteich]\n---\nTeich hinter dem [[Gartenhaus 2027]].') }]);
   check(await appears(page, 'dialog[data-role="document-import-dialog"] [data-role="import-preview"] tr td:nth-child(2):text-is("1")') && await appears(page, 'dialog[data-role="document-import-dialog"] :text("„aliases“")'), `${tag} Vorschau beim Einlesen von .md-Dateien falsch`);
@@ -1571,6 +1575,20 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.toast:has-text("Eingelesen: 1 neu")') && await appears(page, '.grid tbody tr:has(td:text-is("Teich")):has-text("Projekt")'), `${tag} .md-Datei nicht als Seite eingelesen`);
   await page.click('.toast button:has-text("Rückgängig")');
   check(await page.locator('.grid tbody tr:has(td:text-is("Teich"))').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Einlesen der .md-Dateien nicht rückgängig`);
+  // „In Obsidian öffnen“: obsidian://-Adresse mit Vault, Unterordner und Titel (Navigation abgefangen)
+  await page.evaluate(() => {
+    globalThis.__obsidian = null;
+    const A = globalThis.HTMLAnchorElement;
+    const orig = A.prototype.click;
+    A.prototype.click = function () {
+      if (this.href.startsWith('obsidian:')) globalThis.__obsidian = this.href;
+      else orig.call(this);
+    };
+  });
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.click('dialog [data-role="open-obsidian"]');
+  check(await page.waitForFunction(() => globalThis.__obsidian === 'obsidian://open?vault=Mein%20Vault&file=Projekt%2FGartenhaus%202027', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Obsidian: falsche Adresse beim Öffnen`);
+  await page.click('dialog button:has-text("Abbrechen")');
 
   // ---------- Stufe G2: Verlauf eines Eintrags und Zeitstrahl ----------
   await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');

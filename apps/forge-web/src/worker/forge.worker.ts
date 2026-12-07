@@ -333,8 +333,8 @@ const api: ForgeApi = {
   runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),
   getDocument: (appId, tableId, recordId, prefill) => rt().getDocument(appId, tableId, recordId, prefill),
   saveDocument: (appId, tableId, input) => settled(rt().saveDocument(appId, tableId, input)),
-  async exportDocuments(appId, tableId) {
-    const r = await rt().exportDocuments(appId, tableId);
+  async exportDocuments(appId, tableId, opts) {
+    const r = await rt().exportDocuments(appId, tableId, opts ?? {});
     return { ...r, mime: 'application/zip' };
   },
   importDocuments: (appId, tableId, files, opts) => settled(rt().importDocuments(appId, tableId, files, opts)),

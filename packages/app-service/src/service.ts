@@ -6,11 +6,11 @@
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
-import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
+import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
-import { documentFileName, documentLayout, parseDocument, titleFromFileName, toDocument, type DocumentLayout } from './markdown-document.ts';
+import { ATTACHMENT_DIR, documentFileName, documentLayout, mimeFromName, noteLayout, parseDocument, safePathPart, titleFromFileName, toDocument, type DocumentLayout, type NoteLayout } from './markdown-document.ts';
 import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
@@ -129,7 +129,7 @@ import {
   type Workspace,
   type WriteContext,
 } from '@forge/data-engine';
-import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
+import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, sha256Bytes, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -251,6 +251,10 @@ export interface DocumentImportResult {
   fileErrors: { file: string; message: string }[];
   ignored: string[];
   tables: { tableId: string; name: string; create: number; update: number; remove: number; removeSample: string[]; skipped: number; unchanged: number; errors: { row: number; message: string; file?: string }[] }[];
+  /** Übernommene Anhänge (ADR-0067). */
+  attachments?: number;
+  /** Verlinkte Anhänge, die weder in der Auswahl noch beim Eintrag vorhanden sind. */
+  missingFiles?: string[];
 }
 
 export class SessionService {
@@ -2121,8 +2125,25 @@ export class SessionService {
     return { tm, layout };
   }
 
+  /** Notiz-Layout für den Ordner-Austausch (ADR-0067): auch Tabellen ohne Markdown-Feld. */
+  private noteLayoutOf(model: AppModel, tableId: string): { tm: TableModel; layout: NoteLayout } {
+    const tm = requireTable(model, tableId);
+    const layout = noteLayout(tm.table, (f) => tm.fields.get(f.id)?.writable === true);
+    if (!layout) throw new Error(`„${tm.table.name}“ hat kein Textfeld als Titel`);
+    return { tm, layout };
+  }
+
+  /** Feld für Unterordner: Text, Einfachauswahl oder einfache Verknüpfung unter den Eigenschaften. */
+  private folderFieldOf(layout: NoteLayout, fieldId: string | undefined): Result<NoteLayout['props'][number] | null> {
+    if (!fieldId) return ok(null);
+    const f = layout.props.find((x) => x.id === fieldId);
+    if (!f || !(f.type === 'text' || f.type === 'single_select' || (f.type === 'reference' && f.options?.multiple !== true)))
+      return err(forgeError('document.folder_field', 'Unterordner nur nach einem Text-, Auswahl- oder einfachen Verknüpfungsfeld'));
+    return ok(f);
+  }
+
   /** Werte nach Feldschlüssel für Dokumente; Verknüpfungen mit dem Namen des Ziels. */
-  private async documentValues(model: AppModel, tm: TableModel, layout: DocumentLayout, records: RecordData[]): Promise<Record<string, unknown>[]> {
+  private async documentValues(model: AppModel, tm: TableModel, layout: NoteLayout, records: RecordData[]): Promise<Record<string, unknown>[]> {
     const out = records.map((r) => ({ ...toBridgeRecord(tm.table, r).values }));
     await this.ws.storage.transaction(async (tx) => {
       for (const f of layout.props.filter((x) => x.type === 'reference')) {
@@ -2184,28 +2205,74 @@ export class SessionService {
     return res.ok ? { ...res, ignored: parsed.value.ignored } : res;
   }
 
-  /** Alle Seiten als .zip mit einer .md-Datei je Seite (Dateiname = Titel, Eintrags-ID im Kopf). */
-  async exportDocuments(appId: string, tableId: string): Promise<{ bytes: Uint8Array; fileName: string; count: number }> {
+  /**
+   * Alle Einträge als .zip mit einer .md-Datei je Eintrag (Dateiname = Titel, Eintrags-ID im Kopf) – für Obsidian (ADR-0063/0066):
+   * Verknüpfungen als [[Name]], Datei- und Bildfelder als Anhänge unter `attachments/`, optional Unterordner nach einem Feld.
+   */
+  async exportDocuments(appId: string, tableId: string, opts: { folderField?: string } = {}): Promise<{ bytes: Uint8Array; fileName: string; count: number; attachments: number; missingFiles: number }> {
     const model = await this.svc.model(appId);
-    const { tm, layout } = this.docLayout(model, tableId);
+    const { tm, layout } = this.noteLayoutOf(model, tableId);
+    const folder = this.folderFieldOf(layout, opts.folderField);
+    if (!folder.ok) throw new Error(folder.error.message);
     const records = await this.allRecords(model, tm);
     const values = await this.documentValues(model, tm, layout, records);
-    const used = new Set<string>();
+    const used = new Map<string, Set<string>>();
     const files: Record<string, Uint8Array> = {};
     const enc = new TextEncoder();
-    records.forEach((r, i) => (files[documentFileName(String(values[i]![layout.title.key] ?? ''), used)] = enc.encode(toDocument(layout, values[i]!, { id: r.id }))));
+    const attachmentBySha = new Map<string, string>();
+    const usedAttachments = new Set<string>();
+    let missingFiles = 0;
+    for (const [i, r] of records.entries()) {
+      const attachments: Record<string, string[]> = {};
+      for (const f of layout.files ?? []) {
+        const refs = (Array.isArray(r.values[f.id]) ? (r.values[f.id] as string[]) : []).map(decodeFileRef).filter((x): x is NonNullable<typeof x> => !!x);
+        for (const ref of refs) {
+          let path = attachmentBySha.get(ref.sha256);
+          if (!path) {
+            const bytes = await this.getFile(ref.sha256);
+            if (!bytes) {
+              missingFiles++;
+              continue;
+            }
+            // Gleicher Name, anderer Inhalt → „name (2).ext“; Obsidian findet Anhänge über den Dateinamen
+            const clean = safePathPart(cleanFileName(ref.name), 'datei');
+            const dot = clean.lastIndexOf('.');
+            const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
+            let name = clean;
+            for (let n = 2; usedAttachments.has(name.toLocaleLowerCase('de-DE')); n++) name = `${stem} (${n})${ext}`;
+            usedAttachments.add(name.toLocaleLowerCase('de-DE'));
+            path = `${ATTACHMENT_DIR}/${name}`;
+            attachmentBySha.set(ref.sha256, path);
+            files[path] = bytes;
+          }
+          (attachments[f.key] ??= []).push(path);
+        }
+      }
+      const v = values[i]!;
+      const dirValue = folder.value ? v[folder.value.key] : null;
+      const dir = typeof dirValue === 'string' && dirValue.trim() ? safePathPart(dirValue, '') : '';
+      const set = used.get(dir) ?? new Set<string>();
+      used.set(dir, set);
+      const name = documentFileName(String(v[layout.title.key] ?? ''), set);
+      files[dir ? `${dir}/${name}` : name] = enc.encode(toDocument(layout, v, { id: r.id, links: true, attachments }));
+    }
     const slug = (x: string) => x.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'seiten';
-    return { bytes: zip(files), fileName: `${slug(model.def.app.name)}-${slug(tm.table.name)}-markdown.zip`, count: records.length };
+    return { bytes: zip(files), fileName: `${slug(model.def.app.name)}-${slug(tm.table.name)}-markdown.zip`, count: records.length, attachments: attachmentBySha.size, missingFiles };
   }
 
   /**
-   * .md-Dateien oder .zip (z. B. ein Obsidian-Ordner) als Seiten einlesen – mit Vorschau (dryRun), Modus wie beim Import und
-   * EINER Transaktion. Zuordnung: Eintrags-ID im Kopf, sonst gleicher Titel; sonst neue Seite.
+   * .md-Dateien oder .zip (z. B. ein Obsidian-Vault) als Einträge einlesen – mit Vorschau (dryRun), Modus wie beim Import und
+   * EINER Transaktion. Zuordnung: Eintrags-ID im Kopf, sonst gleicher Titel; sonst neu. Anhänge aus der .zip kommen in die
+   * Datei- und Bildfelder (verlinkt im Kopf oder im Inhalt eingebettet); der Unterordner füllt optional ein Feld (ADR-0067).
    */
-  async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<DocumentImportResult>> {
+  async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string }): Promise<Result<DocumentImportResult>> {
     const model = await this.svc.model(appId);
-    const { tm, layout } = this.docLayout(model, tableId);
+    const { tm, layout } = this.noteLayoutOf(model, tableId);
+    const folder = this.folderFieldOf(layout, opts.folderField);
+    if (!folder.ok) return folder;
     const docs: { name: string; text: string }[] = [];
+    const assets = new Map<string, Uint8Array>();
+    const markers = new Set<string>(); // Ordner mit „.obsidian“ = Wurzel eines Vaults
     const dec = new TextDecoder('utf-8');
     const skip = (n: string) => /(^|\/)(__MACOSX|\.obsidian|\.trash)\//.test(n) || /(^|\/)\./.test(n);
     for (const f of files.slice(0, 5000)) {
@@ -2216,14 +2283,45 @@ export class SessionService {
         } catch (e) {
           return err(forgeError('document.zip', `„${f.name}“ ist kein lesbares ZIP-Archiv (${(e as Error).message})`));
         }
-        for (const [n, b] of Object.entries(entries)) if (/\.(md|markdown)$/i.test(n) && !skip(n)) docs.push({ name: n, text: dec.decode(b) });
+        for (const [n, b] of Object.entries(entries)) {
+          const vaultRoot = /^(.*?)\.obsidian\//.exec(n);
+          if (vaultRoot) markers.add(vaultRoot[1]!);
+          if (skip(n) || n.endsWith('/')) continue;
+          if (/\.(md|markdown)$/i.test(n)) docs.push({ name: n, text: dec.decode(b) });
+          else if (b.byteLength && b.byteLength <= MAX_FILE_BYTES) assets.set(n, b);
+        }
       } else if (/\.(md|markdown|txt)$/i.test(f.name)) docs.push({ name: f.name, text: dec.decode(f.bytes) });
+      else if (f.bytes.byteLength && f.bytes.byteLength <= MAX_FILE_BYTES) assets.set(f.name, f.bytes);
     }
     if (!docs.length) return err(forgeError('document.none', 'Keine Markdown-Dateien (.md) gefunden'));
     if (docs.length > 5000) return err(forgeError('document.too_many', 'Höchstens 5000 Dateien auf einmal'));
     docs.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    // Wurzel des Vaults (Ordner mit „.obsidian“, sonst gemeinsamer oberster Ordner, wenn es darunter weitere Ordner gibt)
+    // zählt nicht als Unterordner – so bleibt „Projekt/Notiz.md“ aus dem eigenen Export beim Ordner „Projekt“.
+    const firstDirs = new Set(docs.map((d) => (d.name.includes('/') ? d.name.split('/')[0] : '')));
+    const common = firstDirs.size === 1 && [...firstDirs][0] ? `${[...firstDirs][0]}/` : '';
+    const marker = [...markers].sort((a, b) => a.length - b.length)[0];
+    const root = marker !== undefined && docs.every((d) => d.name.startsWith(marker)) ? marker : common && docs.some((d) => d.name.split('/').length > 2) ? common : '';
+    const dirOf = (name: string) => {
+      const rel = name.startsWith(root) ? name.slice(root.length) : name;
+      const parts = rel.split('/');
+      return parts.length > 1 ? parts[parts.length - 2]! : '';
+    };
+    // Anhänge finden: Pfad relativ zur Notiz, ab der Wurzel, sonst eindeutiger Dateiname (wie Obsidian)
+    const byBase = new Map<string, string[]>();
+    for (const n of assets.keys()) {
+      const b = (n.split('/').pop() ?? n).toLocaleLowerCase('de-DE');
+      byBase.set(b, [...(byBase.get(b) ?? []), n]);
+    }
+    const findAsset = (link: string, docName: string): string | null => {
+      const clean = link.replace(/^\.\//, '').replace(/#.*$/, '');
+      const dir = docName.includes('/') ? docName.slice(0, docName.lastIndexOf('/') + 1) : '';
+      for (const c of [dir + clean, root + clean, clean]) if (assets.has(c)) return c;
+      const hits = byBase.get((clean.split('/').pop() ?? clean).toLocaleLowerCase('de-DE')) ?? [];
+      return hits.length === 1 ? hits[0]! : null;
+    };
     const all = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read')).filter((r) => !r.deletedAt);
-    const alive = new Set(all.map((r) => r.id));
+    const alive = new Map(all.map((r) => [r.id, r]));
     const byTitle = new Map<string, string[]>();
     for (const r of all) {
       const k = normalizeTitle(String(r.values[layout.title.id] ?? ''));
@@ -2232,6 +2330,24 @@ export class SessionService {
     const rows: Record<string, unknown>[] = [];
     const ignored = new Set<string>();
     const fileErrors: { file: string; message: string }[] = [];
+    const missing = new Set<string>();
+    const refFor = new Map<string, string>(); // Pfad → kodierter Dateiverweis
+    let attachments = 0;
+    const toRef = async (path: string): Promise<Result<string>> => {
+      const known = refFor.get(path);
+      if (known) return ok(known);
+      const bytes = assets.get(path)!;
+      const name = path.split('/').pop() ?? path;
+      let ref: Result<string>;
+      // Vorschau legt nichts ab; erst beim Einlesen kommen die Dateien in den Blob-Store
+      if (opts.dryRun) ref = ok(encodeFileRef({ sha256: sha256Bytes(bytes), size: bytes.byteLength, mime: mimeFromName(name), name: cleanFileName(name) }));
+      else ref = await this.putFile(bytes, mimeFromName(name), name);
+      if (ref.ok) {
+        refFor.set(path, ref.value);
+        attachments++;
+      }
+      return ref;
+    };
     for (const d of docs) {
       const p = parseDocument(layout, tm.table, d.text, { fallbackTitle: titleFromFileName(d.name) });
       if (!p.ok) {
@@ -2239,17 +2355,68 @@ export class SessionService {
         continue;
       }
       p.value.ignored.forEach((k) => ignored.add(k));
-      const hits = byTitle.get(normalizeTitle(String(p.value.values[layout.title.key] ?? ''))) ?? [];
+      const values: Record<string, unknown> = { ...p.value.values };
+      if (folder.value && (values[folder.value.key] === null || values[folder.value.key] === undefined)) {
+        const dir = dirOf(d.name);
+        if (dir) values[folder.value.key] = dir;
+      }
+      const hits = byTitle.get(normalizeTitle(String(values[layout.title.key] ?? ''))) ?? [];
       const id = p.value.id && alive.has(p.value.id) ? p.value.id : hits.length === 1 ? hits[0] : p.value.id;
-      rows.push({ ...(id ? { id } : {}), ...p.value.values });
+      const existing = id ? alive.get(id) : undefined;
+      // Datei- und Bildfelder: verlinkte Anhänge; ohne Datei in der Auswahl bleibt ein gleichnamiger vorhandener Anhang
+      const fileFields = layout.files ?? [];
+      const shas = new Set<string>();
+      for (const f of fileFields) {
+        const links = p.value.fileLinks?.[f.key];
+        if (!links) continue;
+        const current = (Array.isArray(existing?.values[f.id]) ? (existing!.values[f.id] as string[]) : []).map(decodeFileRef).filter((x): x is NonNullable<typeof x> => !!x);
+        const list: string[] = [];
+        for (const link of links) {
+          const path = findAsset(link, d.name);
+          if (path) {
+            const r = await toRef(path);
+            if (!r.ok) return r;
+            list.push(r.value);
+            shas.add(decodeFileRef(r.value)!.sha256);
+            continue;
+          }
+          const base = (link.split('/').pop() ?? link).toLocaleLowerCase('de-DE');
+          const keep = current.find((c) => c.name.toLocaleLowerCase('de-DE') === base);
+          if (keep) {
+            list.push(encodeFileRef(keep));
+            shas.add(keep.sha256);
+          } else missing.add(link);
+        }
+        values[f.key] = list.length ? list : null;
+      }
+      // Im Inhalt eingebettete Anhänge (![[bild.png]]) kommen ins erste passende Feld, das nicht im Kopf steht
+      for (const link of p.value.embeds ?? []) {
+        const path = findAsset(link, d.name);
+        if (!path) continue;
+        const r = await toRef(path);
+        if (!r.ok) return r;
+        const ref = decodeFileRef(r.value)!;
+        if (shas.has(ref.sha256)) continue;
+        const target = fileFields.find((f) => !p.value.fileLinks?.[f.key] && (f.type === 'file' || (IMAGE_MIME as readonly string[]).includes(ref.mime)));
+        if (!target) continue;
+        const prev = Array.isArray(values[target.key]) ? (values[target.key] as string[]) : (Array.isArray(existing?.values[target.id]) ? [...(existing!.values[target.id] as string[])] : []);
+        if (prev.some((x) => decodeFileRef(x)?.sha256 === ref.sha256)) {
+          values[target.key] = prev;
+          continue;
+        }
+        values[target.key] = [...prev, r.value];
+        shas.add(ref.sha256);
+      }
+      rows.push({ ...(id ? { id } : {}), ...values });
     }
     const names = docs.map((d) => d.name).filter((n) => !fileErrors.some((e) => e.file === n));
-    if (fileErrors.length) return ok({ executed: false, files: docs.length, fileErrors, ignored: [...ignored], tables: [] });
+    const extra = { attachments, missingFiles: [...missing].slice(0, 50) };
+    if (fileErrors.length) return ok({ executed: false, files: docs.length, fileErrors, ignored: [...ignored], tables: [], ...extra });
     const r = await this.importData(appId, rows, { mode: opts.mode, target: tableId, match: { [tableId]: 'id' }, ...(opts.dryRun ? { dryRun: true } : {}), ...(opts.confirmRemove ? { confirmRemove: true } : {}) });
     if (!r.ok) return r;
     // Zeilennummern → Dateinamen
     const tables = r.value.tables.map((t) => ({ ...t, errors: t.errors.map((e) => ({ ...e, file: names[e.row - 1] ?? '' })) }));
-    return ok({ ...r.value, tables, files: docs.length, fileErrors, ignored: [...ignored] });
+    return ok({ ...r.value, tables, files: docs.length, fileErrors, ignored: [...ignored], ...extra });
   }
 
   // ================= AI Handover (ADR-0062) =================
