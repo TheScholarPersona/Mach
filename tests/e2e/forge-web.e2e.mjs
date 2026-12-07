@@ -1000,6 +1000,16 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.toolbar button:has-text("+ New")');
   check(await appears(page, 'dialog h2:has-text("New record")') && (await appears(page, 'dialog button:has-text("Save")')), `${tag} Sprache: Formular nicht englisch`);
   await page.click('dialog button:has-text("Cancel")');
+  // Etappe 3: Export-Dialog, Nexus, Zeitstrahl und Mind auf Englisch
+  await page.click('button:has-text("Export …")');
+  check(await appears(page, 'dialog[data-role="export-dialog"]:has-text("Scope"):has-text("Whole app (all tables)")'), `${tag} Sprache: Export-Dialog nicht englisch`);
+  await page.click('dialog[data-role="export-dialog"] button:has-text("Cancel")');
+  await page.click('[data-role="nexus-link"]');
+  check(await appears(page, '[aria-label="Quick actions"]'), `${tag} Sprache: Nexus nicht englisch`);
+  await page.click('[data-role="timeline-link"]');
+  check(await page.waitForSelector('select option:has-text("All changes")', { state: 'attached', timeout: 5000 }).then(() => true, () => false), `${tag} Sprache: Zeitstrahl nicht englisch`);
+  await page.click('[data-role="mind-link"]');
+  check(await appears(page, 'p.eyebrow:has-text("Workspace · knowledge graph")'), `${tag} Sprache: Mind nicht englisch`);
   await Promise.all([page.waitForEvent('load'), page.selectOption('[data-role="lang-switch"]', 'de')]);
   await page.waitForSelector('body[data-ready="true"]');
   await toSettings();

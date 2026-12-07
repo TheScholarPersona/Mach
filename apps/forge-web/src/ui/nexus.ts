@@ -10,8 +10,9 @@ import { button, el, toast } from './dom.ts';
 import { runBackup } from './backup.ts';
 import { healthSummaryCard } from './health.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
+import { __, lang } from './i18n.ts';
 
-const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: 'App öffnen', new_app: 'Neue App …', backup: 'Backup erstellen', persist: 'Speicher schützen', home_screen: 'So geht’s' };
+const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: __('App öffnen'), new_app: __('Neue App …'), backup: __('Backup erstellen'), persist: __('Speicher schützen'), home_screen: __('So geht’s') };
 
 export interface NexusTarget {
   part?: string;
@@ -37,19 +38,29 @@ export function snippetNode(snippet: string): HTMLElement {
   return p;
 }
 
-const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });
+// Relative Zeit folgt der Sprache (Wortlaut); Datum bleibt deutsch formatiert (ADR-0068)
+const rtf = new Intl.RelativeTimeFormat(lang() === 'en' ? 'en-GB' : LOCALE, { numeric: 'auto' });
 export function relativeTime(iso: string | null, now = Date.now()): string {
-  if (!iso) return 'noch keine Änderungen';
+  if (!iso) return __('noch keine Änderungen');
   const diff = (Date.parse(iso) - now) / 1000;
   const abs = Math.abs(diff);
-  if (abs < 60) return 'gerade eben';
+  if (abs < 60) return __('gerade eben');
   if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute');
   if (abs < 86_400) return rtf.format(Math.round(diff / 3600), 'hour');
   if (abs < 30 * 86_400) return rtf.format(Math.round(diff / 86_400), 'day');
   return new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium' }).format(new Date(iso));
 }
 
-const KIND_LABEL: Record<string, string> = { 'record.insert': 'angelegt', 'record.update': 'geändert', 'record.restore': 'wiederhergestellt' };
+const KIND_LABEL: Record<string, string> = { 'record.insert': __('angelegt'), 'record.update': __('geändert'), 'record.restore': __('wiederhergestellt') };
+
+/** Texte der Einrichtungsschritte (Schritte selbst aus @forge/view-model, dort deutsch). */
+const STEP_TEXT: Record<string, { title: string; hint: string }> = {
+  record: { title: __('Ersten Eintrag anlegen'), hint: __('Legen Sie in Ihrer App den ersten Eintrag an.') },
+  app: { title: __('Eigene App anlegen'), hint: __('Über „Neue App“: leer beginnen oder eine Vorlage wählen (Aufgaben, Haushaltsbuch …).') },
+  backup: { title: __('Backup erstellen'), hint: __('Ihre Daten liegen nur in diesem Browser. Ein Backup sichert sie als Datei – auf dem iPhone über „In Dateien sichern“.') },
+  home: { title: __('Zum Home-Bildschirm hinzufügen'), hint: __('In Safari: Teilen → „Zum Home-Bildschirm“. So bleibt CUONG OS wie eine App erreichbar und der Speicher geschützt.') },
+  persist: { title: __('Speicher schützen'), hint: __('Erlaubt dem Browser nicht, die Daten bei Platzmangel automatisch zu löschen.') },
+};
 
 export interface NexusContext {
   info: InitInfo;
@@ -73,26 +84,26 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   const head = el('header', 'nexus-head nexus-hero');
   const chips = el('div', 'hero-chips');
   chips.append(
-    el('span', 'hero-chip', 'Einzelplatz · lokal'),
-    el('span', `hero-chip ${ctx.info.persistent ? 'ok' : 'warn'}`, ctx.info.persistent ? 'SQLite · OPFS dauerhaft' : 'Nur Arbeitsspeicher'),
-    el('span', 'hero-chip', `${overview.apps.length.toLocaleString(LOCALE)} ${overview.apps.length === 1 ? 'App' : 'Apps'}`),
-    el('span', 'hero-chip', `${totalRecords.toLocaleString(LOCALE)} ${totalRecords === 1 ? 'Eintrag' : 'Einträge'}`),
+    el('span', 'hero-chip', __('Einzelplatz · lokal')),
+    el('span', `hero-chip ${ctx.info.persistent ? 'ok' : 'warn'}`, ctx.info.persistent ? __('SQLite · OPFS dauerhaft') : __('Nur Arbeitsspeicher')),
+    el('span', 'hero-chip', (overview.apps.length === 1 ? __('1 App') : __('{n} Apps', { n: overview.apps.length.toLocaleString(LOCALE) }))),
+    el('span', 'hero-chip', (totalRecords === 1 ? __('1 Eintrag') : __('{n} Einträge', { n: totalRecords.toLocaleString(LOCALE) }))),
   );
-  const searchLabel = el('label', 'hero-label', 'Suche über alle Apps · lokal');
+  const searchLabel = el('label', 'hero-label', __('Suche über alle Apps · lokal'));
   searchLabel.htmlFor = 'nexus-search';
   const searchRow = el('div', 'hero-search');
   const search = el('input', 'search nexus-search');
   search.id = 'nexus-search';
   search.type = 'search';
-  search.placeholder = 'Einträge, Notizen, Dokumente …';
-  search.setAttribute('aria-label', 'In allen Apps suchen');
+  search.placeholder = __('Einträge, Notizen, Dokumente …');
+  search.setAttribute('aria-label', __('In allen Apps suchen'));
   searchRow.append(icon('search', 'icon hero-search-icon'), search);
   const results = el('div', 'nexus-results');
   results.setAttribute('aria-live', 'polite');
   head.append(
-    el('p', 'eyebrow', 'CUONG OS · Persönlicher Arbeitsbereich'),
-    el('h1', 'hero-title', 'Dein persönliches Command Center.'),
-    el('p', 'hero-sub', 'Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.'),
+    el('p', 'eyebrow', __('CUONG OS · Persönlicher Arbeitsbereich')),
+    el('h1', 'hero-title', __('Dein persönliches Command Center.')),
+    el('p', 'hero-sub', __('Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.')),
     chips,
     searchLabel,
     searchRow,
@@ -102,15 +113,15 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
 
   // Schnellaktionen
   const quick = el('nav', 'quick-actions');
-  quick.setAttribute('aria-label', 'Schnellaktionen');
+  quick.setAttribute('aria-label', __('Schnellaktionen'));
   const act = (label: string, name: IconName, cls: string, run: () => unknown) => withIcon(button(label, cls, run), name);
   quick.append(
-    act('Neue App', 'plus', 'primary', () => ctx.newApp()),
+    act(__('Neue App'), 'plus', 'primary', () => ctx.newApp()),
     act('HTML einlesen', 'upload', 'ghost', () => ctx.importHtml()),
-    act('Zeitstrahl', 'timeline', 'ghost', () => ctx.openPage('timeline')),
-    act('Mind', 'mind', 'ghost', () => ctx.openPage('mind')),
-    act('Systemzustand', 'health', 'ghost', () => ctx.openPage('health')),
-    act('Daten & Sicherung', 'data', 'ghost', () => ctx.openPage('settings')),
+    act(__('Zeitstrahl'), 'timeline', 'ghost', () => ctx.openPage('timeline')),
+    act(__('Mind'), 'mind', 'ghost', () => ctx.openPage('mind')),
+    act(__('Systemzustand'), 'health', 'ghost', () => ctx.openPage('health')),
+    act(__('Daten & Sicherung'), 'data', 'ghost', () => ctx.openPage('settings')),
   );
   page.append(quick);
 
@@ -127,7 +138,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
       if (!text) return void results.replaceChildren();
       const hits = await api.searchAll(text, 5);
       if (my !== seq) return;
-      if (!hits.length) return void results.replaceChildren(el('p', 'meta', 'Keine Treffer.'));
+      if (!hits.length) return void results.replaceChildren(el('p', 'meta', __('Keine Treffer.')));
       const list = el('ul', 'hit-list');
       for (const h of hits) {
         const li = el('li');
@@ -150,10 +161,10 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
     card.dataset.role = 'onboarding';
     const head = el('div', 'onboarding-head');
     const done = steps.filter((x) => x.done).length;
-    head.append(el('h2', undefined, `Erste Schritte (${done} von ${steps.length})`), button('Ausblenden', 'ghost small', async () => {
+    head.append(el('h2', undefined, __('Erste Schritte ({done} von {total})', { done, total: steps.length })), button(__('Ausblenden'), 'ghost small', async () => {
       await api.setOnboardingDismissed(true);
       card.remove();
-      toast('Erste Schritte ausgeblendet – wieder einblendbar unter „Systemzustand“');
+      toast(__('Erste Schritte ausgeblendet – wieder einblendbar unter „Systemzustand“'));
     }));
     const ol = el('ol', 'onboarding-steps');
     for (const st of steps) {
@@ -162,7 +173,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
       const mark = el('span', 'step-mark', st.done ? '✓' : String(steps.indexOf(st) + 1));
       mark.setAttribute('aria-hidden', 'true');
       const body = el('div', 'step-body');
-      body.append(el('strong', undefined, `${st.title}${st.done ? ' – erledigt' : ''}`), el('p', 'meta', st.hint));
+      body.append(el('strong', undefined, (STEP_TEXT[st.id]?.title ?? st.title) + (st.done ? __(' – erledigt') : '')), el('p', 'meta', STEP_TEXT[st.id]?.hint ?? st.hint));
       li.append(mark, body);
       if (!st.done) li.append(button(ONBOARDING_LABEL[st.action], 'ghost small', () => runStep(st)));
       ol.append(li);
@@ -186,11 +197,11 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
       }
       case 'persist': {
         const ok = await navigator.storage?.persist?.();
-        toast(ok ? 'Speicher geschützt' : 'Nicht gewährt – der Browser entscheidet selbst (z. B. nach häufiger Nutzung)', ok ? 'ok' : 'bad');
+        toast(ok ? __('Speicher geschützt') : __('Nicht gewährt – der Browser entscheidet selbst (z. B. nach häufiger Nutzung)'), ok ? 'ok' : 'bad');
         return ctx.refresh();
       }
       case 'home_screen':
-        return void toast('In Safari unten auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.');
+        return void toast(__('In Safari unten auf „Teilen“ tippen und „Zum Home-Bildschirm“ wählen.'));
     }
   }
 
@@ -207,8 +218,8 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   const cols = el('div', 'nexus-cols');
   // Zuletzt bearbeitet
   const recent = el('section', 'nexus-card');
-  recent.append(el('h2', undefined, 'Zuletzt bearbeitet'));
-  if (!overview.recent.length) recent.append(el('p', 'meta', 'Noch keine Einträge.'));
+  recent.append(el('h2', undefined, __('Zuletzt bearbeitet')));
+  if (!overview.recent.length) recent.append(el('p', 'meta', __('Noch keine Einträge.')));
   else {
     const ul = el('ul', 'recent-list');
     for (const r of overview.recent) {
@@ -216,7 +227,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
       const b = el('button', 'recent');
       b.type = 'button';
       b.dataset.recordId = r.recordId;
-      b.append(el('span', 'recent-title', r.title), el('span', 'recent-meta', `${tableName.get(r.tableId) ?? ''} · ${appName.get(r.appId) ?? ''} · ${KIND_LABEL[r.lastKind] ?? 'geändert'} ${relativeTime(r.updatedAt)}`));
+      b.append(el('span', 'recent-title', r.title), el('span', 'recent-meta', `${tableName.get(r.tableId) ?? ''} · ${appName.get(r.appId) ?? ''} · ${KIND_LABEL[r.lastKind] ?? __('geändert')} ${relativeTime(r.updatedAt)}`));
       b.addEventListener('click', () => open({ appId: r.appId, tableId: r.tableId, recordId: r.recordId }));
       li.append(b);
       ul.append(li);
@@ -225,22 +236,22 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   }
   // Apps
   const apps = el('section', 'nexus-card');
-  apps.append(el('h2', undefined, 'Apps'));
-  if (!overview.apps.length) apps.append(el('p', 'meta', 'Noch keine Apps. Unter „Neue App“ können Sie eine Vorlage auswählen oder leer beginnen.'));
+  apps.append(el('h2', undefined, __('Apps')));
+  if (!overview.apps.length) apps.append(el('p', 'meta', __('Noch keine Apps. Unter „Neue App“ können Sie eine Vorlage auswählen oder leer beginnen.')));
   for (const a of overview.apps) {
     const card = el('article', 'app-card');
     card.dataset.appId = a.appId;
     const h = el('div', 'app-card-head');
     const title = el('h3');
     title.append(withIcon(button(a.name, 'link app-open', () => open({ appId: a.appId })), 'app'));
-    if (a.hasDraft) title.append(el('span', 'tag', 'Entwurf'));
-    h.append(title, el('span', 'meta', `Letzte Änderung: ${relativeTime(a.lastChangeAt)}`));
+    if (a.hasDraft) title.append(el('span', 'tag', __('Entwurf')));
+    h.append(title, el('span', 'meta', __('Letzte Änderung: {when}', { when: relativeTime(a.lastChangeAt) })));
     // Kennzahl-Kacheln je Tabelle (Klick öffnet die Tabelle)
     const stats = el('dl', 'app-stats');
     for (const t of a.tables) {
       const tile = el('div', 'stat-tile');
       const dd = el('dd');
-      dd.append(button(t.count.toLocaleString(LOCALE), 'link stat', () => open({ appId: a.appId, tableId: t.tableId }), `${t.name} öffnen`));
+      dd.append(button(t.count.toLocaleString(LOCALE), 'link stat', () => open({ appId: a.appId, tableId: t.tableId }), __('{name} öffnen', { name: t.name })));
       tile.append(el('dt', undefined, t.name), dd);
       stats.append(tile);
     }

@@ -9,6 +9,7 @@ import { button, el, toast } from './dom.ts';
 import { deliver, pickFiles } from './files.ts';
 import { noteLayout } from '@forge/app-service';
 import { defaultFolderField, folderSelect, loadObsidian, saveObsidian, vaultFields } from './obsidian.ts';
+import { __ } from './i18n.ts';
 
 export interface ExchangeContext {
   appId: string;
@@ -60,21 +61,21 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const { d, form } = dialog('export-dialog');
   const n = ctx.selected().length;
   const isDoc = !!noteLayout(ctx.table);
-  const format = radios('fmt', 'Format', [['json', 'JSON – zum Austausch und Wiedereinlesen'], ['markdown', 'Markdown – zum Lesen, für Berichte und Notizen'], ['csv', 'CSV – für Excel, Numbers und andere Tabellenkalkulationen'], ...(isDoc ? [['mdfolder', `Markdown-Ordner (.zip) – eine .md-Datei je Eintrag von „${ctx.table.name}“ mit Anhängen, z. B. für Obsidian; wieder einlesbar`] as const] : [])] as const, 'json');
+  const format = radios('fmt', __('Format'), [['json', __('JSON – zum Austausch und Wiedereinlesen')], ['markdown', __('Markdown – zum Lesen, für Berichte und Notizen')], ['csv', __('CSV – für Excel, Numbers und andere Tabellenkalkulationen')], ...(isDoc ? [['mdfolder', __('Markdown-Ordner (.zip) – eine .md-Datei je Eintrag von „{table}“ mit Anhängen, z. B. für Obsidian; wieder einlesbar', { table: ctx.table.name })] as const] : [])] as const, 'json');
   // Obsidian (ADR-0067): Unterordner nach einem Feld; Vault und Ordner für „In Obsidian öffnen“ (nur auf diesem Gerät)
   const obs = loadObsidian(ctx.appId, ctx.table.id);
   const obsBox = el('fieldset', 'form-section');
   obsBox.dataset.role = 'obsidian-export';
-  obsBox.append(el('legend', undefined, 'Obsidian'));
+  obsBox.append(el('legend', undefined, __('Obsidian')));
   const folder = folderSelect(ctx.table, obs ? obs.folderField : defaultFolderField(ctx.table));
   const vault = vaultFields(obs);
-  obsBox.append(el('p', 'meta', 'Verknüpfungen erscheinen als [[Name]], Dateien und Bilder im Ordner „attachments“. Die .zip im Vault entpacken.'), folder.box, vault.box);
-  const scope = radios<Scope>('scope', 'Umfang', [['view', `Aktuelle Ansicht${ctx.viewName ? ` („${ctx.viewName}“)` : ''} mit Filter und Suche`], ['selected', `Markierte Einträge (${n})`, n === 0], ['table', `Ganze Tabelle „${ctx.table.name}“`], ['app', 'Ganze App (alle Tabellen)']], n ? 'selected' : 'view');
-  const layout = radios('layout', 'Darstellung (Markdown)', [['table', 'Tabelle – kompakt, eine Zeile je Eintrag'], ['sections', 'Abschnitte – Überschrift und Feldliste je Eintrag']] as const, 'table');
+  obsBox.append(el('p', 'meta', __('Verknüpfungen erscheinen als [[Name]], Dateien und Bilder im Ordner „attachments“. Die .zip im Vault entpacken.')), folder.box, vault.box);
+  const scope = radios<Scope>('scope', __('Umfang'), [['view', (ctx.viewName ? __('Aktuelle Ansicht („{view}“) mit Filter und Suche', { view: ctx.viewName }) : __('Aktuelle Ansicht mit Filter und Suche'))], ['selected', __('Markierte Einträge ({n})', { n }), n === 0], ['table', __('Ganze Tabelle „{table}“', { table: ctx.table.name })], ['app', __('Ganze App (alle Tabellen)')]], n ? 'selected' : 'view');
+  const layout = radios('layout', __('Darstellung (Markdown)'), [['table', __('Tabelle – kompakt, eine Zeile je Eintrag')], ['sections', __('Abschnitte – Überschrift und Feldliste je Eintrag')]] as const, 'table');
   const fmLab = el('label', 'check');
   const fm = el('input');
   fm.type = 'checkbox';
-  fmLab.append(fm, el('span', 'field-label', 'YAML-Kopf (z. B. für Obsidian)'));
+  fmLab.append(fm, el('span', 'field-label', __('YAML-Kopf (z. B. für Obsidian)')));
   layout.box.append(fmLab);
   // CSV: Spalte „ID“ zum Wiedereinlesen (Zuordnung über die ID)
   const csvBox = el('fieldset', 'form-section');
@@ -84,8 +85,8 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   idCol.type = 'checkbox';
   idCol.checked = true;
   idCol.name = 'idColumn';
-  idLab.append(idCol, el('span', 'field-label', 'Spalte „ID“ mitschreiben (zum Wiedereinlesen)'));
-  csvBox.append(el('p', 'meta', 'Semikolon als Trennzeichen, Werte wie angezeigt (z. B. „24.999,90 €“), Verknüpfungen mit Namen.'), idLab);
+  idLab.append(idCol, el('span', 'field-label', __('Spalte „ID“ mitschreiben (zum Wiedereinlesen)')));
+  csvBox.append(el('p', 'meta', __('Semikolon als Trennzeichen, Werte wie angezeigt (z. B. „24.999,90 €“), Verknüpfungen mit Namen.')), idLab);
   const appOption = scope.box.querySelector<HTMLInputElement>('input[value="app"]')!;
   const sync = () => {
     const f = format.get();
@@ -100,10 +101,10 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   form.addEventListener('change', sync);
   sync();
   const actions = el('div', 'form-actions');
-  const go = el('button', 'primary', 'Exportieren');
+  const go = el('button', 'primary', __('Exportieren'));
   go.type = 'submit';
-  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
-  form.append(el('h2', undefined, 'Exportieren'), format.box, scope.box, layout.box, csvBox, obsBox, actions);
+  actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), go);
+  form.append(el('h2', undefined, __('Exportieren')), format.box, scope.box, layout.box, csvBox, obsBox, actions);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const s = scope.get();
@@ -115,15 +116,15 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
       saveObsidian(ctx.appId, ctx.table.id, { ...vault.read(), folderField });
       const r = await api.exportDocuments(ctx.appId, ctx.table.id, folderField ? { folderField } : {});
       out = r;
-      if (r.attachments) note = ` – ${r.attachments} ${r.attachments === 1 ? 'Anhang' : 'Anhänge'}`;
-      if (r.missingFiles) note += `; ${r.missingFiles} fehlende Dateien übersprungen`;
+      if (r.attachments) note = (r.attachments === 1 ? __(' – 1 Anhang') : __(' – {n} Anhänge', { n: r.attachments }));
+      if (r.missingFiles) note += __('; {n} fehlende Dateien übersprungen', { n: r.missingFiles });
     }
     else if (format.get() === 'csv') out = await api.exportCsv(ctx.appId, ctx.table.id, { ...(s === 'view' ? { query: ctx.spec() } : s === 'selected' ? { recordIds: ctx.selected() } : {}), idColumn: idCol.checked });
     else if (format.get() === 'json') out = await api.exportData(ctx.appId, where);
     else out = await api.exportMarkdown(ctx.appId, { ...where, layout: layout.get(), frontmatter: fm.checked, ...(s === 'view' || s === 'selected' ? { columns: ctx.columns() } : {}), ...(s === 'view' && ctx.viewName ? { title: `${ctx.table.name} – ${ctx.viewName}` } : {}) });
     d.close();
     const how = await deliver(out);
-    if (how !== 'cancelled') toast(`Exportiert: ${out.fileName}${note}`);
+    if (how !== 'cancelled') toast(__('Exportiert: {file}', { file: out.fileName }) + note);
   });
   d.showModal();
 }
@@ -132,7 +133,7 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
 export async function exportRecordMarkdown(api: ForgeApi, appId: string, tableId: string, recordId: string): Promise<void> {
   const out = await api.exportMarkdown(appId, { tableId, recordIds: [recordId], layout: 'sections' });
   const how = await deliver(out);
-  if (how !== 'cancelled') toast(`Exportiert: ${out.fileName}`);
+  if (how !== 'cancelled') toast(__('Exportiert: {file}', { file: out.fileName }));
 }
 
 /** Import: Datei wählen, Ziel, Modus und Zuordnung festlegen, Vorschau ansehen, dann ausführen. */
@@ -141,7 +142,7 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
   const picked = await pickFiles(`.json,.csv,.tsv,.txt,application/json,text/csv${isDoc ? ',.md,.markdown,.zip,text/markdown,application/zip' : ''}`);
   if (!picked.length) return;
   if (isDoc && picked.every((f) => /\.(md|markdown|zip)$/i.test(f.name))) return openDocumentImport(api, ctx, picked);
-  if (picked.length > 1) return void toast(isDoc ? 'Mehrere Dateien nur als .md oder .zip' : 'Bitte nur eine Datei wählen', 'bad');
+  if (picked.length > 1) return void toast(isDoc ? __('Mehrere Dateien nur als .md oder .zip') : __('Bitte nur eine Datei wählen'), 'bad');
   const file = picked[0]!;
   // CSV (Stufe E7): Datei geht unverändert an den Dienst (Zeichensatz, Trennzeichen, Anführungszeichen dort)
   const isCsv = /\.(csv|tsv|txt)$/i.test(file.name) || file.type === 'text/csv';
@@ -151,7 +152,7 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
     try {
       input = JSON.parse(await file.text());
     } catch {
-      return void toast('Die Datei ist weder gültiges JSON noch CSV', 'bad');
+      return void toast(__('Die Datei ist weder gültiges JSON noch CSV'), 'bad');
     }
   }
   const isList = isCsv || Array.isArray(input);
@@ -159,13 +160,13 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
     ? [ctx.table]
     : ((input as { tables?: { id?: string; key?: string; name?: string }[] }).tables ?? []).map((t) => ctx.def.tables.find((x) => !x.archived && (x.id === t.id || x.key === t.key || x.name === t.name))).filter((t): t is TableDef => !!t);
   const { d, form } = dialog('import-dialog');
-  form.append(el('h2', undefined, `Importieren: ${file.name}`));
+  form.append(el('h2', undefined, __('Importieren: {file}', { file: file.name })));
   let target = ctx.table.id;
   if (isList) {
     const box = el('fieldset', 'form-section');
-    box.append(el('legend', undefined, 'Zieltabelle'));
+    box.append(el('legend', undefined, __('Zieltabelle')));
     const sel = el('select');
-    sel.setAttribute('aria-label', 'Zieltabelle');
+    sel.setAttribute('aria-label', __('Zieltabelle'));
     for (const t of ctx.def.tables.filter((x) => !x.archived)) {
       const o = el('option', undefined, t.name);
       o.value = t.id;
@@ -176,14 +177,14 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
       target = sel.value;
       void preview();
     });
-    box.append(el('p', 'meta', isCsv ? 'CSV-Tabelle – die Kopfzeile nennt Felder (Bezeichnung oder Schlüssel), optional eine Spalte „ID“.' : 'Die Datei ist eine Liste von Objekten – Feldnamen oder Bezeichnungen als Schlüssel.'), sel);
+    box.append(el('p', 'meta', isCsv ? __('CSV-Tabelle – die Kopfzeile nennt Felder (Bezeichnung oder Schlüssel), optional eine Spalte „ID“.') : __('Die Datei ist eine Liste von Objekten – Feldnamen oder Bezeichnungen als Schlüssel.')), sel);
     form.append(box);
   }
-  const mode = radios('mode', 'Modus', [['add', 'Nur hinzufügen – vorhandene Einträge bleiben unberührt'], ['upsert', 'Hinzufügen und aktualisieren'], ['sync', 'Abgleich – wie oben, und Einträge, die in der Datei fehlen, gehen in den Papierkorb']] as const, 'upsert');
+  const mode = radios('mode', __('Modus'), [['add', __('Nur hinzufügen – vorhandene Einträge bleiben unberührt')], ['upsert', __('Hinzufügen und aktualisieren')], ['sync', __('Abgleich – wie oben, und Einträge, die in der Datei fehlen, gehen in den Papierkorb')]] as const, 'upsert');
   form.append(mode.box);
   // Zuordnung je Tabelle: ID oder ein Feld
   const matchBox = el('fieldset', 'form-section');
-  matchBox.append(el('legend', undefined, 'Zuordnung vorhandener Einträge'));
+  matchBox.append(el('legend', undefined, __('Zuordnung vorhandener Einträge')));
   const matchSel = new Map<string, HTMLSelectElement>();
   const renderMatch = () => {
     matchBox.replaceChildren(matchBox.firstChild!);
@@ -192,12 +193,12 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
     for (const t of tables) {
       const lab = el('label', 'grant-row');
       const sel = el('select');
-      sel.setAttribute('aria-label', `Zuordnung ${t.name}`);
-      const o = el('option', undefined, 'über die Eintrags-ID');
+      sel.setAttribute('aria-label', __('Zuordnung {table}', { table: t.name }));
+      const o = el('option', undefined, __('über die Eintrags-ID'));
       o.value = 'id';
       sel.append(o);
       for (const f of t.fields.filter((x) => !x.archived && ['text', 'email', 'phone', 'url', 'integer', 'date'].includes(x.type))) {
-        const fo = el('option', undefined, `über „${f.label}“`);
+        const fo = el('option', undefined, __('über „{field}“', { field: f.label }));
         fo.value = f.key;
         sel.append(fo);
       }
@@ -222,10 +223,10 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
   confirmLab.append(confirm, confirmText);
   form.append(confirmLab);
   const actions = el('div', 'form-actions');
-  const go = el('button', 'primary', 'Importieren');
+  const go = el('button', 'primary', __('Importieren'));
   go.type = 'submit';
   go.disabled = true;
-  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
+  actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), go);
   form.append(actions);
   const opts = () => ({ mode: mode.get(), ...(isList ? { target } : {}), match: Object.fromEntries([...matchSel].map(([id, s]) => [id, s.value])) });
   const zoneOffsetMinutes = -new Date().getTimezoneOffset();
@@ -247,7 +248,7 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
     }
     const tbl = el('table', 'kv import-summary');
     const head = el('tr');
-    for (const h of ['Tabelle', 'neu', 'geändert', 'unverändert', 'übersprungen', 'Papierkorb', 'Fehler']) head.append(el('th', undefined, h));
+    for (const h of [__('Tabelle'), __('neu'), __('geändert'), __('unverändert'), __('übersprungen'), __('Papierkorb'), __('Fehler')]) head.append(el('th', undefined, h));
     tbl.append(head);
     let errors = 0;
     removes = 0;
@@ -261,17 +262,17 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
     }
     result.append(tbl);
     const ignored = (r.value as { ignoredColumns?: string[] }).ignoredColumns ?? [];
-    if (ignored.length) result.append(el('p', 'meta', `Ohne passendes Feld, wird ignoriert: ${ignored.map((c) => `„${c}“`).join(', ')}`));
-    const errs = r.value.tables.flatMap((t) => t.errors.map((e) => `${t.name}, Zeile ${e.row || '–'}: ${e.message}`));
+    if (ignored.length) result.append(el('p', 'meta', __('Ohne passendes Feld, wird ignoriert: {list}', { list: ignored.map((c) => `„${c}“`).join(', ') })));
+    const errs = r.value.tables.flatMap((t) => t.errors.map((e) => __('{table}, Zeile {row}: {message}', { table: t.name, row: e.row || '–', message: e.message })));
     if (errs.length) {
       const ul = el('ul', 'import-errors');
       for (const e of errs.slice(0, 20)) ul.append(el('li', undefined, e));
-      if (errs.length > 20) ul.append(el('li', undefined, `… und ${errs.length - 20} weitere`));
-      result.append(el('p', 'form-error', 'Mit Fehlern wird nichts importiert – bitte die Datei korrigieren:'), ul);
+      if (errs.length > 20) ul.append(el('li', undefined, __('… und {n} weitere', { n: errs.length - 20 })));
+      result.append(el('p', 'form-error', __('Mit Fehlern wird nichts importiert – bitte die Datei korrigieren:')), ul);
     }
     const samples = r.value.tables.flatMap((t) => t.removeSample);
     confirmLab.hidden = removes === 0;
-    confirmText.textContent = `Ich bestätige: ${removes} ${removes === 1 ? 'Eintrag geht' : 'Einträge gehen'} in den Papierkorb${samples.length ? ` (z. B. ${samples.slice(0, 3).join(', ')})` : ''}`;
+    confirmText.textContent = (removes === 1 ? __('Ich bestätige: 1 Eintrag geht in den Papierkorb') : __('Ich bestätige: {n} Einträge gehen in den Papierkorb', { n: removes })) + (samples.length ? __(' (z. B. {list})', { list: samples.slice(0, 3).join(', ') }) : '');
     go.disabled = errors > 0;
   }
   form.addEventListener('change', (e) => {
@@ -279,18 +280,18 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (removes && !confirm.checked) return void toast('Bitte das Verschieben in den Papierkorb bestätigen', 'bad');
+    if (removes && !confirm.checked) return void toast(__('Bitte das Verschieben in den Papierkorb bestätigen'), 'bad');
     let r: Awaited<ReturnType<typeof run>>;
     try {
       r = await run(removes ? { confirmRemove: true } : {});
     } catch (err) {
-      return void toast(`Import fehlgeschlagen: ${(err as Error).message}`, 'bad');
+      return void toast(__('Import fehlgeschlagen: {message}', { message: (err as Error).message }), 'bad');
     }
     if (!r.ok) return void toast(r.error.message, 'bad');
     if (!r.value.executed) return void (await preview());
     d.close();
     const t = r.value.tables.reduce((a, x) => ({ c: a.c + x.create, u: a.u + x.update, d: a.d + x.remove }), { c: 0, u: 0, d: 0 });
-    await ctx.onImported(r.value.txId, `Importiert: ${t.c} neu, ${t.u} geändert${t.d ? `, ${t.d} in den Papierkorb` : ''}`);
+    await ctx.onImported(r.value.txId, __('Importiert: {c} neu, {u} geändert', { c: t.c, u: t.u }) + (t.d ? __(', {n} in den Papierkorb', { n: t.d }) : ''));
   });
   d.showModal();
   await preview();
@@ -300,9 +301,9 @@ export async function openImportDialog(api: ForgeApi, ctx: ExchangeContext): Pro
 async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: File[]): Promise<void> {
   const payload = await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
   const { d, form } = dialog('document-import-dialog');
-  form.append(el('h2', undefined, `Seiten einlesen: ${files.length === 1 ? files[0]!.name : `${files.length} Dateien`}`));
-  form.append(el('p', 'meta', `Jede .md-Datei wird eine Seite in „${ctx.table.name}“. Zuordnung: „forge_id“ im YAML-Kopf, sonst gleicher Titel; sonst neue Seite. Titel: „# Überschrift“ oder Dateiname.`));
-  const mode = radios('mode', 'Modus', [['add', 'Nur neue Seiten – vorhandene bleiben unberührt'], ['upsert', 'Neue anlegen, vorhandene aktualisieren'], ['sync', 'Abgleich – wie oben, und Seiten, die in den Dateien fehlen, gehen in den Papierkorb']] as const, 'upsert');
+  form.append(el('h2', undefined, __('Seiten einlesen: {what}', { what: files.length === 1 ? files[0]!.name : __('{n} Dateien', { n: files.length }) })));
+  form.append(el('p', 'meta', __('Jede .md-Datei wird eine Seite in „{table}“. Zuordnung: „forge_id“ im YAML-Kopf, sonst gleicher Titel; sonst neue Seite. Titel: „# Überschrift“ oder Dateiname.', { table: ctx.table.name })));
+  const mode = radios('mode', __('Modus'), [['add', __('Nur neue Seiten – vorhandene bleiben unberührt')], ['upsert', __('Neue anlegen, vorhandene aktualisieren')], ['sync', __('Abgleich – wie oben, und Seiten, die in den Dateien fehlen, gehen in den Papierkorb')]] as const, 'upsert');
   // Obsidian (ADR-0067): Unterordner füllen ein Feld, wenn die Eigenschaft im Kopf fehlt
   const obs = loadObsidian(ctx.appId, ctx.table.id);
   const folder = folderSelect(ctx.table, obs ? obs.folderField : defaultFolderField(ctx.table));
@@ -316,10 +317,10 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
   confirmLab.append(confirm, confirmText);
   confirmLab.hidden = true;
   const actions = el('div', 'form-actions');
-  const go = el('button', 'primary', 'Einlesen');
+  const go = el('button', 'primary', __('Einlesen'));
   go.type = 'submit';
   go.disabled = true;
-  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
+  actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), go);
   form.append(mode.box, folder.box, result, confirmLab, actions);
   // Kopie je Aufruf: die Bytes werden an den Worker übertragen
   const run = (extra: { dryRun?: boolean; confirmRemove?: boolean }) => api.importDocuments(ctx.appId, ctx.table.id, payload.map((p) => ({ name: p.name, bytes: p.bytes.slice() })), { mode: mode.get(), ...(folder.get() ? { folderField: folder.get() } : {}), ...extra });
@@ -336,25 +337,25 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
     const t = v.tables[0];
     const tbl = el('table', 'kv import-summary');
     const head = el('tr');
-    for (const h of ['Dateien', 'neu', 'geändert', 'unverändert', 'übersprungen', 'Papierkorb', 'Fehler']) head.append(el('th', undefined, h));
+    for (const h of [__('Dateien'), __('neu'), __('geändert'), __('unverändert'), __('übersprungen'), __('Papierkorb'), __('Fehler')]) head.append(el('th', undefined, h));
     const row = el('tr');
     row.dataset.tableId = ctx.table.id;
     for (const x of [v.files, t?.create ?? 0, t?.update ?? 0, t?.unchanged ?? 0, t?.skipped ?? 0, t?.remove ?? 0, v.fileErrors.length + (t?.errors.length ?? 0)]) row.append(el('td', undefined, String(x)));
     tbl.append(head, row);
     result.append(tbl);
-    if (v.ignored.length) result.append(el('p', 'meta', `Eigenschaften ohne passendes Feld, werden übergangen: ${v.ignored.map((c) => `„${c}“`).join(', ')}`));
-    if (v.attachments) result.append(el('p', 'meta', `${v.attachments} ${v.attachments === 1 ? 'Anhang wird' : 'Anhänge werden'} übernommen (Bilder und Dateien aus der .zip).`));
-    if (v.missingFiles?.length) result.append(el('p', 'meta', `Nicht gefunden, wird übergangen: ${v.missingFiles.slice(0, 10).map((c) => `„${c}“`).join(', ')}${v.missingFiles.length > 10 ? ' …' : ''}`));
-    const errs = [...v.fileErrors.map((e) => `${e.file}: ${e.message}`), ...(t?.errors ?? []).map((e) => `${e.file || `Datei ${e.row}`}: ${e.message}`)];
+    if (v.ignored.length) result.append(el('p', 'meta', __('Eigenschaften ohne passendes Feld, werden übergangen: {list}', { list: v.ignored.map((c) => `„${c}“`).join(', ') })));
+    if (v.attachments) result.append(el('p', 'meta', (v.attachments === 1 ? __('1 Anhang wird übernommen (Bilder und Dateien aus der .zip).') : __('{n} Anhänge werden übernommen (Bilder und Dateien aus der .zip).', { n: v.attachments }))));
+    if (v.missingFiles?.length) result.append(el('p', 'meta', __('Nicht gefunden, wird übergangen: {list}', { list: v.missingFiles.slice(0, 10).map((c) => `„${c}“`).join(', ') + (v.missingFiles.length > 10 ? ' …' : '') })));
+    const errs = [...v.fileErrors.map((e) => `${e.file}: ${e.message}`), ...(t?.errors ?? []).map((e) => `${e.file || __('Datei {n}', { n: e.row })}: ${e.message}`)];
     if (errs.length) {
       const ul = el('ul', 'import-errors');
       for (const e of errs.slice(0, 20)) ul.append(el('li', undefined, e));
-      if (errs.length > 20) ul.append(el('li', undefined, `… und ${errs.length - 20} weitere`));
-      result.append(el('p', 'form-error', 'Mit Fehlern wird nichts eingelesen – bitte die Dateien korrigieren:'), ul);
+      if (errs.length > 20) ul.append(el('li', undefined, __('… und {n} weitere', { n: errs.length - 20 })));
+      result.append(el('p', 'form-error', __('Mit Fehlern wird nichts eingelesen – bitte die Dateien korrigieren:')), ul);
     }
     removes = t?.remove ?? 0;
     confirmLab.hidden = removes === 0;
-    confirmText.textContent = `Ich bestätige: ${removes} ${removes === 1 ? 'Seite geht' : 'Seiten gehen'} in den Papierkorb${t?.removeSample.length ? ` (z. B. ${t.removeSample.slice(0, 3).join(', ')})` : ''}`;
+    confirmText.textContent = (removes === 1 ? __('Ich bestätige: 1 Seite geht in den Papierkorb') : __('Ich bestätige: {n} Seiten gehen in den Papierkorb', { n: removes })) + (t?.removeSample.length ? __(' (z. B. {list})', { list: t.removeSample.slice(0, 3).join(', ') }) : '');
     go.disabled = errs.length > 0;
   }
   form.addEventListener('change', (e) => {
@@ -363,13 +364,13 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (removes && !confirm.checked) return void toast('Bitte das Verschieben in den Papierkorb bestätigen', 'bad');
+    if (removes && !confirm.checked) return void toast(__('Bitte das Verschieben in den Papierkorb bestätigen'), 'bad');
     const r = await run(removes ? { confirmRemove: true } : {});
     if (!r.ok) return void toast(r.error.message, 'bad');
     if (!r.value.executed) return void (await preview());
     d.close();
     const t = r.value.tables[0];
-    await ctx.onImported(r.value.txId, `Eingelesen: ${t?.create ?? 0} neu, ${t?.update ?? 0} geändert${t?.remove ? `, ${t.remove} in den Papierkorb` : ''}`);
+    await ctx.onImported(r.value.txId, __('Eingelesen: {c} neu, {u} geändert', { c: t?.create ?? 0, u: t?.update ?? 0 }) + (t?.remove ? __(', {n} in den Papierkorb', { n: t.remove }) : ''));
   });
   d.showModal();
   await preview();
