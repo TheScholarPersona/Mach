@@ -56,12 +56,16 @@ features:
 }
 const codes = (r, level) => r.issues.filter((i) => !level || i.level === level).map((i) => i.code);
 
+// Die beiden ersten Tests lesen das ganze Repository (Katalog, Quellen, alle Testdateien). Auf langsamen CI-Rechnern dauert der erste,
+// kalte Durchlauf länger als die Vorgabe von 5 s – daher eine eigene, großzügige Zeitgrenze statt einer Wiederholung.
+const WHOLE_REPO_MS = 60_000;
+
 describe('Feature-Katalog (Werkzeug)', () => {
   it('hat keine Fehler: der echte CUONG-OS-Katalog besteht die statische Prüfung', () => {
     const r = run(ROOT);
     expect(r.issues.filter((i) => i.level === 'error')).toEqual([]);
     expect(r.loaded.features.length).toBeGreaterThan(0);
-  });
+  }, WHOLE_REPO_MS);
 
   it('ordnet jeden erkannten Bestandteil genau einem Bereich zu', () => {
     const r = run(ROOT);
@@ -71,7 +75,7 @@ describe('Feature-Katalog (Werkzeug)', () => {
     expect(codes(ok, 'error')).toEqual([]);
     const missing = run(fixture({ 'apps/forge-web/src/worker/protocol.ts': 'export interface ForgeApi {\n  notizAnlegen(): void;\n  notizenLesen(): void;\n  fremd(): void;\n}\n' }));
     expect(missing.issues.find((i) => i.code === 'UNOWNED')?.where).toBe('api:fremd');
-  });
+  }, WHOLE_REPO_MS);
 
   it('erzeugt eine eigenständige Ansicht', () => {
     const html = renderView(viewData(run(fixture({}))));
