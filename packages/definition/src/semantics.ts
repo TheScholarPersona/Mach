@@ -80,6 +80,7 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
     d.filters?.forEach((f, fi) => claim(f.id, `/dashboards/${i}/filters/${fi}/id`));
   });
   automations.forEach((a, i) => claim(a.id, `/automations/${i}/id`));
+  (def.handovers ?? []).forEach((h, i) => claim(h.id, `/handovers/${i}/id`));
 
   // ---------- Nachschlagetabellen ----------
   const tableById = new Map(tables.map((t) => [t.id, t] as const));
@@ -270,6 +271,26 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
     const t = tableById.get(a.tableId);
     if (t && a.condition) validateFilter(c, a.condition, t, `${ap}/condition`, fieldOf);
     for (const p of automationProblems(def, a)) c.add(p.severity, p.code, `${ap}${p.at}`, p.message);
+  });
+
+  // ---------- AI Handover (ADR-0062) ----------
+  (def.handovers ?? []).forEach((h, hi) => {
+    const hp = `/handovers/${hi}`;
+    const seenTables = new Set<string>();
+    h.tables?.forEach((ref, ri) => {
+      const rp = `${hp}/tables/${ri}`;
+      if (!tableById.has(ref.tableId)) return c.error('handover.table_missing', `${rp}/tableId`, `Tabelle ${ref.tableId} existiert nicht`);
+      if (seenTables.has(ref.tableId)) c.error('handover.table_duplicate', `${rp}/tableId`, `Tabelle ${ref.tableId} ist doppelt aufgeführt`);
+      seenTables.add(ref.tableId);
+      if (ref.viewId) {
+        const v = views.find((x) => x.id === ref.viewId);
+        if (!v) c.error('handover.view_missing', `${rp}/viewId`, `Ansicht ${ref.viewId} existiert nicht`);
+        else if (v.tableId !== ref.tableId) c.error('handover.view_table', `${rp}/viewId`, `Ansicht „${v.name}“ gehört zu einer anderen Tabelle`);
+      }
+    });
+    h.excludeFieldIds?.forEach((id, fi) => {
+      if (!fieldIndex.has(id)) c.warn('handover.field_missing', `${hp}/excludeFieldIds/${fi}`, `Feld ${id} existiert nicht`);
+    });
   });
 
   // ---------- Navigation ----------

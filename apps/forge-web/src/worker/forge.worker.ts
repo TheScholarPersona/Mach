@@ -323,6 +323,8 @@ const api: ForgeApi = {
   listProposals: (opts) => rt().listProposals(opts),
   decideProposal: (id, decision, note) => rt().decideProposal(id, decision, note),
   runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),
+  handover: (appId, spec) => rt().handover(appId, spec),
+  saveHandovers: (appId, handovers) => ds().saveHandovers(appId, handovers),
   async exportMarkdown(appId, opts) {
     const { text, fileName } = await rt().exportMarkdown(appId, opts);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/markdown' };

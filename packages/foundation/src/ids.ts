@@ -5,7 +5,7 @@
 import type { RandomSource } from './env.ts';
 import { cryptoRandom } from './env.ts';
 
-export const ID_PREFIXES = ['wsp', 'app', 'tbl', 'fld', 'opt', 'rel', 'idx', 'viw', 'frm', 'pag', 'dsh', 'wdg', 'aut', 'sec', 'rpt', 'nav', 'dev', 'mig', 'flt', 'tpl', 'htm', 'con'] as const;
+export const ID_PREFIXES = ['wsp', 'app', 'tbl', 'fld', 'opt', 'rel', 'idx', 'viw', 'frm', 'pag', 'dsh', 'wdg', 'aut', 'sec', 'rpt', 'nav', 'dev', 'mig', 'flt', 'tpl', 'htm', 'con', 'hnd'] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';

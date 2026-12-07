@@ -4,6 +4,7 @@
  */
 import { err, forgeError, newId, ok, type RandomSource, type Result } from '@forge/foundation';
 import { fieldOperators, fieldType } from '@forge/field-types';
+import { pruneHandoverRefs } from './handovers.ts';
 import type { AppDefinition, FieldDef, Filter, FormDef, FormSection, TableDef, ViewConfig, ViewDef, ViewType } from '@forge/definition';
 
 const fail = (code: string, message: string): Result<never> => err(forgeError(`studio.${code}`, message));
@@ -121,6 +122,7 @@ export function removeView(def: AppDefinition, viewId: string): Result<AppDefini
   const d = structuredClone(def);
   d.views = d.views!.filter((v) => v.id !== viewId);
   if (d.navigation) d.navigation.items = d.navigation.items.filter((n) => !(n.target.type === 'view' && n.target.id === viewId));
+  pruneHandoverRefs(d);
   return ok(d);
 }
 

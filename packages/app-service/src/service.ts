@@ -7,9 +7,10 @@
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type FieldSpec } from '@forge/field-types';
-import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef } from '@forge/definition';
+import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
-import { extractWikiLinks, normalizeTitle, renameWikiLinks } from '@forge/view-model';
+import { extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
+import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
 import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
@@ -2012,6 +2013,75 @@ export class SessionService {
     const text = toMarkdown(parts, { layout: opts.layout, frontmatter: !!opts.frontmatter, title, app: { key: model.def.app.key, name: model.def.app.name }, exportedAt: this.ws.nowIso(), labels });
     const slug = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'export';
     return { text, fileName: `${slug(title)}.md` };
+  }
+
+  // ================= AI Handover (ADR-0062) =================
+
+  /**
+   * Markdown für ein Sprachmodell erzeugen: Einträge je Tabelle gefiltert und sortiert wie die gewählte Ansicht, begrenzt auf `limit`.
+   * Nur lesend; jede Rolle, die die App lesen darf.
+   */
+  async handover(appId: string, spec: HandoverSpec): Promise<HandoverResult> {
+    const model = await this.svc.model(appId);
+    const def = model.def;
+    const limit = handoverLimit(spec);
+    const data: HandoverTableData[] = [];
+    for (const { table, viewId } of handoverTables(def, spec)) {
+      const tm = requireTable(model, table.id);
+      const view = viewId ? (def.views ?? []).find((v) => v.id === viewId && v.tableId === table.id) : undefined;
+      const vq = viewQuery(table, view);
+      const where = vq.where ? resolveRelativeDates(vq.where, this.today()) : undefined;
+      const r = await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: table.id, ...(where ? { where } : {}), orderBy: vq.orderBy, scope: 'alive', limit: Math.max(limit, 1), offset: 0 });
+        return { total: q.total, records: limit ? await computeFormulas(tx, model, tm, q.records, this.today()) : [] };
+      }, 'read');
+      data.push({ table, records: r.records, total: r.total, ...(view ? { viewName: view.name } : {}) });
+    }
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const p of data)
+        for (const f of p.table.fields.filter((x) => x.type === 'reference' && !x.archived)) {
+          const rel = [...model.relations.values()].find((r) => (r.from.tableId === p.table.id && r.from.fieldId === f.id));
+          const target = rel ? model.tables.get(rel.to.tableId) : undefined;
+          const ids = [...new Set(p.records.flatMap((r) => { const v = r.values[f.id]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
+          if (target && ids.length) labels[f.id] = { ...(labels[f.id] ?? {}), ...(await recordLabels(tx, target, ids)) };
+        }
+    }, 'read');
+    return buildHandover({ def, spec, data, labels, now: this.ws.nowIso() });
+  }
+
+  /**
+   * Handover-Vorlagen der App ersetzen und sofort veröffentlichen (nur Designer). Geändert wird ausschließlich `handovers` –
+   * der Plan darf daher nur den sicheren Metadaten-Schritt enthalten. Ein offener Entwurf erhält dieselben Vorlagen.
+   */
+  async saveHandovers(appId: string, handovers: HandoverDef[]): Promise<Result<{ revision: number }>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    if (!Array.isArray(handovers)) return err(forgeError('handover.invalid', 'Vorlagen müssen eine Liste sein'));
+    const active = (await this.svc.model(appId)).def;
+    const next: AppDefinition = structuredClone(active);
+    if (handovers.length) next.handovers = structuredClone(handovers);
+    else delete next.handovers;
+    next.app = { ...next.app, revision: active.app.revision + 1 };
+    const plan = await planMigration(this.ws, appId, next);
+    if (!plan.ok) return plan;
+    const unsafe = plan.value.plan.steps.find((s) => s.op !== 'metadata');
+    if (unsafe) return err(forgeError('handover.structure', `Nur Vorlagen dürfen sich ändern (${unsafe.description})`));
+    if (!plan.value.plan.steps.length) return ok({ revision: active.app.revision });
+    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'studio' });
+    if (!r.ok) return r;
+    this.svc.invalidate(appId);
+    const draft = await loadDraft(this.ws, appId);
+    if (draft) {
+      const d = JSON.parse(draft.definition) as AppDefinition;
+      if (handovers.length) d.handovers = structuredClone(handovers);
+      else delete d.handovers;
+      if (d.app) d.app = { ...d.app, revision: r.value.model.def.app.revision + 1 };
+      await saveDraft(this.ws, appId, JSON.stringify(d), this.session.actor);
+    }
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok({ revision: r.value.model.def.app.revision });
   }
 
   async listSnapshots(): Promise<SnapshotInfo[]> {

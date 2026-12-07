@@ -21,3 +21,4 @@ export { newTableCsv } from './csv-import.ts';
 export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';
 export { agentName, buildOpenApi, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 export { activateDatabase, addDatabase, databaseFileName, databaseLocations, newDatabaseId, parseRegistry, removeDatabase, renameDatabase, serializeRegistry, DEFAULT_DATABASE_ID, DEFAULT_DATABASE_NAME, MAX_DATABASES, type DatabaseEntry, type DatabaseRegistry } from './database-registry.ts';
+export { buildHandover, fillPlaceholders, fieldTypeLabel, handoverFields, handoverLimit, handoverTables, HANDOVER_DEFAULT_LIMIT, HANDOVER_DEFAULT_TASK, HANDOVER_MAX_LIMIT, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';

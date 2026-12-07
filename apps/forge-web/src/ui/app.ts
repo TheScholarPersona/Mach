@@ -9,6 +9,7 @@ import { startCrm } from './crm.ts';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
 import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
+import { openHandoverDialog } from './handover.ts';
 import { openBulkDialog } from './bulk-edit.ts';
 import { renderLifeOs } from './lifeos.ts';
 import { renderDashboard } from './dashboard.ts';
@@ -146,6 +147,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   exportBtn.dataset.role = 'export';
   const importBtn = withIcon(button('Import …', 'ghost', () => openImportDialog(api, exchange()), 'JSON-Daten importieren (mit Vorschau)'), 'upload');
   importBtn.dataset.role = 'import';
+  // AI Handover (ADR-0062): aktuelle Tabelle mit Ansicht; in der Kopfzeile für die ganze App
+  const handoverBtn = button('AI Handover …', 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId }), 'Tabelle als Markdown für ein Sprachmodell aufbereiten');
+  handoverBtn.dataset.role = 'handover';
+  const appHandoverBtn = button('AI Handover', 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def }), 'Ganze App als Markdown für ein Sprachmodell aufbereiten');
+  appHandoverBtn.dataset.role = 'app-handover';
+  pills.append(appHandoverBtn);
   // Mehrfachbearbeitung (Stufe M1): nur sichtbar, solange Einträge markiert sind
   const bulkBtn = withIcon(
     button('Bearbeiten …', 'ghost', () =>
@@ -170,7 +177,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
   const relatedButton = button('Verknüpfte Spalten', 'ghost', chooseRelated);
-  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, handoverBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');

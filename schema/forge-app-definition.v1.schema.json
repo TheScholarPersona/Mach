@@ -18,7 +18,8 @@
     "forms": { "type": "array", "items": { "$ref": "#/$defs/form" }, "default": [] },
     "navigation": { "$ref": "#/$defs/navigation" },
     "dashboards": { "type": "array", "items": { "$ref": "#/$defs/dashboard" }, "default": [] },
-    "automations": { "type": "array", "description": "Automationen (ADR-0051): Auslöser → Bedingung → Aktionen.", "maxItems": 100, "items": { "$ref": "#/$defs/automation" } }
+    "automations": { "type": "array", "description": "Automationen (ADR-0051): Auslöser → Bedingung → Aktionen.", "maxItems": 100, "items": { "$ref": "#/$defs/automation" } },
+    "handovers": { "type": "array", "description": "Vorlagen für AI Handover (ADR-0062): Markdown mit Auftrag, Kontext, Datenmodell, Regeln, Daten und Antwortformat zum Kopieren in ein Sprachmodell.", "maxItems": 50, "items": { "$ref": "#/$defs/handover" } }
   },
   "$defs": {
     "id": {
@@ -278,6 +279,39 @@
       ]
     },
 
+    "handover": {
+      "type": "object",
+      "description": "Vorlage für ein AI Handover (ADR-0062). Ohne `tables` gilt sie für alle Tabellen der App. Platzhalter im Auftrag: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}.",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "patternProperties": { "^x-": true },
+      "properties": {
+        "id": { "type": "string", "pattern": "^hnd_[0-9a-z]{10,26}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "tables": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "required": ["tableId"],
+            "additionalProperties": false,
+            "properties": { "tableId": { "$ref": "#/$defs/tableId" }, "viewId": { "type": "string", "pattern": "^viw_[0-9a-z]{10,26}$" } }
+          }
+        },
+        "task": { "type": "string", "maxLength": 8000 },
+        "answerFormat": { "type": "string", "maxLength": 4000 },
+        "sections": {
+          "type": "object",
+          "description": "Abschnitte ein- oder ausschalten; fehlende gelten als eingeschaltet.",
+          "additionalProperties": false,
+          "properties": { "context": { "type": "boolean" }, "model": { "type": "boolean" }, "rules": { "type": "boolean" }, "data": { "type": "boolean" } }
+        },
+        "limit": { "type": "integer", "minimum": 0, "maximum": 2000, "default": 200, "description": "Höchstzahl der Einträge je Tabelle im Abschnitt Daten" },
+        "layout": { "enum": ["table", "sections"], "default": "table" },
+        "excludeFieldIds": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/fieldId" }, "description": "Felder, die weder im Datenmodell noch in den Daten erscheinen" }
+      }
+    },
     "automation": {
       "type": "object",
       "description": "Automation (ADR-0051). Läuft lokal, solange FORGE geöffnet ist; Änderungen durch Automationen lösen keine weiteren Automationen aus.",

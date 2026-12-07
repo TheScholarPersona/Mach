@@ -23,6 +23,7 @@ export interface AppDefinition extends Extensions {
   navigation?: { items: NavItem[] };
   dashboards?: DashboardDef[];
   automations?: AutomationDef[];
+  handovers?: HandoverDef[];
 }
 
 export interface AppInfo extends Extensions {
@@ -225,4 +226,25 @@ export interface AutomationDef extends Extensions {
   /** Bedingung über die Felder des auslösenden Eintrags (Filter-AST, relative Datumswerte erlaubt). */
   condition?: Filter;
   actions: AutomationAction[];
+}
+
+// ---------- AI Handover (ADR-0062) ----------
+
+export type HandoverSection = 'context' | 'model' | 'rules' | 'data';
+
+/** Vorlage für ein AI Handover: Markdown zum Kopieren in ein Sprachmodell. Ohne `tables` gilt sie für die ganze App. */
+export interface HandoverDef extends Extensions {
+  id: string;
+  name: string;
+  description?: string;
+  tables?: { tableId: string; viewId?: string }[];
+  /** Auftrag an das Sprachmodell; Platzhalter {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}. */
+  task?: string;
+  answerFormat?: string;
+  /** Fehlende Abschnitte gelten als eingeschaltet. */
+  sections?: Partial<Record<HandoverSection, boolean>>;
+  /** Höchstzahl der Einträge je Tabelle (Standard 200). */
+  limit?: number;
+  layout?: 'table' | 'sections';
+  excludeFieldIds?: string[];
 }

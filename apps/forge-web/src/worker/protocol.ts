@@ -3,9 +3,9 @@
  * (BigInt eingeschlossen). Der Worker reicht an @forge/app-service durch; Fachlogik liegt NICHT hier.
  */
 import type { Result } from '@forge/foundation';
-import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
+import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AgentProposal, DatabaseEntry, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AgentProposal, DatabaseEntry, HandoverResult, HandoverSpec, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -99,6 +99,9 @@ export interface ForgeApi {
   decideProposal(id: string, decision: 'approve' | 'reject', note?: string): Promise<Result<AgentProposal>>;
   runAutomationNow(appId: string, automationId: string): Promise<Result<AutomationRun>>;
   exportMarkdown(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[]; columns?: string[]; layout: MarkdownLayout; frontmatter?: boolean; title?: string }): Promise<FileOut>;
+  /** AI Handover (ADR-0062): Markdown für ein Sprachmodell; Vorlagen stehen in der App-Definition. */
+  handover(appId: string, spec: HandoverSpec): Promise<HandoverResult>;
+  saveHandovers(appId: string, handovers: HandoverDef[]): Promise<Result<{ revision: number }>>;
   lookupLabels(appId: string, tableId: string, ids: string[], fieldId?: string): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string, details?: boolean): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;

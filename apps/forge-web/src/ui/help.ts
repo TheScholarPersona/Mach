@@ -49,6 +49,12 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• Agenten lesen die Beschreibung unter /api/openapi.json und nennen sich mit der Kopfzeile „X-Agent“; im Verlauf steht dann „api:<name>“.',
     '• Vorschläge erscheinen unter „Integrationen“ mit Begründung. „Freigeben“ führt sie aus (mit Rückgängig), „Ablehnen“ verwirft sie.',
   ]],
+  ['AI Handover', [
+    '• „AI Handover …“ in der Tabelle (oder „AI Handover“ im Kopf der App) erzeugt ein Markdown-Dokument für ein Sprachmodell: Auftrag, Kontext, Datenmodell, Regeln, Daten und Antwortformat.',
+    '• Tabellen, Ansicht (Filter und Sortierung), Felder, Abschnitte und Höchstzahl der Einträge lassen sich anpassen. Platzhalter im Auftrag: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}.',
+    '• „Kopieren“ legt den Text in die Zwischenablage, „Als .md speichern“ als Datei. „Als Vorlage speichern“ legt die Einstellungen in der App ab – sie reisen mit Export und Backup.',
+    '• Die Daten verlassen CUONG OS erst beim Kopieren oder Speichern. Vorher in der Vorschau prüfen, was enthalten ist.',
+  ]],
   ['Persönliches CRM', [
     'Über „Neue App“ die Vorlage „Persönliches CRM“ verwenden. Auf „Heute“ reicht ein Anzeigename für den ersten Kontakt.',
     '„Kontakt festhalten“ speichert ein Gespräch. Für eine Folgeerinnerung im selben Formular Datum und Anlass angeben.',

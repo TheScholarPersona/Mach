@@ -684,6 +684,30 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.toast button:has-text("Rückgängig")');
   check(await page.locator('.grid tbody tr:has-text("HH-IM 1")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Import nicht als Ganzes rückgängig`);
 
+  // AI Handover (ADR-0062): Vorschau der Tabelle, Auftrag anpassen, als Vorlage speichern, wieder wählen, als .md speichern
+  await page.click('[data-role="handover"]');
+  const hd = 'dialog[data-role="handover-dialog"]';
+  check(await appears(page, `${hd} [data-role="handover-stats"]:has-text("Token")`), `${tag} AI Handover zeigt keine Vorschau`);
+  const hPreview = await page.inputValue(`${hd} [data-role="handover-preview"]`);
+  check(hPreview.startsWith('# AI Handover:') && hPreview.includes('## Auftrag') && hPreview.includes('## Datenmodell') && hPreview.includes('M-AB 1234'), `${tag} AI Handover ohne Auftrag, Datenmodell oder Daten`);
+  await page.fill(`${hd} [data-role="handover-name"]`, 'Flottencheck');
+  await page.fill(`${hd} [data-role="handover-task"]`, 'Prüfe {{anzahl}} Einträge aus {{tabelle}}.');
+  await page.fill(`${hd} [data-role="handover-answer"]`, 'Liste mit Kennzeichen und Hinweis.');
+  check(await appears(page, `${hd} [data-role="handover-preview"]`) && await page.waitForFunction((s) => document.querySelector(s)?.value.includes('## Antwortformat'), `${hd} [data-role="handover-preview"]`, { timeout: 5000 }).then(() => true, () => false), `${tag} AI Handover übernimmt das Antwortformat nicht`);
+  await page.click(`${hd} [data-role="handover-save"]`);
+  check(await appears(page, '.toast:has-text("Vorlage „Flottencheck“ angelegt")'), `${tag} AI-Handover-Vorlage nicht gespeichert`);
+  await page.click(`${hd} button:has-text("Schließen")`);
+  await page.click('[data-role="handover"]');
+  await page.selectOption(`${hd} [data-role="handover-template"]`, { label: 'Flottencheck' });
+  check((await page.inputValue(`${hd} [data-role="handover-task"]`)) === 'Prüfe {{anzahl}} Einträge aus {{tabelle}}.', `${tag} gespeicherte AI-Handover-Vorlage lädt den Auftrag nicht`);
+  check(await page.waitForFunction((s) => /Prüfe \d+ Einträge aus „Fahrzeuge“/.test(document.querySelector(s)?.value ?? ''), `${hd} [data-role="handover-preview"]`, { timeout: 5000 }).then(() => true, () => false), `${tag} AI Handover ersetzt die Platzhalter nicht`);
+  const [hDl] = await Promise.all([page.waitForEvent('download'), page.click(`${hd} [data-role="handover-download"]`)]);
+  check(/^handover-flottencheck-\d{4}-\d{2}-\d{2}\.md$/.test(hDl.suggestedFilename()) && readFileSync(await hDl.path(), 'utf8').includes('## Antwortformat'), `${tag} AI Handover nicht als .md gespeichert`);
+  await page.click(`${hd} [data-role="handover-delete"]`);
+  await page.click('dialog.sheet button.solid:has-text("Löschen")');
+  check(await appears(page, '.toast:has-text("Vorlage „Flottencheck“ gelöscht")'), `${tag} AI-Handover-Vorlage nicht gelöscht`);
+  await page.click(`${hd} button:has-text("Schließen")`);
+
   // Stufe E7: CSV-Export mit ID-Spalte über den Dialog, CSV-Import (Werte wie angezeigt) mit Vorschau und Rückgängig
   await page.click('[data-role="export"]');
   await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="csv"]');

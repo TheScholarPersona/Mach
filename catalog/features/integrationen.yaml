@@ -319,3 +319,86 @@ features:
         test: freigegebener Agenten-Vorschlag nicht rückgängig
         covers: [oberflaeche]
     comparisons: { studio-3.0: besser }
+
+  - id: integrationen.ai-handover
+    title: AI Handover
+    group: integrationen.ai-handover
+    summary: Je Tabelle oder für die ganze App ein Markdown-Dokument zum Kopieren in ein Sprachmodell – Auftrag, Kontext, Datenmodell, Regeln, Daten und Antwortformat. Anpassbare Vorlagen stehen in der App-Definition und reisen mit Vorlage, Export und Backup (ADR-0062).
+    usage:
+      - channel: oberflaeche
+        text: 'In der Tabelle „AI Handover …“ (oder „AI Handover“ im Kopf der App): Vorlage wählen, Tabellen, Ansicht, Felder, Abschnitte, Auftrag und Antwortformat anpassen; „Kopieren“ oder „Als .md speichern“; „Als Vorlage speichern“ legt sie in der App ab.'
+      - channel: api
+        text: 'handover(appId, spec) → { markdown, tokens, counts, fileName }; saveHandovers(appId, vorlagen) veröffentlicht nur die Vorlagen.'
+    rules:
+      - text: Eine Vorlage verweist nur auf vorhandene Tabellen und auf Ansichten derselben Tabelle.
+        code: handover.view_table
+      - Beim Speichern ändert sich nur `handovers`; ein offener Entwurf übernimmt die Vorlagen.
+      - Höchstens 2000 Einträge je Tabelle; Filter und Sortierung kommen aus der gewählten Ansicht; abgewählte Felder werden weder beschrieben noch übergeben.
+      - Kein Rückweg – die Antwort des Sprachmodells wird nicht automatisch übernommen.
+    technical:
+      components: [packages/app-service/src/handover.ts, packages/app-service/src/service.ts, packages/studio-core/src/handovers.ts, packages/definition/src/semantics.ts, apps/forge-web/src/ui/handover.ts]
+      api: [handover, saveHandovers]
+    acceptance:
+      - id: markdown
+        kind: effekt
+        text: Das Markdown enthält Auftrag mit ersetzten Platzhaltern, Kontext mit Anzahl, Datenmodell mit Typen und Verknüpfungen, gefilterte und begrenzte Daten ohne abgewählte Felder und das Antwortformat.
+      - id: vorlagen
+        kind: regel
+        code: handover.view_table
+        text: Vorlagen lassen sich anlegen, ändern und löschen; ungültige Verweise werden abgelehnt; entfernte Ansichten werden aus Vorlagen gestrichen.
+      - id: speichern
+        kind: effekt
+        text: Speichern veröffentlicht nur die Vorlagen, übernimmt sie in einen offenen Entwurf und ist ohne Designerrolle verwehrt.
+      - id: oberflaeche
+        kind: effekt
+        text: Dialog mit Live-Vorschau und Token-Schätzung; Vorlage speichern, wieder wählen, als .md speichern und löschen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/handover.test.ts
+        test: 'Platzhalter: bekannte ersetzt, unbekannte bleiben stehen'
+        covers: [markdown]
+      - kind: integration
+        file: packages/app-service/test/handover.test.ts
+        test: 'Tabelle mit Ansicht: Auftrag, Kontext, Datenmodell, Daten gefiltert und begrenzt, Felder ausgeschlossen, Antwortformat'
+        covers: [markdown]
+      - kind: integration
+        file: packages/app-service/test/handover.test.ts
+        test: ganze App, Abschnitte abschaltbar, Verknüpfungen mit Namen
+        covers: [markdown]
+      - kind: integration
+        file: packages/app-service/test/handover.test.ts
+        test: '[regel] Vorlagen speichern veröffentlicht nur die Vorlagen; offener Entwurf übernimmt sie, Nutzer ohne Designerrolle dürfen nicht speichern'
+        covers: [speichern]
+      - kind: unit
+        file: packages/studio-core/test/handovers.test.ts
+        test: anlegen, ändern, entfernen – Standardwerte werden nicht gespeichert, Definition bleibt gültig
+        covers: [vorlagen]
+      - kind: unit
+        file: packages/studio-core/test/handovers.test.ts
+        test: lehnt Ungültiges mit verständlicher Meldung ab
+        covers: [vorlagen]
+      - kind: unit
+        file: packages/studio-core/test/handovers.test.ts
+        test: Entfernen einer Ansicht streicht sie aus Vorlagen; die Tabelle bleibt gewählt
+        covers: [vorlagen]
+      - kind: unit
+        file: packages/studio-core/test/handovers.test.ts
+        test: '[regel] Validierung meldet fehlende Tabellen und fremde Ansichten in Vorlagen'
+        covers: [vorlagen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: AI Handover ohne Auftrag, Datenmodell oder Daten
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: AI-Handover-Vorlage nicht gespeichert
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: AI Handover ersetzt die Platzhalter nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: AI Handover nicht als .md gespeichert
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
