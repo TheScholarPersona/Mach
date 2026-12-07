@@ -910,7 +910,8 @@ for (const colorScheme of ['light', 'dark']) {
     await page.click('dialog button:has-text("Endgültig löschen")');
     await page.waitForSelector(`${dbs} li.db-item:has-text("${n}")`, { state: 'detached' });
   }
-  check((await page.locator(`${dbs} li.db-item`).count()) === 1, `${tag} Datenbank nicht gelöscht`);
+  // Die Liste wird nach jedem Löschen neu gezeichnet – auf den Endzustand warten statt einmal zu zählen
+  check(await page.waitForFunction((s) => document.querySelectorAll(s).length === 1, `${dbs} li.db-item`, { timeout: 5000 }).then(() => true, () => false), `${tag} Datenbank nicht gelöscht`);
 
   // ---------- Verknüpfungen: Halter anlegen, Fahrzeug verknüpfen, Rückwärtsanzeige, Löschen blockiert ----------
   await toData();
@@ -1361,7 +1362,11 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '[data-role="backup-protection"][data-mode="none"]'), `${tag} Verschlüsselung nicht ausgeschaltet`);
 
   // ---------- Stufe G1: Wiki (Markdown, Verweise [[…]], Rückverweise, Umbenennen) ----------
-  const titleIs = (v) => page.waitForFunction((x) => document.querySelector('dialog[open] .form-body input')?.value === x, v, { timeout: 5000 }).then(() => true, () => false);
+  // Wiki als Markdown (ADR-0063): Titel steht als „# …“ im Dokument (oder im Feld „Titel“, wenn als Felder bearbeitet)
+  const titleIs = (v) => page.waitForFunction((x) => {
+    const doc = document.querySelector('dialog[open] [data-role="document-text"]')?.value;
+    return doc !== undefined ? doc.split('\n').includes(`# ${x}`) : document.querySelector('dialog[open] .form-body input')?.value === x;
+  }, v, { timeout: 5000 }).then(() => true, () => false);
   await page.click('[data-role="new-app"]');
   await page.fill('#new-app-name', 'Wissen');
   await page.click('dialog .template-card[data-template="Wiki"] button:has-text("Verwenden")');
@@ -1381,16 +1386,32 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog .md a.wiki-link.missing:has-text("Ideen für 2027")');
   await page.click('dialog button:has-text("Anlegen")');
   check(await titleIs('Ideen für 2027'), `${tag} neue Seite nicht mit Titel vorbelegt`);
-  await page.fill('dialog textarea.md-input', 'Zurück zur [[Startseite]]\n\n<img src=x onerror="globalThis.__xss=1"> [klick](javascript:globalThis.__xss=2)');
+  check((await page.inputValue('dialog [data-role="document-text"]')).startsWith('---\nbereich:\n---\n\n# Ideen für 2027'), `${tag} neue Seite nicht als Dokument mit YAML-Kopf vorbelegt`);
+  await page.fill('dialog textarea.md-input', '---\nbereich: Wissen\n---\n# Ideen für 2027\n\nZurück zur [[Startseite]]\n\n<img src=x onerror="globalThis.__xss=1"> [klick](javascript:globalThis.__xss=2)');
   await page.click('dialog [data-role="md-view"]');
   check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Startseite")'), `${tag} Vorschau löst Verweis nicht auf`);
   check(!(await page.$('dialog .md img')) && !(await page.$('dialog .md a[href^="javascript"]')), `${tag} HTML oder javascript:-Link im Markdown wirksam`);
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.toast:has-text("Angelegt")'), `${tag} neue Wiki-Seite nicht angelegt`);
   check((await page.evaluate(() => globalThis.__xss)) === undefined, `${tag} Schadcode ausgeführt`);
-  // Umbenennen: Verweise mitändern
+  check(await appears(page, '.grid tbody tr:has-text("Ideen für 2027"):has-text("Wissen")'), `${tag} Eigenschaft aus dem YAML-Kopf nicht übernommen`);
+  // Seite als Dokument: Eigenschaften in der Ansicht; Fehler verständlich; Umschalten auf Felder und zurück
+  await page.click('.grid tbody tr:has-text("Ideen für 2027")');
+  check(await appears(page, 'dialog [data-role="document-view"] dl.doc-props dd:text-is("Wissen")'), `${tag} Eigenschaften der Seite nicht angezeigt`);
+  await page.click('dialog [data-role="md-edit"]');
+  await page.fill('dialog [data-role="document-text"]', '---\nbereich: Urlaub\n---\n# Ideen für 2027\n');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, 'dialog [data-role="document"] .field-error:has-text("„Urlaub“ ist keine Auswahl")'), `${tag} ungültige Eigenschaft im Dokument nicht gemeldet`);
+  await page.click('dialog [data-role="document-mode"]');
+  await page.click('dialog.sheet button.solid:has-text("Verwerfen")');
+  check(await appears(page, 'dialog[open] .form-body input') && await titleIs('Ideen für 2027'), `${tag} Umschalten auf Felder zeigt keine Eingabefelder`);
+  await page.click('dialog [data-role="document-mode"]');
+  check(await appears(page, 'dialog [data-role="document"]'), `${tag} Umschalten zurück auf Dokument wirkt nicht`);
+  await page.click('dialog button:has-text("Abbrechen")');
+  // Umbenennen im Dokument: Verweise mitändern
   await page.click('.grid tbody tr:has-text("Projekt Gartenhaus")');
-  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Gartenhaus 2027');
+  await page.click('dialog [data-role="md-edit"]');
+  await page.fill('dialog [data-role="document-text"]', (await page.inputValue('dialog [data-role="document-text"]')).replace('# Projekt Gartenhaus', '# Gartenhaus 2027'));
   await page.click('dialog button[type="submit"]');
   check(await appears(page, 'dialog:has-text("Verweise mitändern?"):has-text("2 Seiten")'), `${tag} Umbenennen bietet Mitändern nicht an`);
   await page.click('dialog button:has-text("Verweise ändern")');
@@ -1401,6 +1422,19 @@ for (const colorScheme of ['light', 'dark']) {
   await page.fill('.toolbar input.search', 'Fundament');
   check(await appears(page, '.grid tbody tr:has-text("Gartenhaus 2027")'), `${tag} Suche im Wiki-Inhalt findet nichts`);
   await page.fill('.toolbar input.search', '');
+  // Ordner mit .md-Dateien (ADR-0063): Export als .zip, eine Datei wieder einlesen (Vorschau, dann neu)
+  await page.click('[data-role="export"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="mdfolder"]');
+  const [mdZip] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const zipBytes = readFileSync(await mdZip.path());
+  check(mdZip.suggestedFilename() === 'wissen-seiten-markdown.zip' && zipBytes.subarray(0, 2).toString() === 'PK' && zipBytes.includes(Buffer.from('Gartenhaus 2027.md')), `${tag} Markdown-Ordner nicht als .zip mit einer Datei je Seite exportiert`);
+  const [mdChooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
+  await mdChooser.setFiles([{ name: 'Teich.md', mimeType: 'text/markdown', buffer: Buffer.from('---\nbereich: Projekt\naliases: [Gartenteich]\n---\nTeich hinter dem [[Gartenhaus 2027]].') }]);
+  check(await appears(page, 'dialog[data-role="document-import-dialog"] [data-role="import-preview"] tr td:nth-child(2):text-is("1")') && await appears(page, 'dialog[data-role="document-import-dialog"] :text("„aliases“")'), `${tag} Vorschau beim Einlesen von .md-Dateien falsch`);
+  await page.click('dialog[data-role="document-import-dialog"] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Eingelesen: 1 neu")') && await appears(page, '.grid tbody tr:has(td:text-is("Teich")):has-text("Projekt")'), `${tag} .md-Datei nicht als Seite eingelesen`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has(td:text-is("Teich"))').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} Einlesen der .md-Dateien nicht rückgängig`);
 
   // ---------- Stufe G2: Verlauf eines Eintrags und Zeitstrahl ----------
   await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
@@ -1418,7 +1452,7 @@ for (const colorScheme of ['light', 'dark']) {
   await page.selectOption('[data-role="timeline-app"]', { label: 'Wissen' });
   await page.click('.timeline-item[data-kind="record.insert"] button:has-text("Ideen für 2027")');
   check(await appears(page, '[data-role="app-link"].active:has-text("Wissen")'), `${tag} Zeitstrahl öffnet die App nicht`);
-  check(await page.waitForFunction(() => document.querySelector('dialog[open] .form-body input')?.value === 'Ideen für 2027', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Zeitstrahl öffnet den Eintrag nicht`);
+  check(await titleIs('Ideen für 2027'), `${tag} Zeitstrahl öffnet den Eintrag nicht`);
   await page.click('dialog button:has-text("Abbrechen")');
 
   // ---------- Stufe G3: Wissensgraph „Mind“ ----------
@@ -1434,7 +1468,7 @@ for (const colorScheme of ['light', 'dark']) {
   check(!(await page.$('.mind-node[aria-label^="M-AB 1234"]')), `${tag} Umgebung enthält fremde Einträge`);
   await page.click('[data-role="mind-list-mode"]');
   await page.click('.mind-list-item button:text-is("Einkaufsliste Baumarkt")');
-  check(await page.waitForFunction(() => document.querySelector('dialog[open] .form-body input')?.value === 'Einkaufsliste Baumarkt', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Listenansicht öffnet den Eintrag nicht`);
+  check(await titleIs('Einkaufsliste Baumarkt'), `${tag} Listenansicht öffnet den Eintrag nicht`);
   await page.click('dialog [data-role="record-mind"]');
   check(await appears(page, '[data-role="mind-focus"]:has-text("Umgebung von „Einkaufsliste Baumarkt“")'), `${tag} „Im Graph“ öffnet die Umgebung nicht`);
   check(!(await page.$('dialog[open]')), `${tag} Formular bleibt nach „Im Graph“ offen`);

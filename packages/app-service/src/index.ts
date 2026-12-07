@@ -14,7 +14,7 @@ export { bundleHtml, decodeHtml, detectCharset, missingResources, type BundleFil
 export type { HtmlAppSummary, HtmlVersionInfo } from '@forge/data-engine';
 export { parseStudio3Schemas, studio3Template, studio3Data, type ConversionReport, type S3Schema } from './studio3.ts';
 export { findCandidates, genericTemplate, parseStructure, inferType, parseNumber, parseDate, type PageStructure, type Candidate } from './html-structure.ts';
-export type { ConversionPreview } from './service.ts';
+export type { ConversionPreview, DocumentImportResult } from './service.ts';
 export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, type AutomationRun } from './automation-engine.ts';
 
 export { newTableCsv } from './csv-import.ts';
@@ -22,3 +22,4 @@ export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeO
 export { agentName, buildOpenApi, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 export { activateDatabase, addDatabase, databaseFileName, databaseLocations, newDatabaseId, parseRegistry, removeDatabase, renameDatabase, serializeRegistry, DEFAULT_DATABASE_ID, DEFAULT_DATABASE_NAME, MAX_DATABASES, type DatabaseEntry, type DatabaseRegistry } from './database-registry.ts';
 export { buildHandover, fillPlaceholders, fieldTypeLabel, handoverFields, handoverLimit, handoverTables, HANDOVER_DEFAULT_LIMIT, HANDOVER_DEFAULT_TASK, HANDOVER_MAX_LIMIT, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
+export { documentFileName, documentLayout, parseDocument, parseFrontmatter, titleFromFileName, toDocument, yamlValue, DOCUMENT_ID_KEY, type DocumentLayout, type Frontmatter, type ParsedDocument } from './markdown-document.ts';

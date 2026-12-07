@@ -323,6 +323,13 @@ const api: ForgeApi = {
   listProposals: (opts) => rt().listProposals(opts),
   decideProposal: (id, decision, note) => rt().decideProposal(id, decision, note),
   runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),
+  getDocument: (appId, tableId, recordId, prefill) => rt().getDocument(appId, tableId, recordId, prefill),
+  saveDocument: (appId, tableId, input) => settled(rt().saveDocument(appId, tableId, input)),
+  async exportDocuments(appId, tableId) {
+    const r = await rt().exportDocuments(appId, tableId);
+    return { ...r, mime: 'application/zip' };
+  },
+  importDocuments: (appId, tableId, files, opts) => settled(rt().importDocuments(appId, tableId, files, opts)),
   handover: (appId, spec) => rt().handover(appId, spec),
   saveHandovers: (appId, handovers) => ds().saveHandovers(appId, handovers),
   async exportMarkdown(appId, opts) {

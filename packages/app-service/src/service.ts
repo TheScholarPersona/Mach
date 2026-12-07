@@ -6,10 +6,11 @@
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
-import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type FieldSpec } from '@forge/field-types';
+import { cleanFileName, encodeFileRef, fieldType, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
+import { documentFileName, documentLayout, parseDocument, titleFromFileName, toDocument, type DocumentLayout } from './markdown-document.ts';
 import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
@@ -127,7 +128,7 @@ import {
   type Workspace,
   type WriteContext,
 } from '@forge/data-engine';
-import { createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, verifyBackup, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
+import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, verifyBackup, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -239,6 +240,16 @@ export class ForgeService {
     this.ws = reopened.value;
     this.invalidate();
   }
+}
+
+/** Ergebnis des Einlesens von .md-Dateien (ADR-0063); Fehler je Datei bzw. je Zeile mit Dateinamen. */
+export interface DocumentImportResult {
+  executed: boolean;
+  txId?: string;
+  files: number;
+  fileErrors: { file: string; message: string }[];
+  ignored: string[];
+  tables: { tableId: string; name: string; create: number; update: number; remove: number; removeSample: string[]; skipped: number; unchanged: number; errors: { row: number; message: string; file?: string }[] }[];
 }
 
 export class SessionService {
@@ -2013,6 +2024,146 @@ export class SessionService {
     const text = toMarkdown(parts, { layout: opts.layout, frontmatter: !!opts.frontmatter, title, app: { key: model.def.app.key, name: model.def.app.name }, exportedAt: this.ws.nowIso(), labels });
     const slug = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'export';
     return { text, fileName: `${slug(title)}.md` };
+  }
+
+  // ================= Seiten als Markdown-Dokument (ADR-0063) =================
+
+  private docLayout(model: AppModel, tableId: string): { tm: TableModel; layout: DocumentLayout } {
+    const tm = requireTable(model, tableId);
+    const layout = documentLayout(tm.table, (f) => tm.fields.get(f.id)?.writable === true);
+    if (!layout) throw new Error(`„${tm.table.name}“ hat kein Markdown-Feld oder kein Textfeld als Titel`);
+    return { tm, layout };
+  }
+
+  /** Werte nach Feldschlüssel für Dokumente; Verknüpfungen mit dem Namen des Ziels. */
+  private async documentValues(model: AppModel, tm: TableModel, layout: DocumentLayout, records: RecordData[]): Promise<Record<string, unknown>[]> {
+    const out = records.map((r) => ({ ...toBridgeRecord(tm.table, r).values }));
+    await this.ws.storage.transaction(async (tx) => {
+      for (const f of layout.props.filter((x) => x.type === 'reference')) {
+        const target = tm.fields.get(f.id)?.relation ? model.tables.get(tm.fields.get(f.id)!.relation!.to.tableId) : undefined;
+        const ids = [...new Set(records.flatMap((r) => { const v = r.values[f.id]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
+        if (!target || !ids.length) continue;
+        const labels = await recordLabels(tx, target, ids);
+        records.forEach((r, i) => {
+          const v = r.values[f.id];
+          if (typeof v === 'string') out[i]![f.key] = labels[v] || v;
+          else if (Array.isArray(v)) out[i]![f.key] = (v as string[]).map((id) => labels[id] || id);
+        });
+      }
+    }, 'read');
+    return out;
+  }
+
+  /** Seite als Markdown-Dokument; ohne Eintrag eine leere Seite (optional vorbelegt, z. B. Titel oder Kanban-Spalte). */
+  async getDocument(appId: string, tableId: string, recordId?: string, prefill: FieldValues = {}): Promise<Result<{ text: string; version: number | null }>> {
+    const model = await this.svc.model(appId);
+    const { tm, layout } = this.docLayout(model, tableId);
+    if (!recordId) {
+      const blank: RecordData = { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: { ...prefill } };
+      const [values] = await this.documentValues(model, tm, layout, [blank]);
+      return ok({ text: toDocument(layout, { ...values, [layout.title.key]: values![layout.title.key] ?? '' }), version: null });
+    }
+    const r = await this.getRecord(appId, tableId, recordId);
+    if (!r || r.deletedAt) return err(forgeError('record.not_found', 'Seite nicht gefunden'));
+    const [values] = await this.documentValues(model, tm, layout, [r]);
+    return ok({ text: toDocument(layout, values!), version: r.version });
+  }
+
+  /**
+   * Dokument speichern: Kopf und Überschrift werden zu Feldwerten, der Rest zum Inhalt. Fehlende Eigenschaften werden geleert.
+   * `extra` = kanonische Werte von Feldern außerhalb des Dokuments (z. B. Dateien). Ein Command – mit Prüfung, Journal und Rückgängig.
+   */
+  async saveDocument(appId: string, tableId: string, input: { recordId?: string; expectedVersion?: number; text: string; extra?: FieldValues; clientOpId?: string }): Promise<CommandResult & { ignored?: string[] }> {
+    const model = await this.svc.model(appId);
+    const { tm, layout } = this.docLayout(model, tableId);
+    const parsed = parseDocument(layout, tm.table, String(input.text ?? ''));
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    const rows = [{ values: parsed.value.values }];
+    const refErrors = await this.resolveReferenceNames(model, tm.table, rows);
+    if (refErrors.length) return { ok: false, error: forgeError('document.value', refErrors[0]!.message) };
+    const conv = fromBridgeValues(tm.table, rows[0]!.values);
+    if (!conv.ok) return { ok: false, error: conv.error };
+    const values: Record<string, CanonicalValue | null> = { ...conv.value, ...(input.extra ?? {}) };
+    const base = { appId, tableId, ...(input.clientOpId ? { clientOpId: input.clientOpId } : {}) };
+    let res: CommandResult;
+    if (!input.recordId) res = await this.execute({ ...base, type: 'record.create', values: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null)) });
+    else {
+      const current = await this.getRecord(appId, tableId, input.recordId);
+      if (!current) return { ok: false, error: forgeError('record.not_found', 'Seite nicht gefunden') };
+      const same = (fid: string, v: CanonicalValue | null) => JSON.stringify(tm.fields.get(fid) && v !== null ? fieldType(tm.fields.get(fid)!.field.type).toJson(v, tm.fields.get(fid)!.spec) : v) === JSON.stringify((current.values[fid] ?? null) === null ? null : fieldType(tm.fields.get(fid)!.field.type).toJson(current.values[fid]!, tm.fields.get(fid)!.spec));
+      const patch = Object.fromEntries(Object.entries(values).filter(([fid, v]) => !same(fid, v)));
+      if (!Object.keys(patch).length) return { ok: true, txId: '', record: current, duplicate: false, ignored: parsed.value.ignored };
+      res = await this.execute({ ...base, type: 'record.update', recordId: input.recordId, patch, expectedVersion: input.expectedVersion ?? current.version });
+    }
+    return res.ok ? { ...res, ignored: parsed.value.ignored } : res;
+  }
+
+  /** Alle Seiten als .zip mit einer .md-Datei je Seite (Dateiname = Titel, Eintrags-ID im Kopf). */
+  async exportDocuments(appId: string, tableId: string): Promise<{ bytes: Uint8Array; fileName: string; count: number }> {
+    const model = await this.svc.model(appId);
+    const { tm, layout } = this.docLayout(model, tableId);
+    const records = await this.allRecords(model, tm);
+    const values = await this.documentValues(model, tm, layout, records);
+    const used = new Set<string>();
+    const files: Record<string, Uint8Array> = {};
+    const enc = new TextEncoder();
+    records.forEach((r, i) => (files[documentFileName(String(values[i]![layout.title.key] ?? ''), used)] = enc.encode(toDocument(layout, values[i]!, { id: r.id }))));
+    const slug = (x: string) => x.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'seiten';
+    return { bytes: zip(files), fileName: `${slug(model.def.app.name)}-${slug(tm.table.name)}-markdown.zip`, count: records.length };
+  }
+
+  /**
+   * .md-Dateien oder .zip (z. B. ein Obsidian-Ordner) als Seiten einlesen – mit Vorschau (dryRun), Modus wie beim Import und
+   * EINER Transaktion. Zuordnung: Eintrags-ID im Kopf, sonst gleicher Titel; sonst neue Seite.
+   */
+  async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<DocumentImportResult>> {
+    const model = await this.svc.model(appId);
+    const { tm, layout } = this.docLayout(model, tableId);
+    const docs: { name: string; text: string }[] = [];
+    const dec = new TextDecoder('utf-8');
+    const skip = (n: string) => /(^|\/)(__MACOSX|\.obsidian|\.trash)\//.test(n) || /(^|\/)\./.test(n);
+    for (const f of files.slice(0, 5000)) {
+      if (/\.zip$/i.test(f.name)) {
+        let entries: Record<string, Uint8Array>;
+        try {
+          entries = unzip(f.bytes, 200 * 1024 * 1024);
+        } catch (e) {
+          return err(forgeError('document.zip', `„${f.name}“ ist kein lesbares ZIP-Archiv (${(e as Error).message})`));
+        }
+        for (const [n, b] of Object.entries(entries)) if (/\.(md|markdown)$/i.test(n) && !skip(n)) docs.push({ name: n, text: dec.decode(b) });
+      } else if (/\.(md|markdown|txt)$/i.test(f.name)) docs.push({ name: f.name, text: dec.decode(f.bytes) });
+    }
+    if (!docs.length) return err(forgeError('document.none', 'Keine Markdown-Dateien (.md) gefunden'));
+    if (docs.length > 5000) return err(forgeError('document.too_many', 'Höchstens 5000 Dateien auf einmal'));
+    docs.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    const all = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read')).filter((r) => !r.deletedAt);
+    const alive = new Set(all.map((r) => r.id));
+    const byTitle = new Map<string, string[]>();
+    for (const r of all) {
+      const k = normalizeTitle(String(r.values[layout.title.id] ?? ''));
+      if (k) byTitle.set(k, [...(byTitle.get(k) ?? []), r.id]);
+    }
+    const rows: Record<string, unknown>[] = [];
+    const ignored = new Set<string>();
+    const fileErrors: { file: string; message: string }[] = [];
+    for (const d of docs) {
+      const p = parseDocument(layout, tm.table, d.text, { fallbackTitle: titleFromFileName(d.name) });
+      if (!p.ok) {
+        fileErrors.push({ file: d.name, message: p.error.message });
+        continue;
+      }
+      p.value.ignored.forEach((k) => ignored.add(k));
+      const hits = byTitle.get(normalizeTitle(String(p.value.values[layout.title.key] ?? ''))) ?? [];
+      const id = p.value.id && alive.has(p.value.id) ? p.value.id : hits.length === 1 ? hits[0] : p.value.id;
+      rows.push({ ...(id ? { id } : {}), ...p.value.values });
+    }
+    const names = docs.map((d) => d.name).filter((n) => !fileErrors.some((e) => e.file === n));
+    if (fileErrors.length) return ok({ executed: false, files: docs.length, fileErrors, ignored: [...ignored], tables: [] });
+    const r = await this.importData(appId, rows, { mode: opts.mode, target: tableId, match: { [tableId]: 'id' }, ...(opts.dryRun ? { dryRun: true } : {}), ...(opts.confirmRemove ? { confirmRemove: true } : {}) });
+    if (!r.ok) return r;
+    // Zeilennummern → Dateinamen
+    const tables = r.value.tables.map((t) => ({ ...t, errors: t.errors.map((e) => ({ ...e, file: names[e.row - 1] ?? '' })) }));
+    return ok({ ...r.value, tables, files: docs.length, fileErrors, ignored: [...ignored] });
   }
 
   // ================= AI Handover (ADR-0062) =================

@@ -8,6 +8,7 @@ import { forgeError, type Result } from '@forge/foundation';
 import { button, el } from './dom.ts';
 import { formatBytes, thumb, type FileApi } from './filestore.ts';
 import { renderMarkdown, wikiTargets, type WikiHit } from './markdown.ts';
+import { parseFrontmatter } from '@forge/app-service';
 
 export const LOCALE = 'de-DE';
 
@@ -413,4 +414,78 @@ function multiReferenceEditor(root: HTMLElement, legend: string, selectedIds: re
   group.append(list);
   root.append(group);
   return () => parse(boxes.filter((b) => b.box.checked).map((b) => b.box.value));
+}
+
+/**
+ * Seite als ein Markdown-Dokument (ADR-0063): YAML-Kopf für Eigenschaften, „# Titel“, Inhalt. Ansicht zeigt die Eigenschaften
+ * als Liste und den Rest formatiert (Wiki-Verweise anklickbar); Bearbeiten ist ein einziges Textfeld.
+ */
+export function documentEditor(initial: string, wiki: EditorExtras['wiki'], startIn: 'view' | 'edit'): { root: HTMLElement; read(): string; setError(message: string | null): void; focus(): void } {
+  const root = el('div', 'field md-field doc-field');
+  root.dataset.role = 'document';
+  const ta = el('textarea', 'md-input doc-input');
+  ta.id = 'doc-text';
+  ta.rows = 20;
+  ta.value = initial;
+  ta.spellcheck = true;
+  ta.dataset.role = 'document-text';
+  const label = el('label', 'field-label', 'Seite (Markdown)');
+  label.htmlFor = ta.id;
+  const view = el('div', 'md-view doc-view');
+  view.tabIndex = -1;
+  view.dataset.role = 'document-view';
+  const help = el('p', 'field-help', 'Oben zwischen „---“ die Eigenschaften (z. B. „bereich: Projekt“, Listen als [a, b]), dann „# Titel“, darunter der Inhalt in Markdown. [[Seite]] verweist auf eine Seite.');
+  const error = el('p', 'field-error');
+  error.setAttribute('role', 'alert');
+  const toggle = el('div', 'md-toggle');
+  toggle.setAttribute('role', 'group');
+  toggle.setAttribute('aria-label', 'Seite: Darstellung');
+  const bView = button('Ansicht', 'ghost small', () => show('view'));
+  const bEdit = button('Bearbeiten', 'ghost small', () => show('edit'));
+  bView.dataset.role = 'md-view';
+  bEdit.dataset.role = 'md-edit';
+  toggle.append(bView, bEdit);
+  const head = el('div', 'md-head');
+  head.append(label, toggle);
+  let seq = 0;
+  async function draw() {
+    const my = ++seq;
+    const fm = parseFrontmatter(ta.value);
+    const body = fm.ok ? fm.value.body : ta.value;
+    const targets = wikiTargets(body);
+    const resolved = wiki && targets.length ? await wiki.resolve(targets) : {};
+    if (my !== seq) return;
+    const parts: Node[] = [];
+    const props = fm.ok ? fm.value.entries.filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length)) : [];
+    if (props.length) {
+      const dl = el('dl', 'doc-props');
+      for (const [k, v] of props) dl.append(el('dt', undefined, k), el('dd', undefined, Array.isArray(v) ? v.join(', ') : String(v)));
+      parts.push(dl);
+    }
+    if (!fm.ok) parts.push(el('p', 'form-error', fm.error.message));
+    parts.push(body.trim() ? renderMarkdown(body, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', 'Noch kein Inhalt.'));
+    view.replaceChildren(...parts);
+  }
+  function show(mode: 'view' | 'edit') {
+    root.dataset.mode = mode;
+    bView.setAttribute('aria-pressed', String(mode === 'view'));
+    bEdit.setAttribute('aria-pressed', String(mode === 'edit'));
+    ta.hidden = mode !== 'edit';
+    help.hidden = mode !== 'edit';
+    view.hidden = mode !== 'view';
+    if (mode === 'view') void draw();
+    else ta.focus();
+  }
+  root.append(head, view, ta, help, error);
+  show(startIn);
+  return {
+    root,
+    read: () => ta.value,
+    setError: (m) => {
+      error.textContent = m ?? '';
+      root.classList.toggle('invalid', !!m);
+      if (m) show('edit');
+    },
+    focus: () => ta.focus(),
+  };
 }

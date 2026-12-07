@@ -40,6 +40,10 @@ Wirksam nach dem Veröffentlichen; laufen, solange CUONG OS geöffnet ist. Proto
 umbenennen und löschen. „Aus Datei öffnen …“ legt eine Backup-Datei als neue Datenbank an; „Speichern unter …“ sichert die geöffnete als Datei
 mit ihrem Namen (z. B. in iCloud Drive). Der Name der geöffneten Datenbank steht oben in der Seitenleiste.
 
+**Wiki in Markdown (ADR-0063):** Wiki-Seiten öffnen als ein Markdown-Text – YAML-Kopf für Eigenschaften, „# Titel“, Inhalt.
+„Als Felder bearbeiten“ schaltet zurück. Export „Markdown-Ordner (.zip)“ und Import von .md-Dateien bzw. .zip (z. B. Obsidian-Vault)
+mit Vorschau, Zuordnung über ID oder Titel und Rückgängig.
+
 **AI Handover (ADR-0062):** In jeder Tabelle „AI Handover …“, im Kopf der App „AI Handover“: ein Markdown-Dokument mit Auftrag, Kontext,
 Datenmodell, Regeln, Daten und Antwortformat zum Kopieren in ein Sprachmodell. Tabellen, Ansicht, Felder, Abschnitte, Auftrag und Antwortformat
 sind anpassbar; „Als Vorlage speichern“ legt die Einstellungen in der App-Definition ab. Kein automatischer Rückweg.

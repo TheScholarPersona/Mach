@@ -982,3 +982,9 @@ dialog.sheet:has(.handover) { width: min(900px, calc(100vw - 32px)); }
 .handover-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
 .handover-fields .check { margin-top: 0; min-height: 32px; }
 .handover-preview { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+
+/* Wiki als Markdown (ADR-0063) */
+.doc-input { min-height: 22em; }
+.doc-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0 0 10px; padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+.doc-props dt { color: var(--muted); font-weight: 600; }
+.doc-props dd { margin: 0; overflow-wrap: anywhere; }
