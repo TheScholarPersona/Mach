@@ -6,7 +6,7 @@
 nicht der Datei – unter derselben Adresse (z. B. `http://localhost:3000/` oder derselbe Webspace) sind nach dem Umstieg alle Daten da.
 Zur Sicherheit vorher ein Backup erstellen. Die alte `forge.html` danach löschen und das Home-Bildschirm-Symbol neu anlegen.
 
-**Version 0.1.0** – erste Version mit Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
+**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan: 0.7 Datenmodell, 0.8 Synchronisation, 0.9 Integrationen, 1.0 KI). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
 Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
 
 **So nutzen:**

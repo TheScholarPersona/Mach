@@ -29,15 +29,15 @@ const modules: Record<FieldType, FieldTypeModule> = {
   url,
   created_at: createdAt,
   updated_at: updatedAt,
-  address: notYetSupported('address', jsonText, '0.4'),
-  geo: notYetSupported('geo', jsonText, '0.4'),
+  address: notYetSupported('address', jsonText, '0.7'),
+  geo: notYetSupported('geo', jsonText, '0.7'),
   file,
   image,
   // n:1 und 1:1: Fremdschlüsselspalte; n:m nutzt eine Verknüpfungstabelle (wird vom DDL-Generator entschieden).
   reference,
   formula: undefined as unknown as FieldTypeModule, // unten gesetzt (delegiert an den Ergebnistyp)
-  rollup: notYetSupported('rollup', null, '0.5'),
-  autonumber: notYetSupported('autonumber', { sqlType: 'INTEGER' }, 'später'),
+  rollup: notYetSupported('rollup', null, '0.7'),
+  autonumber: notYetSupported('autonumber', { sqlType: 'INTEGER' }, '0.7'),
 };
 
 /** Spezifikation des Ergebnistyps einer Formel (Anzeige, Export, Vergleich). */

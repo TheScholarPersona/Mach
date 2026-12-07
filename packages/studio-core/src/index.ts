@@ -320,7 +320,7 @@ export function setFieldArchived(def: AppDefinition, tableId: string, fieldId: s
   const f = t && fieldOf(t, fieldId);
   if (!t || !f) return fail('field_missing', 'Feld nicht gefunden');
   if (archived && f.id === t.primaryFieldId) return fail('primary', 'Das Primärfeld kann nicht archiviert werden');
-  if (archived && f.type === 'reference') return fail('reference', 'Verknüpfungen können erst ab CUONG OS 0.3 archiviert werden');
+  if (archived && f.type === 'reference') return fail('reference', 'Verknüpfungen werden über „Beziehungen → Beziehung lösen“ entfernt, nicht archiviert');
   if (archived) {
     f.archived = true;
     delete f.unique;

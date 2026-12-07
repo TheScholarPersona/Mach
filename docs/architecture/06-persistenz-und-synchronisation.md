@@ -10,7 +10,7 @@ Grundlage: [ADR-0010](../adr/0010-aenderungsjournal-und-sync-vorbereitung.md), [
 | iPad (Safari, Home-Bildschirm-App) | OPFS | [ANNAHME] Spike S1, S2 | **mittel**: Speicher-Räumung durch das System, Quoten |
 | iPhone (Safari, Home-Bildschirm-App) | OPFS | [ANNAHME] Spike S1, S2 | **mittel** wie iPad |
 | optional native Hülle | SQLite nativ im App-Container | [OFFEN] | gering, aber Apple-Entwicklerkonto |
-| optionaler Server | SQLite-Datei auf dem Server | ab 0.7 | gering |
+| optionaler Server | SQLite-Datei auf dem Server | ab 0.8 | gering |
 
 **Annahmen zu iOS, die Spike S2 prüfen muss:**
 
@@ -25,7 +25,7 @@ Grundlage: [ADR-0010](../adr/0010-aenderungsjournal-und-sync-vorbereitung.md), [
 
 ## 2. Vorbereitung auf Synchronisation ab 0.1
 
-Synchronisation wird erst in 0.7 gebaut. Die folgenden Eigenschaften müssen aber **von Anfang an** im Datenmodell stehen, weil Nachrüsten eine Migration aller Bestandsdaten erfordern würde [EMPFEHLUNG, schwer nachrüstbar]:
+Synchronisation wird erst in 0.8 gebaut (Versionszählung ADR-0056; vorher „0.7“). Die folgenden Eigenschaften müssen aber **von Anfang an** im Datenmodell stehen, weil Nachrüsten eine Migration aller Bestandsdaten erfordern würde [EMPFEHLUNG, schwer nachrüstbar]:
 
 | Eigenschaft | Umsetzung | Zweck |
 |---|---|---|
@@ -39,7 +39,7 @@ Synchronisation wird erst in 0.7 gebaut. Die folgenden Eigenschaften müssen abe
 
 HLC-Format: `<Millisekunden seit Epoche, 13 Stellen>-<Zähler, 4 Stellen hex>-<Geräte-ID>`, lexikografisch sortierbar. Die Gerätezeit fließt nur als Untergrenze ein; Uhrsprünge rückwärts werden durch den Zähler abgefangen.
 
-## 3. Zielbild Synchronisation (0.7) [EMPFEHLUNG, Technologie OFFEN]
+## 3. Zielbild Synchronisation (0.8, früher 0.7) [EMPFEHLUNG, Technologie OFFEN]
 
 ### 3.1 Prinzip: Operationen statt Dateien
 
@@ -70,7 +70,7 @@ sequenceDiagram
 | Zwei Geräte ändern **dasselbe Feld** | höchster HLC gewinnt (LWW); der unterlegene Wert wird im Konfliktprotokoll aufbewahrt und in der UI angeboten | [EMPFEHLUNG] |
 | Änderung gegen Löschung | Löschung gewinnt, Datensatz bleibt im Papierkorb wiederherstellbar; Änderung wird protokolliert | [EMPFEHLUNG] |
 | Mehrfachauswahl, n:m-Verknüpfungen | als Mengen pro Element (hinzufügen/entfernen mit HLC), nicht als ganzer Wert | [EMPFEHLUNG] |
-| Langtext gleichzeitig bearbeitet | LWW in 0.7; zeichenweises Zusammenführen (CRDT, z. B. Yjs) nur bei Bedarf | [OFFEN] |
+| Langtext gleichzeitig bearbeitet | LWW in 0.8; zeichenweises Zusammenführen (CRDT, z. B. Yjs) nur bei Bedarf | [OFFEN] |
 | Eindeutigkeit verletzt (zwei Geräte legen „M-AB 1234" an) | beide Datensätze bleiben, Integritätswarnung zur manuellen Klärung | [EMPFEHLUNG] |
 | Fremdschlüssel zeigt auf noch nicht empfangenen Datensatz | Anwendung zurückstellen, bis Ziel eintrifft (Ops in Transaktionsgruppen) | [EMPFEHLUNG] |
 
@@ -88,7 +88,7 @@ Definitionen sind gefährlicher als Daten, weil sie das Schema verändern. Desha
 
 Binärdateien werden **nicht** über das Journal übertragen, sondern separat und inhaltsadressiert (SHA-256): Ein Gerät fragt fehlende Hashes ab und lädt sie nach. Gleiche Dateien werden nie doppelt übertragen; Übertragungen sind beliebig wiederholbar.
 
-## 4. Kandidaten für 0.7 (Spike S5)
+## 4. Kandidaten für 0.8 (früher 0.7) (Spike S5)
 
 | Kandidat | Prüffrage |
 |---|---|

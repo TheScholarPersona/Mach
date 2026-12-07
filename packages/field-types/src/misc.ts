@@ -109,7 +109,7 @@ const systemTimestamp = (type: 'created_at' | 'updated_at') =>
 export const createdAt = systemTimestamp('created_at');
 export const updatedAt = systemTimestamp('updated_at');
 
-/** Typen, deren Speicherformat feststeht (docs/architecture/03 §4), deren Bearbeitung aber erst nach 0.1 kommt. */
+/** Typen, deren Speicherformat feststeht (docs/architecture/03 §4), deren Bearbeitung aber erst später kommt (Version laut Doku 11, ADR-0056). */
 export function notYetSupported(type: FieldType, column: ReturnType<FieldTypeModule['sqlColumn']>, since: string): FieldTypeModule {
   return defineType({
     type,
