@@ -8,6 +8,7 @@ import { input, labeled } from './controls.ts';
 import { download } from './files.ts';
 import crmTemplate from '../../../../schema/templates/crm.forgetemplate.json';
 import { addDays, isoDay } from '@forge/view-model';
+import { __ } from './i18n.ts';
 
 interface Talk {
   id: string;
@@ -31,11 +32,24 @@ interface Person {
   reminders: Reminder[];
 }
 const kinds = ['Treffen', 'Telefonat', 'Nachricht', 'E-Mail', 'Videoanruf'];
+// Gespeicherte Werte bleiben deutsch; übersetzt wird nur die Anzeige (ADR-0068).
+const KIND_LABEL: Record<string, string> = { Treffen: __('Treffen'), Telefonat: __('Telefonat'), Nachricht: __('Nachricht'), 'E-Mail': __('E-Mail'), Videoanruf: __('Videoanruf') };
+const kindLabel = (k: string) => KIND_LABEL[k] ?? k;
+const STATUS_LABEL: Record<string, string> = { Erledigt: __('Erledigt'), Überfällig: __('Überfällig'), Heute: __('Heute'), Geplant: __('Geplant') };
+const SECTION_LABEL: Record<string, string> = { Heute: __('Heute'), Kontakte: __('Kontakte'), Erinnerungen: __('Erinnerungen'), Einstellungen: __('Einstellungen') };
+const SORT_LABEL: Record<string, string> = { Name: __('Name'), 'Letzter Kontakt': __('Letzter Kontakt'), 'Nächste Erinnerung': __('Nächste Erinnerung') };
+const EMPTY_LABEL: Record<string, string> = { Überfällig: __('Keine überfälligen Erinnerungen.'), Heute: __('Keine heute fälligen Erinnerungen.'), Geplant: __('Keine geplanten Erinnerungen.'), Erledigt: __('Keine erledigten Erinnerungen.') };
 const localDay = () => {
   const d = new Date();
   return isoDay(d.getFullYear(), d.getMonth() + 1, d.getDate());
 };
 const dateLabel = (s: string) => s.split('-').reverse().join('.');
+/** Anlass zur Anzeige: erzeugte Anlässe (Rhythmus, Geburtstag) übersetzt, eigene unverändert. */
+function reasonLabel(r: { id: string; reason: string }) {
+  if (r.id.startsWith('rhythmus-') && r.reason === 'Kontaktrhythmus') return __('Kontaktrhythmus');
+  if (r.id.startsWith('geburtstag-') && r.reason.startsWith('Geburtstag am ')) return __('Geburtstag am {datum}', { datum: r.reason.slice('Geburtstag am '.length) });
+  return r.reason;
+}
 const newest = (p: Person) => p.talks.reduce((last, t) => (t.date > last ? t.date : last), '');
 const status = (r: Reminder, day: string) =>
   r.done ? 'Erledigt' : r.date < day ? 'Überfällig' : r.date === day ? 'Heute' : 'Geplant';
@@ -81,11 +95,11 @@ function editor(title: string) {
   const grid = el('div', 'form-grid');
   const err = el('p', 'form-error');
   err.setAttribute('role', 'alert');
-  const save = el('button', 'primary', 'Speichern');
+  const save = el('button', 'primary', __('Speichern'));
   save.type = 'submit';
   const actions = el('div', 'form-actions');
   actions.append(
-    button('Abbrechen', 'ghost', () => dialog.close()),
+    button(__('Abbrechen'), 'ghost', () => dialog.close()),
     save,
   );
   form.append(grid, err, actions);
@@ -153,7 +167,7 @@ export async function startCrm(
     group = '',
     openOnly = false;
   const nav = el('nav', 'tabs');
-  nav.setAttribute('aria-label', 'CRM-Ansichten');
+  nav.setAttribute('aria-label', __('CRM-Ansichten'));
   const body = el('section', 'crm');
   root.replaceChildren(header, nav, body, ...below);
   const action = (label: string, run: () => unknown) =>
@@ -214,7 +228,7 @@ export async function startCrm(
     draw();
   };
   function personForm(p?: Person) {
-    const e = editor(p ? 'Kontakt bearbeiten' : 'Kontakt hinzufügen');
+    const e = editor(p ? __('Kontakt bearbeiten') : __('Kontakt hinzufügen'));
     const fields = new Map<string, Control>();
     for (const f of contacts.fields.filter((f) => contactKeys.has(f.key) && !['gruppen', 'verlauf', 'termine'].includes(f.key))) {
       const value = p?.data[f.key] ?? '';
@@ -227,14 +241,14 @@ export async function startCrm(
         control.min = f.key === 'vorlauf' ? '0' : '1';
         control.max = f.key === 'jahr' ? localDay().slice(0, 4) : '3660';
       }
-      if (f.key === 'geburtstag' && control instanceof HTMLInputElement) control.placeholder = 'z. B. 07.04.';
-      const label = ['telefon', 'email', 'links'].includes(f.key) ? f.label + ' (eine Angabe je Zeile)' : f.label;
+      if (f.key === 'geburtstag' && control instanceof HTMLInputElement) control.placeholder = __('z. B. 07.04.');
+      const label = ['telefon', 'email', 'links'].includes(f.key) ? __('{feld} (eine Angabe je Zeile)', { feld: f.label }) : f.label;
       fields.set(f.key, e.field(label, control, f.key === 'name'));
     }
     const selected = groupRows.map((r) => {
       const box = input('checkbox', groupKey(r));
       box.checked = !!p?.groups.includes(groupKey(r));
-      return e.field('Gruppe · ' + groupName(r), box);
+      return e.field(__('Gruppe · {name}', { name: groupName(r) }), box);
     });
     e.open(async () => {
       const data: Record<string, string | number | null> = {};
@@ -244,17 +258,17 @@ export async function startCrm(
             ? Number(c.value)
             : c.value.trim()
           : null;
-      if (!data.name) throw Error('Bitte einen Anzeigenamen angeben.');
+      if (!data.name) throw Error(__('Bitte einen Anzeigenamen angeben.'));
       if (data.geburtstag) {
         const match = /^(\d{1,2})\.(\d{1,2})\.?$/.exec(String(data.geburtstag));
         const d = Number(match?.[1]),
           m = Number(match?.[2]);
         const check = new Date(Date.UTC(Number(data.jahr || 2000), m - 1, d));
         if (!match || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d)
-          throw Error('Bitte einen gültigen Geburtstag eingeben.');
+          throw Error(__('Bitte einen gültigen Geburtstag eingeben.'));
         data.geburtstag = String(d).padStart(2, '0') + '.' + String(m).padStart(2, '0') + '.';
-      } else if (data.jahr || data.vorlauf) throw Error('Bitte Tag und Monat des Geburtstags angeben.');
-      if (data.rhythmus && !p?.talks.length && !data.start) throw Error('Bitte ein Startdatum für den Kontaktrhythmus wählen.');
+      } else if (data.jahr || data.vorlauf) throw Error(__('Bitte Tag und Monat des Geburtstags angeben.'));
+      if (data.rhythmus && !p?.talks.length && !data.start) throw Error(__('Bitte ein Startdatum für den Kontaktrhythmus wählen.'));
       data.gruppen = JSON.stringify(selected.filter((c) => c.checked).map((c) => c.value));
       const row = await patch(p, data);
       profile = row.id;
@@ -266,14 +280,14 @@ export async function startCrm(
     const e = editor(
       mode === 'talk'
         ? talk
-          ? 'Gespräch bearbeiten'
-          : 'Kontakt festhalten'
+          ? __('Gespräch bearbeiten')
+          : __('Kontakt festhalten')
         : reminder
-          ? 'Erinnerung bearbeiten oder verschieben'
-          : 'Erinnerung erstellen',
+          ? __('Erinnerung bearbeiten oder verschieben')
+          : __('Erinnerung erstellen'),
     );
     const whom = e.field(
-      'Kontakt',
+      __('Kontakt'),
       choice(
         active().map((x) => [x.row.id, x.data.name!]),
         p?.row.id,
@@ -281,25 +295,25 @@ export async function startCrm(
       true,
     );
     whom.disabled = !!p;
-    const date = e.field('Datum', input('date', talk?.date ?? reminder?.date ?? localDay()), true);
+    const date = e.field(__('Datum'), input('date', talk?.date ?? reminder?.date ?? localDay()), true);
     if (mode === 'talk') date.max = localDay();
     const kind =
       mode === 'talk'
         ? e.field(
-            'Art',
+            __('Art'),
             choice(
-              kinds.map((k) => [k, k]),
+              kinds.map((k) => [k, kindLabel(k)]),
               talk?.kind,
             ),
           )
         : null;
-    const note = e.field(mode === 'talk' ? 'Notiz' : 'Anlass', el('textarea'), mode === 'reminder');
+    const note = e.field(mode === 'talk' ? __('Notiz') : __('Anlass'), el('textarea'), mode === 'reminder');
     note.value = talk?.note ?? reminder?.reason ?? '';
-    const follow = mode === 'talk' && !talk ? e.field('Folgeerinnerung am', input('date', '')) : null;
-    const reason = follow ? e.field('Anlass der Folgeerinnerung', input('text', '')) : null;
+    const follow = mode === 'talk' && !talk ? e.field(__('Folgeerinnerung am'), input('date', '')) : null;
+    const reason = follow ? e.field(__('Anlass der Folgeerinnerung'), input('text', '')) : null;
     e.open(async () => {
       const person = p ?? active().find((x) => x.row.id === whom.value);
-      if (!person) throw Error('Bitte zuerst einen Kontakt hinzufügen.');
+      if (!person) throw Error(__('Bitte zuerst einen Kontakt hinzufügen.'));
       const rs = person.reminders.slice();
       const replace = (r: Reminder) => {
         const i = rs.findIndex((x) => x.id === r.id);
@@ -308,13 +322,13 @@ export async function startCrm(
       };
       const values: Record<string, string> = {};
       if (kind) {
-        if (!!follow?.value !== !!reason?.value.trim()) throw Error('Für eine Folgeerinnerung bitte Datum und Anlass angeben.');
+        if (!!follow?.value !== !!reason?.value.trim()) throw Error(__('Für eine Folgeerinnerung bitte Datum und Anlass angeben.'));
         const item = { id: talk?.id ?? newOpId(), date: date.value, kind: kind.value, note: note.value.trim() };
         values.verlauf = JSON.stringify([...person.talks.filter((t) => t.id !== item.id), item]);
         if (follow?.value) replace({ id: newOpId(), date: follow.value, reason: reason!.value.trim(), source: item.id });
         if (complete) replace({ ...complete, done: true });
       } else {
-        if (!note.value.trim()) throw Error('Bitte einen Anlass eingeben.');
+        if (!note.value.trim()) throw Error(__('Bitte einen Anlass eingeben.'));
         replace({ ...reminder, id: reminder?.id ?? newOpId(), date: date.value, reason: note.value.trim() });
       }
       values.termine = JSON.stringify(rs);
@@ -336,8 +350,8 @@ export async function startCrm(
   function reminderRow(p: Person, r: Reminder, details: boolean) {
     const box = el('article', 'data-panel');
     box.append(
-      action(p.data.name + ' · ' + r.reason, () => open(p)),
-      el('p', 'meta', status(r, localDay()) + ' · ' + dateLabel(r.date)),
+      action(p.data.name + ' · ' + reasonLabel(r), () => open(p)),
+      el('p', 'meta', STATUS_LABEL[status(r, localDay())] + ' · ' + dateLabel(r.date)),
     );
     if (details) {
       box.id = 'reminder-' + r.id;
@@ -346,7 +360,7 @@ export async function startCrm(
       const actions = el('div', 'diag-actions');
       if (r.source && p.talks.some((t) => t.id === r.source))
         actions.append(
-          action('Ausgangsgespräch', () => {
+          action(__('Ausgangsgespräch'), () => {
             open(p);
             const target = document.getElementById('talk-' + r.source);
             target?.focus();
@@ -355,13 +369,13 @@ export async function startCrm(
         );
       if (!r.done)
         actions.append(
-          action('Erledigen', () => setReminder(p, { ...r, done: true })),
-          action('Erledigen mit Gespräch', () => appointmentForm('talk', p, undefined, undefined, r)),
-          action('Bearbeiten / Verschieben', () => appointmentForm('reminder', p, undefined, r)),
+          action(__('Erledigen'), () => setReminder(p, { ...r, done: true })),
+          action(__('Erledigen mit Gespräch'), () => appointmentForm('talk', p, undefined, undefined, r)),
+          action(__('Bearbeiten / Verschieben'), () => appointmentForm('reminder', p, undefined, r)),
         );
       actions.append(
-        action('Erinnerung löschen', async () => {
-          if (await confirmBox('Erinnerung löschen?', r.reason, 'Löschen')) await setReminder(p, { ...r, hidden: true });
+        action(__('Erinnerung löschen'), async () => {
+          if (await confirmBox(__('Erinnerung löschen?'), reasonLabel(r), __('Löschen'))) await setReminder(p, { ...r, hidden: true });
         }),
       );
       box.append(actions);
@@ -370,36 +384,36 @@ export async function startCrm(
   }
   function profileView(p: Person) {
     body.append(
-      action('Zur Kontaktliste', () => {
+      action(__('Zur Kontaktliste'), () => {
         profile = '';
         draw();
       }),
       el('h2', undefined, p.data.name),
       el('p', 'meta', names(p).join(' · ')),
-      el('p', 'meta', newest(p) ? 'Letzter Kontakt ' + dateLabel(newest(p)) : 'Noch kein Gespräch erfasst.'),
+      el('p', 'meta', newest(p) ? __('Letzter Kontakt {datum}', { datum: dateLabel(newest(p)) }) : __('Noch kein Gespräch erfasst.')),
     );
     const bar = el('div', 'toolbar');
     bar.append(
-      action('Kontakt festhalten', () => appointmentForm('talk', p)),
-      action('Kontakt bearbeiten', () => personForm(p)),
-      action('Erinnerung erstellen', () => appointmentForm('reminder', p)),
+      action(__('Kontakt festhalten'), () => appointmentForm('talk', p)),
+      action(__('Kontakt bearbeiten'), () => personForm(p)),
+      action(__('Erinnerung erstellen'), () => appointmentForm('reminder', p)),
     );
     body.append(bar, links(p));
-    heading('Offene Erinnerungen');
+    heading(__('Offene Erinnerungen'));
     const pending = appointments(p, localDay()).filter((r) => !r.done);
     for (const r of pending) reminderRow(p, r, true);
-    if (!pending.length) empty('Keine offenen Erinnerungen.');
-    heading('Verlauf');
+    if (!pending.length) empty(__('Keine offenen Erinnerungen.'));
+    heading(__('Verlauf'));
     for (const t of [...p.talks].sort((a, b) => b.date.localeCompare(a.date))) {
       const row = el('article', 'data-panel');
       row.id = 'talk-' + t.id;
       row.tabIndex = -1;
       row.append(
-        el('strong', undefined, dateLabel(t.date) + ' · ' + t.kind),
+        el('strong', undefined, dateLabel(t.date) + ' · ' + kindLabel(t.kind)),
         el('p', undefined, t.note),
-        action('Gespräch bearbeiten', () => appointmentForm('talk', p, t)),
-        action('Gespräch löschen', async () => {
-          if (await confirmBox('Gespräch löschen?', 'Zugehörige Erinnerungen bleiben erhalten.', 'Löschen')) {
+        action(__('Gespräch bearbeiten'), () => appointmentForm('talk', p, t)),
+        action(__('Gespräch löschen'), async () => {
+          if (await confirmBox(__('Gespräch löschen?'), __('Zugehörige Erinnerungen bleiben erhalten.'), __('Löschen'))) {
             await patch(p, {
               verlauf: JSON.stringify(p.talks.filter((x) => x.id !== t.id)),
               termine: JSON.stringify(p.reminders.map((r) => (r.source === t.id ? { ...r, source: undefined } : r))),
@@ -411,11 +425,11 @@ export async function startCrm(
       row.append(links(p, 'verlauf/' + t.id));
       body.append(row);
     }
-    if (!p.talks.length) empty('Noch kein Gespräch festgehalten.');
-    heading('Persönliche Notizen');
-    empty(p.data.notizen || 'Noch keine persönlichen Notizen.');
+    if (!p.talks.length) empty(__('Noch kein Gespräch festgehalten.'));
+    heading(__('Persönliche Notizen'));
+    empty(p.data.notizen || __('Noch keine persönlichen Notizen.'));
     const detail = el('details', 'data-panel');
-    detail.append(el('summary', undefined, 'Kontaktdaten öffnen'));
+    detail.append(el('summary', undefined, __('Kontaktdaten öffnen')));
     for (const key of ['alias', 'telefon', 'email', 'links', 'kontext', 'geburtstag', 'jahr']) {
       const value = p.data[key];
       if (!value) continue;
@@ -431,7 +445,7 @@ export async function startCrm(
     }
     body.append(
       detail,
-      action('Archivieren', async () => {
+      action(__('Archivieren'), async () => {
         const r = await api.remove(app, contacts.id, p.row.id, newOpId());
         if (!r.ok) throw Error(r.error.message);
         profile = '';
@@ -444,11 +458,11 @@ export async function startCrm(
       list = el('div');
     const search = input('search', term);
     const groupFilter = choice(
-      [['', 'Alle Gruppen'], ...groupRows.map((r): [string, string] => [groupKey(r), groupName(r)])],
+      [['', __('Alle Gruppen')], ...groupRows.map((r): [string, string] => [groupKey(r), groupName(r)])],
       group,
     );
     const order = choice(
-      ['Name', 'Letzter Kontakt', 'Nächste Erinnerung'].map((s) => [s, s]),
+      ['Name', 'Letzter Kontakt', 'Nächste Erinnerung'].map((s) => [s, SORT_LABEL[s]!]),
       sort,
     );
     const pending = input('checkbox', '');
@@ -493,7 +507,7 @@ export async function startCrm(
           el(
             'p',
             'meta',
-            [names(p).join(', '), last && 'Letzter Kontakt ' + dateLabel(last), next && 'Nächste Erinnerung ' + dateLabel(next)]
+            [names(p).join(', '), last && __('Letzter Kontakt {datum}', { datum: dateLabel(last) }), next && __('Nächste Erinnerung {datum}', { datum: dateLabel(next) })]
               .filter(Boolean)
               .join(' · '),
           ),
@@ -506,7 +520,7 @@ export async function startCrm(
       }
       if (!hits.length)
         list.append(
-          el('p', 'muted', active().length ? 'Keine passenden Kontakte.' : 'Noch keine Kontakte. Ein Anzeigename genügt.'),
+          el('p', 'muted', active().length ? __('Keine passenden Kontakte.') : __('Noch keine Kontakte. Ein Anzeigename genügt.')),
         );
     };
     search.oninput = refresh;
@@ -514,27 +528,27 @@ export async function startCrm(
     order.onchange = refresh;
     pending.onchange = refresh;
     bar.append(
-      labeled('Suche', search),
-      labeled('Gruppe', groupFilter),
-      labeled('Sortierung', order),
-      labeled('Mit offener Erinnerung', pending),
-      action('Kontakt hinzufügen', () => personForm()),
+      labeled(__('Suche'), search),
+      labeled(__('Gruppe'), groupFilter),
+      labeled(__('Sortierung'), order),
+      labeled(__('Mit offener Erinnerung'), pending),
+      action(__('Kontakt hinzufügen'), () => personForm()),
     );
     body.append(bar, list);
     refresh();
   }
   function settings() {
-    heading('Gruppen');
+    heading(__('Gruppen'));
     function groupForm(r?: RecordData) {
-      const e = editor(r ? 'Gruppe umbenennen' : 'Gruppe hinzufügen');
-      const name = e.field('Gruppenname', input('text', r ? groupName(r) : ''), true);
+      const e = editor(r ? __('Gruppe umbenennen') : __('Gruppe hinzufügen'));
+      const name = e.field(__('Gruppenname'), input('text', r ? groupName(r) : ''), true);
       e.open(async () => {
         const value = name.value.trim();
         if (
           !value ||
           groupRows.some((g) => g.id !== r?.id && groupName(g).toLocaleLowerCase('de') === value.toLocaleLowerCase('de'))
         )
-          throw Error('Bitte einen neuen Gruppennamen eingeben.');
+          throw Error(__('Bitte einen neuen Gruppennamen eingeben.'));
         await write(groups, r, {
           [groups.primaryFieldId]: value,
           ...(!r && groupKeyField ? { [groupKeyField]: newOpId() } : {}),
@@ -542,15 +556,15 @@ export async function startCrm(
         await reload();
       });
     }
-    body.append(action('Gruppe hinzufügen', () => groupForm()));
-    if (!groupRows.length) empty('Noch keine Gruppen.');
+    body.append(action(__('Gruppe hinzufügen'), () => groupForm()));
+    if (!groupRows.length) empty(__('Noch keine Gruppen.'));
     for (const r of groupRows) {
       const row = el('div', 'diag-actions');
       row.append(
         el('strong', undefined, groupName(r)),
-        action('Umbenennen', () => groupForm(r)),
-        action('Gruppe entfernen', async () => {
-          if (!(await confirmBox('Gruppe entfernen?', 'Die Kontakte und ihre Verläufe bleiben erhalten.', 'Entfernen'))) return;
+        action(__('Umbenennen'), () => groupForm(r)),
+        action(__('Gruppe entfernen'), async () => {
+          if (!(await confirmBox(__('Gruppe entfernen?'), __('Die Kontakte und ihre Verläufe bleiben erhalten.'), __('Entfernen')))) return;
           const result = await api.remove(app, groups.id, r.id, newOpId());
           if (!result.ok) throw Error(result.error.message);
           group = '';
@@ -559,9 +573,9 @@ export async function startCrm(
       );
       body.append(row);
     }
-    heading('Benachrichtigungen');
+    heading(__('Benachrichtigungen'));
     empty(
-      'Fällige Erinnerungen erscheinen immer unter Heute. Ein freiwilliger Browserhinweis erscheint beim Öffnen von Heute auf diesem Gerät. Dafür muss CUONG OS geöffnet sein.',
+      __('Fällige Erinnerungen erscheinen immer unter Heute. Ein freiwilliger Browserhinweis erscheint beim Öffnen von Heute auf diesem Gerät. Dafür muss CUONG OS geöffnet sein.'),
     );
     const key = 'cuong.crm.hinweise.' + app;
     const opt = input('checkbox', '');
@@ -571,18 +585,18 @@ export async function startCrm(
       try {
         if (opt.checked && (typeof Notification === 'undefined' || (await Notification.requestPermission()) !== 'granted')) {
           opt.checked = false;
-          toast('Browserhinweise sind hier nicht verfügbar.');
+          toast(__('Browserhinweise sind hier nicht verfügbar.'));
         }
         localStorage.setItem(key, opt.checked ? '1' : '0');
       } catch {
         opt.checked = false;
-        toast('Browserhinweise sind hier nicht verfügbar.');
+        toast(__('Browserhinweise sind hier nicht verfügbar.'));
       }
     };
-    body.append(labeled('Browserhinweis aktivieren', opt));
-    heading('Export');
+    body.append(labeled(__('Browserhinweis aktivieren'), opt));
+    heading(__('Export'));
     body.append(
-      action('CRM-Daten exportieren', () =>
+      action(__('CRM-Daten exportieren'), () =>
         download({
           fileName: 'persoenliches-crm.json',
           mime: 'application/json',
@@ -606,24 +620,24 @@ export async function startCrm(
         }),
       ),
     );
-    heading('Archiv');
+    heading(__('Archiv'));
     const archived = people.filter((p) => p.row.deletedAt);
-    if (!archived.length) empty('Das Archiv ist leer.');
+    if (!archived.length) empty(__('Das Archiv ist leer.'));
     for (const p of archived) {
       const row = el('div', 'diag-actions');
       row.append(
         el('strong', undefined, p.data.name),
-        action('Wiederherstellen', async () => {
+        action(__('Wiederherstellen'), async () => {
           const r = await api.restore(app, contacts.id, p.row.id, newOpId());
           if (!r.ok) throw Error(r.error.message);
           await reload();
         }),
-        action('Endgültig löschen', async () => {
+        action(__('Endgültig löschen'), async () => {
           if (
             !(await confirmBox(
-              'Kontakt endgültig löschen?',
-              p.data.name + ' mit allen Notizen, Gesprächen und Erinnerungen unwiderruflich löschen?',
-              'Endgültig löschen',
+              __('Kontakt endgültig löschen?'),
+              __('{name} mit allen Notizen, Gesprächen und Erinnerungen unwiderruflich löschen?', { name: p.data.name ?? '' }),
+              __('Endgültig löschen'),
             ))
           )
             return;
@@ -640,7 +654,7 @@ export async function startCrm(
     body.replaceChildren();
     nav.replaceChildren(
       ...sections.map((s) => {
-        const b = button(s, section === s ? 'tab active' : 'tab', () => {
+        const b = button(SECTION_LABEL[s]!, section === s ? 'tab active' : 'tab', () => {
           section = s;
           profile = '';
           draw();
@@ -651,7 +665,7 @@ export async function startCrm(
     );
     const p = active().find((x) => x.row.id === profile);
     if (section === 'Kontakte' && p) return profileView(p);
-    body.append(el('h2', undefined, section));
+    body.append(el('h2', undefined, SECTION_LABEL[section]));
     if (section === 'Kontakte') return contactList();
     if (section === 'Einstellungen') return settings();
     const day = localDay();
@@ -659,25 +673,21 @@ export async function startCrm(
       .flatMap((person) => appointments(person, day).map((r) => ({ person, r })))
       .sort((a, b) => a.r.date.localeCompare(b.r.date));
     const bar = el('div', 'toolbar');
-    if (section === 'Heute') bar.append(action('Kontakt hinzufügen', () => personForm()));
-    if (section === 'Heute') bar.append(action('Kontakt festhalten', () => appointmentForm('talk')));
-    bar.append(action('Erinnerung erstellen', () => appointmentForm('reminder')));
-    for (const b of bar.querySelectorAll('button')) if (b.textContent !== 'Kontakt hinzufügen') b.disabled = !active().length;
+    if (section === 'Heute') bar.append(action(__('Kontakt hinzufügen'), () => personForm()));
+    if (section === 'Heute') bar.append(action(__('Kontakt festhalten'), () => appointmentForm('talk')));
+    bar.append(action(__('Erinnerung erstellen'), () => appointmentForm('reminder')));
+    for (const b of bar.querySelectorAll('button')) if (b.textContent !== __('Kontakt hinzufügen')) b.disabled = !active().length;
     body.append(bar);
-    if (!active().length) empty('Ein Anzeigename genügt für den ersten Kontakt.');
+    if (!active().length) empty(__('Ein Anzeigename genügt für den ersten Kontakt.'));
     const today = section === 'Heute';
     for (const label of today ? ['Überfällig', 'Heute', 'Geplant'] : ['Überfällig', 'Heute', 'Geplant', 'Erledigt']) {
       const items = all.filter((x) => status(x.r, day) === label);
       const onlyUpcoming = today && label === 'Geplant' && items.length > 0 && !all.some((x) => !x.r.done && x.r.date <= day);
       heading(
-        onlyUpcoming ? 'Geplant · Nächste Fälligkeit ' + dateLabel(items[0]!.r.date) : label === 'Heute' ? 'Heute fällig' : label,
+        onlyUpcoming ? __('Geplant · Nächste Fälligkeit {datum}', { datum: dateLabel(items[0]!.r.date) }) : label === 'Heute' ? __('Heute fällig') : STATUS_LABEL[label]!,
       );
       if (!items.length)
-        empty(
-          'Keine ' +
-            { Überfällig: 'überfälligen', Heute: 'heute fälligen', Geplant: 'geplanten', Erledigt: 'erledigten' }[label] +
-            ' Erinnerungen.',
-        );
+        empty(EMPTY_LABEL[label]!);
       for (const x of items) reminderRow(x.person, x.r, !today);
     }
     if (today) {
@@ -690,26 +700,26 @@ export async function startCrm(
         Notification.permission === 'granted'
       ) {
         try {
-          new Notification('CUONG OS · ' + due.length + ' fällige Erinnerungen');
+          new Notification(__('CUONG OS · {n} fällige Erinnerungen', { n: due.length }));
           notified = day;
         } catch {
           /* In-App-Anzeige bleibt verfügbar. */
         }
       }
-      heading('Bevorstehende Geburtstage');
+      heading(__('Bevorstehende Geburtstage'));
       const birthdays = active()
         .map((person) => ({ person, date: birthday(person, day) }))
         .filter((x) => x.date && x.date <= addDays(day, 30))
         .sort((a, b) => a.date.localeCompare(b.date));
-      if (!birthdays.length) empty('Keine Geburtstage in den nächsten 30 Tagen.');
+      if (!birthdays.length) empty(__('Keine Geburtstage in den nächsten 30 Tagen.'));
       for (const x of birthdays)
-        body.append(action(x.person.data.name + ' · Geburtstag am ' + dateLabel(x.date), () => open(x.person)));
-      heading('Zuletzt erfasste Kontakte');
+        body.append(action(x.person.data.name + ' · ' + __('Geburtstag am {datum}', { datum: dateLabel(x.date) }), () => open(x.person)));
+      heading(__('Zuletzt erfasste Kontakte'));
       for (const person of active()
         .sort((a, b) => b.row.createdAt.localeCompare(a.row.createdAt))
         .slice(0, 5))
-        body.append(action(person.data.name + ' · Neu erfasst', () => open(person)));
-      if (!active().length) empty('Noch keine Kontakte erfasst.');
+        body.append(action(person.data.name + ' · ' + __('Neu erfasst'), () => open(person)));
+      if (!active().length) empty(__('Noch keine Kontakte erfasst.'));
     }
   }
   try {
@@ -718,14 +728,14 @@ export async function startCrm(
       const [type, id] = initial.part.split('/');
       const p = active().find(x => x.row.id === initial.recordId);
       const reminder = p?.reminders.find(r => type === 'termine' && r.id === id && r.done && !r.hidden);
-      if (p && reminder) { heading('Erledigte Erinnerung'); reminderRow(p, reminder, true); }
+      if (p && reminder) { heading(__('Erledigte Erinnerung')); reminderRow(p, reminder, true); }
       const node = document.getElementById((type === 'verlauf' ? 'talk-' : 'reminder-') + id);
       node?.focus();
       node?.scrollIntoView({ block: 'center' });
     }
   } catch (error) {
     if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
-    toast('Die CRM-Felder konnten nicht gelesen werden. Die Tabellenansicht ist geöffnet.', 'bad');
+    toast(__('Die CRM-Felder konnten nicht gelesen werden. Die Tabellenansicht ist geöffnet.'), 'bad');
     return false;
   }
   return true;

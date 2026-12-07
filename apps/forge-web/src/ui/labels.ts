@@ -110,3 +110,11 @@ export const PERIOD_NAMES: Record<PeriodPreset, string> = {
   this_year: __('Dieses Jahr'),
   last_year: __('Letztes Jahr'),
 };
+
+/** Relatives Datum („heute + 3 Tage“) zur Anzeige; Gegenstück zu relativeDateLabel im Kern. */
+export function relativeDayLabel(d: number): string {
+  if (d === 0) return __('heute');
+  if (d === -1) return __('gestern');
+  if (d === 1) return __('morgen');
+  return d < 0 ? __('heute − {n} Tage', { n: -d }) : __('heute + {n} Tage', { n: d });
+}

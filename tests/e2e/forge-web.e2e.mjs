@@ -1018,6 +1018,9 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, 'h2:has-text("Network permissions")'), `${tag} Sprache: Integrationen nicht englisch`);
   await page.click('[data-role="health-link"]');
   check(await appears(page, 'button:has-text("Check again")'), `${tag} Sprache: Systemzustand nicht englisch`);
+  // Etappe 5: Hilfe auf Englisch
+  await page.click('[data-role="help-link"]');
+  check((await appears(page, 'h1.page-title:text-is("Help")')) && (await appears(page, '[data-role="help"] details[open] summary:has-text("Where is my data?")')), `${tag} Sprache: Hilfe nicht englisch`);
   await Promise.all([page.waitForEvent('load'), page.selectOption('[data-role="lang-switch"]', 'de')]);
   await page.waitForSelector('body[data-ready="true"]');
   await toSettings();

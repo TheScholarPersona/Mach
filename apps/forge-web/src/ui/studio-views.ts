@@ -4,7 +4,7 @@
  */
 import { fieldType } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef, ViewType } from '@forge/definition';
-import { isRelativeDate, relativeDateLabel, RELATIVE_DATE_OPS } from '@forge/definition';
+import { isRelativeDate, RELATIVE_DATE_OPS } from '@forge/definition';
 import type { Result } from '@forge/foundation';
 import {
   STUDIO_VIEW_TYPES,
@@ -29,7 +29,7 @@ import {
   updateView,
   type Condition,
 } from '@forge/studio-core';
-import { fieldTypeLabel, OPERATOR_NAMES, viewTypeLabel } from './labels.ts';
+import { fieldTypeLabel, OPERATOR_NAMES, relativeDayLabel, viewTypeLabel } from './labels.ts';
 import { button, el } from './dom.ts';
 import { checkbox, input, labeled } from './controls.ts';
 import { __ } from './i18n.ts';
@@ -268,7 +268,7 @@ export function filterBuilder(fields: FieldDef[], filter: Filter | undefined, on
             day.hidden = mode.value !== 'fixed';
             days.hidden = mode.value !== 'rel';
             const n = Number.parseInt(days.value || '0', 10);
-            hint.textContent = mode.value === 'rel' && Number.isFinite(n) ? relativeDateLabel({ rel: 'today', days: n }) : '';
+            hint.textContent = mode.value === 'rel' && Number.isFinite(n) ? relativeDayLabel(n) : '';
           };
           mode.addEventListener('change', sync);
           days.addEventListener('input', sync);
