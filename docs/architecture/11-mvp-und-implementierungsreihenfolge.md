@@ -156,6 +156,8 @@ Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus A
 [FEST] Es gibt **keinen Referenzfall** als App mehr (die frühere „Immobilienverwaltung“ entfällt, ADR-0056). Abnahme jeder Version sind der Feature-Katalog mit seinen Nachweisen,
 die Kompatibilitäts-Fixtures (ADR-0049) und der Gerätetest. Die Fahrzeugverwaltung unter `schema/examples/` bleibt ausschließlich **Testdatensatz**.
 
+Die Datenbank-Stufen DB1–DB6 mit Reihenfolge und offenen Entscheidungen stehen in [Dokument 13](13-roadmap-datenbank.md).
+
 ### 4.5 Ursprünglicher Plan (zum Vergleich, überholt)
 
 | Version | Handover | damals angepasst |

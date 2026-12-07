@@ -34,6 +34,7 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 | 10 | [Teststrategie](architecture/10-teststrategie.md) | 13 |
 | 11 | [MVP und Implementierungsreihenfolge](architecture/11-mvp-und-implementierungsreihenfolge.md) | 14, 15 |
 | 12 | [Risiken, technische Schulden, Irreversibilität](architecture/12-risiken-und-irreversibilitaet.md) | 16, Irreversibilität |
+| 13 | [Roadmap Datenbank](architecture/13-roadmap-datenbank.md) | Weiterentwicklung von Datenmodell, Abfragen, Pflege, CLI und Sync |
 | –  | [Architecture Decision Records](adr/README.md) | 2 |
 | –  | [Spike S1·S3·S6: SQLite-WASM, OPFS, Tabs, Einzeldatei](spikes/S1-S3-S6-sqlite-opfs-singlefile.md) | Ergebnisse |
 | –  | [Spike S4: Verschlüsselte Backups und lokale Verschlüsselung](spikes/S4-verschluesselung.md) | Ergebnisse, Gerätetest offen |
