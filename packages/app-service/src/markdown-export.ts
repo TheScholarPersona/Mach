@@ -86,6 +86,11 @@ function sectionsBlock(t: MarkdownTable, o: MarkdownOptions, level: number): str
   return `${out.join('\n').trimEnd()}\n`;
 }
 
+/** Inhalt einer Tabelle ohne Überschrift (Markdown-Tabelle oder Abschnitte ab Überschriftenebene `level`). */
+export function tableMarkdown(t: MarkdownTable, o: MarkdownOptions, level = 2): string {
+  return o.layout === 'table' ? tableBlock(t, o) : sectionsBlock(t, o, level);
+}
+
 /** Markdown-Dokument für eine oder mehrere Tabellen. */
 export function toMarkdown(tables: MarkdownTable[], o: MarkdownOptions): string {
   const parts: string[] = [];

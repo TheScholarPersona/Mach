@@ -7,11 +7,13 @@ import { err, forgeError, keyFromLabel, newId, ok, type RandomSource, type Resul
 import { conversionClass, fieldType, MVP_FIELD_TYPES, type Choice, type FieldType } from '@forge/field-types';
 import { CSV_SEED, RELATION_CHANGES, type RelationChange, dashboardFieldIds, type AppDefinition, type FieldDef, type FieldOptions, type Filter, type TableDef } from '@forge/definition';
 import { formulaUsages } from './formula.ts';
+import { pruneHandoverRefs } from './handovers.ts';
 
 export * from './formula.ts';
 export * from './views.ts';
 export * from './dashboards.ts';
 export * from './automations.ts';
+export * from './handovers.ts';
 
 export interface StudioContext {
   random?: RandomSource;
@@ -151,6 +153,7 @@ export function removeTable(def: AppDefinition, tableId: string): Result<AppDefi
   if (d.views) d.views = d.views.filter((v) => !removedViews.has(v.id));
   if (d.forms) d.forms = d.forms.filter((f) => !removedForms.has(f.id));
   if (d.navigation) d.navigation.items = d.navigation.items.filter((n) => !removedViews.has(n.target.id) && !removedForms.has(n.target.id));
+  pruneHandoverRefs(d);
   return ok(d);
 }
 
@@ -370,6 +373,7 @@ export function removeField(def: AppDefinition, tableId: string, fieldId: string
     const formIds = new Set((d.forms ?? []).map((f) => f.id));
     d.navigation.items = d.navigation.items.filter((n) => (n.target.type === 'view' ? viewIds.has(n.target.id) : n.target.type === 'form' ? formIds.has(n.target.id) : true));
   }
+  pruneHandoverRefs(d);
   return ok(d);
 }
 

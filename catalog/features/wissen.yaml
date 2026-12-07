@@ -215,6 +215,119 @@ features:
         covers: [mitaendern]
     comparisons: { studio-3.0: anders }
 
+  - id: wissen.markdown-dokument
+    title: Wiki komplett in Markdown
+    group: wissen.wiki
+    summary: Eine Seite ist ein Markdown-Text – YAML-Kopf für Eigenschaften, „# Titel“, Inhalt – statt eines Formulars; das ganze Wiki lässt sich als Ordner mit .md-Dateien (.zip, z. B. Obsidian) ausgeben und wieder einlesen (ADR-0063).
+    description: |
+      Tabellen mit Textfeld als Titel und einem Markdown-Feld lassen sich als Dokument bearbeiten. Mit höchstens drei weiteren
+      Eigenschaften (z. B. Wiki-Seiten) ist das der Standard; sonst über „Als Dokument bearbeiten“. Die Wahl gilt je Tabelle.
+    usage:
+      - channel: oberflaeche
+        text: 'Seite öffnen → „Bearbeiten“ zeigt den ganzen Text; „Als Felder bearbeiten“ schaltet zurück. Export → „Markdown-Ordner (.zip)“; Import → .md-Dateien oder .zip wählen.'
+      - channel: api
+        text: 'getDocument, saveDocument, exportDocuments, importDocuments'
+    rules:
+      - text: Ungültige Angaben im Dokument (kein Titel, offener YAML-Kopf, unbekannte Auswahl, Liste für einen Einzelwert) werden verständlich abgelehnt.
+        code: document.title
+      - Fehlende Eigenschaften werden beim Speichern geleert; unbekannte Schlüssel (z. B. „aliases“) werden übergangen und gemeldet.
+      - Zahlen und Beträge bleiben exakter Text; Verknüpfungen stehen mit dem Namen des Ziels im Kopf.
+      - Einlesen ordnet über „forge_id“, sonst über den Titel zu; Vorschau, drei Modi und eine Transaktion mit Rückgängig.
+    technical:
+      components: [packages/app-service/src/markdown-document.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/editors.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/ui/exchange.ts]
+      api: [getDocument, saveDocument, exportDocuments, importDocuments]
+    acceptance:
+      - id: format
+        kind: effekt
+        text: Seite → Dokument → Seite ist verlustfrei; YAML-Kopf mit allen Eigenschaften, Sonderzeichen sicher in Anführungszeichen.
+      - id: fehler
+        kind: regel
+        code: document.title
+        text: Ohne Titel, mit offenem Kopf, unbekannter Auswahl oder Liste für einen Einzelwert wird nichts gespeichert; die Meldung nennt den Grund.
+      - id: speichern
+        kind: effekt
+        text: Speichern eines Dokuments ist ein Command (Journal, Rückgängig, Versionskonflikt); unverändert erzeugt keinen Eintrag.
+      - id: ordner
+        kind: effekt
+        text: Export als .zip mit einer .md-Datei je Seite; Einlesen von .md oder .zip ordnet über ID oder Titel zu, übergeht .obsidian, meldet Fehler mit Dateinamen und lässt sich als Ganzes rückgängig machen.
+      - id: oberflaeche
+        kind: effekt
+        text: Seite öffnet als Dokument mit Eigenschaften in der Ansicht; Umschalten auf Felder und zurück; Export und Einlesen über die Dialoge.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/markdown-document.test.ts
+        test: 'Aufbau: Titel aus dem Hauptfeld, Inhalt aus dem Markdown-Feld, Eigenschaften ohne Dateien und Berechnetes'
+        covers: [format]
+      - kind: unit
+        file: packages/app-service/test/markdown-document.test.ts
+        test: 'schreiben: YAML-Kopf mit allen Eigenschaften, Überschrift, Inhalt; Sonderzeichen in Anführungszeichen'
+        covers: [format]
+      - kind: unit
+        file: packages/app-service/test/markdown-document.test.ts
+        test: 'lesen: hin und zurück verlustfrei, fehlende Eigenschaften leer, unbekannte Schlüssel übergangen'
+        covers: [format]
+      - kind: unit
+        file: packages/app-service/test/markdown-document.test.ts
+        test: '[regel] verständliche Fehler: ohne Titel, offener Kopf, Liste für Einzelwert, unklarer Wahrheitswert'
+        covers: [fehler]
+      - kind: unit
+        file: packages/app-service/test/markdown-document.test.ts
+        test: 'YAML-Teilmenge: Blocktext, einfache Anführungszeichen, Kommentare'
+        covers: [format]
+      - kind: property
+        file: packages/app-service/test/markdown-document.test.ts
+        test: 'Eigenschaft: jeder Text übersteht den YAML-Kopf unverändert'
+        covers: [format]
+      - kind: unit
+        file: packages/app-service/test/markdown-document.test.ts
+        test: 'Dateinamen: ohne verbotene Zeichen, eindeutig; Titel aus Dateinamen'
+        covers: [ordner]
+      - kind: integration
+        file: packages/app-service/test/wiki-document.test.ts
+        test: 'Seite als Dokument lesen und speichern: Titel, Bereich und Inhalt aus einem Text; ein Command mit Rückgängig'
+        covers: [speichern]
+      - kind: integration
+        file: packages/app-service/test/wiki-document.test.ts
+        test: 'neue Seite aus einem Dokument; Fehler verständlich (Auswahl, Titel, Versionskonflikt)'
+        covers: [speichern, fehler]
+      - kind: integration
+        file: packages/app-service/test/wiki-document.test.ts
+        test: '[regel] Ordner mit .md-Dateien: Export als .zip und wieder einlesen – Zuordnung über ID oder Titel, Vorschau, eine Transaktion'
+        covers: [ordner]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue Seite nicht als Dokument mit YAML-Kopf vorbelegt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Eigenschaft aus dem YAML-Kopf nicht übernommen
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Eigenschaften der Seite nicht angezeigt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: ungültige Eigenschaft im Dokument nicht gemeldet
+        covers: [oberflaeche, fehler]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Umschalten auf Felder zeigt keine Eingabefelder
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Markdown-Ordner nicht als .zip mit einer Datei je Seite exportiert
+        covers: [ordner]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: .md-Datei nicht als Seite eingelesen
+        covers: [ordner]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Einlesen der .md-Dateien nicht rückgängig
+        covers: [ordner]
+    comparisons: { studio-3.0: neu }
+
   - id: wissen.zeitstrahl
     title: Zeitstrahl über alle Apps
     group: wissen.zeit

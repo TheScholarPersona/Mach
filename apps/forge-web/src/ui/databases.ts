@@ -33,6 +33,15 @@ export async function pickVerifiedBackup(api: ForgeApi): Promise<{ token: string
   return { token: v.token, report: v.report };
 }
 
+/** Fehler einer Aktion als Meldung zeigen statt still zu scheitern. */
+const guarded = (fn: () => Promise<unknown>) => async () => {
+  try {
+    await fn();
+  } catch (e) {
+    toast(`Aktion fehlgeschlagen: ${(e as Error)?.message ?? String(e)}`, 'bad');
+  }
+};
+
 /** Wechseln = im Verzeichnis vermerken und neu laden. */
 async function switchTo(api: ForgeApi, id: string, reload: () => void): Promise<void> {
   const r = await api.switchDatabase(id);
@@ -64,28 +73,28 @@ export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onCh
     const meta = el('span', 'meta', open ? 'geöffnet' : `angelegt ${new Date(d.createdAt).toLocaleDateString('de-DE')}`);
     const actions = el('span', 'db-actions');
     if (!open && list.available) {
-      const b = button('Öffnen', 'ghost small', () => switchTo(api, d.id, reload), `Datenbank „${d.name}“ öffnen`);
+      const b = button('Öffnen', 'ghost small', guarded(() => switchTo(api, d.id, reload)), `Datenbank „${d.name}“ öffnen`);
       b.dataset.role = 'db-open';
       actions.append(b);
     }
-    const rename = button('Umbenennen', 'ghost small', async () => {
+    const rename = button('Umbenennen', 'ghost small', guarded(async () => {
       const n = await askText('Datenbank umbenennen', 'Der Name erscheint in der Seitenleiste und im Dateinamen beim Speichern.', 'Name der Datenbank', d.name, 'Umbenennen');
       if (!n || n === d.name) return;
       const r = await api.renameDatabase(d.id, n);
       if (!r.ok) return toast(r.error.message, 'bad');
-      toast(`Umbenannt in „${n}“`);
+      toast(list.available ? `Umbenannt in „${n}“` : `Umbenannt in „${n}“ – ohne dauerhaften Speicher nur bis zum Schließen`);
       await opts.onChanged();
-    }, `Datenbank „${d.name}“ umbenennen`);
+    }), `Datenbank „${d.name}“ umbenennen`);
     rename.dataset.role = 'db-rename';
     actions.append(rename);
     if (!open && list.available) {
-      const del = button('Löschen', 'ghost small danger', async () => {
+      const del = button('Löschen', 'ghost small danger', guarded(async () => {
         if (!(await confirmBox(`Datenbank „${d.name}“ löschen?`, 'Alle Apps, Einträge, Dateien und Schnappschüsse dieser Datenbank werden endgültig aus dem Browser entfernt. Das lässt sich nicht rückgängig machen – vorher ggf. öffnen und „Speichern unter …“ wählen.', 'Endgültig löschen'))) return;
         const r = await api.deleteDatabase(d.id);
         if (!r.ok) return toast(r.error.message, 'bad');
         toast(`Datenbank „${d.name}“ gelöscht`);
         await opts.onChanged();
-      }, `Datenbank „${d.name}“ löschen`);
+      }), `Datenbank „${d.name}“ löschen`);
       del.dataset.role = 'db-delete';
       actions.append(del);
     }
@@ -96,15 +105,15 @@ export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onCh
 
   const bar = el('div', 'diag-actions');
   if (list.available) {
-    const create = button('Neue Datenbank …', 'primary', async () => {
+    const create = button('Neue Datenbank …', 'primary', guarded(async () => {
       const n = await askText('Neue Datenbank', 'Eine leere Datenbank anlegen und öffnen. Die aktuelle bleibt unverändert erhalten.', 'Name der Datenbank', '', 'Anlegen und öffnen');
       if (!n) return;
       const r = await api.createDatabase(n);
       if (!r.ok) return toast(r.error.message, 'bad');
       await switchTo(api, r.value.id, reload);
-    });
+    }));
     create.dataset.role = 'db-create';
-    const fromFile = button('Aus Datei öffnen …', 'ghost', async () => {
+    const fromFile = button('Aus Datei öffnen …', 'ghost', guarded(async () => {
       const v = await pickVerifiedBackup(api);
       if (!v) return;
       const suggested = v.report.summary?.workspaceName?.trim() || 'Geöffnete Datenbank';
@@ -116,13 +125,13 @@ export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onCh
       const r = await api.openDatabaseFromBackup(v.token, n);
       if (!r.ok) return toast(r.error.message, 'bad');
       await switchTo(api, r.value.id, reload);
-    });
+    }));
     fromFile.dataset.role = 'db-from-file';
     bar.append(create, fromFile);
   }
-  const save = button('Speichern unter …', 'ghost', async () => {
+  const save = button('Speichern unter …', 'ghost', guarded(async () => {
     if (await runBackup(api)) await opts.onBackup();
-  });
+  }));
   save.dataset.role = 'db-save';
   bar.append(save);
   s.append(bar);

@@ -9,6 +9,7 @@ import { startCrm } from './crm.ts';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
 import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
+import { openHandoverDialog } from './handover.ts';
 import { openBulkDialog } from './bulk-edit.ts';
 import { renderLifeOs } from './lifeos.ts';
 import { renderDashboard } from './dashboard.ts';
@@ -20,7 +21,11 @@ import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
-import { LOCALE, createEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
+import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
+import { documentLayout } from '@forge/app-service';
+
+/** Bis zu so vielen Eigenschaften öffnet eine Tabelle mit Markdown-Inhalt als Dokument (ADR-0063). */
+const DOC_DEFAULT_PROPS = 3;
 
 interface State {
   appId: string;
@@ -146,6 +151,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   exportBtn.dataset.role = 'export';
   const importBtn = withIcon(button('Import …', 'ghost', () => openImportDialog(api, exchange()), 'JSON-Daten importieren (mit Vorschau)'), 'upload');
   importBtn.dataset.role = 'import';
+  // AI Handover (ADR-0062): aktuelle Tabelle mit Ansicht; in der Kopfzeile für die ganze App
+  const handoverBtn = button('AI Handover …', 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId }), 'Tabelle als Markdown für ein Sprachmodell aufbereiten');
+  handoverBtn.dataset.role = 'handover';
+  const appHandoverBtn = button('AI Handover', 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def }), 'Ganze App als Markdown für ein Sprachmodell aufbereiten');
+  appHandoverBtn.dataset.role = 'app-handover';
+  pills.append(appHandoverBtn);
   // Mehrfachbearbeitung (Stufe M1): nur sichtbar, solange Einträge markiert sind
   const bulkBtn = withIcon(
     button('Bearbeiten …', 'ghost', () =>
@@ -170,7 +181,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
   const relatedButton = button('Verknüpfte Spalten', 'ghost', chooseRelated);
-  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, handoverBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -772,6 +783,24 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) } };
     const h = el("h2", undefined, `${t.name} · ${record ? "Eintrag bearbeiten" : "Neuer Eintrag"}`);
     const body = el('div', 'form-body');
+    // Seite als Markdown-Dokument (ADR-0063): Titel, Eigenschaften und Inhalt in einem Text. Standard für seitenartige Tabellen
+    // (höchstens DOC_DEFAULT_PROPS Eigenschaften, z. B. Wiki); sonst per Knopf. Die Wahl wird je Tabelle im Browser gemerkt.
+    const docLayout = documentLayout(t, (f) => isEditable(f, def));
+    const docPref = JSON.stringify(['cuong.document', appId, t.id]);
+    let docMode = false;
+    if (docLayout) {
+      let pref: string | null = null;
+      try { pref = localStorage.getItem(docPref); } catch { /* ohne Speicher: Standard */ }
+      docMode = pref ? pref === 'document' : docLayout.props.length <= DOC_DEFAULT_PROPS;
+    }
+    const docFields = new Set(docLayout && docMode ? [docLayout.title.id, docLayout.body.id, ...docLayout.props.map((f) => f.id)] : []);
+    let doc: ReturnType<typeof documentEditor> | null = null;
+    if (docLayout && docMode) {
+      const r = await api.getDocument(state.appId, t.id, record?.id, record ? undefined : (prefill as FieldValues));
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      doc = documentEditor(r.value.text, wikiExtras.wiki, record ? 'view' : 'edit');
+      body.append(doc.root);
+    }
     /** Abschnitt mit eigener Spaltenzahl (auf schmalen Bildschirmen immer einspaltig). */
     const section = (title: string | undefined, columns: number): HTMLElement => {
       const fs = el('fieldset', 'form-section');
@@ -802,6 +831,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       return box;
     };
     const addField = async (g: HTMLElement, f: FieldDef, item: { span?: number; readOnly?: boolean; help?: string } = {}) => {
+      if (docFields.has(f.id)) return;
       let node: HTMLElement;
       if (f.type === 'formula' || item.readOnly || !isEditable(f, def)) {
         if (f.type === 'formula' && !record) return; // Formeln erst nach dem Anlegen
@@ -901,6 +931,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       const g = section('Berechnet', 2);
       for (const f of restFormula) await addField(g, f);
     }
+    if (doc) for (const fs of [...body.querySelectorAll(':scope > fieldset.form-section')]) if (!fs.querySelector('.form-grid')?.childElementCount) fs.remove();
     const grid = el('div', 'form-grid');
     body.append(grid);
     // Rückwärtsseiten: verknüpfte Datensätze anzeigen (nur lesend)
@@ -955,6 +986,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         }),
       );
     }
+    if (docLayout) {
+      const sw = button(docMode ? 'Als Felder bearbeiten' : 'Als Dokument bearbeiten', 'ghost', async () => {
+        if (dirty && !(await confirmBox('Ungespeicherte Änderungen verwerfen?', 'Beim Umschalten gehen die Änderungen verloren.', 'Verwerfen'))) return;
+        try { localStorage.setItem(docPref, docMode ? 'fields' : 'document'); } catch { /* ohne Speicher bleibt es beim Standard */ }
+        await openForm(record, prefill);
+      }, docMode ? 'Titel, Eigenschaften und Inhalt in einzelnen Feldern bearbeiten' : 'Ganze Seite als einen Markdown-Text bearbeiten');
+      sw.dataset.role = 'document-mode';
+      actions.append(sw);
+    }
     actions.append(el('span', 'spacer'), cancel, save);
 
     form.addEventListener('submit', async (e) => {
@@ -970,12 +1010,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       }
       if (bad) return void (formError.textContent = 'Bitte markierte Felder prüfen.');
       // Vorbelegung ohne eigenes Eingabefeld (z. B. Kanban-Spalte, die im Formular ausgeblendet ist)
-      if (!record) for (const [k, v] of Object.entries(prefill)) if (!(k in values) && v !== null) values[k] = v;
+      if (!record) for (const [k, v] of Object.entries(prefill)) if (!(k in values) && v !== null && !docFields.has(k)) values[k] = v;
       save.disabled = true;
-      const res = record
-        ? await api.update(state.appId, state.tableId, record.id, values as FieldValues, record.version, opId)
-        : await api.create(state.appId, state.tableId, values as FieldValues, opId);
+      doc?.setError(null);
+      const res = doc
+        ? await api.saveDocument(state.appId, state.tableId, { ...(record ? { recordId: record.id, expectedVersion: record.version } : {}), text: doc.read(), extra: values as FieldValues, clientOpId: opId })
+        : record
+          ? await api.update(state.appId, state.tableId, record.id, values as FieldValues, record.version, opId)
+          : await api.create(state.appId, state.tableId, values as FieldValues, opId);
       save.disabled = false;
+      const ignored = res.ok && doc ? ((res as { ignored?: string[] }).ignored ?? []) : [];
+      if (!res.ok && doc) {
+        const issues = (res.fieldIssues ?? []).map((i) => `${t.fields.find((f) => f.id === i.fieldId)?.label ?? i.fieldId}: ${i.message}`);
+        doc.setError(issues.length ? issues.join(' · ') : res.error.code === 'record.version_conflict' ? null : res.error.message);
+      }
       if (!res.ok) {
         for (const i of res.fieldIssues ?? []) editors.get(i.fieldId)?.setError(i.message);
         const fid = (res.error.details as { fieldId?: string } | undefined)?.fieldId;
@@ -984,7 +1032,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         return;
       }
       dialog.close();
-      toast(record ? 'Gespeichert' : 'Angelegt', 'ok', undoAction(res.txId));
+      if (!res.txId) toast('Keine Änderung');
+      else if (ignored.length) toast(`Gespeichert – ohne passendes Feld übergangen: ${ignored.map((k) => `„${k}“`).join(', ')}`, 'ok', undoAction(res.txId));
+      else toast(record ? 'Gespeichert' : 'Angelegt', 'ok', undoAction(res.txId));
       await refresh();
       // Wiki: Seite umbenannt → Verweise anderer Seiten mitändern (eigene Commands, je Seite rückgängig machbar)
       const oldT = record?.values[t.primaryFieldId];

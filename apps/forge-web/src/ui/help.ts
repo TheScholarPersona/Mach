@@ -22,6 +22,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• „Öffnen“ wechselt die Datenbank; CUONG OS lädt dabei neu. Jede Datenbank hat eigene Apps, Dateien, Schnappschüsse und Einstellungen.',
     '• „Aus Datei öffnen …“ legt eine Backup-Datei als neue Datenbank an – die geöffnete bleibt unverändert. „Speichern unter …“ sichert die geöffnete als Datei mit ihrem Namen.',
     '• Löschen entfernt eine Datenbank endgültig aus dem Browser; vorher am besten als Datei speichern.',
+    '• Per Doppelklick geöffnet oder im privaten Fenster gibt es keinen dauerhaften Speicher: Dann gibt es nur eine Datenbank, und auch ihr Name gilt nur bis zum Schließen. Für dauerhaftes Speichern CUONG OS über eine Adresse (http/https) öffnen.',
   ]],
   ['Einträge bearbeiten', [
     '• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.',
@@ -47,6 +48,17 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• Unter „Integrationen → REST-API“ das Relay eintragen und je Tabelle wählen: nur lesen, Ändern als Vorschlag oder lesen und schreiben.',
     '• Agenten lesen die Beschreibung unter /api/openapi.json und nennen sich mit der Kopfzeile „X-Agent“; im Verlauf steht dann „api:<name>“.',
     '• Vorschläge erscheinen unter „Integrationen“ mit Begründung. „Freigeben“ führt sie aus (mit Rückgängig), „Ablehnen“ verwirft sie.',
+  ]],
+  ['Wiki in Markdown', [
+    '• Eine Wiki-Seite ist ein einziger Markdown-Text: oben zwischen „---“ die Eigenschaften (z. B. „bereich: Projekt“), dann „# Titel“, darunter der Inhalt.',
+    '• „Als Felder bearbeiten“ zeigt wieder das Formular, „Als Dokument bearbeiten“ den Text – die Wahl gilt je Tabelle.',
+    '• „Export … → Markdown-Ordner (.zip)“ gibt jede Seite als .md-Datei aus, z. B. für Obsidian. „Import …“ nimmt .md-Dateien oder eine .zip wieder auf, mit Vorschau und Rückgängig.',
+  ]],
+  ['AI Handover', [
+    '• „AI Handover …“ in der Tabelle (oder „AI Handover“ im Kopf der App) erzeugt ein Markdown-Dokument für ein Sprachmodell: Auftrag, Kontext, Datenmodell, Regeln, Daten und Antwortformat.',
+    '• Tabellen, Ansicht (Filter und Sortierung), Felder, Abschnitte und Höchstzahl der Einträge lassen sich anpassen. Platzhalter im Auftrag: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}.',
+    '• „Kopieren“ legt den Text in die Zwischenablage, „Als .md speichern“ als Datei. „Als Vorlage speichern“ legt die Einstellungen in der App ab – sie reisen mit Export und Backup.',
+    '• Die Daten verlassen CUONG OS erst beim Kopieren oder Speichern. Vorher in der Vorschau prüfen, was enthalten ist.',
   ]],
   ['Persönliches CRM', [
     'Über „Neue App“ die Vorlage „Persönliches CRM“ verwenden. Auf „Heute“ reicht ein Anzeigename für den ersten Kontakt.',

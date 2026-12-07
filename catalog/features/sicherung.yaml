@@ -640,4 +640,8 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: Datenbank nicht gelöscht
         covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbank ohne dauerhaften Speicher nicht umbenannt
+        covers: [oberflaeche]
     comparisons: { studio-3.0: besser }
