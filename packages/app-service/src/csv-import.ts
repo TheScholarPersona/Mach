@@ -66,8 +66,8 @@ export function parseCsv(text: string, separator = detectSeparator(text), strict
   return rows;
 }
 
-/** Schutz gegen Formeln im Export (' vor = + - @) wieder entfernen. */
-const unescapeFormula = (v: string) => (/^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v);
+/** Schutz gegen Formeln im Export (' vor = + - @, auch vor schon vorhandenen ') wieder entfernen – genau ein '. */
+const unescapeFormula = (v: string) => (/^'+[=+\-@\t\r]/.test(v) ? v.slice(1) : v);
 
 /** „TT.MM.JJJJ, HH:MM[:SS]“ (lokale Anzeige) → ISO-Zeitpunkt; Versatz östlich von UTC in Minuten. */
 export function localDateTime(text: string, zoneOffsetMinutes: number): string | null {
