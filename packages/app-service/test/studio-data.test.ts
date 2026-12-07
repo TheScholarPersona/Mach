@@ -31,6 +31,8 @@ async function fixture(kind: 'many_to_one' | 'one_to_one' | 'many_to_many' = 'ma
     target = b.def.tables.at(-1)!;
   const ref = unwrap(addReferenceField(b.def, source.id, { label: 'Verweis', targetTableId: old.id, inverseLabel: 'Einträge' }));
   ref.def.relations![0]!.kind = kind;
+  // n:m-Ausgangsfelder tragen options.multiple (ADR-0057)
+  if (kind === 'many_to_many') ref.def.tables.flatMap((t) => t.fields).find((f) => f.id === ref.fieldId)!.options!.multiple = true;
   const app = ref.def.app.id;
   unwrap(await api.installApp(ref.def));
   async function record(tableId: string, values: Record<string, string>) {

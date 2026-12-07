@@ -18,9 +18,11 @@ import { bundleHtml, type BundleFile } from './html-bundle.ts';
 import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
+import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { AUTOMATION_ORIGINS, enabledAutomations, isDue, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
-import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
+import { agentName, buildOpenApi, KEEP_DECIDED, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
+import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
 import {
   addHtmlVersion,
   applyHtmlState,
@@ -658,7 +660,7 @@ export class SessionService {
   /** Einstellungen der REST-API: Relay-Adresse, Zugangsschlüssel, verbunden ja/nein, Freigaben je Tabelle. */
   async restApiSettings(): Promise<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }> {
     const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown } | undefined;
-    const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write')) : [];
+    const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write' || g.mode === 'propose')) : [];
     return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants };
   }
 
@@ -678,7 +680,7 @@ export class SessionService {
     const apps = new Set((await this.listApps()).map((a) => a.id));
     const grants: HtmlGrant[] = [];
     for (const g of Array.isArray(input.grants) ? input.grants.slice(0, 100) : []) {
-      if (!g || (g.mode !== 'read' && g.mode !== 'write') || grants.some((x) => x.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
+      if (!g || (g.mode !== 'read' && g.mode !== 'write' && g.mode !== 'propose') || grants.some((x) => x.tableId === g.tableId)) return err(forgeError('bridge.invalid', 'Freigabe ungültig'));
       if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
       grants.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
     }
@@ -691,17 +693,126 @@ export class SessionService {
   async apiBridge(input: unknown): Promise<Result<unknown>> {
     const s = await this.restApiSettings();
     if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
-    return this.bridgeCall(input, s.grants, { actor: 'api:relay', readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben' });
+    const agent = agentName((input as { agent?: unknown } | null)?.agent);
+    return this.bridgeCall(input, s.grants, { actor: `api:${agent}`, readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben', rest: true });
+  }
+
+  // ================= Agenten-API: Vorschläge mit Freigabe (ADR-0060) =================
+
+  /** Vorschläge von Agenten, neueste zuerst; optional nur offene. */
+  async listProposals(opts: { pendingOnly?: boolean } = {}): Promise<AgentProposal[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const all = Array.isArray(s.agentProposals) ? (s.agentProposals as AgentProposal[]) : [];
+    return opts.pendingOnly ? all.filter((p) => p.status === 'pending') : all;
+  }
+
+  private async saveProposals(list: AgentProposal[]): Promise<void> {
+    const pending = list.filter((p) => p.status === 'pending');
+    const decided = list.filter((p) => p.status !== 'pending').slice(0, KEEP_DECIDED);
+    const keep = new Set([...pending, ...decided]);
+    await updateWorkspaceSettings(this.ws, { agentProposals: list.filter((p) => keep.has(p)) });
+  }
+
+  /**
+   * Vorschlag freigeben oder ablehnen (der Mensch in CUONG OS). Freigeben führt die Änderung als normalen Command aus –
+   * Prüfung, Journal mit Akteur „api:<agent>“, Rückgängig über die zurückgegebene Transaktion.
+   */
+  async decideProposal(id: string, decision: 'approve' | 'reject', note?: string): Promise<Result<AgentProposal>> {
+    const list = await this.listProposals();
+    const p = list.find((x) => x.id === id);
+    if (!p) return err(forgeError('proposal.not_found', 'Vorschlag nicht gefunden'));
+    if (p.status !== 'pending') return err(forgeError('proposal.decided', 'Über diesen Vorschlag wurde schon entschieden'));
+    const decidedAt = this.ws.nowIso();
+    let next: AgentProposal;
+    if (decision === 'reject') next = { ...p, status: 'rejected', decidedAt, ...(note?.trim() ? { message: note.trim().slice(0, 500) } : {}) };
+    else {
+      const r = await this.executeProposal(p);
+      next = r.ok ? { ...p, status: 'approved', decidedAt, txId: r.value.txId, ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message };
+    }
+    await this.saveProposals(list.map((x) => (x.id === id ? next : x)));
+    return ok(next);
+  }
+
+  private async executeProposal(p: AgentProposal): Promise<Result<{ txId: string; resultId?: string }>> {
+    let model: AppModel;
+    try {
+      model = await this.svc.model(p.appId);
+    } catch {
+      return err(forgeError('proposal.app_missing', 'Die App gibt es nicht mehr'));
+    }
+    const t = model.def.tables.find((x) => x.id === p.tableId && !x.archived);
+    if (!t) return err(forgeError('proposal.table_missing', 'Die Tabelle gibt es nicht mehr'));
+    const actor = this.svc.session({ actor: `api:${p.agent}`, role: 'user', origin: 'integration' });
+    const failed = (r: Extract<CommandResult, { ok: false }>) => err(forgeError(r.error.code, r.fieldIssues?.length ? `${r.error.message}: ${r.fieldIssues.map((i) => i.message).join('; ')}` : r.error.message));
+    if (p.method === 'remove') {
+      const r = await actor.execute({ type: 'record.delete', appId: p.appId, tableId: t.id, recordId: p.recordId! });
+      return r.ok ? ok({ txId: r.txId }) : failed(r);
+    }
+    const values = fromBridgeValues(t, p.values ?? {});
+    if (!values.ok) return values;
+    if (p.method === 'create') {
+      const r = await actor.execute({ type: 'record.create', appId: p.appId, tableId: t.id, values: values.value });
+      return r.ok ? ok({ txId: r.txId, resultId: r.record!.id }) : failed(r);
+    }
+    // Ändern auf den aktuellen Stand: Der Mensch hat den Vorschlag gegen die aktuellen Werte geprüft
+    const cur = await actor.getRecord(p.appId, t.id, p.recordId!);
+    if (!cur) return err(forgeError('record.not_found', 'Der Eintrag existiert nicht mehr'));
+    const r = await actor.execute({ type: 'record.update', appId: p.appId, tableId: t.id, recordId: cur.id, patch: values.value, expectedVersion: cur.version });
+    return r.ok ? ok({ txId: r.txId }) : failed(r);
+  }
+
+  /** Vorschlag aufnehmen (Tabelle mit Freigabe „Vorschläge“): Werte vorab prüfen, damit Agenten Fehler sofort sehen. */
+  private async propose(g: HtmlGrant, t: TableDef, call: BridgeCall, agent: string): Promise<Result<{ proposal: AgentProposal }>> {
+    const pending = await this.listProposals({ pendingOnly: true });
+    if (pending.length >= MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${MAX_PENDING} Vorschläge auf Freigabe`));
+    const tm = requireTable(await this.svc.model(g.appId), t.id);
+    let recordLabel: string | undefined;
+    if (call.method !== 'create') {
+      const cur = await this.getRecord(g.appId, t.id, call.id!);
+      if (!cur) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+      recordLabel = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [cur.id]), 'read'))[cur.id] ?? '';
+    }
+    if (call.method !== 'remove') {
+      const values = fromBridgeValues(t, call.values!);
+      if (!values.ok) return values;
+      const issues = validateValues(tm, call.method === 'create' ? withDefaults(tm, values.value as FieldValues) : (values.value as FieldValues), call.method === 'create' ? 'create' : 'update');
+      if (issues.length) return err(forgeError('record.invalid', `Bitte Werte prüfen: ${issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ')}`));
+    }
+    const proposal: AgentProposal = {
+      id: this.ws.uuid.next(),
+      createdAt: this.ws.nowIso(),
+      agent,
+      appId: g.appId,
+      tableId: t.id,
+      tableName: t.name,
+      method: call.method as AgentProposal['method'],
+      ...(call.id ? { recordId: call.id } : {}),
+      ...(recordLabel !== undefined ? { recordLabel } : {}),
+      ...(call.values ? { values: call.values } : {}),
+      ...(call.reason?.trim() ? { reason: call.reason.trim() } : {}),
+      status: 'pending',
+    };
+    await this.saveProposals([proposal, ...(await this.listProposals())]);
+    return ok({ proposal });
   }
 
   /**
    * Gemeinsame Ausführung der Datenbrücke (HTML-Apps, REST-API): fremde Eingabe prüfen, nur freigegebene Tabellen,
    * Schreiben nur mit Schreibfreigabe und über die normalen Commands (Rolle „user“, Journal, Rückgängig).
    */
-  private async bridgeCall(input: unknown, grants: HtmlGrant[], who: { actor: string; readOnlyReason: string | null; grantHint: string }): Promise<Result<unknown>> {
+  private async bridgeCall(input: unknown, grants: HtmlGrant[], who: { actor: string; readOnlyReason: string | null; grantHint: string; rest?: boolean }): Promise<Result<unknown>> {
     const parsed = parseBridgeCall(input);
     if (!parsed.ok) return parsed;
     const call = parsed.value;
+    // Agenten-API (ADR-0060): Beschreibung, Suche und Vorschläge gibt es nur über die REST-API
+    if (!who.rest && ['describe', 'search', 'proposals', 'proposal'].includes(call.method)) return err(forgeError('bridge.invalid', 'Unbekannte Methode'));
+    if (call.method === 'proposals' || call.method === 'proposal') {
+      const agent = agentName(call.agent);
+      const mine = (await this.listProposals()).filter((p) => p.agent === agent);
+      if (call.method === 'proposals') return ok(mine.slice(0, 100).map(publicProposal));
+      const p = mine.find((x) => x.id === call.id);
+      return p ? ok(publicProposal(p)) : err(forgeError('record.not_found', 'Vorschlag nicht gefunden'));
+    }
     const meta = { grants };
     const granted: { g: HtmlGrant; t: TableDef }[] = [];
     const apps = new Set((await this.listApps()).map((a) => a.id));
@@ -711,11 +822,25 @@ export class SessionService {
       if (t) granted.push({ g, t });
     }
     if (call.method === 'tables') return ok(granted.map(({ g, t }) => ({ key: t.key, name: t.name, mode: g.mode, fields: bridgeFields(t) })));
+    if (call.method === 'describe') return ok(buildOpenApi(granted.map(({ g, t }) => ({ key: t.key, name: t.name, mode: g.mode as ApiGrantMode, fields: bridgeFields(t) })), { title: 'CUONG OS – REST-API', version: this.svc.options.forgeVersion }));
+    if (call.method === 'search') {
+      const text = call.options?.search?.trim() ?? '';
+      if (!text) return err(forgeError('bridge.invalid', 'Suchbegriff fehlt (?q=…)'));
+      const limit = Math.min(call.options?.limit ?? 5, 50);
+      const reader = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });
+      const out: { table: string; name: string; total: number; records: BridgeRecord[] }[] = [];
+      for (const { g, t } of granted) {
+        const res = await reader.query(g.appId, { tableId: t.id, search: text, limit });
+        if (res.total) out.push({ table: t.key, name: t.name, total: res.total, records: res.records.map((r) => toBridgeRecord(t, r)) });
+      }
+      return ok(out);
+    }
     const wanted = call.table!.toLowerCase();
     const hit = granted.find(({ t }) => t.id === call.table || t.key.toLowerCase() === wanted || t.name.toLowerCase() === wanted);
     if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – ${who.grantHint}`));
     const { g, t } = hit;
     const writes = call.method === 'create' || call.method === 'update' || call.method === 'remove';
+    if (writes && g.mode === 'propose' && who.rest) return this.propose(g, t, call, agentName(call.agent));
     if (writes && g.mode !== 'write') return err(forgeError('bridge.read_only', `„${t.name}“ ist nur zum Lesen freigegeben`));
     if (writes && who.readOnlyReason) return err(forgeError('html.archived', who.readOnlyReason));
     const bridge = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });
@@ -1010,7 +1135,7 @@ export class SessionService {
     if (!rel) return { tableId: '', records: [] };
     const from = requireTable(model, rel.from.tableId);
     const res = await this.ws.storage.transaction(async (tx) => {
-      const r = await runQuery(tx, from, { tableId: from.table.id, where: { op: 'eq', field: rel.from.fieldId, value: recordId }, limit: 1000, orderBy: [{ fieldId: from.table.primaryFieldId, dir: 'asc' }] });
+      const r = await runQuery(tx, from, { tableId: from.table.id, where: rel.kind === 'many_to_many' ? { op: 'has_any', field: rel.from.fieldId, value: [recordId] } : { op: 'eq', field: rel.from.fieldId, value: recordId }, limit: 1000, orderBy: [{ fieldId: from.table.primaryFieldId, dir: 'asc' }] });
       const labels = await recordLabels(tx, from, r.records.map((x) => x.id));
       return r.records.map((x) => ({ id: x.id, label: labels[x.id] ?? '' }));
     }, 'read');
@@ -1336,6 +1461,71 @@ export class SessionService {
     return run;
   }
 
+  // ================= Life OS (ADR-0059) =================
+
+  /**
+   * Cockpit für Apps aus der Vorlage „Life OS“ (Kennzeichen `x-cuong-lifeos`): Scorecard, Fokus, Heute, Review-Rhythmus, Hinweise.
+   * Tabellen und Felder werden über ihre Schlüssel gefunden, Auswahlwerte über ihre Bezeichnung; fehlt etwas, gibt es kein Cockpit.
+   */
+  async lifeOs(appId: string): Promise<Result<LifeOsOverview>> {
+    const model = await this.svc.model(appId);
+    const def = model.def;
+    if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
+    const t = (key: string) => def.tables.find((x) => x.key === key && !x.archived);
+    const need = ['lebensbereiche', 'bewertungen', 'visionen', 'ziele', 'aufgaben', 'gewohnheiten', 'abhakliste', 'reviews'];
+    if (need.some((k) => !t(k))) return err(forgeError('lifeos.incomplete', 'Die Life-OS-Tabellen wurden verändert – das Cockpit ist nicht verfügbar'));
+    const f = (table: string, key: string) => t(table)!.fields.find((x) => x.key === key && !x.archived);
+    const choiceLabel = (table: string, key: string) => {
+      const field = f(table, key);
+      const list = (field?.options?.choices ?? []) as { id: string; label: string }[];
+      return (v: unknown) => list.find((c) => c.id === v)?.label ?? null;
+    };
+    const rows = async (key: string) => this.allRecords(model, requireTable(model, t(key)!.id));
+    const val = (r: RecordData, table: string, key: string) => {
+      const field = f(table, key);
+      return field ? (r.values[field.id] ?? null) : null;
+    };
+    const str = (v: unknown) => (typeof v === 'string' ? v : null);
+    const num = (v: unknown) => (typeof v === 'number' ? v : null);
+    const ids = (v: unknown) => (Array.isArray(v) ? (v as string[]) : typeof v === 'string' ? [v] : []);
+    const [areas, assessments, visions, goals, habits, checkins, tasks, reviews] = await Promise.all(['lebensbereiche', 'bewertungen', 'visionen', 'ziele', 'gewohnheiten', 'abhakliste', 'aufgaben', 'reviews'].map(rows));
+    const pillarField = f('lebensbereiche', 'saeule');
+    const pillars = ((pillarField?.options?.choices ?? []) as { id: string; label: string; archived?: boolean }[]).filter((c) => !c.archived).map((c) => ({ id: c.id, label: c.label }));
+    const visionStatus = choiceLabel('visionen', 'status');
+    const goalStatus = choiceLabel('ziele', 'status');
+    const habitKind = choiceLabel('gewohnheiten', 'art');
+    const frequency = choiceLabel('gewohnheiten', 'haeufigkeit');
+    const cadence = choiceLabel('reviews', 'rhythmus');
+    const FREQ: Record<string, HabitFrequency> = { Täglich: 'tag', Wöchentlich: 'woche', Monatlich: 'monat' };
+    const CAD: Record<string, Cadence> = { Täglich: 'tag', Wöchentlich: 'woche', Monatlich: 'monat', Quartal: 'quartal', Jährlich: 'jahr' };
+    const input: LifeOsInput = {
+      today: this.today(),
+      pillars,
+      areas: areas!.map((r) => ({ id: r.id, name: String(val(r, 'lebensbereiche', 'name') ?? ''), pillar: str(val(r, 'lebensbereiche', 'saeule')), order: num(val(r, 'lebensbereiche', 'reihenfolge')) })),
+      assessments: assessments!.flatMap((r) => {
+        const area = str(val(r, 'bewertungen', 'lebensbereich'));
+        const date = str(val(r, 'bewertungen', 'datum'));
+        const score = num(val(r, 'bewertungen', 'zufriedenheit_0_100'));
+        return area && date && score !== null ? [{ area, date, score }] : [];
+      }),
+      visions: visions!.map((r) => ({ id: r.id, title: String(val(r, 'visionen', 'titel') ?? ''), active: visionStatus(val(r, 'visionen', 'status')) === 'Aktiv' })),
+      goals: goals!.map((r) => ({ id: r.id, title: String(val(r, 'ziele', 'titel') ?? ''), priority: val(r, 'ziele', 'jahres_prioritaet') === true, active: goalStatus(val(r, 'ziele', 'status')) === 'Aktiv', vision: str(val(r, 'ziele', 'vision')), areas: ids(val(r, 'ziele', 'lebensbereiche')), progress: num(val(r, 'ziele', 'fortschritt')) })),
+      habits: habits!.map((r) => ({ id: r.id, name: String(val(r, 'gewohnheiten', 'name') ?? ''), supporting: habitKind(val(r, 'gewohnheiten', 'art')) === 'Unterstützend (Priorität)', goal: str(val(r, 'gewohnheiten', 'ziel')), active: val(r, 'gewohnheiten', 'aktiv') !== false, frequency: FREQ[frequency(val(r, 'gewohnheiten', 'haeufigkeit')) ?? ''] ?? 'tag', target: Math.max(1, num(val(r, 'gewohnheiten', 'zielwert_je_zeitraum')) ?? 1) })),
+      checkins: checkins!.flatMap((r) => {
+        const habit = str(val(r, 'abhakliste', 'gewohnheit'));
+        const date = str(val(r, 'abhakliste', 'datum'));
+        return habit && date ? [{ habit, date, qty: num(val(r, 'abhakliste', 'menge')) ?? 1 }] : [];
+      }),
+      tasks: tasks!.map((r) => ({ id: r.id, title: String(val(r, 'aufgaben', 'titel') ?? ''), today: val(r, 'aufgaben', 'heute_wichtig') === true, done: val(r, 'aufgaben', 'erledigt') === true, due: str(val(r, 'aufgaben', 'faellig_am')) })),
+      reviews: reviews!.flatMap((r) => {
+        const c = CAD[cadence(val(r, 'reviews', 'rhythmus')) ?? ''];
+        const date = str(val(r, 'reviews', 'datum'));
+        return c && date ? [{ cadence: c, date }] : [];
+      }),
+    };
+    return ok(lifeOsOverview(input));
+  }
+
   // ================= Rückgängig =================
 
   async recentTransactions(limit = 20): Promise<{ txId: string; kinds: string[]; at: string }[]> {
@@ -1520,7 +1710,7 @@ export class SessionService {
     await this.ws.storage.transaction(async (tx) => {
       for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === tm.table.id)) {
         const target = model.tables.get(rel.to.tableId);
-        const ids = [...new Set(records.map((r) => r.values[rel.from.fieldId]).filter((v): v is string => typeof v === 'string'))];
+        const ids = [...new Set(records.flatMap((r) => { const v = r.values[rel.from.fieldId]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
         if (target && ids.length) labels[rel.from.fieldId] = await recordLabels(tx, target, ids);
       }
     }, 'read');
@@ -1572,9 +1762,12 @@ export class SessionService {
       const target = model.tables.get(rel.to.tableId);
       if (!f || !target) continue;
       const keyOf = (values: Record<string, unknown>) => Object.keys(values).find((k) => findBridgeField(t, k)?.id === f.id);
+      // n:m (ADR-0057): Liste oder durch Komma/Semikolon getrennter Text (z. B. aus CSV)
+      const multi = f.options?.multiple === true;
       const wanted = rows.some((r) => {
         const k = keyOf(r.values);
-        return k !== undefined && typeof r.values[k] === 'string' && r.values[k] !== '';
+        const v = k === undefined ? undefined : r.values[k];
+        return (typeof v === 'string' && v !== '') || (multi && Array.isArray(v) && v.length > 0);
       });
       if (!wanted) continue;
       const { ids, byName } = await this.ws.storage.transaction(async (tx) => {
@@ -1587,14 +1780,26 @@ export class SessionService {
         }
         return { ids: new Set(alive), byName };
       }, 'read');
+      // IDs (auch von Einträgen, die derselbe Import erst anlegt) bleiben; nur Namen werden aufgelöst
+      const resolve = (v: string, row: number): string | null => {
+        if (ids.has(v) || looksLikeId(v)) return v;
+        const hits = byName.get(v.trim().toLowerCase()) ?? [];
+        if (hits.length === 1) return hits[0]!;
+        errors.push({ row, message: `„${f.label}“: ${hits.length ? `„${v.slice(0, 60)}“ ist in „${target.table.name}“ nicht eindeutig` : `„${v.slice(0, 60)}“ gibt es in „${target.table.name}“ nicht`}` });
+        return null;
+      };
       rows.forEach((r, i) => {
         const k = keyOf(r.values);
         const v = k === undefined ? undefined : r.values[k];
-        // IDs (auch von Einträgen, die derselbe Import erst anlegt) bleiben; nur Namen werden aufgelöst
-        if (typeof v !== 'string' || !v || ids.has(v) || looksLikeId(v)) return;
-        const hits = byName.get(v.trim().toLowerCase()) ?? [];
-        if (hits.length === 1) r.values[k!] = hits[0];
-        else errors.push({ row: i + 1, message: `„${f.label}“: ${hits.length ? `„${v.slice(0, 60)}“ ist in „${target.table.name}“ nicht eindeutig` : `„${v.slice(0, 60)}“ gibt es in „${target.table.name}“ nicht`}` });
+        if (multi && (typeof v === 'string' || Array.isArray(v))) {
+          const parts = (typeof v === 'string' ? v.split(/[;,\n]/) : v).map((x) => String(x).trim()).filter(Boolean);
+          const out = parts.map((p) => resolve(p, i + 1));
+          if (out.every((x) => x !== null)) r.values[k!] = out;
+          return;
+        }
+        if (typeof v !== 'string' || !v) return;
+        const id = resolve(v, i + 1);
+        if (id !== null) r.values[k!] = id;
       });
     }
     return errors;
@@ -1797,7 +2002,7 @@ export class SessionService {
         for (const f of (p.fields ?? p.table.fields).filter((x) => x.type === 'reference' && !x.archived)) {
           const rel = [...model.relations.values()].find((r) => r.from.tableId === p.table.id && r.from.fieldId === f.id);
           const target = rel ? model.tables.get(rel.to.tableId) : undefined;
-          const ids = [...new Set(p.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
+          const ids = [...new Set(p.records.flatMap((r) => { const v = r.values[f.id]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
           if (target && ids.length) labels[f.id] = { ...(labels[f.id] ?? {}), ...(await recordLabels(tx, target, ids)) };
         }
     }, 'read');
@@ -2052,7 +2257,7 @@ async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data:
     done.add(next.table.id);
   }
   const newIds = new Map<string, string>();
-  const later: { tm: TableModel; id: string; field: string; ref: string }[] = [];
+  const later: { tm: TableModel; id: string; field: string; ref: string | string[] }[] = [];
   let n = 0;
   for (const tm of order) {
     for (const row of data[tm.table.id]!) {
@@ -2061,6 +2266,13 @@ async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data:
         const m = tm.fields.get(fieldId);
         if (!m || !m.writable || raw === null) continue;
         if (m.field.type === 'reference') {
+          // n:m (ADR-0057): Liste von Vorlagen-IDs
+          if (Array.isArray(raw)) {
+            const targets = raw.map((x) => newIds.get(String(x)));
+            if (targets.every((x) => x)) values[fieldId] = targets;
+            else later.push({ tm, id: row.id, field: fieldId, ref: raw.map(String) });
+            continue;
+          }
           const target = newIds.get(String(raw));
           if (target) values[fieldId] = target;
           else later.push({ tm, id: row.id, field: fieldId, ref: String(raw) });
@@ -2080,8 +2292,8 @@ async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data:
   }
   for (const l of later) {
     const id = newIds.get(l.id);
-    const target = newIds.get(l.ref);
-    if (!id || !target) continue; // Verweis ins Leere: Feld bleibt leer
+    const target = Array.isArray(l.ref) ? l.ref.map((x) => newIds.get(x)).filter((x): x is string => !!x) : newIds.get(l.ref);
+    if (!id || !target || (Array.isArray(target) && !target.length)) continue; // Verweis ins Leere: Feld bleibt leer
     const cur = await getRecord(tx, l.tm, id);
     if (cur) await updateRecord(tx, ctx, l.tm, id, { [l.field]: target } as FieldValues, cur.version);
   }
@@ -2106,6 +2318,8 @@ async function deleteWithReferences(tx: SqlTx, ctx: WriteContext, model: AppMode
         }),
       );
     }
+    // n:m, „Verweis leeren“: Zuordnungen auf Einträge im Papierkorb zählen nicht – sie kommen beim Wiederherstellen zurück (ADR-0057)
+    if (inc.onDelete === 'set_null' && inc.field.storage.kind === 'link') continue;
     for (const id of inc.ids) {
       if (inc.onDelete === 'set_null') {
         const cur = await getRecord(tx, inc.tm, id);
@@ -2178,4 +2392,9 @@ export interface BulkResult {
   errors: { recordId: string; label: string; message: string }[];
   /** Namen der ersten betroffenen Einträge */
   sample: string[];
+}
+
+/** Vorschlag, wie ihn der Agent sieht (ohne interne IDs von App und Tabelle). */
+function publicProposal(p: AgentProposal) {
+  return { id: p.id, status: p.status, method: p.method, table: p.tableName, createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
 }

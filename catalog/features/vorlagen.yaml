@@ -340,3 +340,171 @@ features:
         test: CRM unerwarteter Netzabruf
         covers: [lokal]
     comparisons: { studio-3.0: neu }
+
+  - id: vorlagen.lifeos
+    title: Life OS – Lebensgestaltung in zwölf Bereichen
+    group: vorlagen.fach
+    summary: Fachvorlage für den Rahmen „Life OS — Unified Life Design Framework“ (Designing Your Life, Ideal End State, Vision–Habits–Follow-through) mit zwölf Lebensbereichen in vier Säulen, Bewertungen, Visionen, Odyssey-Plänen, Journal, Experimenten, Zielen, Projekten, Aufgaben, Gewohnheiten mit Abhakliste, Reviews und Scorecard (ADR-0058, docs/produkt/life-os.md).
+    usage:
+      - channel: oberflaeche
+        text: Nexus → „Neue App“ → Vorlage „Life OS“ → „Verwenden“ (mit den 12 Lebensbereichen).
+    rules:
+      - Mehrere Lebensbereiche je Vision, Ziel, Journal-Eintrag, Experiment, Odyssey-Plan und Review als n:m – keine Kopien.
+      - Zufriedenheit, Zielfortschritt und Gewohnheitstreue sind getrennte Werte; Bewertungen und Reviews bleiben als Verlauf erhalten.
+      - Fokusregeln warnen (höchstens drei aktive Jahres-Prioritäten, höchstens drei unterstützende Gewohnheiten je Priorität), sie sperren nicht.
+    technical:
+      components: [packages/studio-core/test/templates/lifeos.ts, schema/templates/lifeos.forgetemplate.json, apps/forge-web/src/templates/index.ts]
+    acceptance:
+      - id: datei
+        kind: effekt
+        text: Die Vorlagendatei entsteht exakt aus der lesbaren Quelle, ist ohne Warnungen gültig, Formeln sind geprüft, zwölf Bereiche in vier Säulen.
+      - id: installation
+        kind: effekt
+        text: Die Installation legt die zwölf Lebensbereiche an; ein Lebensbereich mit Bewertungen ist vor dem Löschen geschützt; Zufriedenheit nur 0–100.
+      - id: bezuege
+        kind: effekt
+        text: Visionen und Ziele beziehen sich auf mehrere Lebensbereiche und lassen sich danach filtern.
+      - id: fokus
+        kind: effekt
+        text: Mehr als drei unterstützende Gewohnheiten an einer Jahres-Priorität werden markiert.
+      - id: aufgaben
+        kind: effekt
+        text: Erledigen setzt „Erledigt am“ und nimmt die Aufgabe aus „Heute“; wieder öffnen leert das Datum.
+      - id: scorecard
+        kind: effekt
+        text: Die Scorecard zeigt die Ø-Zufriedenheit je Lebensbereich aus den Bewertungen der letzten 30 Tage, exakt.
+      - id: oberflaeche
+        kind: effekt
+        text: Aus der Galerie installiert, mit Scorecard und zwölf Lebensbereichen; Ziele mit mehreren Bereichen; Good-Time-Abschnitt nur beim passenden Journal-Typ.
+    evidence:
+      - kind: unit
+        file: packages/studio-core/test/lifeos-template.test.ts
+        test: 'Datei entspricht der Quelle (Neu erzeugen: FORGE_WRITE_TEMPLATES=1)'
+        covers: [datei]
+      - kind: unit
+        file: packages/studio-core/test/lifeos-template.test.ts
+        test: gültige Definition ohne Warnungen, Formeln geprüft, instanziierbar; zwölf Bereiche in vier Säulen
+        covers: [datei]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: Installation legt die zwölf Lebensbereiche in vier Säulen an
+        covers: [installation]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: Bewertung 0–100 mit Verlauf; Zufriedenheit außerhalb des Bereichs wird abgelehnt; Lebensbereich mit Bewertungen ist geschützt
+        covers: [installation]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: 'Vision und Ziel beziehen sich auf mehrere Lebensbereiche (n:m); Zielfortschritt getrennt von der Zufriedenheit'
+        covers: [bezuege]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: 'Fokus: mehr als drei unterstützende Gewohnheiten je Jahres-Priorität werden markiert (nur Warnung)'
+        covers: [fokus]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: Aufgabe erledigen setzt „Erledigt am“ und nimmt sie aus „Heute“ (Automation); wieder öffnen leert das Datum
+        covers: [aufgaben]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: 'Scorecard: Ø-Zufriedenheit je Lebensbereich aus den Bewertungen der letzten 30 Tage'
+        covers: [scorecard]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Life OS nicht angelegt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Life-OS-Scorecard fehlt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Life OS ohne die zwölf Lebensbereiche
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Life-OS-Ziel ohne mehrere Lebensbereiche
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Good-Time-Abschnitt erscheint nicht
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
+  - id: vorlagen.lifeos-cockpit
+    title: Life-OS-Cockpit
+    group: vorlagen.fach
+    summary: Erster Reiter jeder Life-OS-App – Scorecard der zwölf Bereiche aus der jeweils letzten Bewertung (Säulen- und Gesamtmittel, unbewertet und unvollständig gekennzeichnet), Fokus-Warnungen, Heute mit Aufgaben und Gewohnheiten zum Abhaken samt Treue, Review-Rhythmus und Hinweise zu Lücken und Abstimmung (ADR-0059).
+    usage:
+      - channel: oberflaeche
+        text: Life-OS-App öffnen → Reiter „Cockpit“; „Bewerten“, „Abhaken“, „Erledigt“ und „Review starten“ direkt dort.
+      - channel: api
+        text: lifeOs(appId) liefert die Auswertung.
+    rules:
+      - Zufriedenheit je Bereich ist die letzte Bewertung; Mittelwerte zählen nur bewertete Bereiche und nennen „n von m“.
+      - Mittelwerte als ganzzahlige Zehntel – keine Gleitkommazahl.
+      - Fokusregeln warnen nur; jede Aktion ist ein Command mit Rückgängig.
+    technical:
+      components: [packages/app-service/src/lifeos.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/lifeos.ts, apps/forge-web/src/ui/app.ts]
+      api: [lifeOs]
+    acceptance:
+      - id: scorecard
+        kind: effekt
+        text: Letzte Bewertung je Bereich, Säulen- und Gesamtmittel; unbewertete Bereiche und unvollständige Mittelwerte gekennzeichnet; Bewertung nach 31 Tagen fällig.
+      - id: fokus
+        kind: effekt
+        text: Mehr als drei Jahres-Prioritäten und mehr als drei unterstützende Gewohnheiten je Priorität erzeugen Warnungen; erhaltende Gewohnheiten zählen nicht.
+      - id: heute
+        kind: effekt
+        text: Heute zeigt wichtige, heute fällige und überfällige offene Aufgaben sowie Gewohnheiten des laufenden Zeitraums mit Treue.
+      - id: reviews
+        kind: effekt
+        text: Review-Rhythmus und Abstimmungshinweise werden aus den Daten abgeleitet.
+      - id: daten
+        kind: effekt
+        text: Das Cockpit rechnet mit den Einträgen der installierten Vorlage.
+      - id: oberflaeche
+        kind: effekt
+        text: Das Cockpit ist die Startseite; eine dort erfasste Bewertung erscheint als Bereichs- und Gesamtwert; „Review starten“ öffnet ein vorbelegtes Formular.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Zufriedenheit: letzte Bewertung je Bereich; Säule = Mittel der Bereiche; unvollständige Mittelwerte gekennzeichnet'
+        covers: [scorecard]
+      - kind: property
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Eigenschaft: Mittelwert in Zehnteln liegt zwischen Minimum und Maximum; ohne Werte unbewertet'
+        covers: [scorecard]
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Fokus: mehr als drei Jahres-Prioritäten und mehr als drei unterstützende Gewohnheiten warnen; erhaltende zählen nicht'
+        covers: [fokus]
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Heute: wichtige, heute fällige und überfällige offene Aufgaben; Gewohnheiten je Zeitraum mit Treue'
+        covers: [heute]
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: Review-Rhythmus und Abstimmungshinweise
+        covers: [reviews]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: 'Cockpit: letzte Bewertung je Bereich, Säulen- und Gesamtmittel, Fokus, Heute und Review-Rhythmus aus den Daten'
+        covers: [daten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Life-OS-Cockpit nicht als Startseite
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Cockpit zeigt die Bewertung nicht als Gesamtwert
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Cockpit zeigt die letzte Bewertung des Bereichs nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Review aus dem Cockpit nicht vorbelegt
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }

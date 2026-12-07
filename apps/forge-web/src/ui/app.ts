@@ -3,13 +3,14 @@
  * Papierkorb und Formularen nach Layout. Schreibt nie SQL – alles über die ForgeApi (RPC zum Worker).
  */
 import { fieldType, type CanonicalValue } from '@forge/field-types';
-import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
+import { evaluateFilter, type AppDefinition, type FieldDef, type Filter, type TableDef, type ViewDef } from '@forge/definition';
 import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
 import { startCrm } from './crm.ts';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
 import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
 import { openBulkDialog } from './bulk-edit.ts';
+import { renderLifeOs } from './lifeos.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
@@ -83,6 +84,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   };
   if (initial.tableId && def.tables.some((t) => t.id === initial.tableId && !t.archived)) state.tableId = initial.tableId;
   if (initial.dashboardId && (def.dashboards ?? []).some((d) => d.id === initial.dashboardId)) state.dashboardId = initial.dashboardId;
+  // Life OS (ADR-0059): Cockpit als eigener erster Reiter, Startseite der App
+  const LIFEOS = '__lifeos__';
+  const isLifeOs = def['x-cuong-lifeos'] === 1;
+  if (isLifeOs && !initial.tableId && !initial.dashboardId && !initial.recordId) state.dashboardId = LIFEOS;
   selectDefaultView();
   const TL_DAYS = 91;
 
@@ -266,7 +271,22 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       b.setAttribute('aria-current', String(active));
       return b;
     });
+    const lifeTab = isLifeOs
+      ? (() => {
+          const active = state.dashboardId === LIFEOS;
+          const b = button('Cockpit', `tab dash-tab${active ? ' active' : ''}`, async () => {
+            state.dashboardId = LIFEOS;
+            renderTabs();
+            await refresh();
+          });
+          b.dataset.role = 'lifeos-tab';
+          b.prepend(icon('nexus', 'icon view-icon'));
+          b.setAttribute('aria-current', String(active));
+          return [b];
+        })()
+      : [];
     tabs.replaceChildren(
+      ...lifeTab,
       ...dashTabs,
       ...def.tables
         .filter((t) => !t.archived)
@@ -320,6 +340,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   async function refresh(): Promise<void> {
+    if (state.dashboardId === LIFEOS) {
+      toolbar.hidden = true;
+      viewBar.hidden = true;
+      listWrap.className = 'list-wrap view-lifeos';
+      const r = await api.lifeOs(state.appId);
+      if (!r.ok) return void listWrap.replaceChildren(el('p', 'notice warn', r.error.message));
+      renderLifeOs(listWrap, r.value, lifeOsActions());
+      return;
+    }
     const dash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
     toolbar.hidden = !!dash;
     if (dash) {
@@ -378,7 +407,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     for (const f of labelFields.filter((x) => x.type === 'reference')) {
       const target = targetOf(f);
       const known = state.labels[f.id] ?? {};
-      const ids = [...new Set(records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string' && !(v in known)))];
+      // n:m (ADR-0057): Werte sind Listen von IDs
+      const ids = [...new Set(records.flatMap((r) => refIds(r.values[f.id])).filter((v) => !(v in known)))];
       if (target && ids.length) state.labels[f.id] = { ...known, ...(await api.lookupLabels(state.appId, target, ids)) };
     }
   }
@@ -425,7 +455,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const fe = r.formulaErrors?.[f.id];
     if (fe) return fe.code;
     const v = r.values[f.id] ?? null;
-    if (f.type === 'reference') return v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…');
+    if (f.type === 'reference') return refIds(v).map((id) => state.labels[f.id]?.[id] ?? '…').join(', ');
     if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
     if (f.type === 'long_text' && f.options?.format === 'markdown') return typeof v === 'string' ? markdownPlainText(v, 160) : '';
     return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
@@ -544,6 +574,11 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const s = el('span', 'th-static', `ƒ ${f.label}`);
         s.title = 'Berechnet – nicht sortierbar';
         th.append(s);
+      } else if (f.type === 'reference' && f.options?.multiple === true) {
+        // n:m (ADR-0057): mehrere Einträge je Zelle – nicht sortierbar
+        const s = el('span', 'th-static', f.label);
+        s.title = 'Mehrere Verknüpfungen – nicht sortierbar';
+        th.append(s);
       } else {
         th.append(
           button(`${f.label}${sorted === 'asc' ? ' ▲' : sorted === 'desc' ? ' ▼' : ''}`, 'th-btn', async () => {
@@ -583,7 +618,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       }
       for (const f of cols) {
         const v = r.values[f.id] ?? null;
-        const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        const td = el('td', undefined, f.type === 'reference' ? refIds(v).map((id) => state.labels[f.id]?.[id] ?? '…').join(', ') : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
         if (f.type === 'url' && typeof v === 'string') td.replaceChildren(webLink(v));
         if (f.type === 'image') {
           // Vorschauen (höchstens 3) statt Dateinamen
@@ -653,6 +688,56 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   /** „Rückgängig“ über das Journal (app-service): dauerhaft, mit Konfliktprüfung. */
+  /** Aktionen des Life-OS-Cockpits: Felder und Tabellen über ihre Schlüssel (die Vorlage vergibt beim Installieren neue IDs). */
+  function lifeOsActions() {
+    const tbl = (key: string) => def.tables.find((t) => t.key === key && !t.archived);
+    const fld = (key: string, field: string) => tbl(key)?.fields.find((f) => f.key === field && !f.archived);
+    const choice = (key: string, field: string, label: string) => ((fld(key, field)?.options?.choices ?? []) as { id: string; label: string }[]).find((c) => c.label === label)?.id ?? null;
+    const today = todayIso();
+    const goTo = async (key: string) => {
+      const t = tbl(key);
+      if (!t) return false;
+      state.dashboardId = null;
+      state.tableId = t.id;
+      state.sort = null;
+      state.scope = 'alive';
+      selectDefaultView();
+      renderViewBar();
+      renderTabs();
+      await refresh();
+      return true;
+    };
+    const prefill = (key: string, values: Record<string, CanonicalValue | null>) => Object.fromEntries(Object.entries(values).flatMap(([k, v]) => { const f = fld(key, k); return f ? [[f.id, v]] : []; }));
+    const LABEL = { tag: 'Täglich', woche: 'Wöchentlich', monat: 'Monatlich', quartal: 'Quartal', jahr: 'Jährlich' } as const;
+    const TITLE = { tag: 'Tagesreview', woche: 'Wochenreview', monat: 'Monatsreview', quartal: 'Quartalsreview', jahr: 'Jahresreview' } as const;
+    return {
+      assess: (areaId: string) => void goTo('bewertungen').then((ok) => (ok ? openForm(null, prefill('bewertungen', { lebensbereich: areaId, datum: today })) : undefined)),
+      openTable: (key: string) => void goTo(key),
+      newReview: (cadence: keyof typeof LABEL) => void goTo('reviews').then((ok) => (ok ? openForm(null, prefill('reviews', { titel: `${TITLE[cadence]} ${new Date().toLocaleDateString(LOCALE)}`, rhythmus: choice('reviews', 'rhythmus', LABEL[cadence]), datum: today })) : undefined)),
+      completeTask: async (taskId: string) => {
+        const t = tbl('aufgaben');
+        const done = fld('aufgaben', 'erledigt');
+        if (!t || !done) return;
+        const rec = await api.getRecord(state.appId, t.id, taskId);
+        if (!rec) return;
+        const r = await api.update(state.appId, t.id, taskId, { [done.id]: true } as FieldValues, rec.version, newOpId());
+        if (r.ok) toast('Aufgabe erledigt', 'ok', undoAction(r.txId));
+        else toast(r.error.message, 'bad');
+        await refresh();
+      },
+      checkHabit: async (habitId: string) => {
+        const t = tbl('abhakliste');
+        const d = fld('abhakliste', 'datum');
+        const h = fld('abhakliste', 'gewohnheit');
+        if (!t || !d || !h) return;
+        const r = await api.create(state.appId, t.id, { [d.id]: today, [h.id]: habitId } as FieldValues, newOpId());
+        if (r.ok) toast('Abgehakt', 'ok', undoAction(r.txId));
+        else toast(r.error.message, 'bad');
+        await refresh();
+      },
+    };
+  }
+
   function undoAction(txId: string) {
     return {
       label: 'Rückgängig',
@@ -704,9 +789,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       let text = '—';
       const v = record?.values[f.id] ?? prefill[f.id] ?? null;
       if (fe) text = `${fe.code} – ${fe.message}`;
-      else if (f.type === 'reference' && typeof v === 'string') {
+      else if (f.type === 'reference' && refIds(v).length) {
         const target = targetOf(f);
-        text = (target && (await api.lookupLabels(state.appId, target, [v]))[v]) || '…';
+        const labels = target ? await api.lookupLabels(state.appId, target, refIds(v)) : {};
+        text = refIds(v).map((id) => labels[id] || '…').join(', ');
       } else if (v !== null) text = cellText(f, { ...(record ?? { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: {} }), values: { [f.id]: v } } as RecordData) || '—';
       else if (f.type === 'formula' && !record) text = 'wird beim Speichern berechnet';
       const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, text);
@@ -734,7 +820,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           const target = targetOf(f);
           const options = target ? await api.recordOptions(state.appId, target) : [];
           const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
-          extras = { options, ...(target ? { searchOptions: (query: string) => api.recordOptions(state.appId, target, query, true) } : {}), ...(currentLabel ? { currentLabel } : {}) };
+          const currentLabels = target && Array.isArray(value) && value.length ? await api.lookupLabels(state.appId, target, value as string[]) : undefined;
+          extras = { options, ...(target ? { searchOptions: (query: string) => api.recordOptions(state.appId, target, query, true) } : {}), ...(currentLabel ? { currentLabel } : {}), ...(currentLabels ? { currentLabels } : {}) };
         }
         if (f.type === 'file' || f.type === 'image') {
           extras = {
@@ -759,6 +846,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const layout = def.forms?.find((x) => x.tableId === t.id);
     const placed = new Set<string>();
     const byId = new Map(t.fields.map((f) => [f.id, f] as const));
+    // Bedingte Sichtbarkeit (visibleIf an Abschnitt oder Feld): mit den aktuellen Eingaben ausgewertet, bei jeder Änderung neu
+    const conditional: { node: HTMLElement; filter: Filter }[] = [];
     if (layout) {
       for (const sec of layout.layout.sections) {
         const items = sec.items.filter((i) => {
@@ -767,13 +856,41 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         });
         if (!items.length) continue;
         const g = section(sec.title, sec.columns ?? 1);
+        if (sec.visibleIf) conditional.push({ node: g.parentElement!, filter: sec.visibleIf });
         for (const i of items) {
           placed.add(i.fieldId);
+          const before = g.childElementCount;
           await addField(g, byId.get(i.fieldId)!, i);
+          if (i.visibleIf && g.childElementCount > before) conditional.push({ node: g.lastElementChild as HTMLElement, filter: i.visibleIf });
         }
       }
     }
     // Ohne Formular: alle Felder; mit Formular: fehlende Pflichtfelder (sonst wäre Anlegen unmöglich) und Formeln
+    const currentValue = (id: string): CanonicalValue | null => {
+      const ed = editors.get(id);
+      if (ed) {
+        const r = ed.read();
+        return r.ok ? r.value : null;
+      }
+      return record?.values[id] ?? (prefill[id] as CanonicalValue | null | undefined) ?? null;
+    };
+    const visibleBy = (filter: Filter): boolean => {
+      try {
+        return evaluateFilter(filter, { valueOf: currentValue, specOf: (id) => (byId.get(id) ? specOf(byId.get(id)!) : undefined), today: todayIso() });
+      } catch {
+        return true; // Bedingung nicht auswertbar (z. B. Feld archiviert) – lieber zeigen als verstecken
+      }
+    };
+    const applyVisibility = () => {
+      for (const c of conditional) {
+        c.node.hidden = !visibleBy(c.filter);
+      }
+    };
+    if (conditional.length) {
+      applyVisibility();
+      form.addEventListener('input', applyVisibility);
+      form.addEventListener('change', applyVisibility);
+    }
     const restEditable = t.fields.filter((f) => !placed.has(f.id) && isEditable(f, def) && (!layout || f.required));
     if (restEditable.length) {
       const g = section(layout ? 'Weitere Felder' : undefined, 2);
@@ -898,3 +1015,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 }
 
 const VIEW_ICONS: Record<string, IconName> = { table: 'table', gallery: 'gallery', kanban: 'kanban', calendar: 'calendar', timeline: 'gantt', graph: 'mind' };
+
+/** IDs eines Verknüpfungswerts: eine (n:1) oder mehrere (n:m, ADR-0057). */
+function refIds(v: unknown): string[] {
+  return typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}

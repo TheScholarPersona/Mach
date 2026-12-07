@@ -35,7 +35,7 @@ export function displayValue(f: FieldDef, r: RecordData, labels: MarkdownOptions
   const v = r.values[f.id] ?? null;
   if (r.formulaErrors?.[f.id]) return r.formulaErrors[f.id]!.code;
   if (v === null) return '';
-  if (f.type === 'reference') return labels[f.id]?.[String(v)] ?? String(v);
+  if (f.type === 'reference') return (Array.isArray(v) ? v : [v]).map((id) => labels[f.id]?.[String(id)] ?? String(id)).join(', ');
   if (f.type === 'boolean') return v ? 'Ja' : 'Nein';
   if (f.type === 'formula') {
     const rs = formulaResultSpec(f as unknown as FieldSpec);

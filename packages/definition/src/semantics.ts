@@ -3,7 +3,7 @@
  * Setzt eine strukturell gültige Definition voraus (Stufe 1).
  */
 import { KEY_PATTERN } from '@forge/foundation';
-import { fieldType, type FieldSpec, type FieldType } from '@forge/field-types';
+import { fieldOperators, fieldType, type FieldSpec, type FieldType } from '@forge/field-types';
 import type { DefinitionIssue, Severity } from './issues.ts';
 import { filterProblems, widgetProblems } from './dashboards.ts';
 import { AUTOMATION_LIMITS, automationProblems } from './automations.ts';
@@ -150,6 +150,10 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
       if (f) {
         if (f.type !== 'reference' || f.options?.relationId !== r.id) c.error('relation.from_field', `${rp}/from/fieldId`, 'Feld muss vom Typ „reference“ sein und auf diese Beziehung verweisen');
         if (r.onDelete === 'set_null' && f.required) c.error('relation.set_null_required', `${rp}/onDelete`, '„set_null“ ist bei einem Pflichtfeld nicht möglich');
+        // n:m (ADR-0057): das Ausgangsfeld nimmt eine Liste von Einträgen auf – genau dann `options.multiple: true`
+        const multi = f.options?.multiple === true;
+        if (multi !== (r.kind === 'many_to_many')) c.error('relation.multiple', `${rp}/from/fieldId`, r.kind === 'many_to_many' ? `„${f.label}“: n:m-Verknüpfungen brauchen options.multiple = true` : `„${f.label}“: options.multiple gibt es nur bei n:m-Verknüpfungen`);
+        if (multi && f.unique) c.error('relation.multiple_unique', `${rp}/from/fieldId`, `„${f.label}“: eine n:m-Verknüpfung kann nicht eindeutig sein`);
         sidesByField.set(f.id, r.id);
       }
     }
@@ -166,6 +170,7 @@ export function validateSemantics(def: AppDefinition): DefinitionIssue[] {
         if (inv.type !== 'reference' || inv.options?.relationId !== r.id) c.error('relation.inverse_field', `${rp}/to/inverseFieldId`, 'Rückwärtsfeld muss vom Typ „reference“ sein und auf diese Beziehung verweisen');
         if (inv.required || inv.unique || inv.default !== undefined) c.error('relation.inverse_writable', `${rp}/to/inverseFieldId`, 'Rückwärtsfelder werden abgefragt, nicht gespeichert: keine Pflicht-, Eindeutigkeits- oder Standardangaben');
         if (sidesByField.has(inv.id)) c.error('relation.field_reused', `${rp}/to/inverseFieldId`, 'Feld wird bereits von einer anderen Beziehungsseite verwendet');
+        if (inv.options?.multiple !== undefined) c.error('relation.multiple', `${rp}/to/inverseFieldId`, 'Rückwärtsfelder haben kein options.multiple');
         sidesByField.set(inv.id, r.id);
       }
     }
@@ -354,7 +359,7 @@ function validateFilter(c: Collector, root: Filter, t: TableDef, rootPath: strin
     const field = fieldOf(t, leaf.field, `${path}/field`, 'Filter');
     if (!field) return;
     const m = fieldType(field.type);
-    if (!m.operators.includes(leaf.op as never)) {
+    if (!fieldOperators(m, spec(field)).includes(leaf.op as never)) {
       c.error('filter.operator', `${path}/op`, `Operator „${leaf.op}“ passt nicht zu Feldtyp ${field.type}`);
       return;
     }

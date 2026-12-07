@@ -13,7 +13,7 @@ import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
 import { startStudio } from './ui/studio.ts';
 import { newAppDefinition } from '@forge/studio-core';
-import { button, confirmBox, el, newOpId, toast } from './ui/dom.ts';
+import { button, confirmBox, el, toast } from './ui/dom.ts';
 import { deliver, pickFile } from './ui/files.ts';
 import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup } from './ui/backup.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
@@ -21,7 +21,7 @@ import { startRunner } from './runner.ts';
 import { canImportFolder, importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
 import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from './ui/integrations.ts';
 import { renderHelpPage } from './ui/help.ts';
-import { restartRelayClient } from './ui/rest-api.ts';
+import { onProposal, restartRelayClient } from './ui/rest-api.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 
@@ -45,22 +45,7 @@ function message(title: string, text: string, kind: 'warn' | 'bad' = 'warn'): HT
   return s;
 }
 
-/** Beispieldaten für die Fahrzeugverwaltung (nur auf Wunsch). */
-async function insertSamples(api: ForgeApi, appId: string): Promise<number> {
-  const V = 'tbl_8k2m4q7x1p';
-  const H = 'tbl_1z3x5c7v9b';
-  const rows: [string, Record<string, unknown>][] = [
-    [V, { fld_9b1n3m5k7j: 'M-AB 1234', fld_3n9v0r2k1a: 'Volkswagen', fld_6h8j0k2l4z: 'Golf', fld_7p1x5m8q2c: 2_499_900n, fld_1w3e5r7t9y: '2021-04-15', fld_0q4w6e8r1t: 48_200, fld_5t7y9u1i3o: 'opt_benzin0001', fld_8u0i2o4p6a: true }],
-    [V, { fld_9b1n3m5k7j: 'M-EL 42E', fld_3n9v0r2k1a: 'Tesla', fld_6h8j0k2l4z: 'Model 3', fld_7p1x5m8q2c: 4_190_000n, fld_1w3e5r7t9y: '2023-09-01', fld_0q4w6e8r1t: 21_050, fld_5t7y9u1i3o: 'opt_elektro001', fld_8u0i2o4p6a: true }],
-    [V, { fld_9b1n3m5k7j: 'FS-XY 77', fld_3n9v0r2k1a: 'BMW', fld_6h8j0k2l4z: '320d Touring', fld_7p1x5m8q2c: 3_150_050n, fld_1w3e5r7t9y: '2018-02-20', fld_0q4w6e8r1t: 163_400, fld_5t7y9u1i3o: 'opt_diesel0001', fld_8u0i2o4p6a: false }],
-    [H, { fld_7c9v1b3n5m: 'Erika Mustermann', fld_0x2c4v6b8n: 'erika@example.org', fld_3v5b7n9m1q: '+49891234567' }],
-  ];
-  let n = 0;
-  for (const [t, v] of rows) if ((await api.create(appId, t, v as never, newOpId())).ok) n++;
-  return n;
-}
-
-function diagnostics(api: ForgeApi | null, info: InitInfo | null, appId: string | null, onChange: () => Promise<void>): HTMLElement {
+function diagnostics(api: ForgeApi | null, info: InitInfo | null): HTMLElement {
   const d = el('details', 'diagnostics');
   d.append(el('summary', undefined, `Diagnose · CUONG OS ${__FORGE_VERSION__}`));
   const t = el('table', 'kv');
@@ -86,11 +71,6 @@ function diagnostics(api: ForgeApi | null, info: InitInfo | null, appId: string 
         const ok = await navigator.storage?.persist?.();
         toast(ok ? 'Dauerhafter Speicher gewährt' : 'Nicht gewährt (Safari gewährt das meist nur für Home-Bildschirm-Apps)', ok ? 'ok' : 'bad');
       }),
-      ...(appId ? [button('Beispieldaten einfügen', 'ghost', async () => {
-        const n = await insertSamples(api, appId);
-        toast(n ? `${n} Beispieleinträge angelegt` : 'Beispieldaten sind bereits vorhanden', n ? 'ok' : 'bad');
-        await onChange();
-      })] : []),
       button('Speicherbelegung', 'ghost', async () => {
         const s = await api.storageInfo();
         toast(`${(s.sizeBytes / 1024).toFixed(0)} KB, ${s.journalEntries} Journal-Einträge`);
@@ -182,8 +162,6 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   return s;
 }
 
-const EXAMPLE_APP = 'app_4f8k2m9q1x';
-
 type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
@@ -229,7 +207,6 @@ function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElem
   s.append(el('div', 'diag-actions'), integrity);
   return s;
 }
-
 
 async function boot(): Promise<void> {
   const worker = new ForgeWorker({ name: 'forge-db' });
@@ -283,6 +260,7 @@ async function boot(): Promise<void> {
 
   /** Seitenleiste und Kopfzeile (Pfad, Speicherstatus, Backup). */
   async function renderSidebar(): Promise<void> {
+    const openProposals = (await api.listProposals({ pendingOnly: true })).length;
     const apps = await api.listApps();
     const { lastBackupAt } = await api.settings();
     const age = backupAge(lastBackupAt);
@@ -328,7 +306,7 @@ async function boot(): Promise<void> {
       el('div', 'side-label', 'System'),
       navItem('Systemzustand', 'health', `nav-item${route.kind === 'health' ? ' active' : ''}`, () => go({ kind: 'health' }), 'health-link'),
       navItem('Daten & Sicherung', 'data', `nav-item${route.kind === 'settings' ? ' active' : ''}`, () => go({ kind: 'settings' }), 'settings-link'),
-      navItem('Integrationen', 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
+      navItem(openProposals ? `Integrationen (${openProposals})` : 'Integrationen', 'plug', `nav-item${route.kind === 'integrations' ? ' active' : ''}`, () => go({ kind: 'integrations' }), 'integrations-link'),
       navItem('Hilfe', 'help', `nav-item${route.kind === 'help' ? ' active' : ''}`, () => go({ kind: 'help' }), 'help-link'),
       pill,
     );
@@ -458,7 +436,7 @@ async function boot(): Promise<void> {
         const apps = await api.listApps();
         await go(apps.length ? { kind: 'app', appId: apps[0]!.id, mode: 'data' } : { kind: 'settings' });
       };
-      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info, (await api.listApps()).some(a => a.id === EXAMPLE_APP) ? EXAMPLE_APP : null, render));
+      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;
@@ -476,6 +454,11 @@ async function boot(): Promise<void> {
   if (mirrorNetworkAllow(allow) && (allow.length !== active.length || allow.some((o) => !active.includes(o)))) toast('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen');
   // Eigene REST-API (Stufe R2): mit dem lokalen Relay verbinden, falls eingeschaltet
   void restartRelayClient(api);
+  // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
+  onProposal((p) => {
+    toast(`${p.agent} schlägt eine Änderung in „${p.tableName}“ vor`, 'ok', { label: 'Ansehen', run: () => void go({ kind: 'integrations' }) });
+    void (route.kind === 'integrations' ? render() : renderSidebar());
+  });
   await render();
   if (!info.persistent) toast('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung', 'bad');
 }
@@ -486,7 +469,7 @@ async function main(): Promise<void> {
     try {
       await boot();
     } catch (e) {
-      root.replaceChildren(message('Start fehlgeschlagen', String((e as Error)?.message ?? e), 'bad'), diagnostics(null, null, null, async () => {}));
+      root.replaceChildren(message('Start fehlgeschlagen', String((e as Error)?.message ?? e), 'bad'), diagnostics(null, null));
     }
     document.body.dataset.ready = 'true';
   };

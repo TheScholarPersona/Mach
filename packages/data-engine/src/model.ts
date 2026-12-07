@@ -69,7 +69,7 @@ export function buildAppModel(def: AppDefinition): AppModel {
       } else if (module.sqlColumn(specOf(f)) === null) storage = { kind: 'computed' };
       else storage = { kind: 'column', column: columnName(f.id) };
       const relation = f.type === 'reference' ? (ownerOf.get(f.id) ?? inverseOf.get(f.id)) : undefined;
-      return { field: f, spec: specOf(f), module, storage, writable: storage.kind === 'column' && !f.archived && module.supported && !module.system, ...(relation ? { relation } : {}) };
+      return { field: f, spec: specOf(f), module, storage, writable: (storage.kind === 'column' || storage.kind === 'link') && !f.archived && module.supported && !module.system, ...(relation ? { relation } : {}) };
     });
     tables.set(t.id, { appId: def.app.id, table: t, sqlName: tableName(t.id), fields: new Map(ordered.map((m) => [m.field.id, m] as const)), ordered });
   }

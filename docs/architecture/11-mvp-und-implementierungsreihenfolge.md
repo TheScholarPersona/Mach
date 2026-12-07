@@ -1,5 +1,8 @@
 # 11 – MVP-Funktionsumfang und Implementierungsreihenfolge
 
+> **Stand 2026-12-07 · Version 0.6.0.** §1–§3 beschreiben den ursprünglichen Plan für 0.1 und bleiben als Nachweis stehen.
+> Den tatsächlichen Stand und die neue Versionszählung enthält **§4** ([ADR-0056](../adr/0056-versionszaehlung-und-roadmap.md)).
+
 ## 1. Ziel des MVP (FORGE 0.1)
 
 > Ein Anwender kann auf dem MacBook eine eigene App mit mehreren Tabellen und typisierten Feldern anlegen, Datensätze über automatisch erzeugte Formulare pflegen, sie in einer Tabellenansicht filtern und sortieren, die Struktur nachträglich **ohne Datenverlust** ändern und alles als **Backup und offenes JSON** exportieren und wiederherstellen. Dieselbe App läuft offline als PWA auf iPad und iPhone (jeweils eigener, lokaler Datenbestand).
@@ -34,7 +37,7 @@ Datenmodell und Definitionsschema sind für diese Funktionen **bereits vorbereit
 
 ### 2.3 Abnahmekriterien
 
-1. Die Fahrzeugverwaltung aus `schema/examples/` (ohne Beziehung und Formel) lässt sich im Studio nachbauen; der Export validiert gegen das JSON-Schema.
+1. Die Fahrzeugverwaltung aus `schema/examples/` (ohne Beziehung und Formel) lässt sich im Studio nachbauen; der Export validiert gegen das JSON-Schema. *(Seit ADR-0056: Die Fahrzeugverwaltung ist nur noch Testdatensatz, kein Produktbestandteil.)*
 2. 10 000 Datensätze: Öffnen der Tabellenansicht < 1 s, Filtern/Sortieren < 200 ms auf dem MacBook; auf dem iPhone flüssig bedienbar.
 3. Typänderung `text → integer` mit 3 nicht konvertierbaren Werten: Vorschau zeigt genau diese 3; nach Bestätigung sind die Originalwerte in der archivierten Spalte erhalten.
 4. Backup auf iPad erstellen, über die Dateien-App auf das MacBook bringen, dort als neuen Workspace wiederherstellen: identische Daten.
@@ -105,17 +108,65 @@ S1–S3 und S6 sind **Voraussetzung** für Phase 1. Stand und Testanleitung: [Sp
 | 4.4 | Einstellungen: Speicherstatus, Backups, Erinnerungen | |
 | 4.5 | Feinschliff, mobile Runtime-Oberfläche, Geräte-Checkliste | Abnahmekriterien §2.3 erfüllt → **Release 0.1** |
 
-## 4. Danach (Abweichungen zur Handover-Roadmap)
+## 4. Stand und Versionsplan (seit 2026-12-07, ADR-0056)
 
-| Version | Handover | Angepasst |
+### 4.1 Neue Versionszählung
+
+[FEST] Gebaut wurde nach Bedarf in Stufen, nicht in Versionsreihenfolge. Die Versionsnummer folgt deshalb dem erreichten Umfang:
+**Der Stand vom 2026-12-07 ist 0.6.0** – alles aus dem ursprünglichen Plan bis einschließlich 0.6 (Dashboards) ist vorhanden, bis auf die in §4.3 genannten Lücken.
+Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus ADR-0049 gilt unverändert für alle Formate ab 0.1.0.
+
+### 4.2 Was vorhanden ist (geprüft am 2026-12-07 gegen `main`)
+
+| Alter Plan | Inhalt | Stand | Nachweis |
+|---|---|---|---|
+| 0.1 | MVP: Apps, Tabellen, Feldtypen, Studio mit Migrationsplan, Formular, Tabellenansicht, Papierkorb, Undo, Backup, JSON, CSV | ✅ | Feature-Katalog, Bereiche Daten, Studio, Sicherung |
+| 0.2 | Verschlüsselte Backups, Datei- und Bildfelder | ✅ | ADR-0029, ADR-0016, Dokumententresor |
+| 0.3 | Beziehungen n:1, Löschregeln, Beziehungsdesigner, Rückverweise; Beziehungen lösen und umhängen | ✅ | Bereich Verknüpfungen, ADR-0055 |
+| 0.4 | Ansichten: Tabelle, Liste, Karten, Galerie, Kanban, Kalender, Zeitleiste, Gantt, Graph; Formular- und Ansichtsdesigner | ✅ | Bereich Ansichten |
+| 0.5 | Formeln mit exakter Arithmetik, über Verknüpfungen, ZÄHLENWENN/SUMMEWENN | ✅ | Bereich Formeln |
+| 0.6 | Dashboards mit Filtern, Zeiträumen, Designer | ✅ | Bereich Dashboards |
+| 0.8 (vorgezogen) | Automationen: angelegt/geändert/zeitgesteuert → Felder setzen, Eintrag anlegen, Webhook | ✅ | ADR-0051 |
+| 0.8 (vorgezogen) | Node-RED-Anbindung **ohne Server**: REST-API über das lokale Relay, Webhooks | ✅ | ADR-0047, ADR-0051, ADR-0056 |
+| 0.9 (teilweise) | Export/Import JSON, CSV, Markdown; Vorlagen | ✅ | ADR-0044, ADR-0045 |
+| – (zusätzlich) | Persönliches CRM, HTML-Apps, Wiki-Seiten, Zeitstrahl, Mind, Systemzustand, Mehrfachbearbeitung, Studio-Tabellen aus CSV, Feature-Katalog | ✅ | ADR-0035, -0050, -0054, -0055, Katalog |
+
+### 4.3 Lücken aus 0.1–0.6
+
+| Lücke | Stand im Code | eingeplant |
 |---|---|---|
-| 0.2 | SQLite, Abstraktion, Backup, Versionierung, Migrationen | SQLite bereits in 0.1. Stattdessen: **verschlüsselte Backups, Blob-Store mit Datei-/Bildfeldern, `forge-cli`, Grist-Formatanalyse** |
-| 0.3 | Beziehungen | unverändert; Speicherformat steht schon |
-| 0.4 | View Engine | unverändert; plus Adresse/Geo |
-| 0.5 | Formeln | unverändert; Formel-AST steht schon im Schema |
-| 0.6 | Dashboards | unverändert |
-| 0.7 | Multi-Device | unverändert; Sync-Technologie nach Spike S5 |
-| 0.8 | Automation Engine | unverändert; zusätzlich **Node-RED-Anbindung** (Integrations-API, Ereignisstrom, `node-red-contrib-forge`), Voraussetzung ist der Server aus 0.7 ([ADR-0020](../adr/0020-node-red-integration.md)) |
-| 0.9–1.0 | Export, KI | unverändert |
+| Gerätetest iPhone/iPad/Mac (Abnahme 0.1 Nr. 2, 4, 5, 6; Spikes S2, S4b) | Checkliste `docs/geraetetest-0.1.md` | 0.6.x |
+| ~~Verknüpfungen n:m~~ | ✅ vorgezogen für Life OS (ADR-0057): Lesen, Schreiben, Filter, Studio, Formular, Import/Export | erledigt |
+| Feldtyp Rollup | gesperrt (`notYetSupported`, „ab 0.7“) | 0.7 |
+| Feldtyp Autonummer | gesperrt („ab 0.7“) | 0.7 |
+| Feldtypen Adresse und Geo, Kartenansicht | Speicherformat vorhanden, gesperrt („ab 0.7“) | 0.7 |
+| `forge-cli` (Backup prüfen, Export ohne Browser) | fehlt | 0.9 |
+| Analyse des Grist-Formats | kein Spike-Bericht | entfällt [EMPFEHLUNG]: Datenmodell hat sich bewährt |
 
-Der **Referenzfall Immobilienverwaltung** (Handover §11) wird ab 0.3 als Abnahmetest jeder Version mitgeführt und mit jeder Version weiter ausgebaut (0.3 Beziehungen, 0.5 Cashflow-Formeln, 0.6 Dashboard).
+### 4.4 Versionsplan ab 0.6 [EMPFEHLUNG]
+
+| Version | Inhalt | Voraussetzung |
+|---|---|---|
+| **0.6.x** | Gerätetest auf iPhone, iPad und Mac; Befunde beheben | Anwender führt `docs/geraetetest-0.1.md` aus |
+| **0.7** | Datenmodell vervollständigen: Rollup, Autonummer, Adresse und Geo mit Kartenansicht (n:m erledigt, ADR-0057); Life OS: Vorlage und Cockpit erledigt (ADR-0058, ADR-0059); KI-Agenten über die REST-API erledigt (ADR-0060) | – |
+| **0.8** | Mehrere Geräte: Synchronisation über einen selbst betriebenen Server (bisher „0.7 Multi-Device“) | Spike S5, Entscheidung ADR-0013, Gerätetest |
+| **0.9** | Integrationen ausbauen: `forge-cli`, Node-RED-Baustein und Beispielabläufe, Integrations-API auf dem Sync-Server (Zugriff auch bei geschlossenem CUONG OS) | 0.8 |
+| **1.0** | KI als austauschbarer Baustein (ADR-0018): Fragen an die eigenen Daten mit lokalem Modell, App-Entwürfe aus einer Beschreibung; Stabilisierung für 1.0 | 0.8 |
+
+[FEST] Es gibt **keinen Referenzfall** als App mehr (die frühere „Immobilienverwaltung“ entfällt, ADR-0056). Abnahme jeder Version sind der Feature-Katalog mit seinen Nachweisen,
+die Kompatibilitäts-Fixtures (ADR-0049) und der Gerätetest. Die Fahrzeugverwaltung unter `schema/examples/` bleibt ausschließlich **Testdatensatz**.
+
+Die Datenbank-Stufen DB1–DB6 mit Reihenfolge und offenen Entscheidungen stehen in [Dokument 13](13-roadmap-datenbank.md).
+
+### 4.5 Ursprünglicher Plan (zum Vergleich, überholt)
+
+| Version | Handover | damals angepasst |
+|---|---|---|
+| 0.2 | SQLite, Abstraktion, Backup, Versionierung, Migrationen | verschlüsselte Backups, Blob-Store mit Datei-/Bildfeldern, `forge-cli`, Grist-Formatanalyse |
+| 0.3 | Beziehungen | unverändert |
+| 0.4 | View Engine | plus Adresse/Geo |
+| 0.5 | Formeln | unverändert |
+| 0.6 | Dashboards | unverändert |
+| 0.7 | Multi-Device | Sync-Technologie nach Spike S5 |
+| 0.8 | Automation Engine | plus Node-RED-Anbindung mit Server aus 0.7 |
+| 0.9–1.0 | Export, KI | unverändert |

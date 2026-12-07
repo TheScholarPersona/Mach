@@ -16,14 +16,14 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0010](0010-aenderungsjournal-und-sync-vorbereitung.md) | Journal, Tombstones, HLC ab 0.1 | Akzeptiert | [EMPFEHLUNG] | hoch |
 | [0011](0011-sqlite-wasm-und-opfs.md) | Offizielles SQLite-WASM, `opfs-sahpool`, Worker | Vorläufig | [ANNAHME] | gering |
 | [0012](0012-pwa-als-primaere-auslieferung.md) | PWA primär, native Hülle bei Bedarf | Vorläufig | [EMPFEHLUNG] | gering |
-| [0013](0013-synchronisationsstrategie.md) | Sync: zuerst lokal/Datei, Zielbild Op-Log; Technologie offen | Vorgeschlagen | [OFFEN] | mittel |
+| [0013](0013-synchronisationsstrategie.md) | Sync: zuerst lokal/Datei, Zielbild Op-Log; Technologie offen (Zeitpunkt jetzt 0.8, ADR-0056) | Vorgeschlagen | [OFFEN] | mittel |
 | [0014](0014-formel-engine.md) | Eigene Formelsprache, AST mit Feld-IDs, kein eval | Akzeptiert | [EMPFEHLUNG] | hoch |
 | [0015](0015-ui-technologie.md) | React + TS für UI, Kern frameworkfrei | Vorläufig | [EMPFEHLUNG] | mittel |
 | [0016](0016-blob-store.md) | Inhaltsadressierter Blob-Store außerhalb SQLite | Akzeptiert | [EMPFEHLUNG] | mittel |
 | [0017](0017-backup-format.md) | Backup-Paket mit SQLite + JSON + Prüfsummen | Akzeptiert | [EMPFEHLUNG] | mittel–hoch |
 | [0018](0018-ki-als-optionaler-adapter.md) | KI nur als austauschbarer Adapter für Entwürfe | Akzeptiert | [FEST]/[EMPFEHLUNG] | gering |
 | [0019](0019-query-ast-statt-sql.md) | Abfragen als JSON-AST, SQL nur in der Data Engine | Akzeptiert | [EMPFEHLUNG] | mittel |
-| [0020](0020-node-red-integration.md) | Node-RED als externe Integrations-/Hintergrundplattform über öffentliche API | Vorgeschlagen | [FEST]/[EMPFEHLUNG]/[OFFEN] | gering |
+| [0020](0020-node-red-integration.md) | Node-RED als externe Integrations-/Hintergrundplattform über öffentliche API | Vorgeschlagen (Server-Voraussetzung abgelöst durch 0056) | [FEST]/[EMPFEHLUNG]/[OFFEN] | gering |
 | [0021](0021-single-file-build.md) | Vite-Build erzeugt eine einzelne HTML-Datei `forge.html` | Akzeptiert (Dateiname abgelöst durch 0053) | [FEST]/[ANNAHME] | gering |
 | [0022](0022-vorkompilierter-schema-validator.md) | JSON-Schema-Validator wird beim Build vorkompiliert (kein eval zur Laufzeit) | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0023](0023-formelsyntax-eckige-klammern.md) | Formelsyntax `[Feld]` (wie Studio 3.0), `{Feld}` weiterhin lesbar; gespeichert wird der AST | Akzeptiert | [EMPFEHLUNG] | gering |
@@ -59,3 +59,8 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0053](0053-dateiname-cuong-os-html.md) | Ausgelieferte Datei `cuong-os.html`, Relay `cuong-os-relay.mjs` (löst den Dateinamen aus ADR-0021 ab); Daten bleiben, da an die Herkunft gebunden | Akzeptiert | [FEST] | gering |
 | [0054](0054-persoenliches-crm.md) | Persönliches CRM als Nexus-Vorlage, lokale Erinnerungen und Archiv | Akzeptiert | [FEST] | mittel |
 | [0055](0055-studio-beziehungen-und-csv.md) | Bestehende Beziehungen bearbeiten und neue Tabellen aus CSV in einer Veröffentlichung anlegen | Akzeptiert | [FEST] | mittel |
+| [0056](0056-versionszaehlung-und-roadmap.md) | Versionszählung nach Stand (heute 0.6.0, Plan bis 1.0), Node-RED ohne Server, kein Referenzfall als App; Fahrzeugverwaltung nur Testdatensatz | Akzeptiert | [FEST] | gering |
+| [0057](0057-n-m-verknuepfungen.md) | n:m-Verknüpfungen: `options.multiple`, Wert = ID-Liste, Verknüpfungstabelle mit Löschmarken, Lesen per Unterabfrage, Filter wie Mehrfachauswahl, Chips im Formular | Akzeptiert | [FEST] | mittel |
+| [0058](0058-life-os.md) | Life OS: Vorlage mit zwölf Tabellen, Lebensbereichen, Scorecard und Automationen; Fokusregeln als Warnung; Fachansicht als nächster Schritt | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0059](0059-life-os-cockpit.md) | Life-OS-Cockpit als erster Reiter: Scorecard aus letzter Bewertung (Säulen, gesamt, unvollständig), Fokus-Warnungen, Heute mit Abhaken, Review-Rhythmus, Hinweise | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0060](0060-agenten-api.md) | KI-Agenten über die lokale REST-API: OpenAPI 3.1, Freigabe je Tabelle lesen/Vorschlag/schreiben, Vorschläge mit Freigabe und Rückgängig, X-Agent im Journal, Suche | Akzeptiert | [EMPFEHLUNG] | gering |

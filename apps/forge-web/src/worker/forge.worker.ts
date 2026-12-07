@@ -201,6 +201,9 @@ const api: ForgeApi = {
   importData: (appId, input, opts) => rt().importData(appId, input, opts),
   bulkEdit: (appId, tableId, recordIds, op, opts) => settled(rt().bulkEdit(appId, tableId, recordIds, op, opts)),
   automationRuns: (appId) => rt().automationRuns(appId),
+  lifeOs: (appId) => rt().lifeOs(appId),
+  listProposals: (opts) => rt().listProposals(opts),
+  decideProposal: (id, decision, note) => rt().decideProposal(id, decision, note),
   runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),
   async exportMarkdown(appId, opts) {
     const { text, fileName } = await rt().exportMarkdown(appId, opts);

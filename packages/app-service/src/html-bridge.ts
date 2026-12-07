@@ -10,7 +10,7 @@ import { fieldType, formulaResultSpec, type CanonicalValue, type FieldSpec } fro
 import type { FieldDef, TableDef } from '@forge/definition';
 import type { RecordData } from '@forge/data-engine';
 
-export type BridgeMethod = 'tables' | 'list' | 'get' | 'create' | 'update' | 'remove';
+export type BridgeMethod = 'tables' | 'list' | 'get' | 'create' | 'update' | 'remove' | 'describe' | 'search' | 'proposals' | 'proposal';
 
 export interface BridgeCall {
   method: BridgeMethod;
@@ -20,6 +20,9 @@ export interface BridgeCall {
   values?: Record<string, unknown>;
   /** Abfrage: Suche, Gleichheitsfilter nach Feldschlüssel, Seite. Update: erwartete Version. */
   options?: { search?: string; filter?: Record<string, unknown>; limit?: number; offset?: number; version?: number };
+  /** Agenten-API (ADR-0060): Kennung des Agenten und Begründung eines Vorschlags. */
+  agent?: string;
+  reason?: string;
 }
 
 export interface BridgeField {
@@ -39,7 +42,9 @@ export interface BridgeRecord {
   values: Record<string, string | number | boolean | string[] | null>;
 }
 
-const METHODS = new Set<BridgeMethod>(['tables', 'list', 'get', 'create', 'update', 'remove']);
+const METHODS = new Set<BridgeMethod>(['tables', 'list', 'get', 'create', 'update', 'remove', 'describe', 'search', 'proposals', 'proposal']);
+/** Methoden ohne Tabelle. */
+const TABLELESS = new Set<BridgeMethod>(['tables', 'describe', 'search', 'proposals', 'proposal']);
 const READONLY_TYPES = new Set(['formula', 'rollup', 'autonumber', 'created_at', 'updated_at']);
 export const BRIDGE_MAX_LIMIT = 500;
 
@@ -56,12 +61,20 @@ export function parseBridgeCall(input: unknown): Result<BridgeCall> {
     if (typeof input.table !== 'string' || !input.table || input.table.length > 200) return invalid('Tabelle fehlt oder ist ungültig');
     call.table = input.table;
   }
-  if (method !== 'tables' && !call.table) return invalid('Tabelle fehlt');
+  if (!TABLELESS.has(method as BridgeMethod) && !call.table) return invalid('Tabelle fehlt');
   if (input.id !== undefined) {
     if (typeof input.id !== 'string' || !input.id || input.id.length > 100) return invalid('ID ungültig');
     call.id = input.id;
   }
-  if ((method === 'get' || method === 'update' || method === 'remove') && !call.id) return invalid('ID fehlt');
+  if ((method === 'get' || method === 'update' || method === 'remove' || method === 'proposal') && !call.id) return invalid('ID fehlt');
+  if (input.agent !== undefined) {
+    if (typeof input.agent !== 'string' || input.agent.length > 100) return invalid('Kennung des Agenten ungültig');
+    call.agent = input.agent;
+  }
+  if (input.reason !== undefined) {
+    if (typeof input.reason !== 'string' || input.reason.length > 2000) return invalid('Begründung ist zu lang (höchstens 2000 Zeichen)');
+    call.reason = input.reason;
+  }
   if (input.values !== undefined) {
     if (!isPlain(input.values) || Object.keys(input.values).length > 500) return invalid('Werte müssen ein Objekt sein');
     call.values = input.values;

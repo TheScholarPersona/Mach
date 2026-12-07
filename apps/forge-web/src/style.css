@@ -923,3 +923,43 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .crm .toolbar { flex-wrap: wrap; }
 .crm button { min-height: 2.5rem; }
 .web-link { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+
+/* Life OS – Cockpit (ADR-0059) */
+.lifeos { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.lo-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+.lo-card h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.lo-card h3 { margin: 12px 0 6px; font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.lo-card[data-role="lifeos-scorecard"] { grid-column: 1 / -1; }
+.lo-overall { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 0 0 12px; }
+.lo-overall strong { font-size: 1.4rem; }
+.lo-overall-label { color: var(--muted); }
+.lo-pillars { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.lo-pillar { background: var(--panel-2); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.lo-pillar-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.lo-pillar-head h3 { margin: 0; color: inherit; text-transform: none; letter-spacing: 0; font-size: 1rem; }
+.lo-pillar-mean { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lo-areas, .lo-list, .lo-warnings { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lo-area { display: grid; grid-template-columns: minmax(0, 1fr) 70px auto; grid-template-areas: "name name name" "bar score action"; gap: 2px 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.lo-area-name { grid-area: name; }
+.lo-area .lo-bar { grid-area: bar; }
+.lo-area-score { grid-area: score; font-variant-numeric: tabular-nums; text-align: right; }
+.lo-area button { grid-area: action; }
+.lo-area.unrated .lo-area-score { color: var(--muted); font-size: 0.85rem; }
+.lo-bar { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.lo-bar-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.lo-list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lo-list li > button { margin-left: auto; }
+.lo-warnings li { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: 6px 10px; margin: 8px 0 0; }
+.lo-overdue > span:first-child { color: var(--bad); font-weight: 600; }
+.lo-done > span:first-child { text-decoration: line-through; color: var(--muted); }
+button.lo-due { border-color: var(--accent); color: var(--accent); }
+
+/* Vorschläge von Agenten (ADR-0060) */
+.proposals { margin-top: 18px; display: grid; gap: 10px; }
+.proposal { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; background: var(--panel); }
+.proposal.s-pending { border-color: var(--accent); }
+.proposal-head { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.proposal-reason { margin: 6px 0; font-style: italic; }
+.proposal-values { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 6px 0; }
+.proposal-values dt { color: var(--muted); }
+.proposal-values dd { margin: 0; overflow-wrap: anywhere; }

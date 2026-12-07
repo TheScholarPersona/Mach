@@ -2,7 +2,7 @@
  * Eingabefelder je Feldtyp. Eingaben werden mit den Codecs aus @forge/field-types gelesen (dieselben Regeln
  * wie Import und Kern), z. B. „1.234,56 €“ → 123456n.
  */
-import { decodeFileRef, DEFAULT_MAX_FILE_MB, DEFAULT_MAX_FILES, fieldType, type CanonicalValue, type FieldSpec } from '@forge/field-types';
+import { decodeFileRef, DEFAULT_MAX_FILE_MB, DEFAULT_MAX_FILES, fieldType, isMultiReference, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import type { AppDefinition, FieldDef } from '@forge/definition';
 import { forgeError, type Result } from '@forge/foundation';
 import { button, el } from './dom.ts';
@@ -33,6 +33,8 @@ export interface EditorExtras {
   options?: { id: string; label: string }[];
   /** Anzeigename des aktuellen Werts, falls nicht in `options`. */
   currentLabel?: string;
+  /** n:m (ADR-0057): Anzeigenamen der aktuell verknüpften Einträge, falls nicht in `options`. */
+  currentLabels?: Record<string, string>;
   searchOptions?: (query: string) => Promise<{ id: string; label: string }[]>;
   /** Datei-/Bildfelder (Stufe F1b): Hochladen, Vorschau, Herunterladen. */
   files?: FileApi;
@@ -99,6 +101,10 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       break;
     }
     case 'reference': {
+      if (isMultiReference(spec)) {
+        read = multiReferenceEditor(root, f.label + (f.required ? ' *' : ''), (value as readonly string[] | null) ?? [], extras, (ids) => m.parse(ids, spec, { locale: LOCALE }));
+        break;
+      }
       const s = el('select');
       s.id = id;
       const none = el('option', undefined, '—');
@@ -368,4 +374,43 @@ function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, 
   root.append(head, view, ta, help);
   show(initial.trim() ? 'view' : 'edit');
   return () => parse(ta.value);
+}
+
+/**
+ * n:m-Verknüpfung (ADR-0057): auswählbare Einträge als Chips, oben die gewählten. Ab 8 Einträgen filtert ein Suchfeld die Liste.
+ * Verknüpfte Einträge außerhalb der Auswahlliste (z. B. sehr lange Listen) bleiben erhalten und stehen vorne.
+ */
+function multiReferenceEditor(root: HTMLElement, legend: string, selectedIds: readonly string[], extras: EditorExtras, parse: (ids: string[]) => Result<CanonicalValue | null>): () => Result<CanonicalValue | null> {
+  const group = el('fieldset', 'multi multi-ref');
+  group.append(el('legend', 'field-label', legend));
+  const selected = new Set(selectedIds);
+  const options = [...(extras.options ?? [])];
+  for (const id of selectedIds) if (!options.some((o) => o.id === id)) options.unshift({ id, label: extras.currentLabels?.[id] ?? '(verknüpfter Eintrag)' });
+  const boxes: { box: HTMLInputElement; chip: HTMLLabelElement; text: string }[] = [];
+  const list = el('div', 'chip-list');
+  for (const o of options) {
+    const c = el('input');
+    c.type = 'checkbox';
+    c.value = o.id;
+    c.checked = selected.has(o.id);
+    const l = el('label', 'chip');
+    l.append(c, document.createTextNode(o.label || '(ohne Namen)'));
+    boxes.push({ box: c, chip: l, text: (o.label || '').toLowerCase() });
+    list.append(l);
+  }
+  if (options.length >= 8) {
+    const search = el('input');
+    search.type = 'search';
+    search.placeholder = 'Liste filtern';
+    search.setAttribute('aria-label', `${legend.replace(/ \*$/, '')} filtern`);
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      for (const b of boxes) b.chip.hidden = !!q && !b.box.checked && !b.text.includes(q);
+    });
+    group.append(search);
+  }
+  if (!options.length) list.append(el('span', 'meta', 'Noch keine Einträge zum Verknüpfen'));
+  group.append(list);
+  root.append(group);
+  return () => parse(boxes.filter((b) => b.box.checked).map((b) => b.box.value));
 }

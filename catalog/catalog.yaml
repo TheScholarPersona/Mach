@@ -32,6 +32,7 @@ areas:
     groups:
       - { id: verknuepfungen.n1, title: Verknüpfungen n:1 }
       - { id: verknuepfungen.designer, title: Beziehungsdesigner }
+      - { id: verknuepfungen.nm, title: Verknüpfungen n:m }
 
   - id: studio
     title: Studio
@@ -116,7 +117,7 @@ areas:
     summary: App-Vorlagen einbauen, speichern, exportieren und installieren – inklusive Fachvorlagen.
     status: katalogisiert
     owns:
-      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate]
+      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate, lifeOs]
     groups:
       - { id: vorlagen.galerie, title: Vorlagen-Galerie }
       - { id: vorlagen.fach, title: Fachvorlagen }
@@ -162,12 +163,13 @@ areas:
     summary: Netz-Freigaben, REST-Verbindungen zu fremden Diensten und die eigene REST-API über ein lokales Relay.
     status: katalogisiert
     owns:
-      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge]
+      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, listProposals, decideProposal]
       routes: [integrations]
     groups:
       - { id: integrationen.netz, title: Netz-Freigaben }
       - { id: integrationen.rest-abruf, title: REST-Dienste abrufen }
       - { id: integrationen.rest-api, title: Eigene REST-API }
+      - { id: integrationen.agenten, title: KI-Agenten }
 
   - id: automationen
     title: Automationen

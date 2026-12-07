@@ -25,7 +25,7 @@ export function filterProblems(f: DashboardFilterDef, field: FieldDef | undefine
   if (f.kind === 'period') {
     if (!DATE_GROUP_TYPES.includes(field.type)) out.push({ code: 'filter.period_type', at: '/fieldId', message: `Zeitraum-Filter: „${field.label}“ ist kein Datumsfeld` });
   } else {
-    const inverse = relations.some((r) => r.to.inverseFieldId === field.id);
+    const inverse = relations.some((r) => r.to.inverseFieldId === field.id) || field.options?.multiple === true;
     if (!CHOICE_FILTER_TYPES.includes(field.type) || inverse) out.push({ code: 'filter.choice_type', at: '/fieldId', message: `Auswahl-Filter: nach „${field.label}“ kann nicht gefiltert werden (Auswahl, Ja/Nein oder Verknüpfung)` });
     if (f.defaultPeriod) out.push({ code: 'filter.default_period', at: '/defaultPeriod', message: 'Eine Zeitraum-Voreinstellung gibt es nur beim Zeitraum-Filter' });
   }
@@ -60,7 +60,7 @@ export function widgetProblems(w: WidgetDef, measureField: FieldDef | undefined,
     return out;
   }
   if (groupField) {
-    const inverse = relations.some((r) => r.to.inverseFieldId === groupField.id);
+    const inverse = relations.some((r) => r.to.inverseFieldId === groupField.id) || groupField.options?.multiple === true; // n:m: noch nicht gruppierbar
     if (!GROUP_FIELD_TYPES.includes(groupField.type) || inverse) out.push({ code: 'widget.group_type', at: '/groupBy/fieldId', message: `Nach „${groupField.label}“ kann nicht gruppiert werden` });
     const isDate = DATE_GROUP_TYPES.includes(groupField.type);
     if (isDate && !w.groupBy.bucket) out.push({ code: 'widget.bucket_missing', at: '/groupBy', message: 'Bei Datumsfeldern bitte ein Zeitraster wählen (Tag, Woche, Monat, Quartal, Jahr)' });

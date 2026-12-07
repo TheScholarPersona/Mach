@@ -784,6 +784,25 @@ for (const colorScheme of ['light', 'dark']) {
   check(apiCreate.status === 201 && created.values?.kaufpreis === '12.50', `${tag} REST-API legt keinen Eintrag an`);
   check((await relayCall('/api/halter')).status === 403, `${tag} REST-API erlaubt nicht freigegebene Tabelle`);
   check((await relayCall(`/api/fahrzeuge/${created.id}`, { method: 'DELETE' })).status === 200, `${tag} REST-API löscht nicht`);
+  // ADR-0060: Agenten-API – OpenAPI-Beschreibung; Tabelle mit „Ändern als Vorschlag“: 202, Vorschlag in CUONG OS, Freigabe, Status für den Agenten
+  await page.selectOption(`${rp} select[aria-label="API-Zugriff auf Fahrzeugverwaltung · Halter"]`, 'propose');
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} Relay nach Änderung der Freigaben nicht verbunden`);
+  const oas = await (await relayCall('/api/openapi.json')).json();
+  check(oas.openapi === '3.1.0' && !!oas.paths?.['/api/halter']?.post && !oas.paths?.['/api/halter/{id}']?.patch === false, `${tag} OpenAPI-Beschreibung der Agenten-API fehlt oder ist falsch`);
+  const prop = await relayCall('/api/halter', { method: 'POST', headers: { 'x-agent': 'e2e-agent', 'x-reason': encodeURIComponent('Neuer Halter laut Kaufvertrag') }, body: JSON.stringify({ name: 'Agentin Ada' }) });
+  const propJson = await prop.json();
+  check(prop.status === 202 && propJson.proposal?.status === 'pending', `${tag} Agenten-Vorschlag nicht mit 202 angenommen`);
+  check(await appears(page, '.toast:has-text("e2e-agent schlägt eine Änderung in „Halter“ vor")'), `${tag} Hinweis auf neuen Agenten-Vorschlag fehlt`);
+  await page.click('[data-role="integrations-link"]');
+  const card = `[data-role="agent-proposals"] article[data-proposal-id="${propJson.proposal?.id}"]`;
+  check(await appears(page, `${card}:has-text("Neuer Halter laut Kaufvertrag"):has-text("Agentin Ada")`), `${tag} Agenten-Vorschlag fehlt im Posteingang`);
+  await page.click(`${card} [data-role="proposal-approve"]`);
+  check(await appears(page, '.toast:has-text("Vorschlag ausgeführt")'), `${tag} Agenten-Vorschlag nicht ausgeführt`);
+  const status = await (await relayCall(`/api/_proposals/${propJson.proposal?.id}`, { headers: { 'x-agent': 'e2e-agent' } })).json();
+  check(status.status === 'approved' && !!status.resultId, `${tag} Agent sieht den Status seines Vorschlags nicht`);
+  await page.click('.toast button:has-text("Rückgängig")');
+  check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} freigegebener Agenten-Vorschlag nicht rückgängig`);
   await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);
@@ -1585,6 +1604,38 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.grid tbody tr:has-text("Wocheneinkauf"):has-text("Lebensmittel")'), `${tag} Verknüpfung in neuer App nicht angezeigt`);
 
+  // ADR-0057: n:m-Verknüpfung im Studio anlegen (mehrere Einträge), im Formular per Chips wählen, in der Liste mit Namen zeigen
+  await page.click('.tabs button:has-text("Kategorien")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Haushaltswaren');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Haushaltswaren")');
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Einträge")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Schlagworte');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'reference');
+  await page.selectOption('dialog >> label:has-text("Verknüpft mit Tabelle") >> xpath=following-sibling::select', { label: 'Kategorien' });
+  await page.selectOption('[data-role="reference-cardinality"]', 'many');
+  await page.fill('dialog >> label:has-text("Rückwärtsfeld") >> xpath=following-sibling::input', 'Verschlagwortet');
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 3 veröffentlicht")'), `${tag} n:m-Verknüpfung nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Einträge")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Großeinkauf');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Lebensmittel")');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Haushaltswaren")');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("Großeinkauf"):has-text("Lebensmittel"):has-text("Haushaltswaren")'), `${tag} n:m-Verknüpfung nicht mit beiden Namen angezeigt`);
+  await page.click('.grid tbody tr:has-text("Großeinkauf")');
+  check(await page.isChecked('dialog fieldset.multi-ref label.chip:has-text("Lebensmittel") input') && await page.isChecked('dialog fieldset.multi-ref label.chip:has-text("Haushaltswaren") input'), `${tag} n:m-Auswahl im Formular nicht erhalten`);
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Lebensmittel")');
+  await page.click('dialog button[type="submit"]');
+  check(await page.locator('.grid tbody tr:has-text("Großeinkauf"):has-text("Lebensmittel")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} n:m-Verknüpfung lässt sich nicht entfernen`);
+
   // Stufe A2: App löschen – nur mit Namen als Bestätigung, vorher Schnappschuss, danach weg
   await page.click('[data-role="mode-studio"]');
   await page.click('[data-role="app-delete"]');
@@ -1623,6 +1674,48 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="mode-studio"]');
   await page.click('[data-role="studio-automations"]');
   check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("HH-AU 1")'), `${tag} Lauf der Automation fehlt im Protokoll`);
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0058: Vorlage „Life OS“ aus der Galerie – zwölf Lebensbereiche, Scorecard, n:m-Lebensbereiche im Ziel, Good-Time-Abschnitt nur bei passendem Typ
+  await page.click('[data-role="new-app"]');
+  await page.fill('#new-app-name', 'Mein Leben');
+  await page.click('dialog .template-card[data-template="Life OS"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Mein Leben")'), `${tag} Life OS nicht angelegt`);
+  check(await appears(page, '.tabs [data-dashboard-id]:has-text("Scorecard")'), `${tag} Life-OS-Scorecard fehlt`);
+  check(await appears(page, '[data-role="lifeos-scorecard"] .lo-pillar[data-pillar="Liebe"] .lo-area:has-text("Familie")'), `${tag} Life-OS-Cockpit nicht als Startseite`);
+  await page.click('.tabs button:has-text("Lebensbereiche")');
+  await page.click('.viewbar button:has-text("Alle Lebensbereiche")');
+  check(await appears(page, '.grid tbody tr:has-text("Freunde & Gemeinschaft")') && (await page.locator('.grid tbody tr').count()) === 12, `${tag} Life OS ohne die zwölf Lebensbereiche`);
+  await page.click('.tabs button:has-text("Ziele")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Halbmarathon laufen');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Körperliche Gesundheit")');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Energie & Erholung")');
+  await page.click('dialog button[type="submit"]');
+  await page.click('.viewbar button:has-text("Alle Ziele")');
+  check(await appears(page, '.grid tbody tr:has-text("Halbmarathon laufen"):has-text("Körperliche Gesundheit"):has-text("Energie & Erholung")'), `${tag} Life-OS-Ziel ohne mehrere Lebensbereiche`);
+  await page.click('.tabs button:has-text("Journal")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  // Sichtbarkeit der Abschnitte wird nach dem Öffnen ausgewertet – kurz warten, bis der Dialog seinen Endzustand hat
+  await page.waitForSelector('dialog[open] .form-section');
+  const aeiouHidden = await page.locator('dialog .form-section:has-text("AEIOU")').waitFor({ state: "hidden", timeout: 3000 }).then(() => true, () => false);
+  check(aeiouHidden, `${tag} Good-Time-Abschnitt bei Reflexion sichtbar`);
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', { label: 'Good Time' });
+  check(await appears(page, 'dialog .form-section:has-text("AEIOU")'), `${tag} Good-Time-Abschnitt erscheint nicht`);
+  await page.keyboard.press('Escape');
+  // ADR-0059: Cockpit – über „Bewerten“ eine Bewertung erfassen; Gesamtwert aus der letzten Bewertung, als unvollständig gekennzeichnet
+  await page.click('[data-role="lifeos-tab"]');
+  await page.click('[data-role="lifeos-scorecard"] .lo-area:has-text("Körperliche Gesundheit") [data-role="lifeos-assess"]');
+  await page.fill('dialog >> label:has-text("Zufriedenheit") >> xpath=following-sibling::input', '72');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.click('[data-role="lifeos-tab"]');
+  check(await appears(page, '[data-role="lifeos-scorecard"] .lo-overall:has-text("72 (unvollständig: 1 von 12)")'), `${tag} Cockpit zeigt die Bewertung nicht als Gesamtwert`);
+  check(await appears(page, '[data-role="lifeos-scorecard"] .lo-area:has-text("Körperliche Gesundheit") .lo-area-score:text-is("72")'), `${tag} Cockpit zeigt die letzte Bewertung des Bereichs nicht`);
+  await page.click('[data-role="lifeos-reviews"] li[data-cadence="woche"] [data-role="lifeos-review"]');
+  await page.waitForSelector('dialog >> label:has-text("Titel")');
+  check((await page.inputValue('dialog >> label:has-text("Titel") >> xpath=following-sibling::input')).startsWith('Wochenreview') && (await page.locator('dialog >> label:has-text("Rhythmus") >> xpath=following-sibling::select').evaluate((s) => s.selectedOptions[0]?.textContent)) === 'Wöchentlich', `${tag} Review aus dem Cockpit nicht vorbelegt`);
+  await page.keyboard.press('Escape');
   await page.click('[data-role="nexus-link"]');
 
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen

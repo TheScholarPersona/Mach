@@ -188,3 +188,92 @@ features:
         test: "Lösen erhält beide Datensätze, ermöglicht separates Archivieren und Löschen und der Schnappschuss stellt die Zuordnung wieder her"
         covers: [sicherung]
     comparisons: { studio-3.0: neu }
+
+  - id: verknuepfungen.nm
+    title: Verknüpfungen n:m (mehrere Einträge)
+    group: verknuepfungen.nm
+    summary: Ein Eintrag verweist auf mehrere Einträge einer anderen Tabelle (z. B. ein Ziel auf mehrere Lebensbereiche) – ohne Inhalte zu kopieren. Werte sind ID-Listen; gespeichert in einer Verknüpfungstabelle mit Löschmarken, gelesen über alle bestehenden Wege, filterbar mit „enthält eines/alle“ (ADR-0057).
+    usage:
+      - channel: studio
+        text: 'Studio → Tabelle → „+ Feld hinzufügen“ → Typ Verknüpfung → „Je Eintrag verknüpft: mehrere Einträge (n:m)“.'
+      - channel: oberflaeche
+        text: Im Formular die gewünschten Einträge als Chips antippen; die Liste zeigt die Namen kommagetrennt.
+    rules:
+      - text: Das Ausgangsfeld trägt options.multiple genau bei n:m-Beziehungen.
+        code: relation.multiple
+      - text: Verknüpfte Einträge müssen existieren und dürfen nicht im Papierkorb liegen.
+        code: record.reference_missing
+      - Zuordnungen auf Einträge im Papierkorb zählen nicht und kommen beim Wiederherstellen zurück.
+      - Nach n:m-Feldern wird weder sortiert noch in Dashboards gruppiert.
+    technical:
+      components: [packages/field-types/src/misc.ts, packages/data-engine/src/records.ts, packages/data-engine/src/query.ts, packages/data-engine/src/relations.ts, packages/app-service/src/service.ts, packages/definition/src/semantics.ts, apps/forge-web/src/ui/editors.ts]
+    acceptance:
+      - id: definition
+        kind: regel
+        code: relation.multiple
+        text: Schema und Semantik verlangen options.multiple genau bei n:m-Beziehungen.
+      - id: schreiben
+        kind: effekt
+        text: Anlegen und Ändern speichern eine sortierte, eindeutige Liste; das Journal enthält vorher und nachher; Rückgängig stellt die Liste wieder her.
+      - id: pruefen
+        kind: regel
+        code: record.reference_missing
+        text: Unbekannte oder gelöschte Ziele und ungültige Werte werden abgelehnt.
+      - id: filter
+        kind: effekt
+        text: Filter „enthält eines/alle“, „leer“ und deren Verneinung liefern die richtigen Einträge; die Rückwärtsseite zeigt die zuordnenden Einträge.
+      - id: papierkorb
+        kind: effekt
+        text: Ein Ziel im Papierkorb verschwindet aus der Zuordnung und kommt beim Wiederherstellen zurück; „verhindern“ blockiert, solange ein lebender Eintrag zuordnet.
+      - id: austausch
+        kind: effekt
+        text: JSON-Export enthält die ID-Liste; der Import löst auch Namen auf.
+      - id: oberflaeche
+        kind: effekt
+        text: Im Studio als „mehrere Einträge (n:m)“ anlegbar, im Formular per Chips wählbar und abwählbar, in der Liste mit allen Namen angezeigt.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/many-to-many.test.ts
+        test: 'Definition: multiple genau bei n:m; Schema und Semantik prüfen das'
+        covers: [definition]
+      - kind: integration
+        file: packages/app-service/test/many-to-many.test.ts
+        test: 'anlegen und ändern: sortierte, eindeutige Liste; Journal mit vorher/nachher; Rückgängig'
+        covers: [schreiben]
+      - kind: integration
+        file: packages/app-service/test/many-to-many.test.ts
+        test: lehnt unbekannte oder gelöschte Ziele und ungültige Werte ab
+        covers: [pruefen]
+      - kind: integration
+        file: packages/app-service/test/many-to-many.test.ts
+        test: 'Filter enthält eine/alle/leer; Rückwärtsseite zeigt die verknüpften Ziele'
+        covers: [filter]
+      - kind: integration
+        file: packages/app-service/test/many-to-many.test.ts
+        test: 'Ziel im Papierkorb: Zuordnung verschwindet und kommt beim Wiederherstellen zurück (Regel „leeren“)'
+        covers: [papierkorb]
+      - kind: integration
+        file: packages/app-service/test/many-to-many.test.ts
+        test: Regel „verhindern“ blockiert, solange ein lebender Eintrag zuordnet
+        covers: [papierkorb]
+      - kind: integration
+        file: packages/app-service/test/many-to-many.test.ts
+        test: JSON-Export und -Import in eine leere App behalten die Zuordnungen (IDs und Namen)
+        covers: [austausch]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: n:m-Verknüpfung nicht veröffentlicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: n:m-Verknüpfung nicht mit beiden Namen angezeigt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: n:m-Auswahl im Formular nicht erhalten
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: n:m-Verknüpfung lässt sich nicht entfernen
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: vorhanden }

@@ -6,7 +6,7 @@
 nicht der Datei – unter derselben Adresse (z. B. `http://localhost:3000/` oder derselbe Webspace) sind nach dem Umstieg alle Daten da.
 Zur Sicherheit vorher ein Backup erstellen. Die alte `forge.html` danach löschen und das Home-Bildschirm-Symbol neu anlegen.
 
-**Version 0.1.0** – erste Version mit Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
+**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan: 0.7 Datenmodell, 0.8 Synchronisation, 0.9 Integrationen, 1.0 KI). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
 Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
 
 **So nutzen:**
@@ -28,6 +28,10 @@ mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Eintr
 **Mehrere Einträge gemeinsam ändern:** Einträge links in der Liste markieren → „Bearbeiten (n) …“: ein Feld setzen oder leeren,
 in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Mit Vorschau, als Ganzes rückgängig.
 
+**Life OS:** „Neue App“ → Vorlage „Life OS“: zwölf Lebensbereiche in vier Säulen, Bewertungen, Visionen, Odyssey-Pläne, Journal (Good Times mit AEIOU),
+Experimente, Ziele, Projekte, Aufgaben, Gewohnheiten mit Abhakliste, Reviews und Scorecard. Erster Reiter „Cockpit“: Zufriedenheit je Bereich aus der
+letzten Bewertung (Säulen, gesamt), Fokus-Warnungen, Heute mit Abhaken, Review-Rhythmus und Hinweise. Beschreibung: `docs/produkt/life-os.md`.
+
 **Automationen:** Im Studio unter „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine
 Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED unter `http://localhost:1880`).
 Wirksam nach dem Veröffentlichen; laufen, solange CUONG OS geöffnet ist. Protokoll mit „Rückgängig“ je Lauf.
@@ -37,6 +41,12 @@ REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabell
 Eigene REST-API: `node cuong-os-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter
 „Integrationen → REST-API“ eintragen, Tabellen freigeben, einschalten. Dann z. B.
 `curl -H "Authorization: Bearer <Schlüssel>" http://127.0.0.1:8787/api/fahrzeuge` – funktioniert, solange CUONG OS geöffnet ist.
+
+**KI-Agenten (ADR-0060):** Je Tabelle „Nur lesen“, „Lesen, Ändern als Vorschlag“ oder „Lesen und schreiben“ wählen. Agenten lesen die
+Beschreibung unter `GET /api/openapi.json`, suchen mit `GET /api/_search?q=…` und nennen sich mit der Kopfzeile `X-Agent` (Begründung: `X-Reason`).
+Änderungen auf Vorschlags-Tabellen antworten mit 202 und erscheinen unter „Integrationen → Vorschläge von Agenten“ zum Freigeben oder Ablehnen;
+den Status sieht der Agent unter `GET /api/_proposals/<id>`. Beispiel:
+`curl -H "Authorization: Bearer <Schlüssel>" -H "X-Agent: mein-agent" http://127.0.0.1:8787/api/openapi.json`
 
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf CUONG-OS-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in CUONG OS und ist Teil des Backups.

@@ -32,9 +32,15 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   ['Apps gestalten (Studio)', [
     '• „Neue App“ startet aus einer Vorlage, einer Vorlagendatei oder leer. „Studio“ oben rechts öffnet Felder, Ansichten, Formular und Dashboards.',
+    '• Vorlage „Life OS“: zwölf Lebensbereiche, Visionen, Journal, Experimente, Ziele, Gewohnheiten und Reviews. Der erste Reiter „Cockpit“ zeigt die Zufriedenheit je Bereich aus der letzten Bewertung, Fokus-Warnungen und was heute ansteht.',
     '• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt CUONG OS, was mit den vorhandenen Daten geschieht.',
     '• Felder werden archiviert statt gelöscht; ihre Werte bleiben erhalten.',
     '• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange CUONG OS offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.',
+  ]],
+  ['KI-Agenten und REST-API', [
+    '• Unter „Integrationen → REST-API“ das Relay eintragen und je Tabelle wählen: nur lesen, Ändern als Vorschlag oder lesen und schreiben.',
+    '• Agenten lesen die Beschreibung unter /api/openapi.json und nennen sich mit der Kopfzeile „X-Agent“; im Verlauf steht dann „api:<name>“.',
+    '• Vorschläge erscheinen unter „Integrationen“ mit Begründung. „Freigeben“ führt sie aus (mit Rückgängig), „Ablehnen“ verwirft sie.',
   ]],
   ['Persönliches CRM', [
     'Über „Neue App“ die Vorlage „Persönliches CRM“ verwenden. Auf „Heute“ reicht ein Anzeigename für den ersten Kontakt.',

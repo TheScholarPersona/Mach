@@ -18,8 +18,12 @@ export async function findIncoming(tx: SqlTx, model: AppModel, tableId: string, 
   const out: IncomingReference[] = [];
   for (const tm of model.tables.values()) {
     for (const m of tm.ordered) {
-      if (m.field.type !== 'reference' || m.storage.kind !== 'column' || !m.relation || m.relation.to.tableId !== tableId) continue;
-      const rows = await tx.all<{ id: string }>(`SELECT id FROM ${q(tm.sqlName)} WHERE ${q(m.storage.column)} = ? AND _deleted_at IS NULL`, [recordId]);
+      if (m.field.type !== 'reference' || !m.relation || m.relation.to.tableId !== tableId) continue;
+      let rows: { id: string }[];
+      if (m.storage.kind === 'column') rows = await tx.all<{ id: string }>(`SELECT id FROM ${q(tm.sqlName)} WHERE ${q(m.storage.column)} = ? AND _deleted_at IS NULL`, [recordId]);
+      // n:m (ADR-0057): lebende Einträge mit einer aktiven Zuordnung
+      else if (m.storage.kind === 'link') rows = await tx.all<{ id: string }>(`SELECT t.id FROM ${q(m.storage.linkTable)} l JOIN ${q(tm.sqlName)} t ON t.id = l.left_id AND t._deleted_at IS NULL WHERE l.right_id = ? AND l._deleted_at IS NULL`, [recordId]);
+      else continue;
       if (rows.length) out.push({ tm, field: m, onDelete: m.relation.onDelete ?? 'restrict', ids: rows.map((r) => r.id) });
     }
   }
