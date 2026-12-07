@@ -438,7 +438,7 @@ async function boot(): Promise<void> {
     const view = el('div', 'view');
     content.replaceChildren(view);
     if (r.mode === 'studio') await startStudio(view, api, r.appId, renderSidebar, () => go({ kind: 'nexus' }));
-    else await startApp(view, api, r.appId, info, [], [], r.open ?? {});
+    else await startApp(view, api, r.appId, info, [], [], r.open ?? {}, t => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }));
     if (r.open && route === r) route = { kind: 'app', appId: r.appId, mode: r.mode }; // Einstieg nur einmal anwenden
   }
 

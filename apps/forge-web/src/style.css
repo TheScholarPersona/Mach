@@ -988,3 +988,5 @@ dialog.sheet:has(.handover) { width: min(900px, calc(100vw - 32px)); }
 .doc-props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0 0 10px; padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
 .doc-props dt { color: var(--muted); font-weight: 600; }
 .doc-props dd { margin: 0; overflow-wrap: anywhere; }
+
+.app-references > summary { min-height: 28px; cursor: pointer; }

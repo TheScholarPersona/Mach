@@ -152,6 +152,15 @@ CREATE TABLE _forge_html_state (
 ) STRICT;
 `,
   },
+  {
+    version: 5,
+    name: 'app-verweise',
+    sql: `CREATE TABLE _forge_app_reference (
+      source TEXT NOT NULL, source_part TEXT NOT NULL, target TEXT NOT NULL, target_part TEXT NOT NULL,
+      PRIMARY KEY(source, source_part, target, target_part)
+    ) STRICT;
+    CREATE INDEX _forge_app_reference_target ON _forge_app_reference(target, target_part);`,
+  },
 ];
 
 export const PLATFORM_SCHEMA_VERSION = PLATFORM_MIGRATIONS[PLATFORM_MIGRATIONS.length - 1]!.version;

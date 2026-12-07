@@ -48,7 +48,7 @@ import {
 } from '@forge/data-engine';
 import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
 import {
-  applyMigration, relationUsage,
+  applyMigration, relationUsage, readAppReferences, changeAppReference, type ReferencePoint,
   buildAppModel,
   computeWidget,
   fieldHistory,
@@ -418,6 +418,54 @@ export class SessionService {
   }
 
   // ================= Verknüpfungen (Stufe A) =================
+
+  private async referenceRecord(tx: SqlTx, model: AppModel, p: ReferencePoint) {
+    const tm = model.tables.get(p.tableId);
+    if (!tm || tm.table.archived) return null;
+    const r = await getRecord(tx, tm, p.recordId);
+    if (!r) return null;
+    const name = (await recordLabels(tx, tm, [r.id]))[r.id] || '(ohne Namen)';
+    const parts: { id: string; label: string }[] = [];
+    if (model.def['x-cuong-crm'] === 1 && tm.table.key === 'kontakte') {
+      for (const [fieldKey, prefix] of [['verlauf','Gespräch'], ['termine','Erinnerung']] as const) {
+        const f = tm.table.fields.find(f => f.key === fieldKey && !f.archived);
+        const raw = f && r.values[f.id];
+        if (typeof raw !== 'string') continue;
+        let items: unknown;
+        try { items = JSON.parse(raw); } catch { continue; }
+        if (!Array.isArray(items)) continue;
+        for (const item of items) {
+          if (!item || typeof item.id !== 'string' || item.hidden) continue;
+          parts.push({ id: fieldKey + '/' + item.id, label: [prefix, item.date, item.kind, item.reason || item.note].filter(Boolean).join(' · ') });
+        }
+      }
+    }
+    const part = parts.find(part => part.id === p.part);
+    if (p.part && !part) return null;
+    return { label: [model.def.app.name, tm.table.name, name, part?.label].filter(Boolean).join(' · '), parts };
+  }
+
+  async referenceInfo(p: ReferencePoint) {
+    if (!(await this.listApps()).some(a => a.id === p.appId)) return null;
+    const model = await this.svc.model(p.appId);
+    return this.ws.storage.transaction(tx => this.referenceRecord(tx, model, p), 'read');
+  }
+
+  async appReferences(p: ReferencePoint) {
+    return this.ws.storage.transaction(tx => readAppReferences(tx, p), 'read');
+  }
+
+  async editAppReference(source: ReferencePoint, target: ReferencePoint, remove: boolean) {
+    if (source.appId === target.appId) return err(forgeError('reference.same_app', 'Bitte einen Eintrag einer anderen App wählen.'));
+    const models = remove ? [] : await Promise.all([this.svc.model(source.appId), this.svc.model(target.appId)]);
+    return inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => {
+      if (!remove && (!(await this.referenceRecord(tx, models[0]!, source)) || !(await this.referenceRecord(tx, models[1]!, target)))) {
+        fail(forgeError('reference.missing', 'Dieser Eintrag ist nicht mehr verfügbar.'));
+      }
+      await changeAppReference(tx, ctx, source, target, remove);
+      return true;
+    });
+  }
 
   /** Anzeigenamen (Primärfeld) für Datensatz-IDs einer Tabelle. */
   async lookupLabels(appId: string, tableId: string, ids: readonly string[], fieldId?: string): Promise<Record<string, string>> {

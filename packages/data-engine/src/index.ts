@@ -27,3 +27,5 @@ export { listHtmlApps, insertHtmlApp, addHtmlVersion, htmlVersions, loadHtmlCont
 export { deleteApp, type DeletedApp } from './delete-app.ts';
 
 export { relationUsage } from './migration/studio-data.ts';
+
+export { readAppReferences, changeAppReference, type ReferencePoint } from './app-references.ts';
