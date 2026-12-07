@@ -4,8 +4,8 @@ Ein persönliches Betriebssystem, um ein erfülltes Leben zu gestalten, zu erkun
 Angelehnt an *Designing Your Life* (Bill Burnett & Dave Evans), die *Ideal End State Exercise* (Ali Abdaal) und *Vision, Habits & Follow-through* (Alex Heyne).
 
 [FEST] Umsetzung in zwei Schritten (ADR-0058): **Schritt 1** ist die Vorlage „Life OS“ (Neue App → Life OS) mit allen Tabellen, Ansichten,
-Formularen, Scorecard und Automationen in der normalen Oberfläche. **Schritt 2** ist eine eigene Life-OS-Oberfläche (wie beim CRM) mit Heute,
-Scorecard der zwölf Bereiche, Fokus und Review-Rhythmus.
+Formularen, Scorecard und Automationen in der normalen Oberfläche. **Schritt 2** ist das **Cockpit** (ADR-0059), der erste Reiter der App:
+Scorecard der zwölf Bereiche aus der jeweils letzten Bewertung, Fokus, Heute (Aufgaben, Gewohnheiten abhaken), Review-Rhythmus und Hinweise.
 
 ## 1. Lebensbereiche
 
@@ -61,10 +61,10 @@ Abstimmung) · quartalsweise (Prioritäten, Kurskorrektur) · jährlich (Visione
 | Regel | Umsetzung |
 |---|---|
 | Eine Quelle je Inhalt, Verweise statt Kopien | Verknüpfungen; mehrere Lebensbereiche/Ziele als n:m (ADR-0057) |
-| Säulen- und Gesamtzufriedenheit aus der jeweils letzten Bewertung, unvollständige kennzeichnen | **Schritt 2** (Fachansicht). Die Vorlage zeigt bis dahin den Ø der Bewertungen der letzten 30 Tage je Bereich und den Verlauf je Monat. |
+| Säulen- und Gesamtzufriedenheit aus der jeweils letzten Bewertung, unvollständige kennzeichnen | Cockpit (ADR-0059): „unbewertet“ bzw. „unvollständig: n von m“. Das Dashboard „Scorecard“ zeigt zusätzlich den Ø der letzten 30 Tage und den Verlauf je Monat. |
 | Zufriedenheit, Zielfortschritt und Gewohnheitstreue getrennt | drei getrennte Werte: Bewertungen, Fortschritt am Ziel, Abhakliste |
 | Verlauf von Bewertungen, Visionen und Reviews erhalten | Bewertungen und Reviews sind eigene Einträge je Zeitpunkt; Visionen werden „abgelöst“ statt überschrieben |
-| Dashboards, Scorecards, Lücken und Abstimmung aus vorhandenen Daten | Scorecard-Dashboard; Lücken- und Abstimmungsanalysen in Schritt 2 |
+| Dashboards, Scorecards, Lücken und Abstimmung aus vorhandenen Daten | Scorecard-Dashboard; Cockpit mit Fokus-Warnungen und Hinweisen (Lücken, Abstimmung) |
 
 ## 7. KI-Schicht
 

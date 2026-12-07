@@ -430,3 +430,81 @@ features:
         test: Good-Time-Abschnitt erscheint nicht
         covers: [oberflaeche]
     comparisons: { studio-3.0: neu }
+
+  - id: vorlagen.lifeos-cockpit
+    title: Life-OS-Cockpit
+    group: vorlagen.fach
+    summary: Erster Reiter jeder Life-OS-App – Scorecard der zwölf Bereiche aus der jeweils letzten Bewertung (Säulen- und Gesamtmittel, unbewertet und unvollständig gekennzeichnet), Fokus-Warnungen, Heute mit Aufgaben und Gewohnheiten zum Abhaken samt Treue, Review-Rhythmus und Hinweise zu Lücken und Abstimmung (ADR-0059).
+    usage:
+      - channel: oberflaeche
+        text: Life-OS-App öffnen → Reiter „Cockpit“; „Bewerten“, „Abhaken“, „Erledigt“ und „Review starten“ direkt dort.
+      - channel: api
+        text: lifeOs(appId) liefert die Auswertung.
+    rules:
+      - Zufriedenheit je Bereich ist die letzte Bewertung; Mittelwerte zählen nur bewertete Bereiche und nennen „n von m“.
+      - Mittelwerte als ganzzahlige Zehntel – keine Gleitkommazahl.
+      - Fokusregeln warnen nur; jede Aktion ist ein Command mit Rückgängig.
+    technical:
+      components: [packages/app-service/src/lifeos.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/lifeos.ts, apps/forge-web/src/ui/app.ts]
+      api: [lifeOs]
+    acceptance:
+      - id: scorecard
+        kind: effekt
+        text: Letzte Bewertung je Bereich, Säulen- und Gesamtmittel; unbewertete Bereiche und unvollständige Mittelwerte gekennzeichnet; Bewertung nach 31 Tagen fällig.
+      - id: fokus
+        kind: effekt
+        text: Mehr als drei Jahres-Prioritäten und mehr als drei unterstützende Gewohnheiten je Priorität erzeugen Warnungen; erhaltende Gewohnheiten zählen nicht.
+      - id: heute
+        kind: effekt
+        text: Heute zeigt wichtige, heute fällige und überfällige offene Aufgaben sowie Gewohnheiten des laufenden Zeitraums mit Treue.
+      - id: reviews
+        kind: effekt
+        text: Review-Rhythmus und Abstimmungshinweise werden aus den Daten abgeleitet.
+      - id: daten
+        kind: effekt
+        text: Das Cockpit rechnet mit den Einträgen der installierten Vorlage.
+      - id: oberflaeche
+        kind: effekt
+        text: Das Cockpit ist die Startseite; eine dort erfasste Bewertung erscheint als Bereichs- und Gesamtwert; „Review starten“ öffnet ein vorbelegtes Formular.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Zufriedenheit: letzte Bewertung je Bereich; Säule = Mittel der Bereiche; unvollständige Mittelwerte gekennzeichnet'
+        covers: [scorecard]
+      - kind: property
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Eigenschaft: Mittelwert in Zehnteln liegt zwischen Minimum und Maximum; ohne Werte unbewertet'
+        covers: [scorecard]
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Fokus: mehr als drei Jahres-Prioritäten und mehr als drei unterstützende Gewohnheiten warnen; erhaltende zählen nicht'
+        covers: [fokus]
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: 'Heute: wichtige, heute fällige und überfällige offene Aufgaben; Gewohnheiten je Zeitraum mit Treue'
+        covers: [heute]
+      - kind: unit
+        file: packages/app-service/test/lifeos-overview.test.ts
+        test: Review-Rhythmus und Abstimmungshinweise
+        covers: [reviews]
+      - kind: integration
+        file: packages/app-service/test/lifeos.test.ts
+        test: 'Cockpit: letzte Bewertung je Bereich, Säulen- und Gesamtmittel, Fokus, Heute und Review-Rhythmus aus den Daten'
+        covers: [daten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Life-OS-Cockpit nicht als Startseite
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Cockpit zeigt die Bewertung nicht als Gesamtwert
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Cockpit zeigt die letzte Bewertung des Bereichs nicht
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Review aus dem Cockpit nicht vorbelegt
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }

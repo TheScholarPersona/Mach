@@ -10,6 +10,7 @@ import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimelin
 import { icon, withIcon, type IconName } from './icons.ts';
 import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
 import { openBulkDialog } from './bulk-edit.ts';
+import { renderLifeOs } from './lifeos.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
@@ -83,6 +84,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   };
   if (initial.tableId && def.tables.some((t) => t.id === initial.tableId && !t.archived)) state.tableId = initial.tableId;
   if (initial.dashboardId && (def.dashboards ?? []).some((d) => d.id === initial.dashboardId)) state.dashboardId = initial.dashboardId;
+  // Life OS (ADR-0059): Cockpit als eigener erster Reiter, Startseite der App
+  const LIFEOS = '__lifeos__';
+  const isLifeOs = def['x-cuong-lifeos'] === 1;
+  if (isLifeOs && !initial.tableId && !initial.dashboardId && !initial.recordId) state.dashboardId = LIFEOS;
   selectDefaultView();
   const TL_DAYS = 91;
 
@@ -266,7 +271,22 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       b.setAttribute('aria-current', String(active));
       return b;
     });
+    const lifeTab = isLifeOs
+      ? (() => {
+          const active = state.dashboardId === LIFEOS;
+          const b = button('Cockpit', `tab dash-tab${active ? ' active' : ''}`, async () => {
+            state.dashboardId = LIFEOS;
+            renderTabs();
+            await refresh();
+          });
+          b.dataset.role = 'lifeos-tab';
+          b.prepend(icon('nexus', 'icon view-icon'));
+          b.setAttribute('aria-current', String(active));
+          return [b];
+        })()
+      : [];
     tabs.replaceChildren(
+      ...lifeTab,
       ...dashTabs,
       ...def.tables
         .filter((t) => !t.archived)
@@ -320,6 +340,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   async function refresh(): Promise<void> {
+    if (state.dashboardId === LIFEOS) {
+      toolbar.hidden = true;
+      viewBar.hidden = true;
+      listWrap.className = 'list-wrap view-lifeos';
+      const r = await api.lifeOs(state.appId);
+      if (!r.ok) return void listWrap.replaceChildren(el('p', 'notice warn', r.error.message));
+      renderLifeOs(listWrap, r.value, lifeOsActions());
+      return;
+    }
     const dash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
     toolbar.hidden = !!dash;
     if (dash) {
@@ -659,6 +688,56 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   /** „Rückgängig“ über das Journal (app-service): dauerhaft, mit Konfliktprüfung. */
+  /** Aktionen des Life-OS-Cockpits: Felder und Tabellen über ihre Schlüssel (die Vorlage vergibt beim Installieren neue IDs). */
+  function lifeOsActions() {
+    const tbl = (key: string) => def.tables.find((t) => t.key === key && !t.archived);
+    const fld = (key: string, field: string) => tbl(key)?.fields.find((f) => f.key === field && !f.archived);
+    const choice = (key: string, field: string, label: string) => ((fld(key, field)?.options?.choices ?? []) as { id: string; label: string }[]).find((c) => c.label === label)?.id ?? null;
+    const today = todayIso();
+    const goTo = async (key: string) => {
+      const t = tbl(key);
+      if (!t) return false;
+      state.dashboardId = null;
+      state.tableId = t.id;
+      state.sort = null;
+      state.scope = 'alive';
+      selectDefaultView();
+      renderViewBar();
+      renderTabs();
+      await refresh();
+      return true;
+    };
+    const prefill = (key: string, values: Record<string, CanonicalValue | null>) => Object.fromEntries(Object.entries(values).flatMap(([k, v]) => { const f = fld(key, k); return f ? [[f.id, v]] : []; }));
+    const LABEL = { tag: 'Täglich', woche: 'Wöchentlich', monat: 'Monatlich', quartal: 'Quartal', jahr: 'Jährlich' } as const;
+    const TITLE = { tag: 'Tagesreview', woche: 'Wochenreview', monat: 'Monatsreview', quartal: 'Quartalsreview', jahr: 'Jahresreview' } as const;
+    return {
+      assess: (areaId: string) => void goTo('bewertungen').then((ok) => (ok ? openForm(null, prefill('bewertungen', { lebensbereich: areaId, datum: today })) : undefined)),
+      openTable: (key: string) => void goTo(key),
+      newReview: (cadence: keyof typeof LABEL) => void goTo('reviews').then((ok) => (ok ? openForm(null, prefill('reviews', { titel: `${TITLE[cadence]} ${new Date().toLocaleDateString(LOCALE)}`, rhythmus: choice('reviews', 'rhythmus', LABEL[cadence]), datum: today })) : undefined)),
+      completeTask: async (taskId: string) => {
+        const t = tbl('aufgaben');
+        const done = fld('aufgaben', 'erledigt');
+        if (!t || !done) return;
+        const rec = await api.getRecord(state.appId, t.id, taskId);
+        if (!rec) return;
+        const r = await api.update(state.appId, t.id, taskId, { [done.id]: true } as FieldValues, rec.version, newOpId());
+        if (r.ok) toast('Aufgabe erledigt', 'ok', undoAction(r.txId));
+        else toast(r.error.message, 'bad');
+        await refresh();
+      },
+      checkHabit: async (habitId: string) => {
+        const t = tbl('abhakliste');
+        const d = fld('abhakliste', 'datum');
+        const h = fld('abhakliste', 'gewohnheit');
+        if (!t || !d || !h) return;
+        const r = await api.create(state.appId, t.id, { [d.id]: today, [h.id]: habitId } as FieldValues, newOpId());
+        if (r.ok) toast('Abgehakt', 'ok', undoAction(r.txId));
+        else toast(r.error.message, 'bad');
+        await refresh();
+      },
+    };
+  }
+
   function undoAction(txId: string) {
     return {
       label: 'Rückgängig',

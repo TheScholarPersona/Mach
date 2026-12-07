@@ -1663,6 +1663,7 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('dialog .template-card[data-template="Life OS"] button:has-text("Verwenden")');
   check(await appears(page, '[data-role="app-link"]:has-text("Mein Leben")'), `${tag} Life OS nicht angelegt`);
   check(await appears(page, '.tabs [data-dashboard-id]:has-text("Scorecard")'), `${tag} Life-OS-Scorecard fehlt`);
+  check(await appears(page, '[data-role="lifeos-scorecard"] .lo-pillar[data-pillar="Liebe"] .lo-area:has-text("Familie")'), `${tag} Life-OS-Cockpit nicht als Startseite`);
   await page.click('.tabs button:has-text("Lebensbereiche")');
   await page.click('.viewbar button:has-text("Alle Lebensbereiche")');
   check(await appears(page, '.grid tbody tr:has-text("Freunde & Gemeinschaft")') && (await page.locator('.grid tbody tr').count()) === 12, `${tag} Life OS ohne die zwölf Lebensbereiche`);
@@ -1679,6 +1680,19 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await page.locator('dialog .form-section:has-text("AEIOU")').isHidden(), `${tag} Good-Time-Abschnitt bei Reflexion sichtbar`);
   await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', { label: 'Good Time' });
   check(await appears(page, 'dialog .form-section:has-text("AEIOU")'), `${tag} Good-Time-Abschnitt erscheint nicht`);
+  await page.keyboard.press('Escape');
+  // ADR-0059: Cockpit – über „Bewerten“ eine Bewertung erfassen; Gesamtwert aus der letzten Bewertung, als unvollständig gekennzeichnet
+  await page.click('[data-role="lifeos-tab"]');
+  await page.click('[data-role="lifeos-scorecard"] .lo-area:has-text("Körperliche Gesundheit") [data-role="lifeos-assess"]');
+  await page.fill('dialog >> label:has-text("Zufriedenheit") >> xpath=following-sibling::input', '72');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.click('[data-role="lifeos-tab"]');
+  check(await appears(page, '[data-role="lifeos-scorecard"] .lo-overall:has-text("72 (unvollständig: 1 von 12)")'), `${tag} Cockpit zeigt die Bewertung nicht als Gesamtwert`);
+  check(await appears(page, '[data-role="lifeos-scorecard"] .lo-area:has-text("Körperliche Gesundheit") .lo-area-score:text-is("72")'), `${tag} Cockpit zeigt die letzte Bewertung des Bereichs nicht`);
+  await page.click('[data-role="lifeos-reviews"] li[data-cadence="woche"] [data-role="lifeos-review"]');
+  await page.waitForSelector('dialog >> label:has-text("Titel")');
+  check((await page.inputValue('dialog >> label:has-text("Titel") >> xpath=following-sibling::input')).startsWith('Wochenreview') && (await page.locator('dialog >> label:has-text("Rhythmus") >> xpath=following-sibling::select').evaluate((s) => s.selectedOptions[0]?.textContent)) === 'Wöchentlich', `${tag} Review aus dem Cockpit nicht vorbelegt`);
   await page.keyboard.press('Escape');
   await page.click('[data-role="nexus-link"]');
 

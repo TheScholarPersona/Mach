@@ -18,6 +18,7 @@ import { bundleHtml, type BundleFile } from './html-bundle.ts';
 import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
+import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { AUTOMATION_ORIGINS, enabledAutomations, isDue, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord } from './html-bridge.ts';
@@ -1334,6 +1335,71 @@ export class SessionService {
     const prev = await this.automationRuns();
     await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
     return run;
+  }
+
+  // ================= Life OS (ADR-0059) =================
+
+  /**
+   * Cockpit für Apps aus der Vorlage „Life OS“ (Kennzeichen `x-cuong-lifeos`): Scorecard, Fokus, Heute, Review-Rhythmus, Hinweise.
+   * Tabellen und Felder werden über ihre Schlüssel gefunden, Auswahlwerte über ihre Bezeichnung; fehlt etwas, gibt es kein Cockpit.
+   */
+  async lifeOs(appId: string): Promise<Result<LifeOsOverview>> {
+    const model = await this.svc.model(appId);
+    const def = model.def;
+    if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
+    const t = (key: string) => def.tables.find((x) => x.key === key && !x.archived);
+    const need = ['lebensbereiche', 'bewertungen', 'visionen', 'ziele', 'aufgaben', 'gewohnheiten', 'abhakliste', 'reviews'];
+    if (need.some((k) => !t(k))) return err(forgeError('lifeos.incomplete', 'Die Life-OS-Tabellen wurden verändert – das Cockpit ist nicht verfügbar'));
+    const f = (table: string, key: string) => t(table)!.fields.find((x) => x.key === key && !x.archived);
+    const choiceLabel = (table: string, key: string) => {
+      const field = f(table, key);
+      const list = (field?.options?.choices ?? []) as { id: string; label: string }[];
+      return (v: unknown) => list.find((c) => c.id === v)?.label ?? null;
+    };
+    const rows = async (key: string) => this.allRecords(model, requireTable(model, t(key)!.id));
+    const val = (r: RecordData, table: string, key: string) => {
+      const field = f(table, key);
+      return field ? (r.values[field.id] ?? null) : null;
+    };
+    const str = (v: unknown) => (typeof v === 'string' ? v : null);
+    const num = (v: unknown) => (typeof v === 'number' ? v : null);
+    const ids = (v: unknown) => (Array.isArray(v) ? (v as string[]) : typeof v === 'string' ? [v] : []);
+    const [areas, assessments, visions, goals, habits, checkins, tasks, reviews] = await Promise.all(['lebensbereiche', 'bewertungen', 'visionen', 'ziele', 'gewohnheiten', 'abhakliste', 'aufgaben', 'reviews'].map(rows));
+    const pillarField = f('lebensbereiche', 'saeule');
+    const pillars = ((pillarField?.options?.choices ?? []) as { id: string; label: string; archived?: boolean }[]).filter((c) => !c.archived).map((c) => ({ id: c.id, label: c.label }));
+    const visionStatus = choiceLabel('visionen', 'status');
+    const goalStatus = choiceLabel('ziele', 'status');
+    const habitKind = choiceLabel('gewohnheiten', 'art');
+    const frequency = choiceLabel('gewohnheiten', 'haeufigkeit');
+    const cadence = choiceLabel('reviews', 'rhythmus');
+    const FREQ: Record<string, HabitFrequency> = { Täglich: 'tag', Wöchentlich: 'woche', Monatlich: 'monat' };
+    const CAD: Record<string, Cadence> = { Täglich: 'tag', Wöchentlich: 'woche', Monatlich: 'monat', Quartal: 'quartal', Jährlich: 'jahr' };
+    const input: LifeOsInput = {
+      today: this.today(),
+      pillars,
+      areas: areas!.map((r) => ({ id: r.id, name: String(val(r, 'lebensbereiche', 'name') ?? ''), pillar: str(val(r, 'lebensbereiche', 'saeule')), order: num(val(r, 'lebensbereiche', 'reihenfolge')) })),
+      assessments: assessments!.flatMap((r) => {
+        const area = str(val(r, 'bewertungen', 'lebensbereich'));
+        const date = str(val(r, 'bewertungen', 'datum'));
+        const score = num(val(r, 'bewertungen', 'zufriedenheit_0_100'));
+        return area && date && score !== null ? [{ area, date, score }] : [];
+      }),
+      visions: visions!.map((r) => ({ id: r.id, title: String(val(r, 'visionen', 'titel') ?? ''), active: visionStatus(val(r, 'visionen', 'status')) === 'Aktiv' })),
+      goals: goals!.map((r) => ({ id: r.id, title: String(val(r, 'ziele', 'titel') ?? ''), priority: val(r, 'ziele', 'jahres_prioritaet') === true, active: goalStatus(val(r, 'ziele', 'status')) === 'Aktiv', vision: str(val(r, 'ziele', 'vision')), areas: ids(val(r, 'ziele', 'lebensbereiche')), progress: num(val(r, 'ziele', 'fortschritt')) })),
+      habits: habits!.map((r) => ({ id: r.id, name: String(val(r, 'gewohnheiten', 'name') ?? ''), supporting: habitKind(val(r, 'gewohnheiten', 'art')) === 'Unterstützend (Priorität)', goal: str(val(r, 'gewohnheiten', 'ziel')), active: val(r, 'gewohnheiten', 'aktiv') !== false, frequency: FREQ[frequency(val(r, 'gewohnheiten', 'haeufigkeit')) ?? ''] ?? 'tag', target: Math.max(1, num(val(r, 'gewohnheiten', 'zielwert_je_zeitraum')) ?? 1) })),
+      checkins: checkins!.flatMap((r) => {
+        const habit = str(val(r, 'abhakliste', 'gewohnheit'));
+        const date = str(val(r, 'abhakliste', 'datum'));
+        return habit && date ? [{ habit, date, qty: num(val(r, 'abhakliste', 'menge')) ?? 1 }] : [];
+      }),
+      tasks: tasks!.map((r) => ({ id: r.id, title: String(val(r, 'aufgaben', 'titel') ?? ''), today: val(r, 'aufgaben', 'heute_wichtig') === true, done: val(r, 'aufgaben', 'erledigt') === true, due: str(val(r, 'aufgaben', 'faellig_am')) })),
+      reviews: reviews!.flatMap((r) => {
+        const c = CAD[cadence(val(r, 'reviews', 'rhythmus')) ?? ''];
+        const date = str(val(r, 'reviews', 'datum'));
+        return c && date ? [{ cadence: c, date }] : [];
+      }),
+    };
+    return ok(lifeOsOverview(input));
   }
 
   // ================= Rückgängig =================

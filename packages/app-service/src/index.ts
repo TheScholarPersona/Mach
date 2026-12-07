@@ -18,3 +18,4 @@ export type { ConversionPreview } from './service.ts';
 export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, type AutomationRun } from './automation-engine.ts';
 
 export { newTableCsv } from './csv-import.ts';
+export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';

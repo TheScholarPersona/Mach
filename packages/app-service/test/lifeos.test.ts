@@ -81,6 +81,27 @@ describe('Life OS (ADR-0058)', () => {
     expect((await user.getRecord(inst.appId, T('aufgaben').id, a.id))!.values[F('aufgaben', 'erledigt_am')] ?? null).toBeNull();
   });
 
+  it('Cockpit: letzte Bewertung je Bereich, Säulen- und Gesamtmittel, Fokus, Heute und Review-Rhythmus aus den Daten', async () => {
+    const { inst, user, opt, create, areas } = await setup();
+    await create('bewertungen', { datum: '2026-10-01', lebensbereich: areas[0]!.id, zufriedenheit_0_100: 20 });
+    await create('bewertungen', { datum: '2026-12-01', lebensbereich: areas[0]!.id, zufriedenheit_0_100: 70 });
+    await create('bewertungen', { datum: '2026-12-01', lebensbereich: areas[1]!.id, zufriedenheit_0_100: 50 });
+    const ziel = await create('ziele', { titel: 'Halbmarathon', jahres_prioritaet: true, status: opt('ziele', 'status', 'Aktiv') });
+    const gw = await create('gewohnheiten', { name: 'Laufen', art: opt('gewohnheiten', 'art', 'Unterstützend (Priorität)'), ziel: ziel.id });
+    await create('abhakliste', { datum: '2026-12-01', gewohnheit: gw.id });
+    await create('aufgaben', { titel: 'Schuhe kaufen', heute_wichtig: true });
+    await create('reviews', { titel: 'KW 49', rhythmus: opt('reviews', 'rhythmus', 'Wöchentlich'), datum: '2026-12-01' });
+    const o = unwrap(await user.lifeOs(inst.appId));
+    expect(o.pillars.map((p) => p.label)).toEqual(['Gesundheit', 'Arbeit', 'Spiel', 'Liebe']);
+    expect(o.pillars[0]!.areas.map((a) => a.score)).toEqual([70, 50, null]);
+    expect(o.pillars[0]!.mean).toEqual({ tenths: 600, rated: 2, total: 3 });
+    expect(o.overall).toEqual({ tenths: 600, rated: 2, total: 12 });
+    expect(o.priorities.map((p) => [p.title, p.habits])).toEqual([['Halbmarathon', 1]]);
+    expect(o.today.tasks.map((t) => t.title)).toEqual(['Schuhe kaufen']);
+    expect(o.today.habits.map((h) => h.name)).toEqual(['Laufen']);
+    expect(o.reviews.find((r) => r.cadence === 'woche')!.last).toBe('2026-12-01');
+  });
+
   it('Scorecard: Ø-Zufriedenheit je Lebensbereich aus den Bewertungen der letzten 30 Tage', async () => {
     const { inst, user, def, create, areas } = await setup();
     const today = new Date();

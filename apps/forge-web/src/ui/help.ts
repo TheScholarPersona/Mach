@@ -32,6 +32,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   ['Apps gestalten (Studio)', [
     '• „Neue App“ startet aus einer Vorlage, einer Vorlagendatei oder leer. „Studio“ oben rechts öffnet Felder, Ansichten, Formular und Dashboards.',
+    '• Vorlage „Life OS“: zwölf Lebensbereiche, Visionen, Journal, Experimente, Ziele, Gewohnheiten und Reviews. Der erste Reiter „Cockpit“ zeigt die Zufriedenheit je Bereich aus der letzten Bewertung, Fokus-Warnungen und was heute ansteht.',
     '• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt CUONG OS, was mit den vorhandenen Daten geschieht.',
     '• Felder werden archiviert statt gelöscht; ihre Werte bleiben erhalten.',
     '• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange CUONG OS offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.',

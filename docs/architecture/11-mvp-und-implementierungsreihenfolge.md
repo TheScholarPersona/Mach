@@ -148,7 +148,7 @@ Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus A
 | Version | Inhalt | Voraussetzung |
 |---|---|---|
 | **0.6.x** | Gerätetest auf iPhone, iPad und Mac; Befunde beheben | Anwender führt `docs/geraetetest-0.1.md` aus |
-| **0.7** | Datenmodell vervollständigen: Rollup, Autonummer, Adresse und Geo mit Kartenansicht (n:m erledigt, ADR-0057); Life OS: Vorlage erledigt, Fachansicht offen (ADR-0058) | – |
+| **0.7** | Datenmodell vervollständigen: Rollup, Autonummer, Adresse und Geo mit Kartenansicht (n:m erledigt, ADR-0057); Life OS: Vorlage und Cockpit erledigt (ADR-0058, ADR-0059) | – |
 | **0.8** | Mehrere Geräte: Synchronisation über einen selbst betriebenen Server (bisher „0.7 Multi-Device“) | Spike S5, Entscheidung ADR-0013, Gerätetest |
 | **0.9** | Integrationen ausbauen: `forge-cli`, Node-RED-Baustein und Beispielabläufe, Integrations-API auf dem Sync-Server (Zugriff auch bei geschlossenem CUONG OS) | 0.8 |
 | **1.0** | KI als austauschbarer Baustein (ADR-0018): Fragen an die eigenen Daten mit lokalem Modell, App-Entwürfe aus einer Beschreibung; Stabilisierung für 1.0 | 0.8 |
