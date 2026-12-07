@@ -844,6 +844,50 @@ for (const colorScheme of ['light', 'dark']) {
   await chooser2.setFiles(junk);
   check(await appears(page, '.toast:has-text("Backup abgelehnt")'), `${tag} ungültige Datei nicht abgelehnt`);
 
+  // ADR-0061: mehrere Datenbanken – Backup als neue Datenbank öffnen, wechseln (mit Neuladen), leere anlegen, umbenennen, löschen
+  const dbs = '[data-role="databases"]';
+  const dbName = 'dialog input[aria-label="Name der Datenbank"]';
+  const reloadVia = async (click) => {
+    await Promise.all([page.waitForEvent('load'), click()]);
+    await page.waitForSelector('body[data-ready="true"]');
+  };
+  check(await appears(page, `${dbs} li.db-item.active:has-text("Meine Daten")`) && (await appears(page, '[data-role="db-switch"]:has-text("Meine Daten")')), `${tag} Datenbanken: geöffnete Datenbank nicht angezeigt`);
+  check(backupDl.suggestedFilename().startsWith('cuong-meine-daten-'), `${tag} Dateiname beim Speichern ohne Namen der Datenbank`);
+  const [dbChooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${dbs} [data-role="db-from-file"]`)]);
+  await dbChooser.setFiles(backupPath);
+  await page.waitForSelector(dbName);
+  await page.fill(dbName, 'Kopie');
+  await reloadVia(() => page.click('dialog button:has-text("Anlegen und öffnen")'));
+  check(await appears(page, '[data-role="db-switch"]:has-text("Kopie")'), `${tag} aus Datei geöffnete Datenbank nicht aktiv`);
+  await openApp();
+  check((await appears(page, '.grid tbody tr:has-text("M-AB 1234")')) && !(await page.$('.grid tbody tr:has-text("N-AC 1")')), `${tag} aus Datei geöffnete Datenbank enthält nicht den Stand der Datei`);
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'K-OP 1');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Kopie');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("K-OP 1")');
+  await toSettings();
+  await page.click(`${dbs} [data-role="db-create"]`);
+  await page.fill(dbName, 'Leer');
+  await reloadVia(() => page.click('dialog button:has-text("Anlegen und öffnen")'));
+  check((await appears(page, '[data-role="db-switch"]:has-text("Leer")')) && (await page.locator('[data-role="app-link"]').count()) === 0, `${tag} neue Datenbank nicht leer oder nicht aktiv`);
+  await toSettings();
+  await page.click(`${dbs} li.db-item.active [data-role="db-rename"]`);
+  await page.fill(dbName, 'Leer 2');
+  await page.click('dialog button:has-text("Umbenennen")');
+  check(await appears(page, '[data-role="db-switch"]:has-text("Leer 2")'), `${tag} Datenbank nicht umbenannt`);
+  await reloadVia(() => page.click(`${dbs} li.db-item:has-text("Meine Daten") [data-role="db-open"]`));
+  check(await appears(page, '[data-role="db-switch"]:has-text("Meine Daten")'), `${tag} Wechsel zur ersten Datenbank fehlgeschlagen`);
+  await openApp();
+  check((await appears(page, '.grid tbody tr:has-text("N-AC 1")')) && !(await page.$('.grid tbody tr:has-text("K-OP 1")')), `${tag} Datenbanken nicht getrennt`);
+  await toSettings();
+  for (const n of ['Leer 2', 'Kopie']) {
+    await page.click(`${dbs} li.db-item:has-text("${n}") [data-role="db-delete"]`);
+    await page.click('dialog button:has-text("Endgültig löschen")');
+    await page.waitForSelector(`${dbs} li.db-item:has-text("${n}")`, { state: 'detached' });
+  }
+  check((await page.locator(`${dbs} li.db-item`).count()) === 1, `${tag} Datenbank nicht gelöscht`);
+
   // ---------- Verknüpfungen: Halter anlegen, Fahrzeug verknüpfen, Rückwärtsanzeige, Löschen blockiert ----------
   await toData();
   await page.click('.tabs button:has-text("Halter")');

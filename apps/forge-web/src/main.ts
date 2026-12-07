@@ -14,13 +14,14 @@ import { startApp } from './ui/app.ts';
 import { startStudio } from './ui/studio.ts';
 import { newAppDefinition } from '@forge/studio-core';
 import { button, confirmBox, el, toast } from './ui/dom.ts';
-import { deliver, pickFile } from './ui/files.ts';
-import { askKey, askPassphrase, preRestorePassphrase, protectionPanel, runBackup } from './ui/backup.ts';
+import { deliver } from './ui/files.ts';
+import { preRestorePassphrase, protectionPanel, runBackup } from './ui/backup.ts';
 import ForgeWorker from './worker/forge.worker.ts?worker&inline';
 import { startRunner } from './runner.ts';
 import { canImportFolder, importHtmlFile, renderHtmlAppPage } from './ui/html-app.ts';
 import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from './ui/integrations.ts';
 import { renderHelpPage } from './ui/help.ts';
+import { databasesPanel, pickVerifiedBackup } from './ui/databases.ts';
 import { onProposal, restartRelayClient } from './ui/rest-api.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
@@ -130,23 +131,9 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
       if (await runBackup(api)) await onBackup();
     }),
     button('Backup wiederherstellen …', 'ghost', async () => {
-      const file = await pickFile('.forgebackup,.age,.zip,application/zip,application/octet-stream');
-      if (!file) return;
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let v = await api.verifyBackup(bytes.slice()); // Puffer wird an den Worker übertragen – je Versuch eine Kopie
-      // Verschlüsseltes Backup (Stufe F3): Passwort bzw. Schlüssel abfragen, bei Fehler erneut fragen.
-      let hint = '';
-      while (!v.token && v.needsSecret) {
-        const secret =
-          v.needsSecret === 'key'
-            ? await askKey('Verschlüsseltes Backup', `${hint}Dieses Backup ist mit einem Schlüssel verschlüsselt. Bitte den aufbewahrten Backup-Schlüssel einfügen oder die Schlüsseldatei laden.`)
-            : await askPassphrase('Verschlüsseltes Backup', `${hint}Dieses Backup ist mit einem Passwort verschlüsselt.`);
-        if (!secret) return;
-        v = await api.verifyBackup(bytes.slice(), v.needsSecret === 'key' ? { identity: secret } : { passphrase: secret });
-        if (!v.token && v.needsSecret) hint = `${v.report.errors[0] ?? 'Entschlüsselung fehlgeschlagen'}. `;
-      }
+      const v = await pickVerifiedBackup(api);
+      if (!v) return;
       const { token, report } = v;
-      if (!token) return toast(`Backup abgelehnt: ${report.errors[0] ?? 'unbekannter Fehler'}`, 'bad');
       if (!(await confirmRestore(report))) return;
       const opts = await preRestorePassphrase(api);
       if (!opts) return;
@@ -272,6 +259,7 @@ async function boot(): Promise<void> {
     list.setAttribute('aria-label', 'Navigation');
     list.append(
       el('div', 'side-label', 'Arbeitsbereich'),
+      navItem(info.database.name, 'data', 'nav-item db-switch', () => go({ kind: 'settings' }), 'db-switch'),
       navItem('Nexus', 'nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }), 'nexus-link'),
       navItem('Zeitstrahl', 'timeline', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }), 'timeline-link'),
       navItem('Mind', 'mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }), 'mind-link'),
@@ -430,13 +418,20 @@ async function boot(): Promise<void> {
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
       const h = el('header', 'page-head');
-      h.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Daten & Sicherung'), el('p', 'muted', 'Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.'));
+      h.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Daten & Sicherung'), el('p', 'muted', 'Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.'));
       const restored = async (i?: InitInfo) => {
         if (i) info = i;
         const apps = await api.listApps();
         await go(apps.length ? { kind: 'app', appId: apps[0]!.id, mode: 'data' } : { kind: 'settings' });
       };
-      content.replaceChildren(h, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      const dbChanged = async () => {
+        // Umbenennen der geöffneten Datenbank: Name in Seitenleiste und Dateinamen sofort übernehmen
+        const d = (await api.listDatabases()).databases.find((x) => x.id === info.database.id);
+        if (d) info = { ...info, database: { id: d.id, name: d.name } };
+        await render();
+      };
+      const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
+      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, `Arbeitsbereich ${info.workspaceId}`, render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;

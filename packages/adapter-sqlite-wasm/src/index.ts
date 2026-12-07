@@ -180,9 +180,21 @@ function bindable(params?: readonly SqlValue[]): SqlValue[] | undefined {
   return params && params.length ? [...params] : undefined;
 }
 
+/** Weitere Datenbankdateien im selben OPFS-Pool (ADR-0061): schreiben, löschen, auflisten. */
+export interface OpfsDatabaseFiles {
+  /** Datei der Datenbank `id` mit `bytes` anlegen oder ersetzen (nicht für die geöffnete Datenbank). */
+  write(id: string, bytes: Uint8Array): Promise<void>;
+  /** Datei der Datenbank `id` samt Journal löschen (nicht für die geöffnete Datenbank). */
+  remove(id: string): void;
+  /** Namen der belegten Dateien im Pool. */
+  names(): string[];
+}
+
 export interface OpenedStorage {
   storage: SqliteWasmStorage;
   persistent: boolean;
+  /** Nur bei dauerhaftem Speicher. */
+  files?: OpfsDatabaseFiles;
   /** Grund, falls auf den Arbeitsspeicher ausgewichen werden musste. */
   fallbackReason?: string;
 }
@@ -191,10 +203,24 @@ export interface OpenedStorage {
  * Browser (nur im Worker): Datenbank dauerhaft im OPFS über das VFS `opfs-sahpool` (ADR-0011, Spike S1).
  * Ist OPFS nicht verfügbar (z. B. file://), wird auf den Arbeitsspeicher ausgewichen – mit Begründung.
  */
-export async function openOpfsStorage(workspaceId: string, opts: { wasmBinary?: Uint8Array; poolName?: string } = {}): Promise<OpenedStorage> {
+export async function openOpfsStorage(workspaceId: string, opts: { wasmBinary?: Uint8Array; poolName?: string; minCapacity?: number } = {}): Promise<OpenedStorage> {
   const sqlite3 = await loadSqlite(opts.wasmBinary ? { wasmBinary: opts.wasmBinary } : {});
   try {
     const pool = await sqlite3.installOpfsSAHPoolVfs({ name: opts.poolName ?? 'forge-sahpool', initialCapacity: 12 });
+    // Jede Datenbank braucht Plätze für Datei und Journal; mit mehreren Datenbanken (ADR-0061) den Pool vergrößern
+    if (opts.minCapacity && opts.minCapacity > 12) await pool.reserveMinimumCapacity(opts.minCapacity);
+    const files: OpfsDatabaseFiles = {
+      write: async (id, bytes) => {
+        if (id === workspaceId) throw new Error('Die geöffnete Datenbank lässt sich so nicht ersetzen');
+        if (!isSqliteFile(bytes)) throw new SqliteError('Keine SQLite-Datenbankdatei', 26, 'SQLITE_NOTADB');
+        await pool.importDb(`/${id}.sqlite3`, bytes);
+      },
+      remove: (id) => {
+        if (id === workspaceId) throw new Error('Die geöffnete Datenbank lässt sich nicht löschen');
+        for (const suffix of ['', '-journal', '-wal']) pool.unlink(`/${id}.sqlite3${suffix}`);
+      },
+      names: () => pool.getFileNames(),
+    };
     const backend: DbBackend = {
       persistent: true,
       vfs: 'opfs-sahpool',
@@ -205,7 +231,7 @@ export async function openOpfsStorage(workspaceId: string, opts: { wasmBinary?: 
     };
     const storage = new SqliteWasmStorage(sqlite3, backend);
     await storage.open({ workspaceId, create: true });
-    return { storage, persistent: true };
+    return { storage, persistent: true, files };
   } catch (e) {
     const storage = new SqliteWasmStorage(sqlite3);
     await storage.open({ workspaceId, create: true });
@@ -221,3 +247,42 @@ export async function createMemoryStorage(workspaceId = 'wsp_test000000'): Promi
 }
 export { MemorySnapshotStore, OpfsSnapshotStore } from './snapshots.ts';
 export { MemoryBlobStore, OpfsBlobStore } from './blobs.ts';
+
+/** Verzeichnis im OPFS samt Inhalt löschen (Dateien und Schnappschüsse einer gelöschten Datenbank, ADR-0061). */
+export async function removeOpfsDirectory(dirName: string): Promise<void> {
+  // Adapter läuft im Browser-Worker; der Zugriff auf OPFS ist hier gewollt (kein Kernpaket).
+  // eslint-disable-next-line no-restricted-globals
+  const root = await navigator.storage.getDirectory();
+  try {
+    await root.removeEntry(dirName, { recursive: true });
+  } catch (e) {
+    if ((e as Error)?.name !== 'NotFoundError') throw e;
+  }
+}
+
+/** Kleine Textdatei im OPFS lesen bzw. schreiben (Verzeichnis der Datenbanken, ADR-0061); null = nicht vorhanden. */
+export async function readOpfsText(name: string): Promise<string | null> {
+  // eslint-disable-next-line no-restricted-globals
+  const root = await navigator.storage.getDirectory();
+  try {
+    const fh = (await root.getFileHandle(name)) as FileSystemFileHandle;
+    return await (await fh.getFile()).text();
+  } catch {
+    return null;
+  }
+}
+
+export async function writeOpfsText(name: string, text: string): Promise<void> {
+  // eslint-disable-next-line no-restricted-globals
+  const root = await navigator.storage.getDirectory();
+  const bytes = new TextEncoder().encode(text);
+  const fh = (await root.getFileHandle(name, { create: true })) as FileSystemFileHandle & { createSyncAccessHandle(): Promise<{ truncate(n: number): void; write(b: Uint8Array, o: { at: number }): number; flush(): void; close(): void }> };
+  const h = await fh.createSyncAccessHandle();
+  try {
+    h.truncate(0);
+    h.write(bytes, { at: 0 });
+    h.flush();
+  } finally {
+    h.close();
+  }
+}

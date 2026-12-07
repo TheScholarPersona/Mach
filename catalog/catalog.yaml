@@ -127,7 +127,7 @@ areas:
     summary: Backups (auch verschlüsselt), Prüfung und Wiederherstellung, Schnappschüsse, Export als CSV, JSON und Markdown, JSON-Import.
     status: katalogisiert
     owns:
-      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, importCsv, exportData, importData, exportMarkdown, listSnapshots, downloadSnapshot, restoreSnapshot]
+      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, importCsv, exportData, importData, exportMarkdown, listSnapshots, downloadSnapshot, restoreSnapshot, listDatabases, createDatabase, renameDatabase, deleteDatabase, switchDatabase, openDatabaseFromBackup]
       events: [workspace]
       routes: [settings]
     groups:
@@ -135,6 +135,7 @@ areas:
       - { id: sicherung.verschluesselung, title: Verschlüsselung }
       - { id: sicherung.export, title: Export und Schnappschüsse }
       - { id: sicherung.austausch, title: "Datenaustausch (JSON, Markdown)" }
+      - { id: sicherung.datenbanken, title: Mehrere Datenbanken }
 
   - id: betrieb
     title: Betrieb

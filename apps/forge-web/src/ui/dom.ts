@@ -83,3 +83,40 @@ export function confirmBox(title: string, text: string, confirmLabel = 'Bestäti
     d.showModal();
   });
 }
+
+/** Kurzer Texteingabe-Dialog (z. B. Name einer Datenbank); null = abgebrochen. */
+export function askText(title: string, text: string, label: string, initial = '', confirmLabel = 'OK'): Promise<string | null> {
+  return new Promise((resolve) => {
+    const d = el('dialog', 'sheet');
+    const form = el('form', 'form');
+    form.noValidate = true;
+    const field = el('label', 'field');
+    const input = el('input');
+    input.type = 'text';
+    input.value = initial;
+    input.maxLength = 60;
+    input.setAttribute('aria-label', label);
+    field.append(el('span', 'field-label', label), input);
+    form.append(el('h2', undefined, title), el('p', undefined, text), field);
+    const actions = el('div', 'form-actions');
+    const close = (v: string | null) => {
+      d.close();
+      d.remove();
+      resolve(v);
+    };
+    const ok = el('button', 'primary', confirmLabel);
+    ok.type = 'submit';
+    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => close(null)), ok);
+    form.append(actions);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (input.value.trim()) close(input.value.trim());
+      else input.focus();
+    });
+    d.append(form);
+    d.addEventListener('cancel', () => close(null));
+    document.body.append(d);
+    d.showModal();
+    input.select();
+  });
+}
