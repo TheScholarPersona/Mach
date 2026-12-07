@@ -86,6 +86,8 @@ export interface ForgeApi {
   /** Backup gemäß Schutz-Einstellung (Stufe F3); bei Passwortschutz mit Passwort. */
   createBackup(opts?: { passphrase?: string }): Promise<Result<FileOut & { encrypted: 'none' | 'passphrase' | 'key' }>>;
   backupProtection(): Promise<BackupProtectionSetting>;
+  /** Die geöffnete Datenbank als SQLite-Datei mit allen Dateien (ADR-0064/0065); abgelehnt bei eingeschaltetem Backup-Schutz. */
+  exportSqlite(): Promise<Result<FileOut & { blobCount: number; missingBlobs: number }>>;
   setBackupProtection(input: { kind: 'none' } | { kind: 'passphrase'; passphrase: string; repeat: string } | { kind: 'key'; identity: string }): Promise<Result<BackupProtectionSetting>>;
   newBackupKey(): Promise<{ identity: string; recipient: string }>;
   /** Prüft ein Backup; bei Erfolg wird es im Worker vorgehalten und über `token` wiederhergestellt. */

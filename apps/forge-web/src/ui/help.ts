@@ -21,6 +21,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• Unter „Daten & Sicherung → Datenbanken“ lassen sich getrennte Datenbanken anlegen, z. B. „Privat“ und „Firma“. Der Name der geöffneten steht oben in der Seitenleiste.',
     '• „Öffnen“ wechselt die Datenbank; CUONG OS lädt dabei neu. Jede Datenbank hat eigene Apps, Dateien, Schnappschüsse und Einstellungen.',
     '• „Aus Datei öffnen …“ legt eine Backup-Datei als neue Datenbank an – die geöffnete bleibt unverändert. „Speichern unter …“ sichert die geöffnete als Datei mit ihrem Namen.',
+    '• „Als SQLite-Datei speichern …“ legt die gesamte geöffnete Datenbank als eine .sqlite3-Datei ab – mit allen Anhängen und Bildern. Sie ist mit jedem SQLite-Werkzeug lesbar und über „Aus Datei öffnen …“ vollständig wieder ladbar. Bei eingeschaltetem Backup-Schutz nur „Speichern unter …“.',
     '• Löschen entfernt eine Datenbank endgültig aus dem Browser; vorher am besten als Datei speichern.',
     '• Per Doppelklick geöffnet oder im privaten Fenster gibt es keinen dauerhaften Speicher: Dann gibt es nur eine Datenbank, und auch ihr Name gilt nur bis zum Schließen. Für dauerhaftes Speichern CUONG OS über eine Adresse (http/https) öffnen.',
   ]],

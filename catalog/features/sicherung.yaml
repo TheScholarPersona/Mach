@@ -578,9 +578,9 @@ features:
     summary: Mehrere vollständig getrennte Datenbanken im Browser (z. B. „Privat“, „Firma“) – anlegen, wechseln, umbenennen, löschen; eine Datei als neue Datenbank öffnen und die geöffnete als Datei speichern, mit ihrem Namen im Dateinamen (ADR-0061).
     usage:
       - channel: oberflaeche
-        text: 'Seitenleiste: Name der geöffneten Datenbank → „Daten & Sicherung“ → „Datenbanken“: Neue Datenbank …, Aus Datei öffnen …, Speichern unter …, Öffnen, Umbenennen, Löschen.'
+        text: 'Seitenleiste: Name der geöffneten Datenbank → „Daten & Sicherung“ → „Datenbanken“: Neue Datenbank …, Aus Datei öffnen …, Speichern unter …, Als SQLite-Datei speichern …, Öffnen, Umbenennen, Löschen.'
       - channel: dateien
-        text: Öffnen und Speichern im Backup-Format .forgebackup bzw. .forgebackup.age – mit allen Dateien und Bildern.
+        text: Öffnen und Speichern im Backup-Format .forgebackup bzw. .forgebackup.age oder als .sqlite3 – jeweils mit allen Dateien und Bildern.
     rules:
       - text: Namen sind eindeutig (ohne Groß- und Kleinschreibung).
         code: database.name_taken
@@ -643,5 +643,76 @@ features:
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
         test: Datenbank ohne dauerhaften Speicher nicht umbenannt
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }
+
+  - id: sicherung.sqlite-datei
+    title: Als SQLite-Datei speichern
+    group: sicherung.datenbanken
+    summary: Speichert die gesamte geöffnete Datenbank lokal als eine .sqlite3-Datei – mit allen Anhängen und Bildern, lesbar mit jedem SQLite-Werkzeug (z. B. DB Browser for SQLite, Datasette, Python) und über „Aus Datei öffnen …“ wieder als Datenbank ladbar (ADR-0064, ADR-0065).
+    usage:
+      - channel: oberflaeche
+        text: '„Daten & Sicherung“ → „Datenbanken“ → „Als SQLite-Datei speichern …“ (iPhone/iPad: Teilen → In Dateien sichern). Zurück über „Aus Datei öffnen …“ oder „Backup wiederherstellen“.'
+      - channel: dateien
+        text: Datei cuong-<datenbank>-<zeitpunkt>.sqlite3 (SQLite 3, unverschlüsselt; Dateiinhalte in der Tabelle _forge_blob_content).
+      - channel: api
+        text: exportSqlite
+    rules:
+      - text: Bei eingeschaltetem Backup-Schutz abgelehnt – eine ungeschützte Vollkopie würde den Schutz umgehen.
+        code: backup.sqlite_protected
+      - Anhänge und Bilder sind eingebettet und werden beim Öffnen gegen ihre Prüfsumme geprüft; die geöffnete Datenbank bleibt beim Speichern unverändert.
+      - Fremde SQLite-Dateien werden beim Öffnen abgelehnt und nie verändert; geöffnet wird erst nach Prüfung in einer temporären Datenbank.
+    technical:
+      components: [packages/app-service/src/service.ts, packages/vault/src/verify.ts, packages/data-engine/src/platform/platform.ts, packages/data-engine/src/blobs.ts, apps/forge-web/src/ui/databases.ts]
+      api: [exportSqlite]
+      routes: [settings]
+    acceptance:
+      - id: rundweg
+        kind: effekt
+        text: Die gespeicherte Datei ist eine echte SQLite-Datenbank und öffnet sich geprüft als Datenbank mit demselben Stand.
+      - id: fremd
+        kind: effekt
+        text: Fremde SQLite-Dateien und Nicht-SQLite-Dateien werden abgelehnt, ohne verändert zu werden.
+      - id: anhaenge
+        kind: effekt
+        text: Anhänge und Bilder sind in der Datei enthalten und nach dem Öffnen wieder da; schon fehlende werden gemeldet.
+      - id: manipulation
+        kind: effekt
+        text: Eine veränderte eingebettete Datei führt zur Ablehnung.
+      - id: schutz
+        kind: regel
+        code: backup.sqlite_protected
+        text: Solange Backup-Schutz eingeschaltet ist, wird keine SQLite-Datei erzeugt.
+      - id: oberflaeche
+        kind: effekt
+        text: Speichern im Datenbanken-Bereich und Wiederöffnen als neue Datenbank im Browser.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/sqlite-file.test.ts
+        test: liefert eine echte SQLite-Datei, die geprüft und als Datenbank wieder geöffnet werden kann
+        covers: [rundweg]
+      - kind: unit
+        file: packages/app-service/test/sqlite-file.test.ts
+        test: lehnt fremde SQLite-Dateien ab, ohne sie zu verändern
+        covers: [fremd]
+      - kind: unit
+        file: packages/app-service/test/sqlite-file.test.ts
+        test: enthält alle Dateien und stellt sie beim Öffnen wieder her
+        covers: [anhaenge]
+      - kind: unit
+        file: packages/app-service/test/sqlite-file.test.ts
+        test: lehnt eine veränderte eingebettete Datei ab
+        covers: [manipulation]
+      - kind: unit
+        file: packages/app-service/test/sqlite-file.test.ts
+        test: wird abgelehnt, solange Backup-Schutz eingeschaltet ist
+        covers: [schutz]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'SQLite-Datei: geöffnete Datenbank enthält nicht den gespeicherten Stand'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: SQLite-Datei ist keine SQLite-Datenbank
         covers: [oberflaeche]
     comparisons: { studio-3.0: besser }

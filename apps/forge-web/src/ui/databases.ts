@@ -5,10 +5,10 @@
 import type { BackupVerification } from '@forge/vault';
 import { askKey, askPassphrase, runBackup } from './backup.ts';
 import { askText, button, confirmBox, el, toast } from './dom.ts';
-import { pickFile } from './files.ts';
+import { deliver, pickFile } from './files.ts';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 
-export const BACKUP_ACCEPT = '.forgebackup,.age,.zip,application/zip,application/octet-stream';
+export const BACKUP_ACCEPT = '.forgebackup,.age,.zip,.sqlite,.sqlite3,.db,application/zip,application/vnd.sqlite3,application/x-sqlite3,application/octet-stream';
 
 /** Backup-Datei wählen und prüfen, bei Verschlüsselung Passwort bzw. Schlüssel abfragen; null = abgebrochen oder abgelehnt. */
 export async function pickVerifiedBackup(api: ForgeApi): Promise<{ token: string; report: Omit<BackupVerification, 'sqlite' | 'blobs'> } | null> {
@@ -120,7 +120,8 @@ export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onCh
       const taken = new Set(list.databases.map((d) => d.name.toLocaleLowerCase('de-DE')));
       let initial = suggested;
       for (let i = 2; taken.has(initial.toLocaleLowerCase('de-DE')); i++) initial = `${suggested} (${i})`;
-      const n = await askText('Datenbank aus Datei öffnen', 'Die Datei wird als neue Datenbank angelegt; die aktuelle bleibt unverändert.', 'Name der Datenbank', initial, 'Anlegen und öffnen');
+      const hint = v.report.warnings.length ? ` Hinweis: ${v.report.warnings.join(' · ')}` : '';
+      const n = await askText('Datenbank aus Datei öffnen', `Die Datei wird als neue Datenbank angelegt; die aktuelle bleibt unverändert.${hint}`, 'Name der Datenbank', initial, 'Anlegen und öffnen');
       if (!n) return;
       const r = await api.openDatabaseFromBackup(v.token, n);
       if (!r.ok) return toast(r.error.message, 'bad');
@@ -133,7 +134,19 @@ export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onCh
     if (await runBackup(api)) await opts.onBackup();
   }));
   save.dataset.role = 'db-save';
-  bar.append(save);
+  // ADR-0064: offene SQLite-Datei für andere Werkzeuge (DB Browser for SQLite, Datasette, Python …)
+  const saveSqlite = button('Als SQLite-Datei speichern …', 'ghost', guarded(async () => {
+    const r = await api.exportSqlite();
+    if (!r.ok) return toast(r.error.message, 'bad');
+    const how = await deliver(r.value);
+    if (how === 'cancelled') return toast('SQLite-Datei erstellt, aber nicht gespeichert', 'bad');
+    const files = r.value.blobCount ? ` – mit ${r.value.blobCount} ${r.value.blobCount === 1 ? 'Datei' : 'Dateien'} (Anhänge, Bilder)` : '';
+    if (r.value.missingBlobs) return toast(`SQLite-Datei gespeichert: ${r.value.fileName}${files}; ${r.value.missingBlobs} Dateien fehlten schon vorher im Browser`, 'bad');
+    toast(`SQLite-Datei gespeichert: ${r.value.fileName}${files}`);
+  }));
+  saveSqlite.dataset.role = 'db-save-sqlite';
+  bar.append(save, saveSqlite);
+  s.append(el('p', 'muted small', '„Als SQLite-Datei speichern …“ legt die gesamte Datenbank als eine .sqlite3-Datei ab – mit allen Anhängen und Bildern, lesbar mit jedem SQLite-Werkzeug und über „Aus Datei öffnen …“ vollständig wieder ladbar. Bei eingeschaltetem Backup-Schutz nur „Speichern unter …“.'));
   s.append(bar);
   return s;
 }

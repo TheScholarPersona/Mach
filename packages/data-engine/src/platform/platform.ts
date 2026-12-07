@@ -46,3 +46,23 @@ export async function migratePlatform(
   });
   return ok({ from: current, to: PLATFORM_SCHEMA_VERSION, ...(snapshot ? { snapshot } : {}) });
 }
+
+export interface ForgeDatabaseInfo {
+  workspaceName: string;
+  createdAt: string;
+  schemaVersion: number;
+}
+
+/**
+ * Erkennt eine CUONG-OS-Datenbank (ADR-0064): Plattformschema > 0 und genau ein Arbeitsbereich in `_forge_workspace`.
+ * Eine fremde SQLite-Datei liefert `null` – sie darf NICHT migriert werden, sonst entstünden Plattformtabellen darin.
+ */
+export async function forgeDatabaseInfo(tx: SqlTx): Promise<ForgeDatabaseInfo | null> {
+  const schemaVersion = await platformVersion(tx);
+  if (schemaVersion <= 0) return null;
+  const has = await tx.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_forge_workspace'");
+  if (!has.length) return null;
+  const rows = await tx.all<{ name: string; created_at: string }>('SELECT name, created_at FROM _forge_workspace LIMIT 2');
+  if (rows.length !== 1) return null;
+  return { workspaceName: rows[0]!.name, createdAt: rows[0]!.created_at, schemaVersion };
+}

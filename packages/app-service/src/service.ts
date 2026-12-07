@@ -55,6 +55,7 @@ import {
   type FieldVersion,
   deleteBlobMeta,
   listBlobMeta,
+  writeEmbeddedBlobs,
   referencedBlobs,
   registerBlob,
   unusedBlobs,
@@ -128,7 +129,7 @@ import {
   type Workspace,
   type WriteContext,
 } from '@forge/data-engine';
-import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, verifyBackup, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
+import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -1665,10 +1666,47 @@ export class SessionService {
   }
 
   /**
+   * Die geöffnete Datenbank als einzelne SQLite-Datei (ADR-0064) – lesbar mit jedem SQLite-Werkzeug. Mit allen Dateien
+   * (Anhänge, Bilder) in der Tabelle `_forge_blob_content` (ADR-0065), damit die Datei wirklich alles enthält.
+   * Unverschlüsselt; deshalb abgelehnt, solange Backup-Schutz eingeschaltet ist (sonst ließe er sich umgehen).
+   */
+  async exportSqlite(): Promise<Result<{ bytes: Uint8Array; fileName: string; blobCount: number; missingBlobs: number }>> {
+    const p = await this.backupProtection();
+    if (p.kind !== 'none') return err(forgeError('backup.sqlite_protected', 'Backup-Schutz ist eingeschaltet – eine SQLite-Datei wäre ungeschützt. Bitte „Speichern unter …“ (geschütztes Backup) verwenden.'));
+    const snap = await this.ws.storage.snapshot();
+    const metas = await this.ws.storage.transaction(listBlobMeta, 'read');
+    const store = this.svc.options.blobs;
+    const items: { sha256: string; bytes: Uint8Array }[] = [];
+    let missingBlobs = 0;
+    for (const m of metas) {
+      const bytes = store ? await store.get(m.sha256) : null;
+      if (bytes) items.push({ sha256: m.sha256, bytes });
+      else missingBlobs++;
+    }
+    let bytes = snap;
+    if (items.length) {
+      // Einbetten in einer Kopie – die geöffnete Datenbank bleibt unverändert
+      const temp = await this.svc.options.openTempStorage();
+      try {
+        await temp.restore(snap);
+        await temp.transaction((tx) => writeEmbeddedBlobs(tx, items));
+        bytes = await temp.snapshot();
+      } finally {
+        await temp.close();
+      }
+    }
+    const stamp = this.ws.nowIso().slice(0, 19).replace(/[:T]/g, '-');
+    const slug = this.ws.name.toLocaleLowerCase('de-DE').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'datenbank';
+    return ok({ bytes, fileName: `cuong-${slug}-${stamp}.sqlite3`, blobCount: items.length, missingBlobs });
+  }
+
+  /**
    * Prüft ein Backup. Verschlüsselte Dateien: ohne passendes Geheimnis `needsSecret`, mit Geheimnis wird entschlüsselt
    * und das enthaltene Paket wie gewohnt geprüft.
    */
   async verifyBackup(bytes: Uint8Array, secret?: BackupSecret): Promise<BackupVerification & { needsSecret?: 'passphrase' | 'key'; encrypted?: boolean }> {
+    // Einzelne SQLite-Datei (ADR-0064): eigene Prüfung ohne Manifest; fremde SQLite-Dateien werden abgelehnt
+    if (looksLikeSqlite(bytes)) return verifySqlite(bytes, { openTempStorage: this.svc.options.openTempStorage });
     const need = requiredSecret(bytes);
     if (need === 'none') return verifyBackup(bytes, { openTempStorage: this.svc.options.openTempStorage });
     if (!secret) return { ok: false, errors: [need === 'key' ? 'Dieses Backup ist verschlüsselt – bitte den Backup-Schlüssel angeben' : 'Dieses Backup ist verschlüsselt – bitte das Passwort angeben'], warnings: [], needsSecret: need, encrypted: true };

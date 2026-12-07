@@ -1,5 +1,5 @@
 export { openWorkspace, type Workspace, type OpenWorkspaceOptions } from './workspace.ts';
-export { migratePlatform, platformVersion } from './platform/platform.ts';
+export { forgeDatabaseInfo, migratePlatform, platformVersion, type ForgeDatabaseInfo } from './platform/platform.ts';
 export { PLATFORM_MIGRATIONS, PLATFORM_SCHEMA_VERSION } from './platform/migrations.ts';
 export { buildAppModel, requireTable, specOf, type AppModel, type TableModel, type FieldModel, type FieldStorage } from './model.ts';
 export { createTableStatements, createLinkTableStatements, createViewStatements, indexStatements, exactDecimalExpr } from './ddl.ts';
@@ -19,7 +19,7 @@ export { periodRange, periodFilter, choiceFilter, localToday, effectiveSelection
 export { syncSearchIndexes, rebuildSearchIndexes, missingSearchIndexes, searchApp, ftsQuery, searchFields, HIT_START, HIT_END, type SearchHit } from './search.ts';
 export { recentRecords, tableStats, lastChangeAt, recordAndTrashStats, type RecentRecord, type TableStat } from './nexus.ts';
 export { insertTemplate, listTemplates, loadTemplatePayload, deleteTemplate, type StoredTemplate } from './templates.ts';
-export { registerBlob, listBlobMeta, deleteBlobMeta, referencedBlobs, unusedBlobs, type BlobMeta } from './blobs.ts';
+export { registerBlob, listBlobMeta, deleteBlobMeta, referencedBlobs, unusedBlobs, writeEmbeddedBlobs, readEmbeddedBlobs, dropEmbeddedBlobs, EMBEDDED_BLOB_TABLE, type BlobMeta } from './blobs.ts';
 export { fieldHistory, type FieldVersion } from './history.ts';
 export { journalEvents, recordChanges, recordStates, TIMELINE_KINDS, type JournalEvent, type RecordChange, type TimelineKind } from './timeline.ts';
 export { graphRows, type GraphRow } from './graph.ts';
