@@ -48,7 +48,7 @@ import {
 } from '@forge/data-engine';
 import { buildRecordHistory, buildTimeline, type RecordHistory, type TimelineItem, type TimelineQuery } from './timeline.ts';
 import {
-  applyMigration, relationUsage,
+  applyMigration, relationUsage, readAppReferences, changeAppReference, type ReferencePoint,
   buildAppModel,
   computeWidget,
   fieldHistory,
@@ -251,7 +251,7 @@ export interface DocumentImportResult {
   fileErrors: { file: string; message: string }[];
   ignored: string[];
   tables: { tableId: string; name: string; create: number; update: number; remove: number; removeSample: string[]; skipped: number; unchanged: number; errors: { row: number; message: string; file?: string }[] }[];
-  /** Übernommene Anhänge (ADR-0066). */
+  /** Übernommene Anhänge (ADR-0067). */
   attachments?: number;
   /** Verlinkte Anhänge, die weder in der Auswahl noch beim Eintrag vorhanden sind. */
   missingFiles?: string[];
@@ -422,6 +422,54 @@ export class SessionService {
   }
 
   // ================= Verknüpfungen (Stufe A) =================
+
+  private async referenceRecord(tx: SqlTx, model: AppModel, p: ReferencePoint) {
+    const tm = model.tables.get(p.tableId);
+    if (!tm || tm.table.archived) return null;
+    const r = await getRecord(tx, tm, p.recordId);
+    if (!r) return null;
+    const name = (await recordLabels(tx, tm, [r.id]))[r.id] || '(ohne Namen)';
+    const parts: { id: string; label: string }[] = [];
+    if (model.def['x-cuong-crm'] === 1 && tm.table.key === 'kontakte') {
+      for (const [fieldKey, prefix] of [['verlauf','Gespräch'], ['termine','Erinnerung']] as const) {
+        const f = tm.table.fields.find(f => f.key === fieldKey && !f.archived);
+        const raw = f && r.values[f.id];
+        if (typeof raw !== 'string') continue;
+        let items: unknown;
+        try { items = JSON.parse(raw); } catch { continue; }
+        if (!Array.isArray(items)) continue;
+        for (const item of items) {
+          if (!item || typeof item.id !== 'string' || item.hidden) continue;
+          parts.push({ id: fieldKey + '/' + item.id, label: [prefix, item.date, item.kind, item.reason || item.note].filter(Boolean).join(' · ') });
+        }
+      }
+    }
+    const part = parts.find(part => part.id === p.part);
+    if (p.part && !part) return null;
+    return { label: [model.def.app.name, tm.table.name, name, part?.label].filter(Boolean).join(' · '), parts };
+  }
+
+  async referenceInfo(p: ReferencePoint) {
+    if (!(await this.listApps()).some(a => a.id === p.appId)) return null;
+    const model = await this.svc.model(p.appId);
+    return this.ws.storage.transaction(tx => this.referenceRecord(tx, model, p), 'read');
+  }
+
+  async appReferences(p: ReferencePoint) {
+    return this.ws.storage.transaction(tx => readAppReferences(tx, p), 'read');
+  }
+
+  async editAppReference(source: ReferencePoint, target: ReferencePoint, remove: boolean) {
+    if (source.appId === target.appId) return err(forgeError('reference.same_app', 'Bitte einen Eintrag einer anderen App wählen.'));
+    const models = remove ? [] : await Promise.all([this.svc.model(source.appId), this.svc.model(target.appId)]);
+    return inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => {
+      if (!remove && (!(await this.referenceRecord(tx, models[0]!, source)) || !(await this.referenceRecord(tx, models[1]!, target)))) {
+        fail(forgeError('reference.missing', 'Dieser Eintrag ist nicht mehr verfügbar.'));
+      }
+      await changeAppReference(tx, ctx, source, target, remove);
+      return true;
+    });
+  }
 
   /** Anzeigenamen (Primärfeld) für Datensatz-IDs einer Tabelle. */
   async lookupLabels(appId: string, tableId: string, ids: readonly string[], fieldId?: string): Promise<Record<string, string>> {
@@ -2077,7 +2125,7 @@ export class SessionService {
     return { tm, layout };
   }
 
-  /** Notiz-Layout für den Ordner-Austausch (ADR-0066): auch Tabellen ohne Markdown-Feld. */
+  /** Notiz-Layout für den Ordner-Austausch (ADR-0067): auch Tabellen ohne Markdown-Feld. */
   private noteLayoutOf(model: AppModel, tableId: string): { tm: TableModel; layout: NoteLayout } {
     const tm = requireTable(model, tableId);
     const layout = noteLayout(tm.table, (f) => tm.fields.get(f.id)?.writable === true);
@@ -2215,7 +2263,7 @@ export class SessionService {
   /**
    * .md-Dateien oder .zip (z. B. ein Obsidian-Vault) als Einträge einlesen – mit Vorschau (dryRun), Modus wie beim Import und
    * EINER Transaktion. Zuordnung: Eintrags-ID im Kopf, sonst gleicher Titel; sonst neu. Anhänge aus der .zip kommen in die
-   * Datei- und Bildfelder (verlinkt im Kopf oder im Inhalt eingebettet); der Unterordner füllt optional ein Feld (ADR-0066).
+   * Datei- und Bildfelder (verlinkt im Kopf oder im Inhalt eingebettet); der Unterordner füllt optional ein Feld (ADR-0067).
    */
   async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string }): Promise<Result<DocumentImportResult>> {
     const model = await this.svc.model(appId);

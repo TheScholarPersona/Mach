@@ -1,3 +1,5 @@
+import { referencePanel } from './app-references.ts';
+import type { ReferencePoint } from '@forge/data-engine';
 /**
  * Runtime-Oberfläche: gespeicherte Ansichten (Tabelle, Galerie, Kanban, Kalender, Zeitleiste) mit Suche, Sortierung,
  * Papierkorb und Formularen nach Layout. Schreibt nie SQL – alles über die ForgeApi (RPC zum Worker).
@@ -56,7 +58,7 @@ interface State {
 const PAGE = 500;
 
 /** `initial`: Einstieg von der Nexus-Startseite (Tabelle, Datensatz oder Dashboard direkt öffnen). */
-export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string } = {}): Promise<void> {
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string; part?: string } = {}, navigate: (point: ReferencePoint) => void): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
   const now = new Date();
@@ -105,7 +107,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   pills.append(...headerExtras);
   header.append(title, pills);
 
-  if (def['x-cuong-crm'] === 1 && await startCrm(root, header, api, def, initial, below)) return;
+  if (def['x-cuong-crm'] === 1 && await startCrm(root, header, api, def, initial, below, navigate)) return;
   const tabs = el('nav', 'tabs');
   tabs.setAttribute('aria-label', 'Tabellen');
   const viewBar = el('nav', 'viewbar');
@@ -946,6 +948,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         box.append(el('p', 'related-list', rel2.records.length ? rel2.records.map((x) => x.label).join(', ') : '—'));
         grid.append(box);
       }
+      if (!record.deletedAt) body.append(referencePanel(api, { appId, tableId: t.id, recordId: record.id }, async target => {
+        if (!dirty || await confirmBox('Ungespeicherte Änderungen verwerfen?', 'Beim Öffnen des Verweises wird dieses Formular geschlossen.', 'Verwerfen')) navigate(target);
+      }));
       if (isWiki) {
         const box = el('div', 'field related wiki-backlinks');
         box.dataset.role = 'backlinks';
@@ -996,7 +1001,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       sw.dataset.role = 'document-mode';
       actions.append(sw);
     }
-    // Obsidian (ADR-0066): Notiz direkt in der Obsidian-App öffnen – bei Seiten oder wenn ein Vault eingetragen ist
+    // Obsidian (ADR-0067): Notiz direkt in der Obsidian-App öffnen – bei Seiten oder wenn ein Vault eingetragen ist
     if (record && noteLayout(t) && (docLayout || loadObsidian(appId, t.id)?.vault)) {
       const ob = button('In Obsidian öffnen', 'ghost', () => openInObsidian(api, appId, def, t, record));
       ob.dataset.role = 'open-obsidian';

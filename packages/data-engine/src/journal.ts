@@ -11,6 +11,8 @@ export type JournalKind =
   | 'record.delete'
   | 'record.restore'
   | 'record.purge'
+  | 'reference.add'
+  | 'reference.remove'
   | 'link.add'
   | 'link.remove'
   | 'definition.publish'

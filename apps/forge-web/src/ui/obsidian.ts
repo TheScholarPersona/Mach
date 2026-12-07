@@ -1,5 +1,5 @@
 /**
- * Obsidian (ADR-0066): Einstellungen je Tabelle (Vault-Name, Ordner im Vault, Unterordner-Feld) und „In Obsidian öffnen“.
+ * Obsidian (ADR-0067): Einstellungen je Tabelle (Vault-Name, Ordner im Vault, Unterordner-Feld) und „In Obsidian öffnen“.
  * Die Einstellungen sind gerätebezogen (Name des Vaults auf diesem Gerät) und liegen deshalb im Browser, nicht in der App.
  */
 import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';

@@ -23,7 +23,7 @@ export interface DocumentLayout {
 }
 
 /**
- * Notiz für den Ordner-Austausch (ADR-0066): wie ein Dokument, aber auch ohne Inhaltsfeld (z. B. Kontakte als Notizen);
+ * Notiz für den Ordner-Austausch (ADR-0067): wie ein Dokument, aber auch ohne Inhaltsfeld (z. B. Kontakte als Notizen);
  * dazu die Datei- und Bildfelder, deren Inhalte als Anhänge im Ordner `attachments/` liegen.
  */
 export interface NoteLayout {
@@ -238,7 +238,7 @@ export function toDocument(
   const link = (x: unknown) => (typeof x === 'string' && x ? `[[${x.replace(/[[\]|\n]/g, ' ').trim()}]]` : x);
   const prop = (f: FieldDef) => {
     const v = values[f.key] ?? null;
-    // Obsidian (ADR-0066): Verknüpfungen als [[Name]] – in Obsidian anklickbar, beim Einlesen wieder ein Name
+    // Obsidian (ADR-0067): Verknüpfungen als [[Name]] – in Obsidian anklickbar, beim Einlesen wieder ein Name
     if (opts.links && f.type === 'reference' && v !== null) return Array.isArray(v) ? v.map(link) : link(v);
     return v;
   };

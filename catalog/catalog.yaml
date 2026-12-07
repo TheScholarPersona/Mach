@@ -28,7 +28,7 @@ areas:
     summary: Einträge verschiedener Tabellen verbinden, Rückwärtsanzeige, Löschregeln und Beziehungsdesigner.
     status: katalogisiert
     owns:
-      api: [related, lookupLabels, recordOptions, relationUsage]
+      api: [related, lookupLabels, recordOptions, relationUsage, referenceInfo, appReferences, editAppReference]
     groups:
       - { id: verknuepfungen.n1, title: Verknüpfungen n:1 }
       - { id: verknuepfungen.designer, title: Beziehungsdesigner }

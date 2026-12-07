@@ -1,4 +1,4 @@
-# ADR-0066: Austausch mit Obsidian – Wikilinks, Anhänge, Unterordner, „In Obsidian öffnen“
+# ADR-0067: Austausch mit Obsidian – Wikilinks, Anhänge, Unterordner, „In Obsidian öffnen“
 
 - **Status:** Akzeptiert
 - **Kategorie:** [EMPFEHLUNG]

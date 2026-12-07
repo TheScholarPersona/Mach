@@ -14,6 +14,7 @@ import { icon, withIcon, type IconName } from './icons.ts';
 const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: 'App öffnen', new_app: 'Neue App …', backup: 'Backup erstellen', persist: 'Speicher schützen', home_screen: 'So geht’s' };
 
 export interface NexusTarget {
+  part?: string;
   appId: string;
   tableId?: string;
   recordId?: string;

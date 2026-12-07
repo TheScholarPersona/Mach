@@ -4,7 +4,7 @@
  */
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
-import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
+import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
 import type { AgentProposal, DatabaseEntry, HandoverResult, HandoverSpec, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
@@ -49,7 +49,7 @@ export interface DocumentImportSummary {
   fileErrors: { file: string; message: string }[];
   ignored: string[];
   tables: (Omit<ImportSummary['tables'][number], 'errors'> & { errors: { row: number; message: string; file?: string }[] })[];
-  /** Übernommene Anhänge und verlinkte, aber fehlende Anhänge (ADR-0066). */
+  /** Übernommene Anhänge und verlinkte, aber fehlende Anhänge (ADR-0067). */
   attachments?: number;
   missingFiles?: string[];
 }
@@ -121,6 +121,9 @@ export interface ForgeApi {
   /** AI Handover (ADR-0062): Markdown für ein Sprachmodell; Vorlagen stehen in der App-Definition. */
   handover(appId: string, spec: HandoverSpec): Promise<HandoverResult>;
   saveHandovers(appId: string, handovers: HandoverDef[]): Promise<Result<{ revision: number }>>;
+  referenceInfo(p: ReferencePoint): Promise<{ label: string; parts: { id: string; label: string }[] } | null>;
+  appReferences(p: ReferencePoint): Promise<{ source: ReferencePoint; target: ReferencePoint; incoming: boolean }[]>;
+  editAppReference(source: ReferencePoint, target: ReferencePoint, remove: boolean): Promise<Result<boolean>>;
   lookupLabels(appId: string, tableId: string, ids: string[], fieldId?: string): Promise<Record<string, string>>;
   recordOptions(appId: string, tableId: string, search?: string, details?: boolean): Promise<{ id: string; label: string }[]>;
   related(appId: string, relationId: string, recordId: string): Promise<{ tableId: string; records: { id: string; label: string }[] }>;

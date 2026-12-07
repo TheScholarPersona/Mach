@@ -507,7 +507,7 @@ features:
   - id: wissen.obsidian
     title: Austausch mit Obsidian
     group: wissen.wiki
-    summary: 'Der Markdown-Ordner passt zu Obsidian: Verknüpfungen als [[Name]], Dateien und Bilder unter attachments/, Unterordner nach einem Feld, auch Tabellen ohne Inhaltsfeld als Notizen; „In Obsidian öffnen“ springt zur Notiz (ADR-0066).'
+    summary: 'Der Markdown-Ordner passt zu Obsidian: Verknüpfungen als [[Name]], Dateien und Bilder unter attachments/, Unterordner nach einem Feld, auch Tabellen ohne Inhaltsfeld als Notizen; „In Obsidian öffnen“ springt zur Notiz (ADR-0067).'
     description: |
       Export und Einlesen bleiben eine .zip mit einer .md-Datei je Eintrag (ADR-0063). Neu: Eigenschaften mit Verknüpfungen stehen als
       [[Name]] im Kopf, Datei- und Bildfelder als Links auf attachments/…; Unterordner entstehen aus einem Text-, Auswahl- oder

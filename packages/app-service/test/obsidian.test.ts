@@ -55,7 +55,7 @@ async function setup() {
   return { user, appId, S, P, erikaId, pages, page, blobs, blobCount };
 }
 
-describe('Obsidian-Austausch (ADR-0066)', () => {
+describe('Obsidian-Austausch (ADR-0067)', () => {
   it('Hilfsfunktionen: Wikilinks, eingebettete Dateien, Pfad für „In Obsidian öffnen“, Dateityp', () => {
     expect(unwrapWikilink('[[Erika]]')).toBe('Erika');
     expect(unwrapWikilink('[[Erika|E.]]')).toBe('Erika');

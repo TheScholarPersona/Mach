@@ -61,7 +61,7 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const n = ctx.selected().length;
   const isDoc = !!noteLayout(ctx.table);
   const format = radios('fmt', 'Format', [['json', 'JSON – zum Austausch und Wiedereinlesen'], ['markdown', 'Markdown – zum Lesen, für Berichte und Notizen'], ['csv', 'CSV – für Excel, Numbers und andere Tabellenkalkulationen'], ...(isDoc ? [['mdfolder', `Markdown-Ordner (.zip) – eine .md-Datei je Eintrag von „${ctx.table.name}“ mit Anhängen, z. B. für Obsidian; wieder einlesbar`] as const] : [])] as const, 'json');
-  // Obsidian (ADR-0066): Unterordner nach einem Feld; Vault und Ordner für „In Obsidian öffnen“ (nur auf diesem Gerät)
+  // Obsidian (ADR-0067): Unterordner nach einem Feld; Vault und Ordner für „In Obsidian öffnen“ (nur auf diesem Gerät)
   const obs = loadObsidian(ctx.appId, ctx.table.id);
   const obsBox = el('fieldset', 'form-section');
   obsBox.dataset.role = 'obsidian-export';
@@ -303,7 +303,7 @@ async function openDocumentImport(api: ForgeApi, ctx: ExchangeContext, files: Fi
   form.append(el('h2', undefined, `Seiten einlesen: ${files.length === 1 ? files[0]!.name : `${files.length} Dateien`}`));
   form.append(el('p', 'meta', `Jede .md-Datei wird eine Seite in „${ctx.table.name}“. Zuordnung: „forge_id“ im YAML-Kopf, sonst gleicher Titel; sonst neue Seite. Titel: „# Überschrift“ oder Dateiname.`));
   const mode = radios('mode', 'Modus', [['add', 'Nur neue Seiten – vorhandene bleiben unberührt'], ['upsert', 'Neue anlegen, vorhandene aktualisieren'], ['sync', 'Abgleich – wie oben, und Seiten, die in den Dateien fehlen, gehen in den Papierkorb']] as const, 'upsert');
-  // Obsidian (ADR-0066): Unterordner füllen ein Feld, wenn die Eigenschaft im Kopf fehlt
+  // Obsidian (ADR-0067): Unterordner füllen ein Feld, wenn die Eigenschaft im Kopf fehlt
   const obs = loadObsidian(ctx.appId, ctx.table.id);
   const folder = folderSelect(ctx.table, obs ? obs.folderField : defaultFolderField(ctx.table));
   const result = el('div', 'import-preview');
