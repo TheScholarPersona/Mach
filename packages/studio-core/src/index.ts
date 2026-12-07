@@ -412,10 +412,12 @@ export interface NewReference {
   /** Bezeichnung des Rückwärtsfelds in der Zieltabelle; null = kein Rückwärtsfeld. */
   inverseLabel?: string | null;
   onDelete?: 'restrict' | 'set_null' | 'cascade';
+  /** n:m (ADR-0057): mehrere Einträge der Zieltabelle je Eintrag. */
+  multiple?: boolean;
 }
 
 /**
- * Legt eine Verknüpfung n:1 an: Referenzfeld in `tableId`, Beziehung, optional Rückwärtsfeld in der Zieltabelle.
+ * Legt eine Verknüpfung n:1 (oder mit `multiple` n:m) an: Referenzfeld in `tableId`, Beziehung, optional Rückwärtsfeld in der Zieltabelle.
  * „Leeren“ (set_null) ist bei Pflichtfeldern nicht möglich und wird dann auf „restrict“ gesetzt.
  */
 export function addReferenceField(def: AppDefinition, tableId: string, input: NewReference, ctx: StudioContext = {}): Result<{ def: AppDefinition; fieldId: string; relationId: string }> {
@@ -436,7 +438,8 @@ export function addReferenceField(def: AppDefinition, tableId: string, input: Ne
     label,
     type: 'reference',
     ...(input.required ? { required: true } : {}),
-    options: { relationId },
+    // n:m (ADR-0057): Liste von Einträgen
+    options: { relationId, ...(input.multiple ? { multiple: true } : {}) },
     createdInRevision: d.app.revision,
   });
   let inverseFieldId: string | undefined;
@@ -455,7 +458,7 @@ export function addReferenceField(def: AppDefinition, tableId: string, input: Ne
   }
   (d.relations ??= []).push({
     id: relationId,
-    kind: 'many_to_one',
+    kind: input.multiple ? 'many_to_many' : 'many_to_one',
     from: { tableId, fieldId },
     to: { tableId: target.id, ...(inverseFieldId ? { inverseFieldId } : {}) },
     onDelete,

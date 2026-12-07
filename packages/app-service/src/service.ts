@@ -1010,7 +1010,7 @@ export class SessionService {
     if (!rel) return { tableId: '', records: [] };
     const from = requireTable(model, rel.from.tableId);
     const res = await this.ws.storage.transaction(async (tx) => {
-      const r = await runQuery(tx, from, { tableId: from.table.id, where: { op: 'eq', field: rel.from.fieldId, value: recordId }, limit: 1000, orderBy: [{ fieldId: from.table.primaryFieldId, dir: 'asc' }] });
+      const r = await runQuery(tx, from, { tableId: from.table.id, where: rel.kind === 'many_to_many' ? { op: 'has_any', field: rel.from.fieldId, value: [recordId] } : { op: 'eq', field: rel.from.fieldId, value: recordId }, limit: 1000, orderBy: [{ fieldId: from.table.primaryFieldId, dir: 'asc' }] });
       const labels = await recordLabels(tx, from, r.records.map((x) => x.id));
       return r.records.map((x) => ({ id: x.id, label: labels[x.id] ?? '' }));
     }, 'read');
@@ -1520,7 +1520,7 @@ export class SessionService {
     await this.ws.storage.transaction(async (tx) => {
       for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === tm.table.id)) {
         const target = model.tables.get(rel.to.tableId);
-        const ids = [...new Set(records.map((r) => r.values[rel.from.fieldId]).filter((v): v is string => typeof v === 'string'))];
+        const ids = [...new Set(records.flatMap((r) => { const v = r.values[rel.from.fieldId]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
         if (target && ids.length) labels[rel.from.fieldId] = await recordLabels(tx, target, ids);
       }
     }, 'read');
@@ -1572,9 +1572,12 @@ export class SessionService {
       const target = model.tables.get(rel.to.tableId);
       if (!f || !target) continue;
       const keyOf = (values: Record<string, unknown>) => Object.keys(values).find((k) => findBridgeField(t, k)?.id === f.id);
+      // n:m (ADR-0057): Liste oder durch Komma/Semikolon getrennter Text (z. B. aus CSV)
+      const multi = f.options?.multiple === true;
       const wanted = rows.some((r) => {
         const k = keyOf(r.values);
-        return k !== undefined && typeof r.values[k] === 'string' && r.values[k] !== '';
+        const v = k === undefined ? undefined : r.values[k];
+        return (typeof v === 'string' && v !== '') || (multi && Array.isArray(v) && v.length > 0);
       });
       if (!wanted) continue;
       const { ids, byName } = await this.ws.storage.transaction(async (tx) => {
@@ -1587,14 +1590,26 @@ export class SessionService {
         }
         return { ids: new Set(alive), byName };
       }, 'read');
+      // IDs (auch von Einträgen, die derselbe Import erst anlegt) bleiben; nur Namen werden aufgelöst
+      const resolve = (v: string, row: number): string | null => {
+        if (ids.has(v) || looksLikeId(v)) return v;
+        const hits = byName.get(v.trim().toLowerCase()) ?? [];
+        if (hits.length === 1) return hits[0]!;
+        errors.push({ row, message: `„${f.label}“: ${hits.length ? `„${v.slice(0, 60)}“ ist in „${target.table.name}“ nicht eindeutig` : `„${v.slice(0, 60)}“ gibt es in „${target.table.name}“ nicht`}` });
+        return null;
+      };
       rows.forEach((r, i) => {
         const k = keyOf(r.values);
         const v = k === undefined ? undefined : r.values[k];
-        // IDs (auch von Einträgen, die derselbe Import erst anlegt) bleiben; nur Namen werden aufgelöst
-        if (typeof v !== 'string' || !v || ids.has(v) || looksLikeId(v)) return;
-        const hits = byName.get(v.trim().toLowerCase()) ?? [];
-        if (hits.length === 1) r.values[k!] = hits[0];
-        else errors.push({ row: i + 1, message: `„${f.label}“: ${hits.length ? `„${v.slice(0, 60)}“ ist in „${target.table.name}“ nicht eindeutig` : `„${v.slice(0, 60)}“ gibt es in „${target.table.name}“ nicht`}` });
+        if (multi && (typeof v === 'string' || Array.isArray(v))) {
+          const parts = (typeof v === 'string' ? v.split(/[;,\n]/) : v).map((x) => String(x).trim()).filter(Boolean);
+          const out = parts.map((p) => resolve(p, i + 1));
+          if (out.every((x) => x !== null)) r.values[k!] = out;
+          return;
+        }
+        if (typeof v !== 'string' || !v) return;
+        const id = resolve(v, i + 1);
+        if (id !== null) r.values[k!] = id;
       });
     }
     return errors;
@@ -1797,7 +1812,7 @@ export class SessionService {
         for (const f of (p.fields ?? p.table.fields).filter((x) => x.type === 'reference' && !x.archived)) {
           const rel = [...model.relations.values()].find((r) => r.from.tableId === p.table.id && r.from.fieldId === f.id);
           const target = rel ? model.tables.get(rel.to.tableId) : undefined;
-          const ids = [...new Set(p.records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string'))];
+          const ids = [...new Set(p.records.flatMap((r) => { const v = r.values[f.id]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
           if (target && ids.length) labels[f.id] = { ...(labels[f.id] ?? {}), ...(await recordLabels(tx, target, ids)) };
         }
     }, 'read');
@@ -2106,6 +2121,8 @@ async function deleteWithReferences(tx: SqlTx, ctx: WriteContext, model: AppMode
         }),
       );
     }
+    // n:m, „Verweis leeren“: Zuordnungen auf Einträge im Papierkorb zählen nicht – sie kommen beim Wiederherstellen zurück (ADR-0057)
+    if (inc.onDelete === 'set_null' && inc.field.storage.kind === 'link') continue;
     for (const id of inc.ids) {
       if (inc.onDelete === 'set_null') {
         const cur = await getRecord(tx, inc.tm, id);

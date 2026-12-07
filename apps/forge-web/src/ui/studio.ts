@@ -412,6 +412,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     grid.append(opts);
     let targetSel: HTMLSelectElement | null = null;
     let inverseInput: HTMLInputElement | null = null;
+    let cardSel: HTMLSelectElement | null = null;
     let ruleSel: HTMLSelectElement | null = null;
     const relOf = f ? (state.draft.relations ?? []).find((r) => r.from.fieldId === f.id) : undefined;
     let choiceRows: { id?: string; input: HTMLInputElement }[] = [];
@@ -464,11 +465,20 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
             targetSel.append(o);
           }
           opts.append(labeled('Verknüpft mit Tabelle', targetSel));
+          // n:m (ADR-0057): mehrere Einträge der Zieltabelle je Eintrag
+          cardSel = el('select');
+          cardSel.dataset.role = 'reference-cardinality';
+          for (const [v, l] of [['one', 'genau ein Eintrag (n:1)'], ['many', 'mehrere Einträge (n:m)']] as const) {
+            const o = el('option', undefined, l);
+            o.value = v;
+            cardSel.append(o);
+          }
+          opts.append(labeled('Je Eintrag verknüpft', cardSel));
           inverseInput = input('text', t.name);
           opts.append(labeled('Rückwärtsfeld in der Zieltabelle (leer = keins)', inverseInput));
         } else {
           const target = state.draft.tables.find((x) => x.id === relOf?.to.tableId);
-          opts.append(el('p', 'meta', `Verknüpft mit „${target?.name ?? '?'}“`));
+          opts.append(el('p', 'meta', `Verknüpft mit „${target?.name ?? '?'}“${relOf?.kind === 'many_to_many' ? ' · mehrere Einträge (n:m)' : ''}`));
           if(relOf) opts.append(relationActions(relOf));
         }
         ruleSel = el('select');
@@ -547,6 +557,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
             required: req.box.checked,
             inverseLabel: inverseInput!.value.trim() || null,
             onDelete: ruleSel!.value as 'restrict' | 'set_null' | 'cascade',
+            ...(cardSel?.value === 'many' ? { multiple: true } : {}),
           });
           return a.ok ? { ok: true, value: { def: a.value.def } } : a;
         }

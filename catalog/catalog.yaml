@@ -32,6 +32,7 @@ areas:
     groups:
       - { id: verknuepfungen.n1, title: Verknüpfungen n:1 }
       - { id: verknuepfungen.designer, title: Beziehungsdesigner }
+      - { id: verknuepfungen.nm, title: Verknüpfungen n:m }
 
   - id: studio
     title: Studio

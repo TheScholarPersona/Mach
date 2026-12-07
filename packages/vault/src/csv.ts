@@ -36,6 +36,8 @@ export function toCsv(tm: TableModel, records: readonly RecordData[], opts: CsvO
         ...fields.map((m) => {
           const v = (r.values[m.field.id] ?? null) as CanonicalValue | null;
           if (m.field.type === 'reference' && typeof v === 'string' && opts.labels?.[m.field.id]?.[v]) return cell(opts.labels[m.field.id]![v]!, false);
+          // n:m (ADR-0057): Namen mit Komma getrennt (der CSV-Import liest sie so wieder ein)
+          if (m.field.type === 'reference' && Array.isArray(v)) return cell(v.map((id) => opts.labels?.[m.field.id]?.[id] ?? id).join(', '), false);
           return cell(m.module.format(v, m.spec, { locale: opts.locale }), NUMERIC.has(m.field.type));
         }),
       ].join(sep),

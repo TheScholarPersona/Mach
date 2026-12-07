@@ -378,7 +378,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     for (const f of labelFields.filter((x) => x.type === 'reference')) {
       const target = targetOf(f);
       const known = state.labels[f.id] ?? {};
-      const ids = [...new Set(records.map((r) => r.values[f.id]).filter((v): v is string => typeof v === 'string' && !(v in known)))];
+      // n:m (ADR-0057): Werte sind Listen von IDs
+      const ids = [...new Set(records.flatMap((r) => refIds(r.values[f.id])).filter((v) => !(v in known)))];
       if (target && ids.length) state.labels[f.id] = { ...known, ...(await api.lookupLabels(state.appId, target, ids)) };
     }
   }
@@ -425,7 +426,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const fe = r.formulaErrors?.[f.id];
     if (fe) return fe.code;
     const v = r.values[f.id] ?? null;
-    if (f.type === 'reference') return v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…');
+    if (f.type === 'reference') return refIds(v).map((id) => state.labels[f.id]?.[id] ?? '…').join(', ');
     if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
     if (f.type === 'long_text' && f.options?.format === 'markdown') return typeof v === 'string' ? markdownPlainText(v, 160) : '';
     return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
@@ -544,6 +545,11 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const s = el('span', 'th-static', `ƒ ${f.label}`);
         s.title = 'Berechnet – nicht sortierbar';
         th.append(s);
+      } else if (f.type === 'reference' && f.options?.multiple === true) {
+        // n:m (ADR-0057): mehrere Einträge je Zelle – nicht sortierbar
+        const s = el('span', 'th-static', f.label);
+        s.title = 'Mehrere Verknüpfungen – nicht sortierbar';
+        th.append(s);
       } else {
         th.append(
           button(`${f.label}${sorted === 'asc' ? ' ▲' : sorted === 'desc' ? ' ▼' : ''}`, 'th-btn', async () => {
@@ -583,7 +589,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       }
       for (const f of cols) {
         const v = r.values[f.id] ?? null;
-        const td = el('td', undefined, f.type === 'reference' ? (v === null ? '' : (state.labels[f.id]?.[String(v)] ?? '…')) : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
+        const td = el('td', undefined, f.type === 'reference' ? refIds(v).map((id) => state.labels[f.id]?.[id] ?? '…').join(', ') : f.type === 'image' ? '' : fieldType(f.type).format(v, specOf(f), { locale: LOCALE }));
         if (f.type === 'url' && typeof v === 'string') td.replaceChildren(webLink(v));
         if (f.type === 'image') {
           // Vorschauen (höchstens 3) statt Dateinamen
@@ -704,9 +710,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       let text = '—';
       const v = record?.values[f.id] ?? prefill[f.id] ?? null;
       if (fe) text = `${fe.code} – ${fe.message}`;
-      else if (f.type === 'reference' && typeof v === 'string') {
+      else if (f.type === 'reference' && refIds(v).length) {
         const target = targetOf(f);
-        text = (target && (await api.lookupLabels(state.appId, target, [v]))[v]) || '…';
+        const labels = target ? await api.lookupLabels(state.appId, target, refIds(v)) : {};
+        text = refIds(v).map((id) => labels[id] || '…').join(', ');
       } else if (v !== null) text = cellText(f, { ...(record ?? { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: {} }), values: { [f.id]: v } } as RecordData) || '—';
       else if (f.type === 'formula' && !record) text = 'wird beim Speichern berechnet';
       const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, text);
@@ -734,7 +741,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           const target = targetOf(f);
           const options = target ? await api.recordOptions(state.appId, target) : [];
           const currentLabel = target && typeof value === 'string' ? (await api.lookupLabels(state.appId, target, [value]))[value] : undefined;
-          extras = { options, ...(target ? { searchOptions: (query: string) => api.recordOptions(state.appId, target, query, true) } : {}), ...(currentLabel ? { currentLabel } : {}) };
+          const currentLabels = target && Array.isArray(value) && value.length ? await api.lookupLabels(state.appId, target, value as string[]) : undefined;
+          extras = { options, ...(target ? { searchOptions: (query: string) => api.recordOptions(state.appId, target, query, true) } : {}), ...(currentLabel ? { currentLabel } : {}), ...(currentLabels ? { currentLabels } : {}) };
         }
         if (f.type === 'file' || f.type === 'image') {
           extras = {
@@ -898,3 +906,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 }
 
 const VIEW_ICONS: Record<string, IconName> = { table: 'table', gallery: 'gallery', kanban: 'kanban', calendar: 'calendar', timeline: 'gantt', graph: 'mind' };
+
+/** IDs eines Verknüpfungswerts: eine (n:1) oder mehrere (n:m, ADR-0057). */
+function refIds(v: unknown): string[] {
+  return typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}

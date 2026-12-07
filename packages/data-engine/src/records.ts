@@ -29,23 +29,49 @@ export interface RecordData {
 
 const SYSTEM_SELECT = 'id, _created_at, _updated_at, _deleted_at, _version, _hlc';
 
-/** Gelesene Felder: Spalten- und Systemfelder. */
+/** Gelesene Felder: Spalten-, System- und n:m-Felder (ADR-0057). */
 export function readableFields(tm: TableModel): FieldModel[] {
-  return tm.ordered.filter((m) => m.storage.kind === 'column' || m.storage.kind === 'system');
+  return tm.ordered.filter((m) => m.storage.kind === 'column' || m.storage.kind === 'system' || m.storage.kind === 'link');
+}
+
+/** Spaltenname im Ergebnis: echte Spalte oder Alias der n:m-Unterabfrage. */
+export const resultColumn = (m: FieldModel): string => (m.storage.kind === 'link' ? `l_${m.field.id}` : (m.storage as { column: string }).column);
+
+/**
+ * n:m-Wert als JSON-Liste der IDs (sortiert; NULL, wenn leer). Verknüpfungen auf Einträge im Papierkorb zählen nicht –
+ * nach dem Wiederherstellen sind sie wieder da. Korreliert über die Tabelle der Abfrage (`FROM <Tabelle>` ohne Alias).
+ */
+export function linkValueExpr(tm: TableModel, m: FieldModel): string {
+  const s = m.storage as { kind: 'link'; linkTable: string; relation: { to: { tableId: string } } };
+  return `NULLIF((SELECT json_group_array(right_id) FROM (SELECT l.right_id FROM ${q(s.linkTable)} l JOIN ${q(tableName(s.relation.to.tableId))} t ON t.id = l.right_id AND t._deleted_at IS NULL WHERE l.left_id = ${q(tm.sqlName)}.id AND l._deleted_at IS NULL ORDER BY l.right_id)), '[]')`;
 }
 
 export function selectList(tm: TableModel): string {
   const cols = readableFields(tm)
-    .filter((m) => m.storage.kind === 'column')
-    .map((m) => q((m.storage as { column: string }).column));
+    .filter((m) => m.storage.kind === 'column' || m.storage.kind === 'link')
+    .map((m) => (m.storage.kind === 'link' ? `${linkValueExpr(tm, m)} AS ${q(resultColumn(m))}` : q((m.storage as { column: string }).column)));
   return [SYSTEM_SELECT, ...cols].join(', ');
 }
+
+/** n:m-Zuordnungen eines Eintrags auf genau `ids` setzen: fehlende als gelöscht markieren, neue anlegen oder wiederbeleben. */
+async function writeLinks(tx: SqlTx, m: FieldModel, leftId: string, ids: readonly string[], now: string, hlc: string): Promise<void> {
+  const l = q((m.storage as { linkTable: string }).linkTable);
+  await tx.run(`UPDATE ${l} SET _deleted_at = ?, _hlc = ? WHERE left_id = ? AND _deleted_at IS NULL${ids.length ? ` AND right_id NOT IN (${ids.map(() => '?').join(', ')})` : ''}`, [now, hlc, leftId, ...ids]);
+  for (const [i, id] of ids.entries()) {
+    await tx.run(
+      `INSERT INTO ${l} (left_id, right_id, position, _created_at, _deleted_at, _hlc) VALUES (?, ?, ?, ?, NULL, ?)
+       ON CONFLICT(left_id, right_id) DO UPDATE SET position = excluded.position, _deleted_at = NULL, _hlc = CASE WHEN ${l}._deleted_at IS NULL AND ${l}.position IS excluded.position THEN ${l}._hlc ELSE excluded._hlc END`,
+      [leftId, id, i, now, hlc],
+    );
+  }
+}
+const linkIds = (sql: SqlValue): string[] => (sql === null ? [] : (JSON.parse(String(sql)) as string[]));
 
 export function rowToRecord(tm: TableModel, row: Record<string, SqlValue>): RecordData {
   const values: Record<string, CanonicalValue | null> = {};
   const issues: { fieldId: string; message: string }[] = [];
   for (const m of readableFields(tm)) {
-    const raw = row[(m.storage as { column: string }).column];
+    const raw = row[resultColumn(m)];
     const r = m.module.fromSql(raw, m.spec);
     if (r.ok) values[m.field.id] = r.value;
     else {
@@ -101,6 +127,12 @@ const sameSql = (a: SqlValue, b: SqlValue) => (typeof a === 'bigint' || typeof b
 async function checkReferences(tx: SqlTx, cells: { m: FieldModel; sql: SqlValue }[]): Promise<void> {
   for (const c of cells) {
     if (c.m.field.type !== 'reference' || c.sql === null || !c.m.relation) continue;
+    if (c.m.storage.kind === 'link') {
+      const ids = linkIds(c.sql);
+      const found = await tx.all<{ id: string }>(`SELECT id FROM ${q(tableName(c.m.relation.to.tableId))} WHERE id IN (${ids.map(() => '?').join(', ')}) AND _deleted_at IS NULL`, ids);
+      if (found.length < ids.length) fail(forgeError('record.reference_missing', `„${c.m.field.label}“: ein verknüpfter Datensatz existiert nicht oder liegt im Papierkorb`, { details: { fieldId: c.m.field.id } }));
+      continue;
+    }
     const [r] = await tx.all<{ n: number }>(`SELECT count(*) AS n FROM ${q(tableName(c.m.relation.to.tableId))} WHERE id = ? AND _deleted_at IS NULL`, [c.sql]);
     if (!Number(r?.n)) fail(forgeError('record.reference_missing', `„${c.m.field.label}“: verknüpfter Datensatz existiert nicht oder liegt im Papierkorb`, { details: { fieldId: c.m.field.id } }));
   }
@@ -122,9 +154,11 @@ export async function createRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel,
   const now = ctx.ws.nowIso();
   const hlc = ctx.ws.hlc.now();
   const fieldHlc = Object.fromEntries(cells.map((c) => [c.m.field.id, hlc]));
-  const cols = ['id', '_created_at', '_updated_at', '_created_by', '_updated_by', '_hlc', '_field_hlc', ...cells.map((c) => q((c.m.storage as { column: string }).column))];
-  const params: SqlValue[] = [id, now, now, ctx.actor, ctx.actor, hlc, JSON.stringify(fieldHlc), ...cells.map((c) => c.sql)];
+  const colCells = cells.filter((c) => c.m.storage.kind === 'column');
+  const cols = ['id', '_created_at', '_updated_at', '_created_by', '_updated_by', '_hlc', '_field_hlc', ...colCells.map((c) => q((c.m.storage as { column: string }).column))];
+  const params: SqlValue[] = [id, now, now, ctx.actor, ctx.actor, hlc, JSON.stringify(fieldHlc), ...colCells.map((c) => c.sql)];
   await tx.run(`INSERT INTO ${q(tm.sqlName)} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, params);
+  for (const c of cells) if (c.m.storage.kind === 'link') await writeLinks(tx, c.m, id, linkIds(c.sql), now, hlc);
   await writeJournal(tx, ctx, { appId: tm.appId, kind: 'record.insert', tableId: tm.table.id, recordId: id, payload: { values: Object.fromEntries(cells.map((c) => [c.m.field.id, c.json])) } }, hlc);
   if (opts.reload === false) return { id, version: 1, createdAt: now, updatedAt: now, deletedAt: null, hlc, values: { ...values } };
   return (await loadRow(tx, tm, id))!;
@@ -142,13 +176,16 @@ export async function updateRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel,
   await checkReferences(tx, changed);
 
   const hlc = ctx.ws.hlc.now();
-  const sets = changed.map((c) => `${q((c.m.storage as { column: string }).column)} = ?`);
+  const colChanged = changed.filter((c) => c.m.storage.kind === 'column');
+  const sets = colChanged.map((c) => `${q((c.m.storage as { column: string }).column)} = ?, `);
   const fieldHlc = Object.fromEntries(changed.map((c) => [c.m.field.id, hlc]));
+  const now = ctx.ws.nowIso();
   const res = await tx.run(
-    `UPDATE ${q(tm.sqlName)} SET ${sets.join(', ')}, _updated_at = ?, _updated_by = ?, _hlc = ?, _version = _version + 1, _field_hlc = json_patch(_field_hlc, ?) WHERE id = ? AND _version = ?`,
-    [...changed.map((c) => c.sql), ctx.ws.nowIso(), ctx.actor, hlc, JSON.stringify(fieldHlc), id, expectedVersion],
+    `UPDATE ${q(tm.sqlName)} SET ${sets.join('')}_updated_at = ?, _updated_by = ?, _hlc = ?, _version = _version + 1, _field_hlc = json_patch(_field_hlc, ?) WHERE id = ? AND _version = ?`,
+    [...colChanged.map((c) => c.sql), now, ctx.actor, hlc, JSON.stringify(fieldHlc), id, expectedVersion],
   );
   if (res.changes !== 1) fail(forgeError('record.version_conflict', 'Der Datensatz wurde zwischenzeitlich geändert', { details: { id } }));
+  for (const c of changed) if (c.m.storage.kind === 'link') await writeLinks(tx, c.m, id, linkIds(c.sql), now, hlc);
   const before = Object.fromEntries(changed.map((c) => [c.m.field.id, c.m.module.toJson(current.values[c.m.field.id] ?? null, c.m.spec)]));
   await writeJournal(tx, ctx, { appId: tm.appId, kind: 'record.update', tableId: tm.table.id, recordId: id, payload: { values: Object.fromEntries(changed.map((c) => [c.m.field.id, c.json])), before } }, hlc);
   return (await loadRow(tx, tm, id))!;
@@ -188,6 +225,8 @@ export async function purgeRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel, 
     [hlc, hlc, id],
   );
   if (res.changes !== 1) fail(forgeError('record.not_in_trash', 'Nur Datensätze im Papierkorb können endgültig gelöscht werden', { details: { id } }));
+  // n:m-Zuordnungen des Eintrags entfernen (Datenschutz); Verweise anderer Einträge auf ihn zählen ohnehin nicht mehr
+  for (const m of tm.ordered) if (m.storage.kind === 'link') await tx.run(`UPDATE ${q(m.storage.linkTable)} SET _deleted_at = ?, _hlc = ? WHERE left_id = ? AND _deleted_at IS NULL`, [ctx.ws.nowIso(), hlc, id]);
   await tx.run(`UPDATE _forge_journal SET payload = '{"purged":true}' WHERE table_id = ? AND record_id = ?`, [tm.table.id, id]);
   await writeJournal(tx, ctx, { appId: tm.appId, kind: 'record.purge', tableId: tm.table.id, recordId: id, payload: {} }, hlc);
 }

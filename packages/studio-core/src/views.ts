@@ -3,7 +3,7 @@
  * Ansichten und Formulare speichern keine Daten – Änderungen sind beim Veröffentlichen immer „sicher“.
  */
 import { err, forgeError, newId, ok, type RandomSource, type Result } from '@forge/foundation';
-import { fieldType } from '@forge/field-types';
+import { fieldOperators, fieldType } from '@forge/field-types';
 import type { AppDefinition, FieldDef, Filter, FormDef, FormSection, TableDef, ViewConfig, ViewDef, ViewType } from '@forge/definition';
 
 const fail = (code: string, message: string): Result<never> => err(forgeError(`studio.${code}`, message));
@@ -178,7 +178,7 @@ export const OPERATOR_LABELS: Record<string, string> = {
   is_not_empty: 'ist nicht leer',
 };
 export function operatorsFor(f: FieldDef): string[] {
-  return fieldType(f.type).operators.filter((op) => op in OPERATOR_LABELS);
+  return fieldOperators(fieldType(f.type), { type: f.type, options: f.options as never, validation: f.validation }).filter((op) => op in OPERATOR_LABELS);
 }
 
 // ---------------- Formularlayout ----------------

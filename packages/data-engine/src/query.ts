@@ -3,10 +3,11 @@
  * Semantik identisch mit evaluateFilter in @forge/definition (Property-Test in test/query.test.ts).
  */
 import { forgeError } from '@forge/foundation';
+import { fieldOperators } from '@forge/field-types';
 import type { Filter } from '@forge/definition';
 import type { SqlTx, SqlValue } from '@forge/ports';
 import type { FieldModel, TableModel } from './model.ts';
-import { readableFields, rowToRecord, selectList, type RecordData } from './records.ts';
+import { linkValueExpr, readableFields, rowToRecord, selectList, type RecordData } from './records.ts';
 import { likeEscape, placeholders, q } from './sql.ts';
 import { ftsCondition, ftsQuery, hasSearchIndex } from './search.ts';
 import { fail } from './write.ts';
@@ -33,10 +34,12 @@ export interface CompiledQuery {
 export const MAX_LIMIT = 10_000;
 const SEARCHABLE = new Set(['text', 'long_text', 'email', 'phone', 'url']);
 
-function fieldExpr(tm: TableModel, fieldId: string): { m: FieldModel; expr: string } {
+function fieldExpr(tm: TableModel, fieldId: string, purpose: 'filter' | 'order' = 'filter'): { m: FieldModel; expr: string } {
   const m = tm.fields.get(fieldId);
   if (!m) return fail(forgeError('query.field_unknown', `Feld ${fieldId} gehört nicht zur Tabelle „${tm.table.name}“`));
   if (m.storage.kind === 'column') return { m, expr: q(m.storage.column) };
+  // n:m (ADR-0057): filtern wie eine Mehrfachauswahl über die JSON-Liste der IDs; sortieren oder gruppieren nicht
+  if (m.storage.kind === 'link' && purpose === 'filter') return { m, expr: linkValueExpr(tm, m) };
   if (m.storage.kind === 'system') return { m, expr: m.storage.column };
   return fail(forgeError('query.field_not_queryable', `Nach „${m.field.label}“ kann (noch) nicht gefiltert oder sortiert werden`));
 }
@@ -61,7 +64,7 @@ function compileFilter(tm: TableModel, f: Filter, params: SqlValue[]): string {
   }
   const leaf = f as { op: string; field: string; value?: unknown };
   const { m, expr: c } = fieldExpr(tm, leaf.field);
-  if (!m.module.operators.includes(leaf.op as never)) fail(forgeError('query.operator', `Operator „${leaf.op}“ passt nicht zu „${m.field.label}“`));
+  if (!fieldOperators(m.module, m.spec).includes(leaf.op as never)) fail(forgeError('query.operator', `Operator „${leaf.op}“ passt nicht zu „${m.field.label}“`));
   const list = () => {
     const vals = leaf.value as unknown[];
     if (!Array.isArray(vals) || !vals.length) fail(forgeError('query.value', 'Nicht-leere Liste erwartet'));
@@ -127,7 +130,7 @@ export function compileAliveWhere(tm: TableModel, filter: Filter | undefined, pa
 
 /** Ausdruck eines Feldes (Spalte oder Systemspalte); wirft bei berechneten Feldern. */
 export function fieldColumnExpr(tm: TableModel, fieldId: string): { m: FieldModel; expr: string } {
-  return fieldExpr(tm, fieldId);
+  return fieldExpr(tm, fieldId, 'order');
 }
 
 /** `fts`: die Tabelle hat einen aktuellen Suchindex (ADR-0025) – sonst Teilstringsuche. */
@@ -153,7 +156,7 @@ export function compileQuery(tm: TableModel, spec: QuerySpec, opts: { fts?: bool
 
   const order: string[] = [];
   for (const o of spec.orderBy ?? []) {
-    const { m, expr } = fieldExpr(tm, o.fieldId);
+    const { m, expr } = fieldExpr(tm, o.fieldId, 'order');
     order.push(`${orderExpr(m, expr, params)} ${o.dir === 'desc' ? 'DESC' : 'ASC'} NULLS LAST`);
   }
   order.push('id ASC');

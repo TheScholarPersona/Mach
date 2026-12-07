@@ -138,7 +138,7 @@
           "then": {
             "required": ["options"],
             "properties": { "options": { "type": "object", "required": ["relationId"], "additionalProperties": false,
-              "properties": { "relationId": { "$ref": "#/$defs/relationId" } } } }
+              "properties": { "relationId": { "$ref": "#/$defs/relationId" }, "multiple": { "type": "boolean", "description": "n:m-Ausgangsfeld (ADR-0057): Wert ist eine Liste von Datensatz-IDs." } } } }
           }
         },
         {

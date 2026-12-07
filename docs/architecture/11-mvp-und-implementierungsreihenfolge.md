@@ -136,7 +136,7 @@ Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus A
 | Lücke | Stand im Code | eingeplant |
 |---|---|---|
 | Gerätetest iPhone/iPad/Mac (Abnahme 0.1 Nr. 2, 4, 5, 6; Spikes S2, S4b) | Checkliste `docs/geraetetest-0.1.md` | 0.6.x |
-| Verknüpfungen n:m in der Oberfläche | Speicherformat und Data Engine vorhanden, Studio und Formular schließen n:m aus | 0.7 |
+| ~~Verknüpfungen n:m~~ | ✅ vorgezogen für Life OS (ADR-0057): Lesen, Schreiben, Filter, Studio, Formular, Import/Export | erledigt |
 | Feldtyp Rollup | gesperrt (`notYetSupported`, „ab 0.7“) | 0.7 |
 | Feldtyp Autonummer | gesperrt („ab 0.7“) | 0.7 |
 | Feldtypen Adresse und Geo, Kartenansicht | Speicherformat vorhanden, gesperrt („ab 0.7“) | 0.7 |
@@ -148,7 +148,7 @@ Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus A
 | Version | Inhalt | Voraussetzung |
 |---|---|---|
 | **0.6.x** | Gerätetest auf iPhone, iPad und Mac; Befunde beheben | Anwender führt `docs/geraetetest-0.1.md` aus |
-| **0.7** | Datenmodell vervollständigen: n:m in Oberfläche und Formular, Rollup, Autonummer, Adresse und Geo mit Kartenansicht | – |
+| **0.7** | Datenmodell vervollständigen: Rollup, Autonummer, Adresse und Geo mit Kartenansicht (n:m bereits erledigt, ADR-0057); App „Life OS“ | – |
 | **0.8** | Mehrere Geräte: Synchronisation über einen selbst betriebenen Server (bisher „0.7 Multi-Device“) | Spike S5, Entscheidung ADR-0013, Gerätetest |
 | **0.9** | Integrationen ausbauen: `forge-cli`, Node-RED-Baustein und Beispielabläufe, Integrations-API auf dem Sync-Server (Zugriff auch bei geschlossenem CUONG OS) | 0.8 |
 | **1.0** | KI als austauschbarer Baustein (ADR-0018): Fragen an die eigenen Daten mit lokalem Modell, App-Entwürfe aus einer Beschreibung; Stabilisierung für 1.0 | 0.8 |

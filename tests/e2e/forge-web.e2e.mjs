@@ -1585,6 +1585,38 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.grid tbody tr:has-text("Wocheneinkauf"):has-text("Lebensmittel")'), `${tag} Verknüpfung in neuer App nicht angezeigt`);
 
+  // ADR-0057: n:m-Verknüpfung im Studio anlegen (mehrere Einträge), im Formular per Chips wählen, in der Liste mit Namen zeigen
+  await page.click('.tabs button:has-text("Kategorien")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Name") >> xpath=following-sibling::input', 'Haushaltswaren');
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("Haushaltswaren")');
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Einträge")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Schlagworte');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'reference');
+  await page.selectOption('dialog >> label:has-text("Verknüpft mit Tabelle") >> xpath=following-sibling::select', { label: 'Kategorien' });
+  await page.selectOption('[data-role="reference-cardinality"]', 'many');
+  await page.fill('dialog >> label:has-text("Rückwärtsfeld") >> xpath=following-sibling::input', 'Verschlagwortet');
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("Revision 3 veröffentlicht")'), `${tag} n:m-Verknüpfung nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.tabs button:has-text("Einträge")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Großeinkauf');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Lebensmittel")');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Haushaltswaren")');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("Großeinkauf"):has-text("Lebensmittel"):has-text("Haushaltswaren")'), `${tag} n:m-Verknüpfung nicht mit beiden Namen angezeigt`);
+  await page.click('.grid tbody tr:has-text("Großeinkauf")');
+  check(await page.isChecked('dialog fieldset.multi-ref label.chip:has-text("Lebensmittel") input') && await page.isChecked('dialog fieldset.multi-ref label.chip:has-text("Haushaltswaren") input'), `${tag} n:m-Auswahl im Formular nicht erhalten`);
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Lebensmittel")');
+  await page.click('dialog button[type="submit"]');
+  check(await page.locator('.grid tbody tr:has-text("Großeinkauf"):has-text("Lebensmittel")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} n:m-Verknüpfung lässt sich nicht entfernen`);
+
   // Stufe A2: App löschen – nur mit Namen als Bestätigung, vorher Schnappschuss, danach weg
   await page.click('[data-role="mode-studio"]');
   await page.click('[data-role="app-delete"]');

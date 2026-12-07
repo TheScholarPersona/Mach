@@ -1,6 +1,6 @@
-import { ok } from '@forge/foundation';
-import { BOOL_OPS, ORDERED_OPS, TEXT_OPS, binaryCompare, defineType, invalid, isBlank, nullable, textRules } from './base.ts';
-import type { FieldType, FieldTypeModule } from './types.ts';
+import { ok, type Result } from '@forge/foundation';
+import { BOOL_OPS, MULTI_OPS, ORDERED_OPS, TEXT_OPS, binaryCompare, defineType, invalid, isBlank, nullable, textRules } from './base.ts';
+import type { FieldSpec, FieldType, FieldTypeModule, FilterOperator } from './types.ts';
 import { dateTimeFormat } from './intl-cache.ts';
 
 const TRUE = new Set(['true', 'ja', 'yes', 'wahr', 'x', '1', '✓']);
@@ -131,18 +131,63 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  * Verknüpfung (n:1 bzw. 1:1): kanonischer Wert = ID des Zieldatensatzes (UUID).
  * Ob der Zieldatensatz existiert und lebt, prüft die Data Engine; die Anzeige (Primärfeld des Ziels) löst die UI auf.
  */
+/** n:m-Verknüpfung (ADR-0057): `options.multiple` – Wert ist eine sortierte, eindeutige Liste von Datensatz-IDs. */
+export const isMultiReference = (spec: FieldSpec): boolean => spec.type === 'reference' && spec.options?.multiple === true;
+const idSet = (ids: Iterable<string>): string[] => [...new Set(ids)].sort(binaryCompare);
+
+function parseIds(input: unknown): Result<string[] | null> {
+  const tokens = Array.isArray(input) ? input : typeof input === 'string' ? input.split(/[;,\n]/) : null;
+  if (!tokens) return invalid('reference', 'Liste verknüpfter Datensätze erwartet');
+  const ids: string[] = [];
+  for (const t of tokens) {
+    if (typeof t !== 'string') return invalid('reference', 'Verknüpfter Datensatz ungültig');
+    const id = t.trim().toLowerCase();
+    if (!id) continue;
+    if (!UUID.test(id)) return invalid('reference', 'Verknüpfter Datensatz ungültig');
+    ids.push(id);
+  }
+  return ok(ids.length ? idSet(ids) : null);
+}
+
 export const reference = defineType({
   type: 'reference',
   sqlColumn: () => ({ sqlType: 'TEXT' }),
-  validateOptions: (spec) => (typeof spec.options?.relationId === 'string' ? [] : [{ code: 'options.relation', message: 'Beziehung fehlt' }]),
-  parse(input) {
-    if (isBlank(input)) return ok(null);
+  validateOptions: (spec) => {
+    const out = typeof spec.options?.relationId === 'string' ? [] : [{ code: 'options.relation', message: 'Beziehung fehlt' }];
+    if (spec.options?.multiple !== undefined && typeof spec.options.multiple !== 'boolean') out.push({ code: 'options.multiple', message: 'multiple muss true oder false sein' });
+    return out;
+  },
+  parse(input, spec) {
+    if (isBlank(input) || (Array.isArray(input) && !input.length)) return ok(null);
+    if (isMultiReference(spec)) return parseIds(input);
     if (typeof input !== 'string' || !UUID.test(input.trim().toLowerCase())) return invalid('reference', 'Verknüpfter Datensatz ungültig');
     return ok(input.trim().toLowerCase());
   },
-  toSql: (v) => (v === null ? null : (v as string)),
-  fromSql: (v) => nullable(v, (x) => (typeof x === 'string' ? ok(x) : invalid('sql', 'Datensatz-ID erwartet'))),
-  format: (v) => (v === null ? '' : (v as string)),
-  compare: (a, b) => binaryCompare(a as string, b as string),
+  // n:m: JSON-Liste (Journal, Export, Vergleich); gespeichert wird in der Verknüpfungstabelle
+  toSql: (v, spec) => (v === null ? null : isMultiReference(spec) ? JSON.stringify(idSet(v as readonly string[])) : (v as string)),
+  fromSql(v, spec) {
+    if (!isMultiReference(spec)) return nullable(v, (x) => (typeof x === 'string' ? ok(x) : invalid('sql', 'Datensatz-ID erwartet')));
+    if (v === null || v === undefined) return ok(null);
+    let arr: unknown;
+    try {
+      arr = typeof v === 'string' ? JSON.parse(v) : Array.isArray(v) ? v : null;
+    } catch {
+      arr = null;
+    }
+    if (!Array.isArray(arr)) return invalid('sql', 'Liste von Datensatz-IDs erwartet');
+    return parseIds(arr);
+  },
+  toJson: (v, spec) => (v === null ? null : isMultiReference(spec) ? idSet(v as readonly string[]) : (v as string)),
+  fromJson(v, spec) {
+    if (isMultiReference(spec)) return v === null || v === undefined ? ok(null) : Array.isArray(v) ? parseIds(v) : invalid('reference', 'Liste von Datensatz-IDs erwartet');
+    return nullable(v, (x) => (typeof x === 'string' ? ok(x) : invalid('sql', 'Datensatz-ID erwartet')));
+  },
+  format: (v) => (v === null ? '' : Array.isArray(v) ? v.join(', ') : (v as string)),
+  compare: (a, b) => binaryCompare(Array.isArray(a) ? a.join(',') : (a as string), Array.isArray(b) ? b.join(',') : (b as string)),
   operators: ['eq', 'neq', 'in', 'nin', 'is_empty', 'is_not_empty'],
 });
+
+/** Operatoren eines Felds – n:m-Verknüpfungen filtern wie Mehrfachauswahlen (enthält eine/alle, leer). */
+export function fieldOperators(module: FieldTypeModule, spec: FieldSpec): readonly FilterOperator[] {
+  return isMultiReference(spec) ? MULTI_OPS : module.operators;
+}
