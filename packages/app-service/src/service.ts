@@ -2067,7 +2067,7 @@ async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data:
     done.add(next.table.id);
   }
   const newIds = new Map<string, string>();
-  const later: { tm: TableModel; id: string; field: string; ref: string }[] = [];
+  const later: { tm: TableModel; id: string; field: string; ref: string | string[] }[] = [];
   let n = 0;
   for (const tm of order) {
     for (const row of data[tm.table.id]!) {
@@ -2076,6 +2076,13 @@ async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data:
         const m = tm.fields.get(fieldId);
         if (!m || !m.writable || raw === null) continue;
         if (m.field.type === 'reference') {
+          // n:m (ADR-0057): Liste von Vorlagen-IDs
+          if (Array.isArray(raw)) {
+            const targets = raw.map((x) => newIds.get(String(x)));
+            if (targets.every((x) => x)) values[fieldId] = targets;
+            else later.push({ tm, id: row.id, field: fieldId, ref: raw.map(String) });
+            continue;
+          }
           const target = newIds.get(String(raw));
           if (target) values[fieldId] = target;
           else later.push({ tm, id: row.id, field: fieldId, ref: String(raw) });
@@ -2095,8 +2102,8 @@ async function importSample(tx: SqlTx, ctx: WriteContext, model: AppModel, data:
   }
   for (const l of later) {
     const id = newIds.get(l.id);
-    const target = newIds.get(l.ref);
-    if (!id || !target) continue; // Verweis ins Leere: Feld bleibt leer
+    const target = Array.isArray(l.ref) ? l.ref.map((x) => newIds.get(x)).filter((x): x is string => !!x) : newIds.get(l.ref);
+    if (!id || !target || (Array.isArray(target) && !target.length)) continue; // Verweis ins Leere: Feld bleibt leer
     const cur = await getRecord(tx, l.tm, id);
     if (cur) await updateRecord(tx, ctx, l.tm, id, { [l.field]: target } as FieldValues, cur.version);
   }

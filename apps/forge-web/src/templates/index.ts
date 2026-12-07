@@ -5,10 +5,12 @@ import dokumententresor from '../../../../schema/templates/dokumententresor.forg
 import wiki from '../../../../schema/templates/wiki.forgetemplate.json';
 import leadership from '../../../../schema/templates/leadership.forgetemplate.json';
 import crm from '../../../../schema/templates/crm.forgetemplate.json';
+import lifeos from '../../../../schema/templates/lifeos.forgetemplate.json';
 
 export function builtinTemplates(): AppTemplate[] {
   return [
     crm as unknown as AppTemplate,
+    lifeos as unknown as AppTemplate,
     aufgaben as unknown as AppTemplate,
     haushaltsbuch as unknown as AppTemplate,
     dokumententresor as unknown as AppTemplate,

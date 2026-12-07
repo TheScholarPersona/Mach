@@ -1,0 +1,3673 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Life OS",
+    "description": "Lebensgestaltung in zwölf Lebensbereichen: Bewertungen, Visionen, Odyssey-Pläne, Journal, Experimente, Ziele, Projekte, Aufgaben, Gewohnheiten und Reviews.",
+    "createdAt": "2026-12-07T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_lslifeos0001",
+      "key": "life_os",
+      "name": "Life OS",
+      "description": "Persönliches Betriebssystem für ein erfülltes Leben: gestalten, erkunden, planen, handeln, reflektieren – in zwölf Lebensbereichen.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_lslb000000",
+        "key": "lebensbereiche",
+        "name": "Lebensbereiche",
+        "description": "Die zwölf dauerhaften Bereiche des Lebens in vier Säulen.",
+        "primaryFieldId": "fld_lslbname00",
+        "fields": [
+          {
+            "id": "fld_lslbname00",
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "id": "fld_lslbsaeule",
+            "key": "saeule",
+            "label": "Säule",
+            "type": "single_select",
+            "required": true,
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lssaeulehealth",
+                  "label": "Gesundheit",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lssaeulework",
+                  "label": "Arbeit",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lssaeuleplay",
+                  "label": "Spiel",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lssaeulelove",
+                  "label": "Liebe",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lslbreihenfolge",
+            "key": "reihenfolge",
+            "label": "Reihenfolge",
+            "type": "integer"
+          },
+          {
+            "id": "fld_lslbbeschr",
+            "key": "was_gehoert_dazu",
+            "label": "Was gehört dazu?",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lslbnbew00",
+            "key": "bewertungen_anzahl",
+            "label": "Bewertungen (Anzahl)",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNT([Bewertungen].[Datum])",
+                "ast": {
+                  "fn": "COUNT",
+                  "args": [
+                    {
+                      "field": "fld_lsbwdatum0",
+                      "via": "rel_lsbwbereich"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lslbibwbereich",
+            "key": "bewertungen",
+            "label": "Bewertungen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsbwbereich. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsbwbereich"
+            }
+          },
+          {
+            "id": "fld_lslbivibereiche",
+            "key": "visionen",
+            "label": "Visionen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsvibereiche. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsvibereiche"
+            }
+          },
+          {
+            "id": "fld_lslbiodbereiche",
+            "key": "odyssey_plaene",
+            "label": "Odyssey-Pläne",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsodbereiche. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsodbereiche"
+            }
+          },
+          {
+            "id": "fld_lslbijobereiche",
+            "key": "journal",
+            "label": "Journal",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsjobereiche. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsjobereiche"
+            }
+          },
+          {
+            "id": "fld_lslbiexbereiche",
+            "key": "experimente",
+            "label": "Experimente",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsexbereiche. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsexbereiche"
+            }
+          },
+          {
+            "id": "fld_lslbizibereiche",
+            "key": "ziele",
+            "label": "Ziele",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lszibereiche. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lszibereiche"
+            }
+          },
+          {
+            "id": "fld_lslbiaubereich",
+            "key": "aufgaben",
+            "label": "Aufgaben",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsaubereich. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsaubereich"
+            }
+          },
+          {
+            "id": "fld_lslbigwbereich",
+            "key": "gewohnheiten",
+            "label": "Gewohnheiten",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsgwbereich. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsgwbereich"
+            }
+          },
+          {
+            "id": "fld_lslbirvbereiche",
+            "key": "reviews",
+            "label": "Reviews",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsrvbereiche. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsrvbereiche"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsbw000000",
+        "key": "bewertungen",
+        "name": "Bewertungen",
+        "description": "Zeitgestempelte Einschätzung eines Lebensbereichs – Verlauf bleibt erhalten.",
+        "primaryFieldId": "fld_lsbwdatum0",
+        "fields": [
+          {
+            "id": "fld_lsbwdatum0",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_lsbwbereich",
+            "key": "lebensbereich",
+            "label": "Lebensbereich",
+            "type": "reference",
+            "required": true,
+            "options": {
+              "relationId": "rel_lsbwbereich"
+            }
+          },
+          {
+            "id": "fld_lsbwscore0",
+            "key": "zufriedenheit_0_100",
+            "label": "Zufriedenheit (0–100)",
+            "type": "integer",
+            "description": "Wie zufrieden bin ich heute mit diesem Bereich? Subjektiv, ehrlich, ohne Vergleich mit anderen.",
+            "required": true,
+            "validation": {
+              "min": 0,
+              "max": 100,
+              "message": "Bitte 0 bis 100"
+            }
+          },
+          {
+            "id": "fld_lsbwzustand",
+            "key": "ist_zustand",
+            "label": "Ist-Zustand",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsbwplus10",
+            "key": "was_wuerde_10_punkte_mehr_bringen",
+            "label": "Was würde 10 Punkte mehr bringen?",
+            "type": "long_text"
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsvi000000",
+        "key": "visionen",
+        "name": "Visionen",
+        "description": "Konkrete Beschreibung eines gewünschten Zustands – Ideal End State, fünf Jahre, ein Jahr.",
+        "primaryFieldId": "fld_lsvititel0",
+        "fields": [
+          {
+            "id": "fld_lsvititel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsvihorizont",
+            "key": "horizont",
+            "label": "Horizont",
+            "type": "single_select",
+            "required": true,
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lshorizideal",
+                  "label": "Ideal End State",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lshorizfuenf",
+                  "label": "Fünfjahresvision",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lshorizjahr",
+                  "label": "Jahresvision",
+                  "color": "teal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsvistatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "description": "Alte Fassungen auf „Abgelöst“ setzen statt sie zu überschreiben – so bleibt der Verlauf erhalten.",
+            "required": true,
+            "default": "opt_lsvistaktiv",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsvistentwurf",
+                  "label": "Entwurf",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lsvistaktiv",
+                  "label": "Aktiv",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lsvistabgel",
+                  "label": "Abgelöst",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsviaussagen",
+            "key": "konkrete_aussagen",
+            "label": "Konkrete Aussagen",
+            "type": "long_text",
+            "description": "Ein Satz je Zeile, in der Gegenwart und überprüfbar: „Ich laufe dreimal pro Woche 10 km.“",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsvibereiche",
+            "key": "lebensbereiche",
+            "label": "Lebensbereiche",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsvibereiche",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_lsviober00",
+            "key": "uebergeordnete_vision",
+            "label": "Übergeordnete Vision",
+            "type": "reference",
+            "description": "Jahresvision → Fünfjahresvision → Ideal End State: hält die Horizonte im Einklang.",
+            "options": {
+              "relationId": "rel_lsviober00"
+            }
+          },
+          {
+            "id": "fld_lsvigueltig",
+            "key": "gueltig_ab",
+            "label": "Gültig ab",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsvizieljahr",
+            "key": "zieljahr",
+            "label": "Zieljahr",
+            "type": "integer"
+          },
+          {
+            "id": "fld_lsviiviober",
+            "key": "untergeordnete_visionen",
+            "label": "Untergeordnete Visionen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsviober00. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsviober00"
+            }
+          },
+          {
+            "id": "fld_lsviizivision",
+            "key": "ziele",
+            "label": "Ziele",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lszivision. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lszivision"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsod000000",
+        "key": "odyssey_plaene",
+        "name": "Odyssey-Pläne",
+        "description": "Drei alternative Fünfjahres-Szenarien, bewertet nach Ressourcen, Gefallen, Zuversicht und Kohärenz.",
+        "primaryFieldId": "fld_lsodtitel0",
+        "fields": [
+          {
+            "id": "fld_lsodtitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsodszenario",
+            "key": "szenario",
+            "label": "Szenario",
+            "type": "single_select",
+            "description": "Optimiert = der jetzige Weg weitergedacht; Alternativ = falls der jetzige Weg wegfiele; Faszinierend = wenn Geld und Ansehen keine Rolle spielten.",
+            "required": true,
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsszenopt0",
+                  "label": "Optimiertes Leben",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lsszenalt0",
+                  "label": "Alternatives Leben",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lsszenfasz",
+                  "label": "Faszinierendes Leben",
+                  "color": "amber"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsoddatum0",
+            "key": "erstellt_am",
+            "label": "Erstellt am",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsodbeschr",
+            "key": "die_fuenf_jahre",
+            "label": "Die fünf Jahre",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsodfragen",
+            "key": "fragen_die_dieser_plan_aufwirft",
+            "label": "Fragen, die dieser Plan aufwirft",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsodressourcen",
+            "key": "ressourcen_0_100",
+            "label": "Ressourcen (0–100)",
+            "type": "integer",
+            "description": "Habe ich Zeit, Geld, Wissen und Kontakte dafür?",
+            "validation": {
+              "min": 0,
+              "max": 100,
+              "message": "Bitte 0 bis 100"
+            }
+          },
+          {
+            "id": "fld_lsodgefallen",
+            "key": "gefallen_0_100",
+            "label": "Gefallen (0–100)",
+            "type": "integer",
+            "description": "Wie sehr mag ich diesen Plan?",
+            "validation": {
+              "min": 0,
+              "max": 100,
+              "message": "Bitte 0 bis 100"
+            }
+          },
+          {
+            "id": "fld_lsodzuversicht",
+            "key": "zuversicht_0_100",
+            "label": "Zuversicht (0–100)",
+            "type": "integer",
+            "description": "Wie sicher bin ich, dass ich das schaffe?",
+            "validation": {
+              "min": 0,
+              "max": 100,
+              "message": "Bitte 0 bis 100"
+            }
+          },
+          {
+            "id": "fld_lsodkohaerenz",
+            "key": "kohaerenz_0_100",
+            "label": "Kohärenz (0–100)",
+            "type": "integer",
+            "description": "Passt der Plan zu meinen Werten und meinem Bild vom Leben?",
+            "validation": {
+              "min": 0,
+              "max": 100,
+              "message": "Bitte 0 bis 100"
+            }
+          },
+          {
+            "id": "fld_lsodgesamt",
+            "key": "gesamt",
+            "label": "Gesamt (Ø)",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(OR(ISBLANK([Ressourcen (0–100)]); ISBLANK([Gefallen (0–100)]); ISBLANK([Zuversicht (0–100)]); ISBLANK([Kohärenz (0–100)])); BLANK(); ROUND(([Ressourcen (0–100)] + [Gefallen (0–100)] + [Zuversicht (0–100)] + [Kohärenz (0–100)]) / 4; 0))",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "OR",
+                      "args": [
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lsodressourcen"
+                            }
+                          ]
+                        },
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lsodgefallen"
+                            }
+                          ]
+                        },
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lsodzuversicht"
+                            }
+                          ]
+                        },
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lsodkohaerenz"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "fn": "BLANK",
+                      "args": []
+                    },
+                    {
+                      "fn": "ROUND",
+                      "args": [
+                        {
+                          "op": "/",
+                          "args": [
+                            {
+                              "op": "+",
+                              "args": [
+                                {
+                                  "op": "+",
+                                  "args": [
+                                    {
+                                      "op": "+",
+                                      "args": [
+                                        {
+                                          "field": "fld_lsodressourcen"
+                                        },
+                                        {
+                                          "field": "fld_lsodgefallen"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "field": "fld_lsodzuversicht"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "field": "fld_lsodkohaerenz"
+                                }
+                              ]
+                            },
+                            {
+                              "lit": "4",
+                              "kind": "decimal"
+                            }
+                          ]
+                        },
+                        {
+                          "lit": "0",
+                          "kind": "decimal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lsodbereiche",
+            "key": "lebensbereiche",
+            "label": "Lebensbereiche",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsodbereiche",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_lsodwirkung",
+            "key": "wirkung_auf_die_lebensbereiche",
+            "label": "Wirkung auf die Lebensbereiche",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsodiexodyssey",
+            "key": "experimente",
+            "label": "Experimente",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsexodyssey. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsexodyssey"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsjo000000",
+        "key": "journal",
+        "name": "Journal",
+        "description": "Good Times, Ideen, Intuitionen und Reflexionen an einem Ort.",
+        "primaryFieldId": "fld_lsjotitel0",
+        "fields": [
+          {
+            "id": "fld_lsjotitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsjodatum0",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_lsjotyp000",
+            "key": "typ",
+            "label": "Typ",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lsjtyprefl",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsjtypgood",
+                  "label": "Good Time",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lsjtypidee",
+                  "label": "Idee",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lsjtypintuit",
+                  "label": "Intuition",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lsjtyprefl",
+                  "label": "Reflexion",
+                  "color": "blue"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsjoinhalt",
+            "key": "inhalt",
+            "label": "Inhalt",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsjobereiche",
+            "key": "lebensbereiche",
+            "label": "Lebensbereiche",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsjobereiche",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_lsjoaktivitaet",
+            "key": "aktivitaet",
+            "label": "Aktivität",
+            "type": "text"
+          },
+          {
+            "id": "fld_lsjoengagement",
+            "key": "engagement_0_10",
+            "label": "Engagement (0–10)",
+            "type": "integer",
+            "validation": {
+              "min": 0,
+              "max": 10,
+              "message": "Bitte 0 bis 10"
+            }
+          },
+          {
+            "id": "fld_lsjoenergie",
+            "key": "energie_5_bis_5",
+            "label": "Energie (−5 bis +5)",
+            "type": "integer",
+            "description": "Hat die Aktivität Energie gegeben (+) oder gekostet (−)?",
+            "validation": {
+              "min": -5,
+              "max": 5,
+              "message": "Bitte −5 bis +5"
+            }
+          },
+          {
+            "id": "fld_lsjoflow00",
+            "key": "flow",
+            "label": "Flow",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "id": "fld_lsjoa00000",
+            "key": "a_aktivitaeten",
+            "label": "A – Aktivitäten",
+            "type": "long_text",
+            "description": "Was habe ich genau getan? Strukturiert oder frei?"
+          },
+          {
+            "id": "fld_lsjoe00000",
+            "key": "e_umgebung",
+            "label": "E – Umgebung",
+            "type": "long_text",
+            "description": "Wo war ich, wie war die Umgebung?"
+          },
+          {
+            "id": "fld_lsjoi00000",
+            "key": "i_interaktionen",
+            "label": "I – Interaktionen",
+            "type": "long_text",
+            "description": "Mit wem oder was habe ich interagiert – neu oder vertraut?"
+          },
+          {
+            "id": "fld_lsjoo00000",
+            "key": "o_objekte",
+            "label": "O – Objekte",
+            "type": "long_text",
+            "description": "Welche Dinge oder Geräte waren beteiligt?"
+          },
+          {
+            "id": "fld_lsjou00000",
+            "key": "u_menschen",
+            "label": "U – Menschen",
+            "type": "long_text",
+            "description": "Wer war noch dabei und welche Rolle spielte das?"
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsex000000",
+        "key": "experimente",
+        "name": "Experimente",
+        "description": "Annahmen über mögliche Lebenswege klein und risikoarm testen.",
+        "primaryFieldId": "fld_lsextitel0",
+        "fields": [
+          {
+            "id": "fld_lsextitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsextyp000",
+            "key": "typ",
+            "label": "Typ",
+            "type": "single_select",
+            "required": true,
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsextypgespr",
+                  "label": "Prototyp-Gespräch",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lsextyperfahr",
+                  "label": "Prototyp-Erfahrung",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lsextypkarriere",
+                  "label": "Karriere-Experiment",
+                  "color": "teal"
+                },
+                {
+                  "id": "opt_lsextyplebens",
+                  "label": "Lebensstil-Experiment",
+                  "color": "amber"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsexstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lsexstgeplant",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsexstgeplant",
+                  "label": "Geplant",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lsexstlaeuft",
+                  "label": "Läuft",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lsexstabgeschl",
+                  "label": "Abgeschlossen",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lsexstverworfen",
+                  "label": "Verworfen",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsexrisiko",
+            "key": "risiko",
+            "label": "Risiko",
+            "type": "single_select",
+            "default": "opt_lsrisikogering",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsrisikogering",
+                  "label": "Gering",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lsrisikomittel",
+                  "label": "Mittel",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lsrisikohoch",
+                  "label": "Hoch",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsexannahme",
+            "key": "annahme_hypothese",
+            "label": "Annahme (Hypothese)",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsexmethode",
+            "key": "methode",
+            "label": "Methode",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsexerwartet",
+            "key": "erwartetes_ergebnis",
+            "label": "Erwartetes Ergebnis",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsextatsaechlich",
+            "key": "tatsaechliches_ergebnis",
+            "label": "Tatsächliches Ergebnis",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsexerkenntnis",
+            "key": "erkenntnisse",
+            "label": "Erkenntnisse",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsexnaechste",
+            "key": "naechste_schritte",
+            "label": "Nächste Schritte",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsexstart0",
+            "key": "start",
+            "label": "Start",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsexende00",
+            "key": "ende",
+            "label": "Ende",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsexbereiche",
+            "key": "lebensbereiche",
+            "label": "Lebensbereiche",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsexbereiche",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_lsexodyssey",
+            "key": "odyssey_plan",
+            "label": "Odyssey-Plan",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsexodyssey"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lszi000000",
+        "key": "ziele",
+        "name": "Ziele",
+        "description": "Messbare Ergebnisse aus einer Vision – höchstens drei aktive Jahres-Prioritäten.",
+        "primaryFieldId": "fld_lszititel0",
+        "fields": [
+          {
+            "id": "fld_lszititel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lszivision",
+            "key": "vision",
+            "label": "Vision",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lszivision"
+            }
+          },
+          {
+            "id": "fld_lszibereiche",
+            "key": "lebensbereiche",
+            "label": "Lebensbereiche",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lszibereiche",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_lszikriterien",
+            "key": "erfolgskriterien",
+            "label": "Erfolgskriterien",
+            "type": "long_text",
+            "description": "Woran erkenne ich, dass das Ziel erreicht ist? Messbar formulieren.",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsziprio00",
+            "key": "jahres_prioritaet",
+            "label": "Jahres-Priorität",
+            "type": "boolean",
+            "description": "Fokusregel: höchstens drei aktive Jahres-Prioritäten gleichzeitig.",
+            "default": false
+          },
+          {
+            "id": "fld_lszistatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lszistidee",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lszistidee",
+                  "label": "Idee",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lszistaktiv",
+                  "label": "Aktiv",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lszistpausiert",
+                  "label": "Pausiert",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lszisterreicht",
+                  "label": "Erreicht",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lszistaufgeg",
+                  "label": "Aufgegeben",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lszijahr00",
+            "key": "jahr",
+            "label": "Jahr",
+            "type": "integer"
+          },
+          {
+            "id": "fld_lszistart0",
+            "key": "start",
+            "label": "Start",
+            "type": "date"
+          },
+          {
+            "id": "fld_lszitermin",
+            "key": "zieltermin",
+            "label": "Zieltermin",
+            "type": "date"
+          },
+          {
+            "id": "fld_lszifortschritt",
+            "key": "fortschritt",
+            "label": "Fortschritt (%)",
+            "type": "integer",
+            "description": "Zielfortschritt – getrennt von der Zufriedenheit im Lebensbereich.",
+            "validation": {
+              "min": 0,
+              "max": 100,
+              "message": "Bitte 0 bis 100"
+            }
+          },
+          {
+            "id": "fld_lszingw000",
+            "key": "unterstuetzende_gewohnheiten",
+            "label": "Unterstützende Gewohnheiten",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNT([Gewohnheiten].[Gewohnheit])",
+                "ast": {
+                  "fn": "COUNT",
+                  "args": [
+                    {
+                      "field": "fld_lsgwname00",
+                      "via": "rel_lsgwziel00"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lszizuviele",
+            "key": "fokus_mehr_als_3_gewohnheiten",
+            "label": "Fokus: mehr als 3 Gewohnheiten",
+            "type": "formula",
+            "description": "Fokusregel: höchstens drei unterstützende Gewohnheiten je Jahres-Priorität.",
+            "options": {
+              "resultType": "boolean",
+              "expression": {
+                "languageVersion": 1,
+                "source": "AND([Jahres-Priorität]; [Unterstützende Gewohnheiten] > 3)",
+                "ast": {
+                  "fn": "AND",
+                  "args": [
+                    {
+                      "field": "fld_lsziprio00"
+                    },
+                    {
+                      "op": ">",
+                      "args": [
+                        {
+                          "field": "fld_lszingw000"
+                        },
+                        {
+                          "lit": "3",
+                          "kind": "decimal"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lszioffen0",
+            "key": "offene_aufgaben",
+            "label": "Offene Aufgaben",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNTIF([Aufgaben].[Erledigt]; FALSE)",
+                "ast": {
+                  "fn": "COUNTIF",
+                  "args": [
+                    {
+                      "field": "fld_lsauerledigt",
+                      "via": "rel_lsauziel00"
+                    },
+                    {
+                      "lit": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lsziiprziele",
+            "key": "projekte",
+            "label": "Projekte",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsprziele0. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsprziele0"
+            }
+          },
+          {
+            "id": "fld_lsziiauziel",
+            "key": "aufgaben",
+            "label": "Aufgaben",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsauziel00. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsauziel00"
+            }
+          },
+          {
+            "id": "fld_lsziigwziel",
+            "key": "gewohnheiten",
+            "label": "Gewohnheiten",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsgwziel00. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsgwziel00"
+            }
+          },
+          {
+            "id": "fld_lsziirvziele",
+            "key": "reviews",
+            "label": "Reviews",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsrvziele0. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsrvziele0"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lspr000000",
+        "key": "projekte",
+        "name": "Projekte",
+        "description": "Zeitlich begrenzte Vorhaben für ein oder mehrere Ziele.",
+        "primaryFieldId": "fld_lsprtitel0",
+        "fields": [
+          {
+            "id": "fld_lsprtitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsprziele0",
+            "key": "ziele",
+            "label": "Ziele",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsprziele0",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_lsprstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lsprstgeplant",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsprstgeplant",
+                  "label": "Geplant",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lsprstaktiv",
+                  "label": "Aktiv",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lsprstpausiert",
+                  "label": "Pausiert",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lsprstabgeschl",
+                  "label": "Abgeschlossen",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_lsprstabgebr",
+                  "label": "Abgebrochen",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsprstart0",
+            "key": "start",
+            "label": "Start",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsprende00",
+            "key": "ende",
+            "label": "Ende",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsprbeschr",
+            "key": "beschreibung",
+            "label": "Beschreibung",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsproffen0",
+            "key": "offene_aufgaben",
+            "label": "Offene Aufgaben",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNTIF([Aufgaben].[Erledigt]; FALSE)",
+                "ast": {
+                  "fn": "COUNTIF",
+                  "args": [
+                    {
+                      "field": "fld_lsauerledigt",
+                      "via": "rel_lsauprojekt"
+                    },
+                    {
+                      "lit": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lspriauprojekt",
+            "key": "aufgaben",
+            "label": "Aufgaben",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsauprojekt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsauprojekt"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsau000000",
+        "key": "aufgaben",
+        "name": "Aufgaben",
+        "description": "Einzelne Schritte für ein Projekt, ein Ziel oder einen Lebensbereich.",
+        "primaryFieldId": "fld_lsautitel0",
+        "fields": [
+          {
+            "id": "fld_lsautitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsauheute0",
+            "key": "heute_wichtig",
+            "label": "Heute wichtig",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "id": "fld_lsaufaellig",
+            "key": "faellig_am",
+            "label": "Fällig am",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsauerledigt",
+            "key": "erledigt",
+            "label": "Erledigt",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "id": "fld_lsauerledigtam",
+            "key": "erledigt_am",
+            "label": "Erledigt am",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsauprojekt",
+            "key": "projekt",
+            "label": "Projekt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsauprojekt"
+            }
+          },
+          {
+            "id": "fld_lsauziel00",
+            "key": "ziel",
+            "label": "Ziel",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsauziel00"
+            }
+          },
+          {
+            "id": "fld_lsaubereich",
+            "key": "lebensbereich",
+            "label": "Lebensbereich",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsaubereich"
+            }
+          },
+          {
+            "id": "fld_lsaunotiz0",
+            "key": "notiz",
+            "label": "Notiz",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsauueberf",
+            "key": "ueberfaellig",
+            "label": "Überfällig",
+            "type": "formula",
+            "options": {
+              "resultType": "boolean",
+              "expression": {
+                "languageVersion": 1,
+                "source": "IF(OR(ISBLANK([Fällig am]); [Erledigt]); FALSE; [Fällig am] < TODAY())",
+                "ast": {
+                  "fn": "IF",
+                  "args": [
+                    {
+                      "fn": "OR",
+                      "args": [
+                        {
+                          "fn": "ISBLANK",
+                          "args": [
+                            {
+                              "field": "fld_lsaufaellig"
+                            }
+                          ]
+                        },
+                        {
+                          "field": "fld_lsauerledigt"
+                        }
+                      ]
+                    },
+                    {
+                      "lit": false
+                    },
+                    {
+                      "op": "<",
+                      "args": [
+                        {
+                          "field": "fld_lsaufaellig"
+                        },
+                        {
+                          "fn": "TODAY",
+                          "args": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsgw000000",
+        "key": "gewohnheiten",
+        "name": "Gewohnheiten",
+        "description": "Wiederkehrendes Verhalten – unterstützend für eine Priorität oder erhaltend für einen Bereich.",
+        "primaryFieldId": "fld_lsgwname00",
+        "fields": [
+          {
+            "id": "fld_lsgwname00",
+            "key": "name",
+            "label": "Gewohnheit",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsgwart000",
+            "key": "art",
+            "label": "Art",
+            "type": "single_select",
+            "description": "Unterstützende Gewohnheiten gehören zu einer Jahres-Priorität (höchstens drei je Ziel); erhaltende pflegen einen Bereich ohne strategische Priorität.",
+            "required": true,
+            "default": "opt_lsgwartpflege",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsgwartprio",
+                  "label": "Unterstützend (Priorität)",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lsgwartpflege",
+                  "label": "Erhaltend",
+                  "color": "teal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsgwziel00",
+            "key": "ziel",
+            "label": "Ziel",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsgwziel00"
+            }
+          },
+          {
+            "id": "fld_lsgwbereich",
+            "key": "lebensbereich",
+            "label": "Lebensbereich",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsgwbereich"
+            }
+          },
+          {
+            "id": "fld_lsgwhaeufigkeit",
+            "key": "haeufigkeit",
+            "label": "Häufigkeit",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lshaeuftag",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lshaeuftag",
+                  "label": "Täglich",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lshaeufwoche",
+                  "label": "Wöchentlich",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lshaeufmonat",
+                  "label": "Monatlich",
+                  "color": "teal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsgwzielwert",
+            "key": "zielwert_je_zeitraum",
+            "label": "Zielwert je Zeitraum",
+            "type": "integer",
+            "default": 1,
+            "validation": {
+              "min": 1,
+              "message": "Mindestens 1"
+            }
+          },
+          {
+            "id": "fld_lsgwausloeser",
+            "key": "ausloeser",
+            "label": "Auslöser",
+            "type": "text",
+            "description": "Wenn-dann-Plan: „Nach dem Zähneputzen …“"
+          },
+          {
+            "id": "fld_lsgwaktiv0",
+            "key": "aktiv",
+            "label": "Aktiv",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "id": "fld_lsgwnerl00",
+            "key": "erledigt_gesamt",
+            "label": "Erledigt (gesamt)",
+            "type": "formula",
+            "options": {
+              "resultType": "integer",
+              "expression": {
+                "languageVersion": 1,
+                "source": "COUNT([Abhakliste].[Datum])",
+                "ast": {
+                  "fn": "COUNT",
+                  "args": [
+                    {
+                      "field": "fld_lsgedatum0",
+                      "via": "rel_lsgegewohnheit"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "fld_lsgwigegewohnheit",
+            "key": "abhakliste",
+            "label": "Abhakliste",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_lsgegewohnheit. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_lsgegewohnheit"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsge000000",
+        "key": "abhakliste",
+        "name": "Abhakliste",
+        "description": "Erledigungen der Gewohnheiten – der Verlauf, aus dem die Gewohnheitstreue entsteht.",
+        "primaryFieldId": "fld_lsgedatum0",
+        "fields": [
+          {
+            "id": "fld_lsgedatum0",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_lsgegewohnheit",
+            "key": "gewohnheit",
+            "label": "Gewohnheit",
+            "type": "reference",
+            "required": true,
+            "options": {
+              "relationId": "rel_lsgegewohnheit"
+            }
+          },
+          {
+            "id": "fld_lsgemenge0",
+            "key": "menge",
+            "label": "Menge",
+            "type": "integer",
+            "default": 1,
+            "validation": {
+              "min": 1,
+              "message": "Mindestens 1"
+            }
+          },
+          {
+            "id": "fld_lsgenotiz0",
+            "key": "notiz",
+            "label": "Notiz",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "id": "tbl_lsrv000000",
+        "key": "reviews",
+        "name": "Reviews",
+        "description": "Regelmäßige Auswertung: Kennzahlen, Reflexion, Verantwortlichkeit und Kurskorrektur.",
+        "primaryFieldId": "fld_lsrvtitel0",
+        "fields": [
+          {
+            "id": "fld_lsrvtitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_lsrvtyp000",
+            "key": "rhythmus",
+            "label": "Rhythmus",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_lsrvtypwoche",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_lsrvtyptag",
+                  "label": "Täglich",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_lsrvtypwoche",
+                  "label": "Wöchentlich",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_lsrvtypmonat",
+                  "label": "Monatlich",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_lsrvtypquartal",
+                  "label": "Quartal",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_lsrvtypjahr",
+                  "label": "Jährlich",
+                  "color": "red"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_lsrvdatum0",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_lsrvvon000",
+            "key": "zeitraum_von",
+            "label": "Zeitraum von",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsrvbis000",
+            "key": "zeitraum_bis",
+            "label": "Zeitraum bis",
+            "type": "date"
+          },
+          {
+            "id": "fld_lsrvkennzahlen",
+            "key": "kennzahlen_und_scorecard",
+            "label": "Kennzahlen und Scorecard",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsrvreflexion",
+            "key": "reflexion",
+            "label": "Reflexion",
+            "type": "long_text",
+            "description": "Was lief gut, was nicht? Welche Muster sehe ich?",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsrvverantw",
+            "key": "verantwortlichkeit",
+            "label": "Verantwortlichkeit",
+            "type": "long_text",
+            "description": "Was hatte ich mir vorgenommen – was habe ich gehalten?",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsrvanpassungen",
+            "key": "anpassungen",
+            "label": "Anpassungen",
+            "type": "long_text",
+            "description": "Was ändere ich an Visionen, Zielen, Projekten oder Gewohnheiten?",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_lsrvziele0",
+            "key": "betrachtete_ziele",
+            "label": "Betrachtete Ziele",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsrvziele0",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_lsrvbereiche",
+            "key": "lebensbereiche",
+            "label": "Lebensbereiche",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_lsrvbereiche",
+              "multiple": true
+            }
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "id": "rel_lsbwbereich",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsbw000000",
+          "fieldId": "fld_lsbwbereich"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbibwbereich"
+        },
+        "onDelete": "restrict"
+      },
+      {
+        "id": "rel_lsvibereiche",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lsvi000000",
+          "fieldId": "fld_lsvibereiche"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbivibereiche"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsviober00",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsvi000000",
+          "fieldId": "fld_lsviober00"
+        },
+        "to": {
+          "tableId": "tbl_lsvi000000",
+          "inverseFieldId": "fld_lsviiviober"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsodbereiche",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lsod000000",
+          "fieldId": "fld_lsodbereiche"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbiodbereiche"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsjobereiche",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lsjo000000",
+          "fieldId": "fld_lsjobereiche"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbijobereiche"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsexbereiche",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lsex000000",
+          "fieldId": "fld_lsexbereiche"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbiexbereiche"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsexodyssey",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsex000000",
+          "fieldId": "fld_lsexodyssey"
+        },
+        "to": {
+          "tableId": "tbl_lsod000000",
+          "inverseFieldId": "fld_lsodiexodyssey"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lszivision",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lszi000000",
+          "fieldId": "fld_lszivision"
+        },
+        "to": {
+          "tableId": "tbl_lsvi000000",
+          "inverseFieldId": "fld_lsviizivision"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lszibereiche",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lszi000000",
+          "fieldId": "fld_lszibereiche"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbizibereiche"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsprziele0",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lspr000000",
+          "fieldId": "fld_lsprziele0"
+        },
+        "to": {
+          "tableId": "tbl_lszi000000",
+          "inverseFieldId": "fld_lsziiprziele"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsauprojekt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsau000000",
+          "fieldId": "fld_lsauprojekt"
+        },
+        "to": {
+          "tableId": "tbl_lspr000000",
+          "inverseFieldId": "fld_lspriauprojekt"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsauziel00",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsau000000",
+          "fieldId": "fld_lsauziel00"
+        },
+        "to": {
+          "tableId": "tbl_lszi000000",
+          "inverseFieldId": "fld_lsziiauziel"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsaubereich",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsau000000",
+          "fieldId": "fld_lsaubereich"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbiaubereich"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsgwziel00",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsgw000000",
+          "fieldId": "fld_lsgwziel00"
+        },
+        "to": {
+          "tableId": "tbl_lszi000000",
+          "inverseFieldId": "fld_lsziigwziel"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsgwbereich",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsgw000000",
+          "fieldId": "fld_lsgwbereich"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbigwbereich"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsgegewohnheit",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_lsge000000",
+          "fieldId": "fld_lsgegewohnheit"
+        },
+        "to": {
+          "tableId": "tbl_lsgw000000",
+          "inverseFieldId": "fld_lsgwigegewohnheit"
+        },
+        "onDelete": "cascade"
+      },
+      {
+        "id": "rel_lsrvziele0",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lsrv000000",
+          "fieldId": "fld_lsrvziele0"
+        },
+        "to": {
+          "tableId": "tbl_lszi000000",
+          "inverseFieldId": "fld_lsziirvziele"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_lsrvbereiche",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_lsrv000000",
+          "fieldId": "fld_lsrvbereiche"
+        },
+        "to": {
+          "tableId": "tbl_lslb000000",
+          "inverseFieldId": "fld_lslbirvbereiche"
+        },
+        "onDelete": "set_null"
+      }
+    ],
+    "x-cuong-lifeos": 1,
+    "views": [
+      {
+        "id": "viw_lslbsaeulen",
+        "tableId": "tbl_lslb000000",
+        "name": "Nach Säule",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lslbsaeule",
+          "columns": [
+            {
+              "fieldId": "fld_lslbname00"
+            },
+            {
+              "fieldId": "fld_lslbnbew00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lslballe00",
+        "tableId": "tbl_lslb000000",
+        "name": "Alle Lebensbereiche",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lslbname00"
+            },
+            {
+              "fieldId": "fld_lslbsaeule"
+            },
+            {
+              "fieldId": "fld_lslbnbew00"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lslbreihenfolge",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsbwverlauf",
+        "tableId": "tbl_lsbw000000",
+        "name": "Verlauf",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsbwdatum0"
+            },
+            {
+              "fieldId": "fld_lsbwbereich"
+            },
+            {
+              "fieldId": "fld_lsbwscore0"
+            },
+            {
+              "fieldId": "fld_lsbwplus10"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsbwdatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsbwmonat0",
+        "tableId": "tbl_lsbw000000",
+        "name": "Letzte 30 Tage",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "gte",
+            "field": "fld_lsbwdatum0",
+            "value": {
+              "rel": "today",
+              "days": -30
+            }
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lsbwdatum0"
+            },
+            {
+              "fieldId": "fld_lsbwbereich"
+            },
+            {
+              "fieldId": "fld_lsbwscore0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsbwdatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsvihorizont",
+        "tableId": "tbl_lsvi000000",
+        "name": "Nach Horizont",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lsvihorizont",
+          "filter": {
+            "op": "neq",
+            "field": "fld_lsvistatus",
+            "value": "opt_lsvistabgel"
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lsvititel0"
+            },
+            {
+              "fieldId": "fld_lsvibereiche"
+            },
+            {
+              "fieldId": "fld_lsvizieljahr"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsvialle00",
+        "tableId": "tbl_lsvi000000",
+        "name": "Alle Visionen (mit Verlauf)",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsvititel0"
+            },
+            {
+              "fieldId": "fld_lsvihorizont"
+            },
+            {
+              "fieldId": "fld_lsvistatus"
+            },
+            {
+              "fieldId": "fld_lsvibereiche"
+            },
+            {
+              "fieldId": "fld_lsviober00"
+            },
+            {
+              "fieldId": "fld_lsvigueltig"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsvigueltig",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsodszenarien",
+        "tableId": "tbl_lsod000000",
+        "name": "Szenarien",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lsodszenario",
+          "columns": [
+            {
+              "fieldId": "fld_lsodtitel0"
+            },
+            {
+              "fieldId": "fld_lsodgesamt"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsodvergleich",
+        "tableId": "tbl_lsod000000",
+        "name": "Vergleich",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsodtitel0"
+            },
+            {
+              "fieldId": "fld_lsodszenario"
+            },
+            {
+              "fieldId": "fld_lsodressourcen"
+            },
+            {
+              "fieldId": "fld_lsodgefallen"
+            },
+            {
+              "fieldId": "fld_lsodzuversicht"
+            },
+            {
+              "fieldId": "fld_lsodkohaerenz"
+            },
+            {
+              "fieldId": "fld_lsodgesamt"
+            },
+            {
+              "fieldId": "fld_lsoddatum0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsoddatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsjoalle00",
+        "tableId": "tbl_lsjo000000",
+        "name": "Journal",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsjodatum0"
+            },
+            {
+              "fieldId": "fld_lsjotitel0"
+            },
+            {
+              "fieldId": "fld_lsjotyp000"
+            },
+            {
+              "fieldId": "fld_lsjobereiche"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsjodatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsjotyp000",
+        "tableId": "tbl_lsjo000000",
+        "name": "Nach Typ",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lsjotyp000",
+          "columns": [
+            {
+              "fieldId": "fld_lsjotitel0"
+            },
+            {
+              "fieldId": "fld_lsjodatum0"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsjogood00",
+        "tableId": "tbl_lsjo000000",
+        "name": "Good Times",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "eq",
+            "field": "fld_lsjotyp000",
+            "value": "opt_lsjtypgood"
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lsjodatum0"
+            },
+            {
+              "fieldId": "fld_lsjotitel0"
+            },
+            {
+              "fieldId": "fld_lsjoaktivitaet"
+            },
+            {
+              "fieldId": "fld_lsjoengagement"
+            },
+            {
+              "fieldId": "fld_lsjoenergie"
+            },
+            {
+              "fieldId": "fld_lsjoflow00"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsjodatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsjokalender",
+        "tableId": "tbl_lsjo000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lsjodatum0"
+        }
+      },
+      {
+        "id": "viw_lsexboard0",
+        "tableId": "tbl_lsex000000",
+        "name": "Board",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lsexstatus",
+          "columns": [
+            {
+              "fieldId": "fld_lsextitel0"
+            },
+            {
+              "fieldId": "fld_lsextyp000"
+            },
+            {
+              "fieldId": "fld_lsexrisiko"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsexalle00",
+        "tableId": "tbl_lsex000000",
+        "name": "Alle Experimente",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsextitel0"
+            },
+            {
+              "fieldId": "fld_lsextyp000"
+            },
+            {
+              "fieldId": "fld_lsexstatus"
+            },
+            {
+              "fieldId": "fld_lsexrisiko"
+            },
+            {
+              "fieldId": "fld_lsexstart0"
+            },
+            {
+              "fieldId": "fld_lsexende00"
+            },
+            {
+              "fieldId": "fld_lsexodyssey"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsexstart0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsexzeitleiste",
+        "tableId": "tbl_lsex000000",
+        "name": "Zeitleiste",
+        "type": "timeline",
+        "config": {
+          "dateFieldId": "fld_lsexstart0",
+          "endDateFieldId": "fld_lsexende00",
+          "columns": [
+            {
+              "fieldId": "fld_lsextitel0"
+            },
+            {
+              "fieldId": "fld_lsexstatus"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsziprio00",
+        "tableId": "tbl_lszi000000",
+        "name": "Jahres-Prioritäten",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "field": "fld_lsziprio00",
+                "value": true
+              },
+              {
+                "op": "eq",
+                "field": "fld_lszistatus",
+                "value": "opt_lszistaktiv"
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lszititel0"
+            },
+            {
+              "fieldId": "fld_lszivision"
+            },
+            {
+              "fieldId": "fld_lszibereiche"
+            },
+            {
+              "fieldId": "fld_lszifortschritt"
+            },
+            {
+              "fieldId": "fld_lszingw000"
+            },
+            {
+              "fieldId": "fld_lszizuviele"
+            },
+            {
+              "fieldId": "fld_lszioffen0"
+            },
+            {
+              "fieldId": "fld_lszitermin"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsziboard0",
+        "tableId": "tbl_lszi000000",
+        "name": "Board",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lszistatus",
+          "columns": [
+            {
+              "fieldId": "fld_lszititel0"
+            },
+            {
+              "fieldId": "fld_lsziprio00"
+            },
+            {
+              "fieldId": "fld_lszifortschritt"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lszialle00",
+        "tableId": "tbl_lszi000000",
+        "name": "Alle Ziele",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lszititel0"
+            },
+            {
+              "fieldId": "fld_lszistatus"
+            },
+            {
+              "fieldId": "fld_lsziprio00"
+            },
+            {
+              "fieldId": "fld_lszijahr00"
+            },
+            {
+              "fieldId": "fld_lszivision"
+            },
+            {
+              "fieldId": "fld_lszibereiche"
+            },
+            {
+              "fieldId": "fld_lszifortschritt"
+            },
+            {
+              "fieldId": "fld_lszitermin"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lszitermin",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsprboard0",
+        "tableId": "tbl_lspr000000",
+        "name": "Board",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lsprstatus",
+          "columns": [
+            {
+              "fieldId": "fld_lsprtitel0"
+            },
+            {
+              "fieldId": "fld_lsprende00"
+            },
+            {
+              "fieldId": "fld_lsproffen0"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsprzeitleiste",
+        "tableId": "tbl_lspr000000",
+        "name": "Zeitleiste",
+        "type": "timeline",
+        "config": {
+          "dateFieldId": "fld_lsprstart0",
+          "endDateFieldId": "fld_lsprende00",
+          "columns": [
+            {
+              "fieldId": "fld_lsprtitel0"
+            },
+            {
+              "fieldId": "fld_lsprstatus"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lspralle00",
+        "tableId": "tbl_lspr000000",
+        "name": "Alle Projekte",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsprtitel0"
+            },
+            {
+              "fieldId": "fld_lsprstatus"
+            },
+            {
+              "fieldId": "fld_lsprziele0"
+            },
+            {
+              "fieldId": "fld_lsprstart0"
+            },
+            {
+              "fieldId": "fld_lsprende00"
+            },
+            {
+              "fieldId": "fld_lsproffen0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsprende00",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsauheute0",
+        "tableId": "tbl_lsau000000",
+        "name": "Heute",
+        "type": "cards",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "eq",
+                "field": "fld_lsauheute0",
+                "value": true
+              },
+              {
+                "op": "eq",
+                "field": "fld_lsauerledigt",
+                "value": false
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lsautitel0"
+            },
+            {
+              "fieldId": "fld_lsaufaellig"
+            },
+            {
+              "fieldId": "fld_lsauprojekt"
+            },
+            {
+              "fieldId": "fld_lsauziel00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsauoffen0",
+        "tableId": "tbl_lsau000000",
+        "name": "Offen",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "eq",
+            "field": "fld_lsauerledigt",
+            "value": false
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lsautitel0"
+            },
+            {
+              "fieldId": "fld_lsauheute0"
+            },
+            {
+              "fieldId": "fld_lsaufaellig"
+            },
+            {
+              "fieldId": "fld_lsauprojekt"
+            },
+            {
+              "fieldId": "fld_lsauziel00"
+            },
+            {
+              "fieldId": "fld_lsaubereich"
+            },
+            {
+              "fieldId": "fld_lsauueberf"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsaufaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsauueberf",
+        "tableId": "tbl_lsau000000",
+        "name": "Überfällig",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "and",
+            "args": [
+              {
+                "op": "lt",
+                "field": "fld_lsaufaellig",
+                "value": {
+                  "rel": "today"
+                }
+              },
+              {
+                "op": "eq",
+                "field": "fld_lsauerledigt",
+                "value": false
+              }
+            ]
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lsautitel0"
+            },
+            {
+              "fieldId": "fld_lsaufaellig"
+            },
+            {
+              "fieldId": "fld_lsauprojekt"
+            },
+            {
+              "fieldId": "fld_lsauziel00"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsaufaellig",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsaukalender",
+        "tableId": "tbl_lsau000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lsaufaellig"
+        }
+      },
+      {
+        "id": "viw_lsgwaktiv0",
+        "tableId": "tbl_lsgw000000",
+        "name": "Aktive Gewohnheiten",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "eq",
+            "field": "fld_lsgwaktiv0",
+            "value": true
+          },
+          "columns": [
+            {
+              "fieldId": "fld_lsgwname00"
+            },
+            {
+              "fieldId": "fld_lsgwart000"
+            },
+            {
+              "fieldId": "fld_lsgwziel00"
+            },
+            {
+              "fieldId": "fld_lsgwbereich"
+            },
+            {
+              "fieldId": "fld_lsgwhaeufigkeit"
+            },
+            {
+              "fieldId": "fld_lsgwzielwert"
+            },
+            {
+              "fieldId": "fld_lsgwausloeser"
+            },
+            {
+              "fieldId": "fld_lsgwnerl00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsgwart000",
+        "tableId": "tbl_lsgw000000",
+        "name": "Nach Art",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lsgwart000",
+          "columns": [
+            {
+              "fieldId": "fld_lsgwname00"
+            },
+            {
+              "fieldId": "fld_lsgwhaeufigkeit"
+            },
+            {
+              "fieldId": "fld_lsgwziel00"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsgeverlauf",
+        "tableId": "tbl_lsge000000",
+        "name": "Verlauf",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsgedatum0"
+            },
+            {
+              "fieldId": "fld_lsgegewohnheit"
+            },
+            {
+              "fieldId": "fld_lsgemenge0"
+            },
+            {
+              "fieldId": "fld_lsgenotiz0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsgedatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsgekalender",
+        "tableId": "tbl_lsge000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lsgedatum0"
+        }
+      },
+      {
+        "id": "viw_lsrvalle00",
+        "tableId": "tbl_lsrv000000",
+        "name": "Alle Reviews",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_lsrvdatum0"
+            },
+            {
+              "fieldId": "fld_lsrvtitel0"
+            },
+            {
+              "fieldId": "fld_lsrvtyp000"
+            },
+            {
+              "fieldId": "fld_lsrvziele0"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_lsrvdatum0",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsrvtyp000",
+        "tableId": "tbl_lsrv000000",
+        "name": "Nach Rhythmus",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_lsrvtyp000",
+          "columns": [
+            {
+              "fieldId": "fld_lsrvtitel0"
+            },
+            {
+              "fieldId": "fld_lsrvdatum0"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_lsrvkalender",
+        "tableId": "tbl_lsrv000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_lsrvdatum0"
+        }
+      }
+    ],
+    "forms": [
+      {
+        "id": "frm_lsjo000000",
+        "tableId": "tbl_lsjo000000",
+        "name": "Journal-Eintrag",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lsjokopf00",
+              "title": "Eintrag",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lsjotitel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lsjodatum0"
+                },
+                {
+                  "fieldId": "fld_lsjotyp000"
+                },
+                {
+                  "fieldId": "fld_lsjobereiche",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lsjoinhalt",
+                  "span": 2
+                }
+              ]
+            },
+            {
+              "id": "sec_lsjogood00",
+              "title": "Good Time",
+              "columns": 2,
+              "visibleIf": {
+                "op": "eq",
+                "field": "fld_lsjotyp000",
+                "value": "opt_lsjtypgood"
+              },
+              "items": [
+                {
+                  "fieldId": "fld_lsjoaktivitaet",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lsjoengagement"
+                },
+                {
+                  "fieldId": "fld_lsjoenergie"
+                },
+                {
+                  "fieldId": "fld_lsjoflow00"
+                }
+              ]
+            },
+            {
+              "id": "sec_lsjoaeiou0",
+              "title": "AEIOU",
+              "columns": 1,
+              "visibleIf": {
+                "op": "eq",
+                "field": "fld_lsjotyp000",
+                "value": "opt_lsjtypgood"
+              },
+              "items": [
+                {
+                  "fieldId": "fld_lsjoa00000"
+                },
+                {
+                  "fieldId": "fld_lsjoe00000"
+                },
+                {
+                  "fieldId": "fld_lsjoi00000"
+                },
+                {
+                  "fieldId": "fld_lsjoo00000"
+                },
+                {
+                  "fieldId": "fld_lsjou00000"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_lsex000000",
+        "tableId": "tbl_lsex000000",
+        "name": "Experiment",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lsexkopf00",
+              "title": "Experiment",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lsextitel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lsextyp000"
+                },
+                {
+                  "fieldId": "fld_lsexstatus"
+                },
+                {
+                  "fieldId": "fld_lsexrisiko"
+                },
+                {
+                  "fieldId": "fld_lsexodyssey"
+                },
+                {
+                  "fieldId": "fld_lsexstart0"
+                },
+                {
+                  "fieldId": "fld_lsexende00"
+                },
+                {
+                  "fieldId": "fld_lsexbereiche",
+                  "span": 2
+                }
+              ]
+            },
+            {
+              "id": "sec_lsexplan00",
+              "title": "Plan",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lsexannahme"
+                },
+                {
+                  "fieldId": "fld_lsexmethode"
+                },
+                {
+                  "fieldId": "fld_lsexerwartet"
+                }
+              ]
+            },
+            {
+              "id": "sec_lsexergebnis",
+              "title": "Ergebnis",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lsextatsaechlich"
+                },
+                {
+                  "fieldId": "fld_lsexerkenntnis"
+                },
+                {
+                  "fieldId": "fld_lsexnaechste"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_lsod000000",
+        "tableId": "tbl_lsod000000",
+        "name": "Odyssey-Plan",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lsodkopf00",
+              "title": "Szenario",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lsodtitel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lsodszenario"
+                },
+                {
+                  "fieldId": "fld_lsoddatum0"
+                },
+                {
+                  "fieldId": "fld_lsodbeschr",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lsodfragen",
+                  "span": 2
+                }
+              ]
+            },
+            {
+              "id": "sec_lsodbewert",
+              "title": "Bewertung",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lsodressourcen"
+                },
+                {
+                  "fieldId": "fld_lsodgefallen"
+                },
+                {
+                  "fieldId": "fld_lsodzuversicht"
+                },
+                {
+                  "fieldId": "fld_lsodkohaerenz"
+                },
+                {
+                  "fieldId": "fld_lsodgesamt"
+                }
+              ]
+            },
+            {
+              "id": "sec_lsodwirkung",
+              "title": "Wirkung",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lsodbereiche"
+                },
+                {
+                  "fieldId": "fld_lsodwirkung"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_lszi000000",
+        "tableId": "tbl_lszi000000",
+        "name": "Ziel",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lszikopf00",
+              "title": "Ziel",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lszititel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lszivision"
+                },
+                {
+                  "fieldId": "fld_lszistatus"
+                },
+                {
+                  "fieldId": "fld_lsziprio00"
+                },
+                {
+                  "fieldId": "fld_lszijahr00"
+                },
+                {
+                  "fieldId": "fld_lszibereiche",
+                  "span": 2
+                }
+              ]
+            },
+            {
+              "id": "sec_lszimessung",
+              "title": "Messung",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lszikriterien",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lszistart0"
+                },
+                {
+                  "fieldId": "fld_lszitermin"
+                },
+                {
+                  "fieldId": "fld_lszifortschritt"
+                }
+              ]
+            },
+            {
+              "id": "sec_lszifokus0",
+              "title": "Fokus",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lszingw000"
+                },
+                {
+                  "fieldId": "fld_lszizuviele"
+                },
+                {
+                  "fieldId": "fld_lszioffen0"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_lsrv000000",
+        "tableId": "tbl_lsrv000000",
+        "name": "Review",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_lsrvkopf00",
+              "title": "Review",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_lsrvtitel0",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_lsrvtyp000"
+                },
+                {
+                  "fieldId": "fld_lsrvdatum0"
+                },
+                {
+                  "fieldId": "fld_lsrvvon000"
+                },
+                {
+                  "fieldId": "fld_lsrvbis000"
+                }
+              ]
+            },
+            {
+              "id": "sec_lsrvinhalt",
+              "title": "Auswertung",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lsrvkennzahlen"
+                },
+                {
+                  "fieldId": "fld_lsrvreflexion"
+                },
+                {
+                  "fieldId": "fld_lsrvverantw"
+                },
+                {
+                  "fieldId": "fld_lsrvanpassungen"
+                }
+              ]
+            },
+            {
+              "id": "sec_lsrvbezug0",
+              "title": "Bezug",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_lsrvziele0"
+                },
+                {
+                  "fieldId": "fld_lsrvbereiche"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "dashboards": [
+      {
+        "id": "dsh_lsscorecard",
+        "name": "Scorecard",
+        "description": "Zufriedenheit, Fokus und Umsetzung auf einen Blick – getrennt gemessen.",
+        "widgets": [
+          {
+            "id": "wdg_lskpiprio0",
+            "type": "kpi",
+            "title": "Aktive Jahres-Prioritäten (höchstens 3)",
+            "source": {
+              "tableId": "tbl_lszi000000",
+              "filter": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "field": "fld_lsziprio00",
+                    "value": true
+                  },
+                  {
+                    "op": "eq",
+                    "field": "fld_lszistatus",
+                    "value": "opt_lszistaktiv"
+                  }
+                ]
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lskpiheute",
+            "type": "kpi",
+            "title": "Heute wichtig",
+            "source": {
+              "tableId": "tbl_lsau000000",
+              "filter": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "eq",
+                    "field": "fld_lsauheute0",
+                    "value": true
+                  },
+                  {
+                    "op": "eq",
+                    "field": "fld_lsauerledigt",
+                    "value": false
+                  }
+                ]
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lskpiueberf",
+            "type": "kpi",
+            "title": "Überfällige Aufgaben",
+            "source": {
+              "tableId": "tbl_lsau000000",
+              "filter": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "lt",
+                    "field": "fld_lsaufaellig",
+                    "value": {
+                      "rel": "today"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "fld_lsauerledigt",
+                    "value": false
+                  }
+                ]
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lskpigewohn",
+            "type": "kpi",
+            "title": "Gewohnheiten erledigt (7 Tage)",
+            "source": {
+              "tableId": "tbl_lsge000000",
+              "filter": {
+                "op": "gte",
+                "field": "fld_lsgedatum0",
+                "value": {
+                  "rel": "today",
+                  "days": -6
+                }
+              }
+            },
+            "measure": {
+              "fn": "count"
+            }
+          },
+          {
+            "id": "wdg_lszufrieden",
+            "type": "bar",
+            "title": "Zufriedenheit je Lebensbereich (Ø Bewertungen der letzten 30 Tage)",
+            "width": 4,
+            "source": {
+              "tableId": "tbl_lsbw000000",
+              "filter": {
+                "op": "gte",
+                "field": "fld_lsbwdatum0",
+                "value": {
+                  "rel": "today",
+                  "days": -30
+                }
+              }
+            },
+            "measure": {
+              "fn": "avg",
+              "fieldId": "fld_lsbwscore0"
+            },
+            "groupBy": {
+              "fieldId": "fld_lsbwbereich"
+            },
+            "sort": "label"
+          },
+          {
+            "id": "wdg_lsgewohnwoche",
+            "type": "bar",
+            "title": "Gewohnheiten der letzten 7 Tage",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lsge000000",
+              "filter": {
+                "op": "gte",
+                "field": "fld_lsgedatum0",
+                "value": {
+                  "rel": "today",
+                  "days": -6
+                }
+              }
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lsgegewohnheit"
+            }
+          },
+          {
+            "id": "wdg_lsjournaltyp",
+            "type": "donut",
+            "title": "Journal der letzten 30 Tage",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lsjo000000",
+              "filter": {
+                "op": "gte",
+                "field": "fld_lsjodatum0",
+                "value": {
+                  "rel": "today",
+                  "days": -30
+                }
+              }
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lsjotyp000"
+            }
+          },
+          {
+            "id": "wdg_lszielstatus",
+            "type": "donut",
+            "title": "Ziele nach Status",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lszi000000"
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lszistatus"
+            }
+          },
+          {
+            "id": "wdg_lsexperimente",
+            "type": "bar",
+            "title": "Experimente nach Status",
+            "width": 2,
+            "source": {
+              "tableId": "tbl_lsex000000"
+            },
+            "measure": {
+              "fn": "count"
+            },
+            "groupBy": {
+              "fieldId": "fld_lsexstatus"
+            }
+          },
+          {
+            "id": "wdg_lszufriedenverlauf",
+            "type": "line",
+            "title": "Zufriedenheit im Verlauf (Ø je Monat)",
+            "width": 4,
+            "source": {
+              "tableId": "tbl_lsbw000000"
+            },
+            "measure": {
+              "fn": "avg",
+              "fieldId": "fld_lsbwscore0"
+            },
+            "groupBy": {
+              "fieldId": "fld_lsbwdatum0",
+              "bucket": "month"
+            }
+          }
+        ],
+        "filters": [
+          {
+            "id": "flt_lsscorebereich",
+            "kind": "choice",
+            "label": "Lebensbereich",
+            "tableId": "tbl_lsbw000000",
+            "fieldId": "fld_lsbwbereich"
+          }
+        ]
+      }
+    ],
+    "automations": [
+      {
+        "id": "aut_lserledigtam",
+        "name": "Erledigt-Datum setzen",
+        "tableId": "tbl_lsau000000",
+        "trigger": {
+          "kind": "record_updated",
+          "fields": [
+            "fld_lsauerledigt"
+          ]
+        },
+        "condition": {
+          "op": "eq",
+          "field": "fld_lsauerledigt",
+          "value": true
+        },
+        "actions": [
+          {
+            "kind": "set_fields",
+            "values": [
+              {
+                "fieldId": "fld_lsauerledigtam",
+                "special": "today"
+              },
+              {
+                "fieldId": "fld_lsauheute0",
+                "value": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "aut_lswiederoffen",
+        "name": "Wieder geöffnet: Erledigt-Datum leeren",
+        "tableId": "tbl_lsau000000",
+        "trigger": {
+          "kind": "record_updated",
+          "fields": [
+            "fld_lsauerledigt"
+          ]
+        },
+        "condition": {
+          "op": "eq",
+          "field": "fld_lsauerledigt",
+          "value": false
+        },
+        "actions": [
+          {
+            "kind": "set_fields",
+            "values": [
+              {
+                "fieldId": "fld_lsauerledigtam",
+                "value": null
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "navigation": {
+      "items": [
+        {
+          "id": "nav_lsscorecard",
+          "label": "Scorecard",
+          "target": {
+            "type": "dashboard",
+            "id": "dsh_lsscorecard"
+          }
+        },
+        {
+          "id": "nav_lsheute000",
+          "label": "Heute",
+          "target": {
+            "type": "view",
+            "id": "viw_lsauheute0"
+          }
+        },
+        {
+          "id": "nav_lsprio0000",
+          "label": "Jahres-Prioritäten",
+          "target": {
+            "type": "view",
+            "id": "viw_lsziprio00"
+          }
+        },
+        {
+          "id": "nav_lsjournal0",
+          "label": "Journal",
+          "target": {
+            "type": "view",
+            "id": "viw_lsjoalle00"
+          }
+        }
+      ]
+    }
+  },
+  "sampleData": {
+    "tbl_lslb000000": [
+      {
+        "id": "lb1",
+        "values": {
+          "fld_lslbname00": "Körperliche Gesundheit",
+          "fld_lslbsaeule": "opt_lssaeulehealth",
+          "fld_lslbreihenfolge": 1,
+          "fld_lslbbeschr": "Bewegung, Ernährung, Schlaf, Vorsorge."
+        }
+      },
+      {
+        "id": "lb2",
+        "values": {
+          "fld_lslbname00": "Mentale Gesundheit",
+          "fld_lslbsaeule": "opt_lssaeulehealth",
+          "fld_lslbreihenfolge": 2,
+          "fld_lslbbeschr": "Gedanken, Gefühle, Stress, innere Ruhe."
+        }
+      },
+      {
+        "id": "lb3",
+        "values": {
+          "fld_lslbname00": "Energie & Erholung",
+          "fld_lslbsaeule": "opt_lssaeulehealth",
+          "fld_lslbreihenfolge": 3,
+          "fld_lslbbeschr": "Pausen, Rhythmus, Regeneration."
+        }
+      },
+      {
+        "id": "lb4",
+        "values": {
+          "fld_lslbname00": "Karriere & Business",
+          "fld_lslbsaeule": "opt_lssaeulework",
+          "fld_lslbreihenfolge": 4,
+          "fld_lslbbeschr": "Beruf, Unternehmen, Wirkung bei der Arbeit."
+        }
+      },
+      {
+        "id": "lb5",
+        "values": {
+          "fld_lslbname00": "Vermögen & Finanzen",
+          "fld_lslbsaeule": "opt_lssaeulework",
+          "fld_lslbreihenfolge": 5,
+          "fld_lslbbeschr": "Einkommen, Rücklagen, Vermögensaufbau."
+        }
+      },
+      {
+        "id": "lb6",
+        "values": {
+          "fld_lslbname00": "Sinn & Wachstum",
+          "fld_lslbsaeule": "opt_lssaeulework",
+          "fld_lslbreihenfolge": 6,
+          "fld_lslbbeschr": "Lernen, Werte, Beitrag zu etwas Größerem."
+        }
+      },
+      {
+        "id": "lb7",
+        "values": {
+          "fld_lslbname00": "Hobbys & Kreativität",
+          "fld_lslbsaeule": "opt_lssaeuleplay",
+          "fld_lslbreihenfolge": 7,
+          "fld_lslbbeschr": "Was ich um seiner selbst willen tue."
+        }
+      },
+      {
+        "id": "lb8",
+        "values": {
+          "fld_lslbname00": "Reisen & Abenteuer",
+          "fld_lslbsaeule": "opt_lssaeuleplay",
+          "fld_lslbreihenfolge": 8,
+          "fld_lslbbeschr": "Neues entdecken, Orte, Erlebnisse."
+        }
+      },
+      {
+        "id": "lb9",
+        "values": {
+          "fld_lslbname00": "Lebensstil & Zuhause",
+          "fld_lslbsaeule": "opt_lssaeuleplay",
+          "fld_lslbreihenfolge": 9,
+          "fld_lslbbeschr": "Wohnen, Umgebung, Alltag, Dinge."
+        }
+      },
+      {
+        "id": "lb10",
+        "values": {
+          "fld_lslbname00": "Liebe & Partnerschaft",
+          "fld_lslbsaeule": "opt_lssaeulelove",
+          "fld_lslbreihenfolge": 10,
+          "fld_lslbbeschr": "Partnerschaft, Nähe, gemeinsame Zukunft."
+        }
+      },
+      {
+        "id": "lb11",
+        "values": {
+          "fld_lslbname00": "Familie",
+          "fld_lslbsaeule": "opt_lssaeulelove",
+          "fld_lslbreihenfolge": 11,
+          "fld_lslbbeschr": "Eltern, Kinder, Geschwister, Herkunft."
+        }
+      },
+      {
+        "id": "lb12",
+        "values": {
+          "fld_lslbname00": "Freunde & Gemeinschaft",
+          "fld_lslbsaeule": "opt_lssaeulelove",
+          "fld_lslbreihenfolge": 12,
+          "fld_lslbbeschr": "Freundschaften, Nachbarschaft, Zugehörigkeit."
+        }
+      }
+    ]
+  }
+}

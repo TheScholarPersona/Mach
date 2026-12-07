@@ -28,6 +28,9 @@ mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Eintr
 **Mehrere Einträge gemeinsam ändern:** Einträge links in der Liste markieren → „Bearbeiten (n) …“: ein Feld setzen oder leeren,
 in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Mit Vorschau, als Ganzes rückgängig.
 
+**Life OS:** „Neue App“ → Vorlage „Life OS“: zwölf Lebensbereiche in vier Säulen, Bewertungen, Visionen, Odyssey-Pläne, Journal (Good Times mit AEIOU),
+Experimente, Ziele, Projekte, Aufgaben, Gewohnheiten mit Abhakliste, Reviews und Scorecard. Beschreibung: `docs/produkt/life-os.md`.
+
 **Automationen:** Im Studio unter „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine
 Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED unter `http://localhost:1880`).
 Wirksam nach dem Veröffentlichen; laufen, solange CUONG OS geöffnet ist. Protokoll mit „Rückgängig“ je Lauf.

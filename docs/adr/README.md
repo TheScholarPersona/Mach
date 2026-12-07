@@ -61,3 +61,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0055](0055-studio-beziehungen-und-csv.md) | Bestehende Beziehungen bearbeiten und neue Tabellen aus CSV in einer Veröffentlichung anlegen | Akzeptiert | [FEST] | mittel |
 | [0056](0056-versionszaehlung-und-roadmap.md) | Versionszählung nach Stand (heute 0.6.0, Plan bis 1.0), Node-RED ohne Server, kein Referenzfall als App; Fahrzeugverwaltung nur Testdatensatz | Akzeptiert | [FEST] | gering |
 | [0057](0057-n-m-verknuepfungen.md) | n:m-Verknüpfungen: `options.multiple`, Wert = ID-Liste, Verknüpfungstabelle mit Löschmarken, Lesen per Unterabfrage, Filter wie Mehrfachauswahl, Chips im Formular | Akzeptiert | [FEST] | mittel |
+| [0058](0058-life-os.md) | Life OS: Vorlage mit zwölf Tabellen, Lebensbereichen, Scorecard und Automationen; Fokusregeln als Warnung; Fachansicht als nächster Schritt | Akzeptiert | [EMPFEHLUNG] | gering |

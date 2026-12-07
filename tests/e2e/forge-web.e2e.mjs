@@ -1657,6 +1657,31 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("HH-AU 1")'), `${tag} Lauf der Automation fehlt im Protokoll`);
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0058: Vorlage „Life OS“ aus der Galerie – zwölf Lebensbereiche, Scorecard, n:m-Lebensbereiche im Ziel, Good-Time-Abschnitt nur bei passendem Typ
+  await page.click('[data-role="new-app"]');
+  await page.fill('#new-app-name', 'Mein Leben');
+  await page.click('dialog .template-card[data-template="Life OS"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Mein Leben")'), `${tag} Life OS nicht angelegt`);
+  check(await appears(page, '.tabs [data-dashboard-id]:has-text("Scorecard")'), `${tag} Life-OS-Scorecard fehlt`);
+  await page.click('.tabs button:has-text("Lebensbereiche")');
+  await page.click('.viewbar button:has-text("Alle Lebensbereiche")');
+  check(await appears(page, '.grid tbody tr:has-text("Freunde & Gemeinschaft")') && (await page.locator('.grid tbody tr').count()) === 12, `${tag} Life OS ohne die zwölf Lebensbereiche`);
+  await page.click('.tabs button:has-text("Ziele")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Halbmarathon laufen');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Körperliche Gesundheit")');
+  await page.click('dialog fieldset.multi-ref label.chip:has-text("Energie & Erholung")');
+  await page.click('dialog button[type="submit"]');
+  await page.click('.viewbar button:has-text("Alle Ziele")');
+  check(await appears(page, '.grid tbody tr:has-text("Halbmarathon laufen"):has-text("Körperliche Gesundheit"):has-text("Energie & Erholung")'), `${tag} Life-OS-Ziel ohne mehrere Lebensbereiche`);
+  await page.click('.tabs button:has-text("Journal")');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  check(await page.locator('dialog .form-section:has-text("AEIOU")').isHidden(), `${tag} Good-Time-Abschnitt bei Reflexion sichtbar`);
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', { label: 'Good Time' });
+  check(await appears(page, 'dialog .form-section:has-text("AEIOU")'), `${tag} Good-Time-Abschnitt erscheint nicht`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

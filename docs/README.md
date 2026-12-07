@@ -58,6 +58,10 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 - Ändert ein Spike eine **[ANNAHME]**, wird das Ergebnis in `docs/spikes/` dokumentiert und die betroffenen Dokumente werden angepasst.
 - Das JSON-Schema in `schema/` ist **normativ**. Bei Widersprüchen zu Prosa gilt das Schema; der Widerspruch wird als Fehler behoben.
 
+## Life OS
+
+Der [Produktentwurf](produkt/life-os.md) bildet den Rahmen „Life OS — Unified Life Design Framework“ auf Tabellen, Abläufe und Regeln ab. [ADR-0058](adr/0058-life-os.md) beschreibt Vorlage und nächsten Schritt (Fachansicht), [ADR-0057](adr/0057-n-m-verknuepfungen.md) die dafür gebauten n:m-Verknüpfungen. Die Vorlage steht unter `schema/templates/lifeos.forgetemplate.json` und entsteht aus `packages/studio-core/test/templates/lifeos.ts`.
+
 ## Persönliches CRM
 
 Der [Produktentwurf](produkt/persoenliches-crm.md) beschreibt Ansichten und Abnahme. [ADR-0054](adr/0054-persoenliches-crm.md) dokumentiert Definition, Datenhaltung und Datenschutz. Die Vorlage steht unter `schema/templates/crm.forgetemplate.json`, die Fachansicht unter `apps/forge-web/src/ui/crm.ts`. Der Browserlauf in `tests/e2e/forge-web.e2e.mjs` installiert sie über die Galerie. Für ein vorhandenes Chromium kann beim Prüflauf `CHROMIUM_PATH` gesetzt werden.
