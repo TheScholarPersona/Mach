@@ -36,13 +36,20 @@ export function onRelayStatus(fn: (s: RelayStatus) => void): () => void {
 /** (Neu) starten bzw. stoppen – nach dem Speichern der Einstellungen und beim Start von CUONG OS. */
 export async function restartRelayClient(api: ForgeApi): Promise<void> {
   const my = ++generation;
-  // Offene lange Abfrage der vorigen Verbindung abbrechen – sonst nähme das Relay noch Aufträge für sie an
-  abort?.abort();
+  // Die offene lange Abfrage der vorigen Verbindung läuft aus: Holt sie noch einen Auftrag, wird er mit den neuen Einstellungen
+  // ausgeführt und beantwortet, danach endet sie. Abbrechen würde einen Auftrag verlieren, den das Relay ihr schon gegeben hat.
   const ctrl = new AbortController();
+  const previous = abort;
   abort = ctrl;
   const s = await api.restApiSettings();
-  if (!s.enabled || !s.token) return void set({ state: 'aus', detail: '' });
+  if (my !== generation) return;
+  if (!s.enabled || !s.token) {
+    previous?.abort();
+    return void set({ state: 'aus', detail: '' });
+  }
   set({ state: 'verbinde', detail: s.url });
+  // Nur die aktuelle Verbindung bestimmt den angezeigten Zustand
+  const show = (x: Partial<RelayStatus>) => my === generation && set(x);
   const headers = { authorization: `Bearer ${s.token}` };
   let wait = 0;
   let greeted = false;
@@ -56,24 +63,29 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
     } catch (e) {
       if (ctrl.signal.aborted) return;
       greeted = false;
-      set({ state: 'getrennt', detail: `Relay unter ${s.url} nicht erreichbar – läuft es? (${(e as Error).message})` });
+      show({ state: 'getrennt', detail: `Relay unter ${s.url} nicht erreichbar – läuft es? (${(e as Error).message})` });
       wait = Math.min(wait ? wait * 2 : 1000, 15_000);
       continue;
     }
     if (res.status === 401) {
-      set({ state: 'getrennt', detail: 'Zugangsschlüssel passt nicht zum Relay' });
+      show({ state: 'getrennt', detail: 'Zugangsschlüssel passt nicht zum Relay' });
       wait = 15_000;
       continue;
     }
     wait = 0;
-    set({ state: 'verbunden', detail: s.url });
+    show({ state: 'verbunden', detail: s.url });
     if (!greeted) {
       greeted = true;
       continue;
     }
     if (res.status !== 200) continue;
-    const job = (await res.json()) as { id: string; call: unknown };
-    if (my !== generation) return;
+    let job: { id: string; call: unknown };
+    try {
+      job = (await res.json()) as { id: string; call: unknown };
+    } catch {
+      if (ctrl.signal.aborted) return;
+      continue;
+    }
     const r = await api.apiBridge(job.call);
     const body = r.ok ? { id: job.id, ok: true, value: r.value } : { id: job.id, ok: false, error: { code: r.error.code, message: r.error.message } };
     try {
@@ -85,6 +97,7 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
       /* Relay weg – die nächste Abfrage meldet es */
     }
   }
+  // Ältere Verbindung: ihren letzten Auftrag hat sie oben noch erledigt
 }
 
 export function stopRelayClient(): void {

@@ -1696,7 +1696,10 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, '.grid tbody tr:has-text("Halbmarathon laufen"):has-text("Körperliche Gesundheit"):has-text("Energie & Erholung")'), `${tag} Life-OS-Ziel ohne mehrere Lebensbereiche`);
   await page.click('.tabs button:has-text("Journal")');
   await page.click('.toolbar button:has-text("+ Neu")');
-  check(await page.locator('dialog .form-section:has-text("AEIOU")').isHidden(), `${tag} Good-Time-Abschnitt bei Reflexion sichtbar`);
+  // Sichtbarkeit der Abschnitte wird nach dem Öffnen ausgewertet – kurz warten, bis der Dialog seinen Endzustand hat
+  await page.waitForSelector('dialog[open] .form-section');
+  const aeiouHidden = await page.locator('dialog .form-section:has-text("AEIOU")').waitFor({ state: "hidden", timeout: 3000 }).then(() => true, () => false);
+  check(aeiouHidden, `${tag} Good-Time-Abschnitt bei Reflexion sichtbar`);
   await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', { label: 'Good Time' });
   check(await appears(page, 'dialog .form-section:has-text("AEIOU")'), `${tag} Good-Time-Abschnitt erscheint nicht`);
   await page.keyboard.press('Escape');

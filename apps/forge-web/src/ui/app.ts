@@ -3,7 +3,7 @@
  * Papierkorb und Formularen nach Layout. Schreibt nie SQL – alles über die ForgeApi (RPC zum Worker).
  */
 import { fieldType, type CanonicalValue } from '@forge/field-types';
-import type { AppDefinition, FieldDef, Filter, TableDef, ViewDef } from '@forge/definition';
+import { evaluateFilter, type AppDefinition, type FieldDef, type Filter, type TableDef, type ViewDef } from '@forge/definition';
 import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
 import { startCrm } from './crm.ts';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
@@ -846,6 +846,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const layout = def.forms?.find((x) => x.tableId === t.id);
     const placed = new Set<string>();
     const byId = new Map(t.fields.map((f) => [f.id, f] as const));
+    // Bedingte Sichtbarkeit (visibleIf an Abschnitt oder Feld): mit den aktuellen Eingaben ausgewertet, bei jeder Änderung neu
+    const conditional: { node: HTMLElement; filter: Filter }[] = [];
     if (layout) {
       for (const sec of layout.layout.sections) {
         const items = sec.items.filter((i) => {
@@ -854,13 +856,41 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         });
         if (!items.length) continue;
         const g = section(sec.title, sec.columns ?? 1);
+        if (sec.visibleIf) conditional.push({ node: g.parentElement!, filter: sec.visibleIf });
         for (const i of items) {
           placed.add(i.fieldId);
+          const before = g.childElementCount;
           await addField(g, byId.get(i.fieldId)!, i);
+          if (i.visibleIf && g.childElementCount > before) conditional.push({ node: g.lastElementChild as HTMLElement, filter: i.visibleIf });
         }
       }
     }
     // Ohne Formular: alle Felder; mit Formular: fehlende Pflichtfelder (sonst wäre Anlegen unmöglich) und Formeln
+    const currentValue = (id: string): CanonicalValue | null => {
+      const ed = editors.get(id);
+      if (ed) {
+        const r = ed.read();
+        return r.ok ? r.value : null;
+      }
+      return record?.values[id] ?? (prefill[id] as CanonicalValue | null | undefined) ?? null;
+    };
+    const visibleBy = (filter: Filter): boolean => {
+      try {
+        return evaluateFilter(filter, { valueOf: currentValue, specOf: (id) => (byId.get(id) ? specOf(byId.get(id)!) : undefined), today: todayIso() });
+      } catch {
+        return true; // Bedingung nicht auswertbar (z. B. Feld archiviert) – lieber zeigen als verstecken
+      }
+    };
+    const applyVisibility = () => {
+      for (const c of conditional) {
+        c.node.hidden = !visibleBy(c.filter);
+      }
+    };
+    if (conditional.length) {
+      applyVisibility();
+      form.addEventListener('input', applyVisibility);
+      form.addEventListener('change', applyVisibility);
+    }
     const restEditable = t.fields.filter((f) => !placed.has(f.id) && isEditable(f, def) && (!layout || f.required));
     if (restEditable.length) {
       const g = section(layout ? 'Weitere Felder' : undefined, 2);
