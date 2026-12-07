@@ -3,7 +3,7 @@
  * ZIP lesbar → Manifest → Prüfsummen → Versionen → SQLite in temporärer Datenbank: integrity_check,
  * foreign_key_check, Definitionen, Anzahl Datensätze je Tabelle = Zeilen im JSON-Export.
  */
-import { PLATFORM_SCHEMA_VERSION, buildAppModel, forgeDatabaseInfo, integrityCheck,
+import { PLATFORM_SCHEMA_VERSION, buildAppModel, dropEmbeddedBlobs, forgeDatabaseInfo, integrityCheck, readEmbeddedBlobs,
   listBlobMeta, type ForgeDatabaseInfo, listRecordsForExport, listRevisions, migratePlatform } from '@forge/data-engine';
 import { loadDefinition } from '@forge/definition';
 import type { StoragePort } from '@forge/ports';
@@ -94,15 +94,16 @@ export function looksLikeSqlite(bytes: Uint8Array): boolean {
 /**
  * Prüfung einer einzelnen SQLite-Datei (ADR-0064), z. B. aus „Als SQLite-Datei speichern“ oder aus einem
  * fremden Werkzeug zurück. Nur CUONG-OS-Datenbanken werden akzeptiert – fremde SQLite-Dateien werden NICHT migriert.
- * Dateien (Anhänge, Bilder) sind nicht enthalten; registrierte Dateien werden als Warnung gemeldet.
+ * Eingebettete Dateien (Anhänge, Bilder, ADR-0065) werden geprüft und mit übergeben; fehlende als Hinweis gemeldet.
  */
 export async function verifySqlite(bytes: Uint8Array, opts: VerifyOptions): Promise<BackupVerification> {
   if (!looksLikeSqlite(bytes)) return { ok: false, errors: ['Datei ist keine SQLite-Datenbank'], warnings: [] };
   if (bytes.byteLength > MAX_BACKUP_UNCOMPRESSED_BYTES) return { ok: false, errors: ['SQLite-Datei ist zu groß'], warnings: [] };
-  const content = await checkContent(bytes, opts, { blobs: {}, knownMissing: [], ndjsonLines: () => null, requireForge: true });
+  const blobs: Record<string, Uint8Array> = {};
+  const content = await checkContent(bytes, opts, { blobs, knownMissing: [], ndjsonLines: () => null, requireForge: true });
   if (content.errors.length || !content.apps || !content.info) return { ok: false, errors: content.errors, warnings: content.warnings };
   return {
-    ok: true, errors: [], warnings: content.warnings, sqlite: bytes, blobs: {},
+    ok: true, errors: [], warnings: content.warnings, sqlite: content.cleaned ?? bytes, blobs,
     summary: { createdAt: content.info.createdAt, workspaceName: content.info.workspaceName, apps: content.apps, sizeBytes: bytes.byteLength },
   };
 }
@@ -112,24 +113,38 @@ interface ContentCheck {
   knownMissing: readonly string[];
   /** Zeilen im JSON-Export; -1 = Export fehlt, null = kein Export erwartet (reine SQLite-Datei). */
   ndjsonLines: (appKey: string, tableKey: string) => number | null;
-  /** Vor jeder Migration prüfen, ob es überhaupt eine CUONG-OS-Datenbank ist. */
+  /**
+   * Einzelne SQLite-Datei: vor jeder Migration prüfen, ob es überhaupt eine CUONG-OS-Datenbank ist, und eingebettete
+   * Dateien (ADR-0065) nach Prüfsumme in `blobs` übernehmen; die Datenbank wird ohne die Einbettung zurückgegeben.
+   */
   requireForge?: boolean;
 }
 
 type AppSummary = NonNullable<BackupVerification['summary']>['apps'];
 
 /** Inhaltliche Prüfung in einer temporären Datenbank – der aktuelle Workspace bleibt unberührt. */
-async function checkContent(sqlite: Uint8Array, opts: VerifyOptions, c: ContentCheck): Promise<{ errors: string[]; warnings: string[]; apps?: AppSummary; info?: ForgeDatabaseInfo }> {
+async function checkContent(sqlite: Uint8Array, opts: VerifyOptions, c: ContentCheck): Promise<{ errors: string[]; warnings: string[]; apps?: AppSummary; info?: ForgeDatabaseInfo; cleaned?: Uint8Array }> {
   const errors: string[] = [];
   const warnings: string[] = [];
   const temp = await opts.openTempStorage();
   try {
     await temp.restore(sqlite);
     let info: ForgeDatabaseInfo | undefined;
+    let cleaned: Uint8Array | undefined;
     if (c.requireForge) {
       const found = await temp.transaction(forgeDatabaseInfo, 'read');
       if (!found) return { errors: ['Keine CUONG-OS-Datenbank (Plattformtabellen fehlen) – fremde SQLite-Dateien werden nicht geöffnet'], warnings };
       info = found;
+      const embedded = await temp.transaction(readEmbeddedBlobs, 'read');
+      for (const b of embedded) {
+        if (!/^[0-9a-f]{64}$/.test(b.sha256) || sha256Bytes(b.bytes) !== b.sha256) errors.push(`Eingebettete Datei beschädigt oder verändert: ${b.sha256.slice(0, 12)}…`);
+        else c.blobs[b.sha256] = b.bytes;
+      }
+      if (errors.length) return { errors, warnings };
+      if (embedded.length) {
+        await temp.transaction(dropEmbeddedBlobs);
+        cleaned = await temp.snapshot();
+      }
     }
     const migrated = await migratePlatform(temp);
     if (!migrated.ok) return { errors: [migrated.error.message], warnings };
@@ -138,7 +153,7 @@ async function checkContent(sqlite: Uint8Array, opts: VerifyOptions, c: ContentC
       const registered = await listBlobMeta(tx);
       const absent = registered.filter((b) => !c.blobs[b.sha256] && !c.knownMissing.includes(b.sha256)).length;
       if (absent) warnings.push(c.requireForge
-        ? `${absent} Dateien (Anhänge, Bilder) sind in einer SQLite-Datei nicht enthalten – sie fehlen nach dem Öffnen`
+        ? `${absent} Dateien (Anhänge, Bilder) fehlten schon beim Speichern der SQLite-Datei`
         : `${absent} registrierte Dateien sind nicht im Backup enthalten (Backup ohne Dateien erstellt?)`);
       const ic = await integrityCheck(tx);
       if (ic.integrity.join() !== 'ok') errors.push(`SQLite-Integritätsprüfung: ${ic.integrity.slice(0, 3).join('; ')}`);
@@ -163,7 +178,7 @@ async function checkContent(sqlite: Uint8Array, opts: VerifyOptions, c: ContentC
       }
       return out;
     }, 'read');
-    return { errors, warnings, apps, ...(info ? { info } : {}) };
+    return { errors, warnings, apps, ...(info ? { info } : {}), ...(cleaned ? { cleaned } : {}) };
   } catch (e) {
     return { errors: [`SQLite-Datei nicht lesbar: ${(e as Error).message}`], warnings };
   } finally {

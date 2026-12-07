@@ -1,6 +1,6 @@
 # ADR-0064: Datenbank lokal als SQLite-Datei speichern und wieder öffnen
 
-- **Status:** Akzeptiert
+- **Status:** Akzeptiert; Punkt 3 ersetzt durch [ADR-0065](0065-sqlite-datei-mit-dateien.md)
 - **Kategorie:** [EMPFEHLUNG]
 - **Datum:** 2026-12-07
 - **Umkehrkosten:** gering (zusätzliches Austauschformat; Backup-Format und Speicherung unverändert)

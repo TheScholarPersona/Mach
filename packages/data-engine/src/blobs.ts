@@ -56,3 +56,26 @@ export async function unusedBlobs(tx: SqlTx, models: readonly AppModel[], olderT
   }
   return out;
 }
+
+/**
+ * Eingebettete Dateiinhalte (ADR-0065): Nur in einer gespeicherten .sqlite3-Datei, damit sie wirklich alles enthält.
+ * Im Browser liegen die Bytes weiter im Blob-Store; beim Öffnen werden sie entnommen und die Tabelle entfernt.
+ */
+export const EMBEDDED_BLOB_TABLE = '_forge_blob_content';
+
+export async function writeEmbeddedBlobs(tx: SqlTx, items: readonly { sha256: string; bytes: Uint8Array }[]): Promise<void> {
+  await tx.run(`CREATE TABLE IF NOT EXISTS ${EMBEDDED_BLOB_TABLE} (sha256 TEXT PRIMARY KEY NOT NULL CHECK (length(sha256) = 64), data BLOB NOT NULL) STRICT`);
+  for (const it of items) await tx.run(`INSERT OR REPLACE INTO ${EMBEDDED_BLOB_TABLE} (sha256, data) VALUES (?, ?)`, [it.sha256, it.bytes]);
+}
+
+/** Eingebettete Dateien lesen; ohne Tabelle eine leere Liste. */
+export async function readEmbeddedBlobs(tx: SqlTx): Promise<{ sha256: string; bytes: Uint8Array }[]> {
+  const has = await tx.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [EMBEDDED_BLOB_TABLE]);
+  if (!has.length) return [];
+  const rows = await tx.all<{ sha256: string; data: Uint8Array }>(`SELECT sha256, data FROM ${EMBEDDED_BLOB_TABLE} ORDER BY sha256`);
+  return rows.map((r) => ({ sha256: r.sha256, bytes: r.data instanceof Uint8Array ? r.data : new Uint8Array() }));
+}
+
+export async function dropEmbeddedBlobs(tx: SqlTx): Promise<void> {
+  await tx.run(`DROP TABLE IF EXISTS ${EMBEDDED_BLOB_TABLE}`);
+}

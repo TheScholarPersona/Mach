@@ -140,13 +140,13 @@ export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onCh
     if (!r.ok) return toast(r.error.message, 'bad');
     const how = await deliver(r.value);
     if (how === 'cancelled') return toast('SQLite-Datei erstellt, aber nicht gespeichert', 'bad');
-    toast(r.value.blobCount
-      ? `SQLite-Datei gespeichert: ${r.value.fileName} – ${r.value.blobCount} Dateien (Anhänge, Bilder) sind nicht enthalten; dafür „Speichern unter …“`
-      : `SQLite-Datei gespeichert: ${r.value.fileName}`);
+    const files = r.value.blobCount ? ` – mit ${r.value.blobCount} ${r.value.blobCount === 1 ? 'Datei' : 'Dateien'} (Anhänge, Bilder)` : '';
+    if (r.value.missingBlobs) return toast(`SQLite-Datei gespeichert: ${r.value.fileName}${files}; ${r.value.missingBlobs} Dateien fehlten schon vorher im Browser`, 'bad');
+    toast(`SQLite-Datei gespeichert: ${r.value.fileName}${files}`);
   }));
   saveSqlite.dataset.role = 'db-save-sqlite';
   bar.append(save, saveSqlite);
-  s.append(el('p', 'muted small', '„Als SQLite-Datei speichern …“ legt die Datenbank als .sqlite3-Datei ab – lesbar mit jedem SQLite-Werkzeug und über „Aus Datei öffnen …“ wieder ladbar. Anhänge und Bilder sind nicht enthalten; bei eingeschaltetem Backup-Schutz nur „Speichern unter …“.'));
+  s.append(el('p', 'muted small', '„Als SQLite-Datei speichern …“ legt die gesamte Datenbank als eine .sqlite3-Datei ab – mit allen Anhängen und Bildern, lesbar mit jedem SQLite-Werkzeug und über „Aus Datei öffnen …“ vollständig wieder ladbar. Bei eingeschaltetem Backup-Schutz nur „Speichern unter …“.'));
   s.append(bar);
   return s;
 }

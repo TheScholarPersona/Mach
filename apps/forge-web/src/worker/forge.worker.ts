@@ -293,7 +293,7 @@ const api: ForgeApi = {
   async exportSqlite() {
     const r = await rt().exportSqlite();
     if (!r.ok) return r;
-    return { ok: true, value: { bytes: r.value.bytes, fileName: databaseFileName(activeDb.name, r.value.fileName), mime: 'application/vnd.sqlite3', blobCount: r.value.blobCount } };
+    return { ok: true, value: { bytes: r.value.bytes, fileName: databaseFileName(activeDb.name, r.value.fileName), mime: 'application/vnd.sqlite3', blobCount: r.value.blobCount, missingBlobs: r.value.missingBlobs } };
   },
   setBackupProtection: (input) => ds().setBackupProtection(input),
   newBackupKey: () => ds().newBackupKey(),

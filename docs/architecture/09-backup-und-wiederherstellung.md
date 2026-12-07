@@ -9,7 +9,7 @@
 - Ein Backup trägt die Geräte-ID des Ursprungsgeräts. Beim Wiederherstellen **behält das Gerät seine eigene ID**; das Ursprungsgerät wird als fremd markiert (wichtig für die spätere Synchronisation).
 - JSON-Export und SQLite-Schnappschuss müssen denselben Stand zeigen; ändert sich das Journal dazwischen, wird das Backup neu erstellt.
 
-**Einzelne SQLite-Datei (seit 2026-12-07, ADR-0064):** „Als SQLite-Datei speichern …“ liefert die geöffnete Datenbank als `.sqlite3` (ohne Anhänge, nur ohne Backup-Schutz). Beim Öffnen wird eine Datei mit SQLite-Kopf ohne Manifest geprüft (§4 Schritt 2, ohne JSON-Abgleich); fremde SQLite-Dateien werden vor jeder Migration abgelehnt.
+**Einzelne SQLite-Datei (seit 2026-12-07, ADR-0064):** „Als SQLite-Datei speichern …“ liefert die gesamte geöffnete Datenbank als `.sqlite3` – Dateiinhalte eingebettet in `_forge_blob_content` (ADR-0065), nur ohne Backup-Schutz. Beim Öffnen wird eine Datei mit SQLite-Kopf ohne Manifest geprüft (§4 Schritt 2, ohne JSON-Abgleich), eingebettete Dateien werden gegen ihre SHA-256 geprüft und in den Blob-Store übernommen; fremde SQLite-Dateien werden vor jeder Migration abgelehnt.
 
 **Schnappschüsse (seit 2026-11-30):** im OPFS abgelegt (letzte 5) vor jeder Veröffentlichung im Studio und vor Plattform-Updates; Herunterladen als `.sqlite3` und Wiederherstellen (mit Integritätsprüfung und vorheriger Sicherung des aktuellen Stands) unter „Daten & Sicherung“.
 
