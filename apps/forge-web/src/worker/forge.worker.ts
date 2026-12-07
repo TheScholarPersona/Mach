@@ -35,8 +35,19 @@ const MIME_BACKUP = 'application/zip';
 const REGISTRY_FILE = 'cuong-databases.json';
 let dbFiles: OpfsDatabaseFiles | null = null;
 let activeDb = { id: '', name: '' };
-const loadRegistry = async (): Promise<DatabaseRegistry> => parseRegistry(await readOpfsText(REGISTRY_FILE).catch(() => null), new Date().toISOString());
-const saveRegistry = (r: DatabaseRegistry) => writeOpfsText(REGISTRY_FILE, serializeRegistry(r));
+// Ohne dauerhaften Speicher (z. B. per Doppelklick geöffnet, privates Fenster) liegt das Verzeichnis nur im Arbeitsspeicher –
+// Umbenennen wirkt dann bis zum Schließen, statt stillschweigend zu scheitern.
+let memoryRegistry: string | null = null;
+const loadRegistry = async (): Promise<DatabaseRegistry> =>
+  parseRegistry(dbFiles || memoryRegistry === null ? await readOpfsText(REGISTRY_FILE).catch(() => null) : memoryRegistry, new Date().toISOString());
+const saveRegistry = async (r: DatabaseRegistry): Promise<void> => {
+  const text = serializeRegistry(r);
+  if (!dbFiles) {
+    memoryRegistry = text;
+    return;
+  }
+  await writeOpfsText(REGISTRY_FILE, text);
+};
 const needFiles = (): Result<OpfsDatabaseFiles> => (dbFiles ? ok(dbFiles) : err(forgeError('database.unavailable', 'Mehrere Datenbanken gibt es nur mit dauerhaftem Speicher (OPFS)')));
 const randomId = () => newDatabaseId(crypto.getRandomValues(new Uint8Array(10)));
 
@@ -138,7 +149,11 @@ const api: ForgeApi = {
   async renameDatabase(id, name) {
     const r = renameDatabase(await loadRegistry(), id, name);
     if (!r.ok) return r;
-    await saveRegistry(r.value);
+    try {
+      await saveRegistry(r.value);
+    } catch (e) {
+      return err(forgeError('database.save_failed', `Name konnte nicht gespeichert werden: ${(e as Error).message}`));
+    }
     if (id === activeDb.id) {
       activeDb = { id, name: r.value.databases.find((d) => d.id === id)!.name };
       info = { ...info!, database: { ...activeDb } };

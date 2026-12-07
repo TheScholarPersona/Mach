@@ -1789,6 +1789,26 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   console.log(`${tag} durchlaufen`);
   await ctx.close();
 }
+// ADR-0061: ohne dauerhaften Speicher (per Doppelklick geöffnet, file://) lässt sich die Datenbank trotzdem umbenennen – mit Hinweis
+{
+  const dir = mkdtempSync(join(tmpdir(), 'forge-e2e-file-'));
+  const file = join(dir, 'cuong-os.html');
+  writeFileSync(file, html);
+  const fctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const fp = await fctx.newPage();
+  const tag = '[file]';
+  const fileErrors = [];
+  fp.on('pageerror', (e) => fileErrors.push(String(e)));
+  await fp.goto(`file://${file}`);
+  await fp.waitForSelector('body[data-ready="true"]');
+  await fp.click('[data-role="db-switch"]');
+  await fp.click('[data-role="databases"] li.db-item.active [data-role="db-rename"]');
+  await fp.fill('dialog input[aria-label="Name der Datenbank"]', 'Privat');
+  await fp.click('dialog button:has-text("Umbenennen")');
+  if (fileErrors.length) console.error(`${tag} Seitenfehler: ${fileErrors.join(' | ')}`);
+  check((await appears(fp, '[data-role="db-switch"]:has-text("Privat")')) && (await appears(fp, '.toast:has-text("nur bis zum Schließen")')) && !fileErrors.length, `${tag} Datenbank ohne dauerhaften Speicher nicht umbenannt`);
+  await fctx.close();
+}
 await browser.close();
 server.close();
 api.close();
