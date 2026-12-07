@@ -578,9 +578,9 @@ features:
     summary: Mehrere vollständig getrennte Datenbanken im Browser (z. B. „Privat“, „Firma“) – anlegen, wechseln, umbenennen, löschen; eine Datei als neue Datenbank öffnen und die geöffnete als Datei speichern, mit ihrem Namen im Dateinamen (ADR-0061).
     usage:
       - channel: oberflaeche
-        text: 'Seitenleiste: Name der geöffneten Datenbank → „Daten & Sicherung“ → „Datenbanken“: Neue Datenbank …, Aus Datei öffnen …, Speichern unter …, Öffnen, Umbenennen, Löschen.'
+        text: 'Seitenleiste: Name der geöffneten Datenbank → „Daten & Sicherung“ → „Datenbanken“: Neue Datenbank …, Aus Datei öffnen …, Speichern unter …, Als SQLite-Datei speichern …, Öffnen, Umbenennen, Löschen.'
       - channel: dateien
-        text: Öffnen und Speichern im Backup-Format .forgebackup bzw. .forgebackup.age – mit allen Dateien und Bildern.
+        text: Öffnen und Speichern im Backup-Format .forgebackup bzw. .forgebackup.age oder als .sqlite3 – jeweils mit allen Dateien und Bildern.
     rules:
       - text: Namen sind eindeutig (ohne Groß- und Kleinschreibung).
         code: database.name_taken
