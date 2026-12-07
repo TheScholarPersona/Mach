@@ -266,7 +266,7 @@ features:
   - id: betrieb.sprache
     title: Sprache umschalten (Deutsch/Englisch)
     group: betrieb.speicher
-    summary: Die Oberfläche lässt sich zwischen Deutsch und Englisch umschalten; die Wahl gilt auf diesem Gerät nach dem Neuladen. Etappe 1 übersetzt Seitenleiste, Kopfzeile, „Daten & Sicherung“, gemeinsame Dialoge und die Dateiauswahl; Zahlen und Datum bleiben deutsch (ADR-0068).
+    summary: Die Oberfläche lässt sich zwischen Deutsch und Englisch umschalten; die Wahl gilt auf diesem Gerät nach dem Neuladen. Übersetzt sind Seitenleiste, Kopfzeile, „Daten & Sicherung“, gemeinsame Dialoge und Dateiauswahl (Etappe 1) sowie Datenansichten, Formulare, Datei- und Markdown-Felder und Obsidian-Einstellungen (Etappe 2); Zahlen und Datum bleiben deutsch (ADR-0068).
     usage:
       - channel: oberflaeche
         text: Unten in der Seitenleiste „Deutsch / English“ wählen – die Seite lädt neu in der gewählten Sprache.
@@ -274,7 +274,7 @@ features:
       - Jeder übersetzbare Text braucht einen englischen Eintrag mit denselben Platzhaltern; pnpm lint prüft das.
       - Inhalte des Anwenders (Namen von Apps, Tabellen, Feldern, Einträgen) werden nicht übersetzt.
     technical:
-      components: [apps/forge-web/src/ui/i18n.ts, apps/forge-web/src/i18n/en.json, tools/check-i18n.mjs, apps/forge-web/src/main.ts]
+      components: [apps/forge-web/src/ui/i18n.ts, apps/forge-web/src/i18n/en.json, tools/check-i18n.mjs, apps/forge-web/src/main.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/ui/views.ts, apps/forge-web/src/ui/editors.ts]
       routes: [settings]
     acceptance:
       - id: pruefung
@@ -283,6 +283,9 @@ features:
       - id: umschalten
         kind: effekt
         text: Nach Wahl von English erscheinen Seitenleiste und „Daten & Sicherung“ englisch; zurück auf Deutsch wieder deutsch. Vorgabe ist Deutsch.
+      - id: datenansicht
+        kind: effekt
+        text: Auf Englisch zeigen Datenansicht (Werkzeugleiste) und Eintragsformular englische Beschriftungen.
     evidence:
       - kind: unit
         file: tools/test/check-i18n.test.mjs
@@ -300,4 +303,12 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: 'Sprache: Vorgabe nicht Deutsch'
         covers: [umschalten]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Sprache: Datenansicht nicht englisch'
+        covers: [datenansicht]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Sprache: Formular nicht englisch'
+        covers: [datenansicht]
     comparisons: { studio-3.0: neu }

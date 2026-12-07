@@ -64,7 +64,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   ['Sprache / Language', [
     '• Unten in der Seitenleiste „Deutsch“ oder „English“ wählen; die Seite lädt neu in der gewählten Sprache. Die Wahl gilt nur auf diesem Gerät.',
-    '• Englisch kommt in Etappen: zuerst Seitenleiste, Kopfzeile und „Daten & Sicherung“; andere Bereiche erscheinen vorerst deutsch. Zahlen und Datum bleiben deutsch.',
+    '• Englisch kommt in Etappen: übersetzt sind Seitenleiste, Kopfzeile, „Daten & Sicherung“, Datenansichten und Formulare; andere Bereiche (z. B. Studio, Nexus, Import/Export) erscheinen vorerst deutsch. Zahlen und Datum bleiben deutsch.',
     '• Choose “English” at the bottom of the sidebar; the page reloads. Names of your apps, tables and records are never translated.',
   ]],
   ['AI Handover', [

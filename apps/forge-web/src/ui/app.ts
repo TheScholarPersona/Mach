@@ -26,6 +26,7 @@ import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
 import { documentLayout, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
+import { __ } from './i18n.ts';
 
 /** Bis zu so vielen Eigenschaften öffnet eine Tabelle mit Markdown-Inhalt als Dokument (ADR-0063). */
 const DOC_DEFAULT_PROPS = 3;
@@ -102,34 +103,34 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   // Kopf der App (Stufe U1): Name als Seitentitel; Speicherstatus steht in der globalen Kopfzeile
   const header = el('header', 'topbar');
   const title = el('div', 'title');
-  title.append(el('span', 'eyebrow', 'App'), el('h1', 'app-name', def.app.name));
+  title.append(el('span', 'eyebrow', __('App')), el('h1', 'app-name', def.app.name));
   const pills = el('div', 'pills');
   pills.append(...headerExtras);
   header.append(title, pills);
 
   if (def['x-cuong-crm'] === 1 && await startCrm(root, header, api, def, initial, below, navigate)) return;
   const tabs = el('nav', 'tabs');
-  tabs.setAttribute('aria-label', 'Tabellen');
+  tabs.setAttribute('aria-label', __('Tabellen'));
   const viewBar = el('nav', 'viewbar');
-  viewBar.setAttribute('aria-label', 'Ansichten');
+  viewBar.setAttribute('aria-label', __('Ansichten'));
   const toolbar = el('div', 'toolbar');
   const search = el('input', 'search');
   search.type = 'search';
-  search.placeholder = 'Suchen …';
-  search.setAttribute('aria-label', 'Suchen');
+  search.placeholder = __('Suchen …');
+  search.setAttribute('aria-label', __('Suchen'));
   const count = el('span', 'count');
-  const trashBtn = button('Papierkorb', 'ghost', async () => {
+  const trashBtn = button(__('Papierkorb'), 'ghost', async () => {
     state.scope = state.scope === 'alive' ? 'trash' : 'alive';
     trashBtn.classList.toggle('active', state.scope === 'trash');
     trashBtn.setAttribute('aria-pressed', String(state.scope === 'trash'));
     await refresh();
   });
   trashBtn.setAttribute('aria-pressed', 'false');
-  const newBtn = button('+ Neu', 'primary', () => openForm(null));
+  const newBtn = button(__('+ Neu'), 'primary', () => openForm(null));
   const csvBtn = button('CSV', 'ghost', async () => {
     const r = await deliver(await api.exportCsv(state.appId, state.tableId));
     if (r !== 'cancelled') toast('CSV exportiert');
-  }, 'Aktuelle Tabelle als CSV exportieren');
+  }, __('Aktuelle Tabelle als CSV exportieren'));
   // Export und Import (Stufe E5/E6): JSON hin und zurück, Markdown nur hinaus
   const exchange = (): ExchangeContext => ({
     appId: state.appId,
@@ -150,19 +151,19 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       await refresh();
     },
   });
-  const exportBtn = withIcon(button('Export …', 'ghost', () => openExportDialog(api, exchange()), 'Als JSON, Markdown oder CSV exportieren'), 'download');
+  const exportBtn = withIcon(button(__('Export …'), 'ghost', () => openExportDialog(api, exchange()), __('Als JSON, Markdown oder CSV exportieren')), 'download');
   exportBtn.dataset.role = 'export';
-  const importBtn = withIcon(button('Import …', 'ghost', () => openImportDialog(api, exchange()), 'JSON-Daten importieren (mit Vorschau)'), 'upload');
+  const importBtn = withIcon(button(__('Import …'), 'ghost', () => openImportDialog(api, exchange()), __('JSON-Daten importieren (mit Vorschau)')), 'upload');
   importBtn.dataset.role = 'import';
   // AI Handover (ADR-0062): aktuelle Tabelle mit Ansicht; in der Kopfzeile für die ganze App
-  const handoverBtn = button('AI Handover …', 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId }), 'Tabelle als Markdown für ein Sprachmodell aufbereiten');
+  const handoverBtn = button(__('AI Handover …'), 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId }), __('Tabelle als Markdown für ein Sprachmodell aufbereiten'));
   handoverBtn.dataset.role = 'handover';
-  const appHandoverBtn = button('AI Handover', 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def }), 'Ganze App als Markdown für ein Sprachmodell aufbereiten');
+  const appHandoverBtn = button(__('AI Handover'), 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def }), __('Ganze App als Markdown für ein Sprachmodell aufbereiten'));
   appHandoverBtn.dataset.role = 'app-handover';
   pills.append(appHandoverBtn);
   // Mehrfachbearbeitung (Stufe M1): nur sichtbar, solange Einträge markiert sind
   const bulkBtn = withIcon(
-    button('Bearbeiten …', 'ghost', () =>
+    button(__('Bearbeiten …'), 'ghost', () =>
       openBulkDialog(api, {
         appId: state.appId,
         def,
@@ -175,7 +176,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           await refresh();
         },
       }),
-    'Markierte Einträge gemeinsam ändern'),
+    __('Markierte Einträge gemeinsam ändern')),
     'edit',
   );
   bulkBtn.dataset.role = 'bulk-edit';
@@ -183,7 +184,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   // Suche mit Lupe (Stufe U2)
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
-  const relatedButton = button('Verknüpfte Spalten', 'ghost', chooseRelated);
+  const relatedButton = button(__('Verknüpfte Spalten'), 'ghost', chooseRelated);
   toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, handoverBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
@@ -233,7 +234,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   function chooseRelated() {
     const selected = relatedSelection();
     const next = new Set(selected);
-    dialog.replaceChildren(el('h2', undefined, 'Verknüpfte Spalten'));
+    dialog.replaceChildren(el('h2', undefined, __('Verknüpfte Spalten')));
     for (const choice of relatedChoices()) {
       const box = el('input');
       box.type = 'checkbox';
@@ -243,7 +244,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       label.append(box, choice.label);
       dialog.append(label);
     }
-    dialog.append(button('Abbrechen', 'ghost', () => dialog.close()), button('Übernehmen', 'primary', async () => {
+    dialog.append(button(__('Abbrechen'), 'ghost', () => dialog.close()), button(__('Übernehmen'), 'primary', async () => {
       preferences.set(relatedKey(), next);
       try { localStorage.setItem(relatedKey(), JSON.stringify([...next])); } catch { /* Auswahl gilt für diese Sitzung */ }
       dialog.close();
@@ -264,7 +265,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           await refresh();
         });
         b.dataset.viewId = v.id;
-        b.title = VIEW_TYPE_LABELS[v.type] ?? 'Tabelle';
+        b.title = VIEW_TYPE_LABELS[v.type] ?? __('Tabelle');
         b.setAttribute('aria-current', String(v.id === state.viewId));
         b.prepend(icon(VIEW_ICONS[rendererOf(v.type)] ?? 'table', 'icon view-icon'));
         return b;
@@ -288,7 +289,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const lifeTab = isLifeOs
       ? (() => {
           const active = state.dashboardId === LIFEOS;
-          const b = button('Cockpit', `tab dash-tab${active ? ' active' : ''}`, async () => {
+          const b = button(__('Cockpit'), `tab dash-tab${active ? ' active' : ''}`, async () => {
             state.dashboardId = LIFEOS;
             renderTabs();
             await refresh();
@@ -378,7 +379,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         options: async (f) => {
           const field = def.tables.find((t) => t.id === f.tableId)?.fields.find((x) => x.id === f.fieldId);
           if (!field) return [];
-          if (field.type === 'boolean') return [{ value: 'true', label: 'Ja' }, { value: 'false', label: 'Nein' }];
+          if (field.type === 'boolean') return [{ value: 'true', label: __('Ja') }, { value: 'false', label: __('Nein') }];
           if (field.type === 'single_select') return (field.options?.choices ?? []).filter((c) => !c.archived).map((c) => ({ value: c.id, label: c.label }));
           const target = targetOf(field);
           return target ? (await api.recordOptions(state.appId, target)).map((o) => ({ value: o.id, label: o.label })) : [];
@@ -450,7 +451,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   function moreNode(): HTMLElement | null {
     if (state.records.length >= state.total) return null;
     const rest = state.total - state.records.length;
-    const b = button(`Weitere ${Math.min(PAGE, rest).toLocaleString(LOCALE)} laden (${rest.toLocaleString(LOCALE)} offen)`, 'ghost load-more', () => loadMore());
+    const b = button(__('Weitere {n} laden ({rest} offen)', { n: Math.min(PAGE, rest).toLocaleString(LOCALE), rest: rest.toLocaleString(LOCALE) }), 'ghost load-more', () => loadMore());
     b.dataset.role = 'load-more';
     if ('IntersectionObserver' in globalThis) {
       const io = new IntersectionObserver((entries) => {
@@ -481,26 +482,29 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (!patch) return;
     const res = await api.update(state.appId, state.tableId, r.id, patch as FieldValues, r.version, newOpId());
     const days = startDays || endDays;
-    const what = startDays ? 'Verschoben' : 'Ende verschoben';
-    if (res.ok) toast(`${what} um ${Math.abs(days)} ${Math.abs(days) === 1 ? 'Tag' : 'Tage'} ${days > 0 ? 'später' : 'früher'}`, 'ok', undoAction(res.txId));
+    const d = Math.abs(days);
+    const msg = startDays
+      ? (days > 0 ? (d === 1 ? __('Verschoben um 1 Tag später') : __('Verschoben um {n} Tage später', { n: d })) : d === 1 ? __('Verschoben um 1 Tag früher') : __('Verschoben um {n} Tage früher', { n: d }))
+      : days > 0 ? (d === 1 ? __('Ende verschoben um 1 Tag später') : __('Ende verschoben um {n} Tage später', { n: d })) : d === 1 ? __('Ende verschoben um 1 Tag früher') : __('Ende verschoben um {n} Tage früher', { n: d });
+    if (res.ok) toast(msg, 'ok', undoAction(res.txId));
     else toast(res.error.code === 'record.invalid' ? (res.fieldIssues?.[0]?.message ?? res.error.message) : res.error.message, 'bad');
     await refresh();
   }
 
   async function moveTo(r: RecordData, fieldId: string, key: string | null, label: string): Promise<void> {
     const res = await api.update(state.appId, state.tableId, r.id, { [fieldId]: key } as FieldValues, r.version, newOpId());
-    if (res.ok) toast(`Nach „${label}“ verschoben`, 'ok', undoAction(res.txId));
+    if (res.ok) toast(__('Nach „{col}“ verschoben', { col: label }), 'ok', undoAction(res.txId));
     else toast(res.error.code === 'record.invalid' ? (res.fieldIssues?.[0]?.message ?? res.error.message) : res.error.message, 'bad');
     await refresh();
   }
 
   function updateCount(): void {
     const range = visibleRange();
-    const sel = state.selected.size ? ` · ${state.selected.size} markiert` : '';
+    const sel = state.selected.size ? __(' · {n} markiert', { n: state.selected.size }) : '';
     const n = (x: number) => x.toLocaleString(LOCALE);
-    count.textContent = `${state.records.length < state.total ? `${n(state.records.length)} von ${n(state.total)}` : n(state.total)} ${state.scope === 'trash' ? 'im Papierkorb' : range ? 'im Zeitraum' : 'Einträge'}${sel}`;
+    count.textContent = (state.records.length < state.total ? __('{shown} von {total}', { shown: n(state.records.length), total: n(state.total) }) : n(state.total)) + ' ' + (state.scope === 'trash' ? __('im Papierkorb') : range ? __('im Zeitraum') : __('Einträge')) + sel;
     bulkBtn.hidden = !state.selected.size;
-    bulkBtn.lastChild!.textContent = state.selected.size ? `${state.scope === 'trash' ? 'Wiederherstellen' : 'Bearbeiten'} (${state.selected.size}) …` : 'Bearbeiten …';
+    bulkBtn.lastChild!.textContent = state.selected.size ? (state.scope === 'trash' ? __('Wiederherstellen ({n}) …', { n: state.selected.size }) : __('Bearbeiten ({n}) …', { n: state.selected.size })) : __('Bearbeiten …');
   }
 
   function renderList(): void {
@@ -566,7 +570,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (selectable) {
       const th = el('th', 'sel');
       all.type = 'checkbox';
-      all.setAttribute('aria-label', 'Alle Einträge markieren');
+      all.setAttribute('aria-label', __('Alle Einträge markieren'));
       all.checked = state.records.length > 0 && state.records.every((r) => state.selected.has(r.id));
       all.addEventListener('change', () => {
         for (const r of state.records) {
@@ -586,12 +590,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       if (f.type === 'formula') {
         // Formeln werden beim Lesen berechnet – Sortieren/Filtern in SQL ist (noch) nicht möglich.
         const s = el('span', 'th-static', `ƒ ${f.label}`);
-        s.title = 'Berechnet – nicht sortierbar';
+        s.title = __('Berechnet – nicht sortierbar');
         th.append(s);
       } else if (f.type === 'reference' && f.options?.multiple === true) {
         // n:m (ADR-0057): mehrere Einträge je Zelle – nicht sortierbar
         const s = el('span', 'th-static', f.label);
-        s.title = 'Mehrere Verknüpfungen – nicht sortierbar';
+        s.title = __('Mehrere Verknüpfungen – nicht sortierbar');
         th.append(s);
       } else {
         th.append(
@@ -615,7 +619,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const cb = el('input');
         cb.type = 'checkbox';
         cb.checked = state.selected.has(r.id);
-        cb.setAttribute('aria-label', 'Eintrag markieren');
+        cb.setAttribute('aria-label', __('Eintrag markieren'));
         cb.dataset.role = 'select-record';
         cb.addEventListener('click', (e) => e.stopPropagation());
         cb.addEventListener('change', () => {
@@ -661,9 +665,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       if (state.scope === 'trash') {
         const td = el('td', 'actions');
         td.append(
-          button('Wiederherstellen', 'ghost small', async () => {
+          button(__('Wiederherstellen'), 'ghost small', async () => {
             const res = await api.restore(state.appId, state.tableId, r.id, newOpId());
-            if (res.ok) toast('Wiederhergestellt', 'ok', undoAction(res.txId));
+            if (res.ok) toast(__('Wiederhergestellt'), 'ok', undoAction(res.txId));
             else toast(res.error.message, 'bad');
             await refresh();
           }),
@@ -691,8 +695,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   function emptyNode(t: TableDef): HTMLElement {
     const empty = el('div', 'empty');
     const filtered = !!currentView()?.config?.filter;
-    empty.append(el('p', undefined, state.scope === 'trash' ? 'Der Papierkorb ist leer.' : state.search ? 'Keine Treffer.' : filtered ? 'Keine Einträge in dieser Ansicht.' : `Noch keine ${t.name}.`));
-    if (state.scope === 'alive' && !state.search && !filtered) empty.append(button(`Ersten Eintrag anlegen`, 'primary', () => openForm(null)));
+    empty.append(el('p', undefined, state.scope === 'trash' ? __('Der Papierkorb ist leer.') : state.search ? __('Keine Treffer.') : filtered ? __('Keine Einträge in dieser Ansicht.') : __('Noch keine {table}.', { table: t.name })));
+    if (state.scope === 'alive' && !state.search && !filtered) empty.append(button(__('Ersten Eintrag anlegen'), 'primary', () => openForm(null)));
     return empty;
   }
 
@@ -735,7 +739,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const rec = await api.getRecord(state.appId, t.id, taskId);
         if (!rec) return;
         const r = await api.update(state.appId, t.id, taskId, { [done.id]: true } as FieldValues, rec.version, newOpId());
-        if (r.ok) toast('Aufgabe erledigt', 'ok', undoAction(r.txId));
+        if (r.ok) toast(__('Aufgabe erledigt'), 'ok', undoAction(r.txId));
         else toast(r.error.message, 'bad');
         await refresh();
       },
@@ -745,7 +749,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const h = fld('abhakliste', 'gewohnheit');
         if (!t || !d || !h) return;
         const r = await api.create(state.appId, t.id, { [d.id]: today, [h.id]: habitId } as FieldValues, newOpId());
-        if (r.ok) toast('Abgehakt', 'ok', undoAction(r.txId));
+        if (r.ok) toast(__('Abgehakt'), 'ok', undoAction(r.txId));
         else toast(r.error.message, 'bad');
         await refresh();
       },
@@ -754,10 +758,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   function undoAction(txId: string) {
     return {
-      label: 'Rückgängig',
+      label: __('Rückgängig'),
       run: async () => {
         const r = await api.undo(txId);
-        toast(r.ok ? 'Rückgängig gemacht' : r.error.message, r.ok ? 'ok' : 'bad');
+        toast(r.ok ? __('Rückgängig gemacht') : r.error.message, r.ok ? 'ok' : 'bad');
         await refresh();
       },
     };
@@ -775,16 +779,16 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     let dirty = false;
     form.addEventListener('input', () => (dirty = true));
     const wikiOpen = async (target: string, hit: { id: string; label: string } | null) => {
-      if (dirty && !(await confirmBox('Ungespeicherte Änderungen verwerfen?', 'Diese Seite wurde geändert. Beim Wechsel gehen die Änderungen verloren.', 'Verwerfen'))) return;
+      if (dirty && !(await confirmBox(__('Ungespeicherte Änderungen verwerfen?'), __('Diese Seite wurde geändert. Beim Wechsel gehen die Änderungen verloren.'), __('Verwerfen')))) return;
       if (hit) {
         const rec = await api.getRecord(state.appId, t.id, hit.id);
         if (rec) return void (await openForm(rec));
-        return void toast('Seite nicht mehr vorhanden (gelöscht oder im Papierkorb)', 'bad');
+        return void toast(__('Seite nicht mehr vorhanden (gelöscht oder im Papierkorb)'), 'bad');
       }
-      if (await confirmBox(`Seite „${target}“ anlegen?`, 'Diese Seite gibt es noch nicht.', 'Anlegen')) await openForm(null, { [t.primaryFieldId]: target });
+      if (await confirmBox(__('Seite „{title}“ anlegen?', { title: target }), __('Diese Seite gibt es noch nicht.'), __('Anlegen'))) await openForm(null, { [t.primaryFieldId]: target });
     };
     const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) } };
-    const h = el("h2", undefined, `${t.name} · ${record ? "Eintrag bearbeiten" : "Neuer Eintrag"}`);
+    const h = el("h2", undefined, `${t.name} · ${record ? __('Eintrag bearbeiten') : __('Neuer Eintrag')}`);
     const body = el('div', 'form-body');
     // Seite als Markdown-Dokument (ADR-0063): Titel, Eigenschaften und Inhalt in einem Text. Standard für seitenartige Tabellen
     // (höchstens DOC_DEFAULT_PROPS Eigenschaften, z. B. Wiki); sonst per Knopf. Die Wahl wird je Tabelle im Browser gemerkt.
@@ -826,7 +830,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const labels = target ? await api.lookupLabels(state.appId, target, refIds(v)) : {};
         text = refIds(v).map((id) => labels[id] || '…').join(', ');
       } else if (v !== null) text = cellText(f, { ...(record ?? { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: {} }), values: { [f.id]: v } } as RecordData) || '—';
-      else if (f.type === 'formula' && !record) text = 'wird beim Speichern berechnet';
+      else if (f.type === 'formula' && !record) text = __('wird beim Speichern berechnet');
       const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, text);
       out.dataset.fieldId = f.id;
       box.append(out);
@@ -926,12 +930,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     }
     const restEditable = t.fields.filter((f) => !placed.has(f.id) && isEditable(f, def) && (!layout || f.required));
     if (restEditable.length) {
-      const g = section(layout ? 'Weitere Felder' : undefined, 2);
+      const g = section(layout ? __('Weitere Felder') : undefined, 2);
       for (const f of restEditable) await addField(g, f);
     }
     const restFormula = record ? t.fields.filter((f) => !placed.has(f.id) && f.type === 'formula' && !f.archived) : [];
     if (restFormula.length) {
-      const g = section('Berechnet', 2);
+      const g = section(__('Berechnet'), 2);
       for (const f of restFormula) await addField(g, f);
     }
     if (doc) for (const fs of [...body.querySelectorAll(':scope > fieldset.form-section')]) if (!fs.querySelector('.form-grid')?.childElementCount) fs.remove();
@@ -949,61 +953,61 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         grid.append(box);
       }
       if (!record.deletedAt) body.append(referencePanel(api, { appId, tableId: t.id, recordId: record.id }, async target => {
-        if (!dirty || await confirmBox('Ungespeicherte Änderungen verwerfen?', 'Beim Öffnen des Verweises wird dieses Formular geschlossen.', 'Verwerfen')) navigate(target);
+        if (!dirty || await confirmBox(__('Ungespeicherte Änderungen verwerfen?'), __('Beim Öffnen des Verweises wird dieses Formular geschlossen.'), __('Verwerfen'))) navigate(target);
       }));
       if (isWiki) {
         const box = el('div', 'field related wiki-backlinks');
         box.dataset.role = 'backlinks';
-        box.append(el('span', 'field-label', 'Rückverweise'));
+        box.append(el('span', 'field-label', __('Rückverweise')));
         const list = el('p', 'related-list', '…');
         box.append(list);
         grid.append(box);
         void api.wikiBacklinks(state.appId, t.id, record.id).then((bl) => {
-          if (!bl.length) return void (list.textContent = 'Keine Seite verweist hierher.');
-          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.label || '(ohne Titel)', 'link-button', () => wikiOpen(b.label, b))]));
+          if (!bl.length) return void (list.textContent = __('Keine Seite verweist hierher.'));
+          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.label || __('(ohne Titel)'), 'link-button', () => wikiOpen(b.label, b))]));
         });
       }
     }
     const meta = el('p', 'meta');
-    if (record) meta.textContent = `Angelegt ${new Date(record.createdAt).toLocaleString(LOCALE)} · geändert ${new Date(record.updatedAt).toLocaleString(LOCALE)} · Version ${record.version}`;
+    if (record) meta.textContent = __('Angelegt {created} · geändert {updated} · Version {v}', { created: new Date(record.createdAt).toLocaleString(LOCALE), updated: new Date(record.updatedAt).toLocaleString(LOCALE), v: record.version });
     const formError = el('div', 'form-error');
     formError.setAttribute('role', 'alert');
     const actions = el('div', 'form-actions');
-    const save = el('button', 'primary', 'Speichern');
+    const save = el('button', 'primary', __('Speichern'));
     save.type = 'submit';
-    const cancel = button('Abbrechen', 'ghost', () => dialog.close());
+    const cancel = button(__('Abbrechen'), 'ghost', () => dialog.close());
     if (record) {
-      const hist = button('Verlauf …', 'ghost', () => openRecordHistory(api, state.appId, t.id, record.id));
+      const hist = button(__('Verlauf …'), 'ghost', () => openRecordHistory(api, state.appId, t.id, record.id));
       hist.dataset.role = 'record-history';
-      const mind = button('Im Graph', 'ghost', () => document.dispatchEvent(new CustomEvent<MindFocus>(MIND_EVENT, { detail: { appId: state.appId, tableId: t.id, recordId: record.id } })));
+      const mind = button(__('Im Graph'), 'ghost', () => document.dispatchEvent(new CustomEvent<MindFocus>(MIND_EVENT, { detail: { appId: state.appId, tableId: t.id, recordId: record.id } })));
       mind.dataset.role = 'record-mind';
-      const mdBtn = button('Als Markdown', 'ghost', () => exportRecordMarkdown(api, state.appId, t.id, record.id));
+      const mdBtn = button(__('Als Markdown'), 'ghost', () => exportRecordMarkdown(api, state.appId, t.id, record.id));
       mdBtn.dataset.role = 'record-markdown';
       actions.append(
         hist,
         mind,
         mdBtn,
-        button('In den Papierkorb', 'danger', async () => {
+        button(__('In den Papierkorb'), 'danger', async () => {
           const res = await api.remove(state.appId, state.tableId, record.id, opId);
           if (!res.ok) return void (formError.textContent = res.error.message);
           dialog.close();
-          toast('In den Papierkorb verschoben', 'ok', undoAction(res.txId));
+          toast(__('In den Papierkorb verschoben'), 'ok', undoAction(res.txId));
           await refresh();
         }),
       );
     }
     if (docLayout) {
-      const sw = button(docMode ? 'Als Felder bearbeiten' : 'Als Dokument bearbeiten', 'ghost', async () => {
-        if (dirty && !(await confirmBox('Ungespeicherte Änderungen verwerfen?', 'Beim Umschalten gehen die Änderungen verloren.', 'Verwerfen'))) return;
+      const sw = button(docMode ? __('Als Felder bearbeiten') : __('Als Dokument bearbeiten'), 'ghost', async () => {
+        if (dirty && !(await confirmBox(__('Ungespeicherte Änderungen verwerfen?'), __('Beim Umschalten gehen die Änderungen verloren.'), __('Verwerfen')))) return;
         try { localStorage.setItem(docPref, docMode ? 'fields' : 'document'); } catch { /* ohne Speicher bleibt es beim Standard */ }
         await openForm(record, prefill);
-      }, docMode ? 'Titel, Eigenschaften und Inhalt in einzelnen Feldern bearbeiten' : 'Ganze Seite als einen Markdown-Text bearbeiten');
+      }, docMode ? __('Titel, Eigenschaften und Inhalt in einzelnen Feldern bearbeiten') : __('Ganze Seite als einen Markdown-Text bearbeiten'));
       sw.dataset.role = 'document-mode';
       actions.append(sw);
     }
     // Obsidian (ADR-0067): Notiz direkt in der Obsidian-App öffnen – bei Seiten oder wenn ein Vault eingetragen ist
     if (record && noteLayout(t) && (docLayout || loadObsidian(appId, t.id)?.vault)) {
-      const ob = button('In Obsidian öffnen', 'ghost', () => openInObsidian(api, appId, def, t, record));
+      const ob = button(__('In Obsidian öffnen'), 'ghost', () => openInObsidian(api, appId, def, t, record));
       ob.dataset.role = 'open-obsidian';
       actions.append(ob);
     }
@@ -1020,7 +1024,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         if (!r.ok) bad = true;
         else if (!record || r.value !== null || record.values[id] !== null) values[id] = r.value;
       }
-      if (bad) return void (formError.textContent = 'Bitte markierte Felder prüfen.');
+      if (bad) return void (formError.textContent = __('Bitte markierte Felder prüfen.'));
       // Vorbelegung ohne eigenes Eingabefeld (z. B. Kanban-Spalte, die im Formular ausgeblendet ist)
       if (!record) for (const [k, v] of Object.entries(prefill)) if (!(k in values) && v !== null && !docFields.has(k)) values[k] = v;
       save.disabled = true;
@@ -1040,22 +1044,22 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         for (const i of res.fieldIssues ?? []) editors.get(i.fieldId)?.setError(i.message);
         const fid = (res.error.details as { fieldId?: string } | undefined)?.fieldId;
         if (fid) editors.get(fid)?.setError(res.error.message);
-        formError.textContent = res.error.code === 'record.version_conflict' ? 'Der Eintrag wurde inzwischen geändert. Bitte schließen und neu öffnen.' : res.error.message;
+        formError.textContent = res.error.code === 'record.version_conflict' ? __('Der Eintrag wurde inzwischen geändert. Bitte schließen und neu öffnen.') : res.error.message;
         return;
       }
       dialog.close();
-      if (!res.txId) toast('Keine Änderung');
-      else if (ignored.length) toast(`Gespeichert – ohne passendes Feld übergangen: ${ignored.map((k) => `„${k}“`).join(', ')}`, 'ok', undoAction(res.txId));
-      else toast(record ? 'Gespeichert' : 'Angelegt', 'ok', undoAction(res.txId));
+      if (!res.txId) toast(__('Keine Änderung'));
+      else if (ignored.length) toast(__('Gespeichert – ohne passendes Feld übergangen: {list}', { list: ignored.map((k) => `„${k}“`).join(', ') }), 'ok', undoAction(res.txId));
+      else toast(record ? __('Gespeichert') : __('Angelegt'), 'ok', undoAction(res.txId));
       await refresh();
       // Wiki: Seite umbenannt → Verweise anderer Seiten mitändern (eigene Commands, je Seite rückgängig machbar)
       const oldT = record?.values[t.primaryFieldId];
       const newT = res.record?.values[t.primaryFieldId];
       if (isWiki && typeof oldT === 'string' && typeof newT === 'string' && oldT !== newT) {
         const n = await api.wikiReferrerCount(state.appId, t.id, oldT);
-        if (n && (await confirmBox('Verweise mitändern?', `${n} ${n === 1 ? 'Seite verweist' : 'Seiten verweisen'} noch auf „${oldT}“. Auf „${newT}“ ändern?`, 'Verweise ändern'))) {
+        if (n && (await confirmBox(__('Verweise mitändern?'), (n === 1 ? __('1 Seite verweist noch auf „{old}“. Auf „{new}“ ändern?', { old: oldT, new: newT }) : __('{n} Seiten verweisen noch auf „{old}“. Auf „{new}“ ändern?', { n, old: oldT, new: newT })), __('Verweise ändern')))) {
           const r = await api.wikiRelink(state.appId, t.id, oldT, newT);
-          toast(`${r.updated} ${r.updated === 1 ? 'Seite' : 'Seiten'} angepasst${r.conflicts ? `, ${r.conflicts} wegen gleichzeitiger Änderung nicht` : ''}`, r.conflicts ? 'bad' : 'ok');
+          toast((r.updated === 1 ? __('1 Seite angepasst') : __('{n} Seiten angepasst', { n: r.updated })) + (r.conflicts ? __(', {n} wegen gleichzeitiger Änderung nicht', { n: r.conflicts }) : ''), r.conflicts ? 'bad' : 'ok');
           await refresh();
         }
       }
@@ -1072,7 +1076,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   if (initial.recordId && initial.tableId) {
     const rec = await api.getRecord(state.appId, initial.tableId, initial.recordId);
     if (rec) await openForm(rec);
-    else toast('Eintrag nicht mehr vorhanden (gelöscht oder im Papierkorb)', 'bad');
+    else toast(__('Eintrag nicht mehr vorhanden (gelöscht oder im Papierkorb)'), 'bad');
   }
 }
 

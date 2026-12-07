@@ -994,6 +994,12 @@ for (const colorScheme of ['light', 'dark']) {
   await page.waitForSelector('body[data-ready="true"]');
   await toSettings();
   check((await page.getAttribute('html', 'lang')) === 'en' && (await appears(page, '[data-role="settings-link"]:has-text("Data & backup")')) && (await appears(page, '[data-role="databases"] h2:has-text("Databases")')) && (await appears(page, '[data-role="backup-protection"] h2:has-text("Backup encryption")')), `${tag} Sprache: Englisch nicht angezeigt`);
+  // Etappe 2: Datenansicht und Formular auf Englisch
+  await toData();
+  check((await appears(page, '.toolbar button:has-text("+ New")')) && (await appears(page, 'button:has-text("Export …")')), `${tag} Sprache: Datenansicht nicht englisch`);
+  await page.click('.toolbar button:has-text("+ New")');
+  check(await appears(page, 'dialog h2:has-text("New record")') && (await appears(page, 'dialog button:has-text("Save")')), `${tag} Sprache: Formular nicht englisch`);
+  await page.click('dialog button:has-text("Cancel")');
   await Promise.all([page.waitForEvent('load'), page.selectOption('[data-role="lang-switch"]', 'de')]);
   await page.waitForSelector('body[data-ready="true"]');
   await toSettings();

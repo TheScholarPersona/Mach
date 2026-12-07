@@ -9,6 +9,7 @@ import { button, el } from './dom.ts';
 import { formatBytes, thumb, type FileApi } from './filestore.ts';
 import { renderMarkdown, wikiTargets, type WikiHit } from './markdown.ts';
 import { parseFrontmatter } from '@forge/app-service';
+import { __ } from './i18n.ts';
 
 export const LOCALE = 'de-DE';
 
@@ -113,13 +114,13 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       s.append(none);
       const opts = extras.options ?? [];
       if (value !== null && !opts.some((o) => o.id === value)) {
-        const cur = el('option', undefined, extras.currentLabel ?? '(aktueller Eintrag)');
+        const cur = el('option', undefined, extras.currentLabel ?? __('(aktueller Eintrag)'));
         cur.value = String(value);
         cur.selected = true;
         s.append(cur);
       }
       for (const o of opts) {
-        const opt = el('option', undefined, o.label || '(ohne Namen)');
+        const opt = el('option', undefined, o.label || __('(ohne Namen)'));
         opt.value = o.id;
         opt.selected = o.id === value;
         s.append(opt);
@@ -129,7 +130,7 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       if (searchOptions) {
         const search = el('input');
         search.type = 'search';
-        search.placeholder = 'Name oder weiteres Feld suchen';
+        search.placeholder = __('Name oder weiteres Feld suchen');
         search.setAttribute('aria-label', f.label + ' durchsuchen');
         const status = el('small');
         status.setAttribute('role', 'status');
@@ -143,11 +144,11 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
             const keep = s.value;
             s.replaceChildren(none);
             if (selected && keep && !hits.some(o => o.id === keep)) s.append(selected);
-            for (const o of hits) s.append(new Option(o.label || '(ohne Namen)', o.id));
+            for (const o of hits) s.append(new Option(o.label || __('(ohne Namen)'), o.id));
             s.value = keep;
-            status.textContent = hits.length ? '' : 'Keine Treffer';
+            status.textContent = hits.length ? '' : __('Keine Treffer');
           } catch {
-            if (request === serial) status.textContent = 'Suche fehlgeschlagen';
+            if (request === serial) status.textContent = __('Suche fehlgeschlagen');
           }
         });
         root.append(search, status);
@@ -225,14 +226,14 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
             li.append(meta);
             const acts = el('span', 'file-actions');
             if (files) {
-              acts.append(button('Ansehen', 'ghost small', () => files.view(ref), `„${ref.name}“ ansehen`));
-              acts.append(button('↓', 'ghost small', async () => void ((await files.download(ref)) || setErr('Datei fehlt oder ist beschädigt')), `„${ref.name}“ herunterladen`));
+              acts.append(button(__('Ansehen'), 'ghost small', () => files.view(ref), __('„{name}“ ansehen', { name: ref.name })));
+              acts.append(button('↓', 'ghost small', async () => void ((await files.download(ref)) || setErr(__('Datei fehlt oder ist beschädigt'))), __('„{name}“ herunterladen', { name: ref.name })));
             }
             acts.append(
               button('✕', 'ghost small', () => {
                 refs = refs.filter((_, k) => k !== idx);
                 render();
-              }, `„${ref.name}“ entfernen`),
+              }, __('„{name}“ entfernen', { name: ref.name })),
             );
             li.append(acts);
             return li;
@@ -252,7 +253,7 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       const maxFiles = typeof f.options?.maxFiles === 'number' ? f.options.maxFiles : DEFAULT_MAX_FILES;
       const maxBytes = (typeof f.options?.maxSizeMB === 'number' ? f.options.maxSizeMB : DEFAULT_MAX_FILE_MB) * 1024 * 1024;
       input.multiple = maxFiles > 1;
-      const pick = el('label', 'button ghost file-pick', f.type === 'image' ? '+ Foto hinzufügen' : '+ Datei hinzufügen');
+      const pick = el('label', 'button ghost file-pick', f.type === 'image' ? __('+ Foto hinzufügen') : __('+ Datei hinzufügen'));
       pick.htmlFor = id;
       pick.tabIndex = 0;
       pick.addEventListener('keydown', (e) => {
@@ -262,22 +263,22 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
         }
       });
       input.addEventListener('change', async () => {
-        if (!files) return setErr('Dateiablage nicht verfügbar');
+        if (!files) return setErr(__('Dateiablage nicht verfügbar'));
         const chosen = [...(input.files ?? [])];
         input.value = '';
         error.textContent = '';
         root.classList.remove('invalid');
         for (const file of chosen) {
           if (refs.length >= maxFiles) {
-            setErr(`Höchstens ${maxFiles} ${maxFiles === 1 ? 'Datei' : 'Dateien'}`);
+            setErr((maxFiles === 1 ? __('Höchstens 1 Datei') : __('Höchstens {n} Dateien', { n: maxFiles })));
             break;
           }
           if (file.size > maxBytes) {
-            setErr(`„${file.name}“ ist größer als ${Math.round(maxBytes / 1024 / 1024)} MB`);
+            setErr(__('„{name}“ ist größer als {mb} MB', { name: file.name, mb: Math.round(maxBytes / 1024 / 1024) }));
             continue;
           }
           busy++;
-          status.textContent = `Lade „${file.name}“ …`;
+          status.textContent = __('Lade „{name}“ …', { name: file.name });
           const r = await files.put(file);
           busy--;
           status.textContent = busy ? status.textContent : '';
@@ -290,14 +291,14 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
       tools.append(pick);
       if (extras.versions) {
         const openVersions = extras.versions;
-        tools.append(button('Versionen …', 'ghost small', () => openVersions(refs, (next) => {
+        tools.append(button(__('Versionen …'), 'ghost small', () => openVersions(refs, (next) => {
           refs = next;
           render();
         })));
       }
       root.append(label, list, tools, input, status);
       render();
-      read = () => (busy ? { ok: false, error: forgeError('file.busy', 'Bitte warten, bis das Hochladen fertig ist') } : m.parse(refs, spec, { locale: LOCALE }));
+      read = () => (busy ? { ok: false, error: forgeError('file.busy', __('Bitte warten, bis das Hochladen fertig ist')) } : m.parse(refs, spec, { locale: LOCALE }));
       break;
     }
     case 'integer':
@@ -342,12 +343,12 @@ function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, 
   ta.spellcheck = true;
   const view = el('div', 'md-view');
   view.tabIndex = -1;
-  const help = el('p', 'field-help', 'Markdown: **fett**, *kursiv*, # Überschrift, - Liste, - [ ] Aufgabe, [[Seite]] verweist auf eine Seite.');
+  const help = el('p', 'field-help', __('Markdown: **fett**, *kursiv*, # Überschrift, - Liste, - [ ] Aufgabe, [[Seite]] verweist auf eine Seite.'));
   const toggle = el('div', 'md-toggle');
   toggle.setAttribute('role', 'group');
-  toggle.setAttribute('aria-label', `${label.textContent ?? ''}: Darstellung`);
-  const bView = button('Ansicht', 'ghost small', () => show('view'));
-  const bEdit = button('Bearbeiten', 'ghost small', () => show('edit'));
+  toggle.setAttribute('aria-label', __('{label}: Darstellung', { label: label.textContent ?? '' }));
+  const bView = button(__('Ansicht'), 'ghost small', () => show('view'));
+  const bEdit = button(__('Bearbeiten'), 'ghost small', () => show('edit'));
   bView.dataset.role = 'md-view';
   bEdit.dataset.role = 'md-edit';
   toggle.append(bView, bEdit);
@@ -360,7 +361,7 @@ function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, 
     const targets = wikiTargets(text);
     const resolved = wiki && targets.length ? await wiki.resolve(targets) : {};
     if (my !== seq) return; // veraltet
-    view.replaceChildren(text.trim() ? renderMarkdown(text, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', 'Noch kein Inhalt.'));
+    view.replaceChildren(text.trim() ? renderMarkdown(text, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
   }
   function show(mode: 'view' | 'edit') {
     root.dataset.mode = mode;
@@ -386,7 +387,7 @@ function multiReferenceEditor(root: HTMLElement, legend: string, selectedIds: re
   group.append(el('legend', 'field-label', legend));
   const selected = new Set(selectedIds);
   const options = [...(extras.options ?? [])];
-  for (const id of selectedIds) if (!options.some((o) => o.id === id)) options.unshift({ id, label: extras.currentLabels?.[id] ?? '(verknüpfter Eintrag)' });
+  for (const id of selectedIds) if (!options.some((o) => o.id === id)) options.unshift({ id, label: extras.currentLabels?.[id] ?? __('(verknüpfter Eintrag)') });
   const boxes: { box: HTMLInputElement; chip: HTMLLabelElement; text: string }[] = [];
   const list = el('div', 'chip-list');
   for (const o of options) {
@@ -395,22 +396,22 @@ function multiReferenceEditor(root: HTMLElement, legend: string, selectedIds: re
     c.value = o.id;
     c.checked = selected.has(o.id);
     const l = el('label', 'chip');
-    l.append(c, document.createTextNode(o.label || '(ohne Namen)'));
+    l.append(c, document.createTextNode(o.label || __('(ohne Namen)')));
     boxes.push({ box: c, chip: l, text: (o.label || '').toLowerCase() });
     list.append(l);
   }
   if (options.length >= 8) {
     const search = el('input');
     search.type = 'search';
-    search.placeholder = 'Liste filtern';
-    search.setAttribute('aria-label', `${legend.replace(/ \*$/, '')} filtern`);
+    search.placeholder = __('Liste filtern');
+    search.setAttribute('aria-label', __('{label} filtern', { label: legend.replace(/ \*$/, '') }));
     search.addEventListener('input', () => {
       const q = search.value.trim().toLowerCase();
       for (const b of boxes) b.chip.hidden = !!q && !b.box.checked && !b.text.includes(q);
     });
     group.append(search);
   }
-  if (!options.length) list.append(el('span', 'meta', 'Noch keine Einträge zum Verknüpfen'));
+  if (!options.length) list.append(el('span', 'meta', __('Noch keine Einträge zum Verknüpfen')));
   group.append(list);
   root.append(group);
   return () => parse(boxes.filter((b) => b.box.checked).map((b) => b.box.value));
@@ -429,19 +430,19 @@ export function documentEditor(initial: string, wiki: EditorExtras['wiki'], star
   ta.value = initial;
   ta.spellcheck = true;
   ta.dataset.role = 'document-text';
-  const label = el('label', 'field-label', 'Seite (Markdown)');
+  const label = el('label', 'field-label', __('Seite (Markdown)'));
   label.htmlFor = ta.id;
   const view = el('div', 'md-view doc-view');
   view.tabIndex = -1;
   view.dataset.role = 'document-view';
-  const help = el('p', 'field-help', 'Oben zwischen „---“ die Eigenschaften (z. B. „bereich: Projekt“, Listen als [a, b]), dann „# Titel“, darunter der Inhalt in Markdown. [[Seite]] verweist auf eine Seite.');
+  const help = el('p', 'field-help', __('Oben zwischen „---“ die Eigenschaften (z. B. „bereich: Projekt“, Listen als [a, b]), dann „# Titel“, darunter der Inhalt in Markdown. [[Seite]] verweist auf eine Seite.'));
   const error = el('p', 'field-error');
   error.setAttribute('role', 'alert');
   const toggle = el('div', 'md-toggle');
   toggle.setAttribute('role', 'group');
-  toggle.setAttribute('aria-label', 'Seite: Darstellung');
-  const bView = button('Ansicht', 'ghost small', () => show('view'));
-  const bEdit = button('Bearbeiten', 'ghost small', () => show('edit'));
+  toggle.setAttribute('aria-label', __('Seite: Darstellung'));
+  const bView = button(__('Ansicht'), 'ghost small', () => show('view'));
+  const bEdit = button(__('Bearbeiten'), 'ghost small', () => show('edit'));
   bView.dataset.role = 'md-view';
   bEdit.dataset.role = 'md-edit';
   toggle.append(bView, bEdit);
@@ -463,7 +464,7 @@ export function documentEditor(initial: string, wiki: EditorExtras['wiki'], star
       parts.push(dl);
     }
     if (!fm.ok) parts.push(el('p', 'form-error', fm.error.message));
-    parts.push(body.trim() ? renderMarkdown(body, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', 'Noch kein Inhalt.'));
+    parts.push(body.trim() ? renderMarkdown(body, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
     view.replaceChildren(...parts);
   }
   function show(mode: 'view' | 'edit') {
