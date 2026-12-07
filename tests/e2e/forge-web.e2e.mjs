@@ -451,8 +451,125 @@ for (const colorScheme of ['light', 'dark']) {
       lea.erinnerungen.some((r) => r.reason === 'Lea fragen, wie der Umzug gelaufen ist' && r.done),
     `${tag} CRM Datenexport oder Entfernen der Gruppe fehlerhaft`,
   );
+  const installRefApp = async (name) => {
+    await crm.click('[data-role="new-app"]');
+    await crm.locator(`.template-card[data-template="${name}"] button`).click();
+    await crm.locator('.app-name').filter({hasText:name}).waitFor();
+  };
+  const decision = 'Mietvertrag Altstandort verlängern';
+  const decisionApp = 'Project Leadership OS';
+  const panel = crm.locator('dialog[open] .app-references');
+  const showRefs = () => panel.locator('summary').click();
+  const refButton = name => panel.getByRole('button', {name,exact:true});
+  const showDecision = async () => {
+    await crm.click('[data-role="nexus-link"]');
+    await crm.locator('.app-card').getByRole('button', {name:decisionApp,exact:true}).click();
+    await crm.locator('.tabs').getByRole('button', {name:'Entscheidungen',exact:true}).click();
+    await crm.getByRole('cell',{name:decision,exact:true}).click();
+    await showRefs();
+  };
+  const addRef = async (app, table, name, part) => {
+    for (const step of ['Verweis hinzufügen',app,table,name]) await refButton(step).click();
+    if (part) {
+      const parts = panel.getByRole('combobox');
+      await parts.selectOption(await parts.locator('option').filter({hasText:part}).getAttribute('value'));
+    }
+    await refButton('Verweis speichern').click();
+    await refButton('Verweis hinzufügen').waitFor();
+  };
+  const backToDecision = async container => {
+    await container.locator('summary').click();
+    await container.getByRole('button', {name:decisionApp+' · Entscheidungen · '+decision,exact:true}).click();
+    await showRefs();
+  };
+  await installRefApp('Wiki');
+  await installRefApp('Dokumententresor');
+  await crm.locator('.toolbar').getByRole('button', {name:'+ Neu',exact:true}).click();
+  await crm.locator('dialog label:has-text("Titel") + input').fill('Mietangebot');
+  await crm.locator('dialog input[type="file"]').setInputFiles({ name:'angebot.txt', mimeType:'text/plain', buffer:Buffer.from('Mietangebot für Testprojekt') });
+  await crm.locator('dialog .file-item').filter({hasText:'angebot.txt'}).waitFor();
+  await crm.locator('dialog button[type="submit"]').click();
+  await crm.getByRole('cell',{name:'Mietangebot',exact:true}).waitFor();
+  await installRefApp(decisionApp);
+  // Eine Kopie mit identischen Datensatz-IDs, aber ohne Verweise, macht eine Verwechslung sichtbar.
+  await crm.click('[data-role="settings-link"]');
+  const [beforeRefs] = await Promise.all([crm.waitForEvent('download'),crm.getByRole('button',{name:/Backup erstellen/}).click()]);
+  await showDecision();
+  await addRef('Wiki','Seiten','Startseite');
+  await addRef('Dokumententresor','Dokumente','Mietangebot');
+  await addRef('Persönliches CRM','Kontakte','Lea','Lea zieht im März um');
+  await refButton('Wiki · Seiten · Startseite').click();
+  const wikiText = await crm.locator('dialog[open] [data-role="document-text"]').inputValue();
+  check(wikiText.startsWith('---') && wikiText.split('\n').includes('# Startseite') && await crm.locator('dialog .md-view .md').isVisible(), `${tag} Projektentscheidung öffnet Wiki-Artikel im Markdown-Editor`);
+  await backToDecision(panel);
+  await refButton('Dokumententresor · Dokumente · Mietangebot').click();
+  await crm.locator('dialog .file-item button:has-text("Ansehen")').click();
+  await crm.locator('dialog.viewer .viewer-text').waitFor();
+  check(await crm.locator('dialog.viewer .viewer-text').innerText() === 'Mietangebot für Testprojekt', `${tag} Projektentscheidung öffnet das zugehörige Dokument`);
+  await crm.locator('dialog.viewer').getByRole('button',{name:'Schließen'}).click();
+  await backToDecision(panel);
+  await panel.getByRole('button', {name:/Gespräch.*Lea zieht im März um/}).click();
+  await crm.locator('article[id^="talk-"]:focus').waitFor();
+  check((await crm.locator(':focus').textContent()).includes('Lea zieht im März um'), `${tag} App-Verweis öffnet das ausgewählte CRM-Gespräch`);
+  await backToDecision(crm.locator('.crm > .app-references'));
+  const cancelForm = () => crm.locator('dialog[open]').getByRole('button',{name:'Abbrechen',exact:true}).click();
+  await cancelForm();
+  await crm.click('[data-role="settings-link"]');
+  const [copyFile] = await Promise.all([crm.waitForEvent('filechooser'),crm.click('[data-role="db-from-file"]')]);
+  await copyFile.setFiles(await beforeRefs.path());
+  await crm.getByLabel('Name der Datenbank',{exact:true}).fill('Verweisprobe Kopie');
+  const reloadCrm = async (button) => {
+    await Promise.all([crm.waitForEvent('load'),button.click()]);
+    await crm.waitForSelector('body[data-ready="true"]');
+  };
+  await reloadCrm(crm.getByRole('button',{name:'Anlegen und öffnen'}));
+  await crm.locator('[data-role="db-switch"]').filter({hasText:'Verweisprobe Kopie'}).waitFor();
+  await showDecision();
+  await panel.getByText('Noch keine Verweise.',{exact:true}).waitFor();
+  await cancelForm();
+  await crm.click('[data-role="settings-link"]');
+  await reloadCrm(crm.locator('li.db-item:has-text("Meine Daten") [data-role="db-open"]'));
+  await crm.locator('[data-role="db-switch"]').filter({hasText:'Meine Daten'}).waitFor();
+  await showDecision();
+  await refButton('Wiki · Seiten · Startseite').waitFor();
+  check(await refButton('Verweis lösen').count() === 3, `${tag} Datenbankwechsel trennt Verweise bei identischen Datensatz-IDs`);
+  await cancelForm();
+  await crm.click('[data-role="settings-link"]');
+  const [exportedSqlite] = await Promise.all([
+    crm.waitForEvent('download'),
+    crm.click('[data-role="db-save-sqlite"]'),
+  ]);
+  const sqliteFile = await exportedSqlite.path();
+  if (readFileSync(sqliteFile).subarray(0, 16).toString('latin1') !== 'SQLite format 3\u0000') throw Error('SQLite-Export erwartet');
+  const [sqliteChooser] = await Promise.all([crm.waitForEvent('filechooser'), crm.click('[data-role="db-from-file"]')]);
+  await sqliteChooser.setFiles(sqliteFile);
+  await crm.getByLabel('Name der Datenbank', {exact:true}).fill('Verweisprobe SQLite');
+  await reloadCrm(crm.getByRole('button', {name:'Anlegen und öffnen'}));
+  await crm.locator('[data-role="db-switch"]').filter({hasText:'Verweisprobe SQLite'}).waitFor();
+  await showDecision();
+  await refButton('Dokumententresor · Dokumente · Mietangebot').click();
+  await crm.locator('dialog .file-item').filter({hasText:'angebot.txt'}).getByRole('button', {name:/ansehen/i}).click();
+  const attachment = await crm.locator('dialog.viewer .viewer-text').innerText();
+  await crm.locator('dialog.viewer').getByRole('button', {name:'Schließen'}).click();
+  await backToDecision(panel);
+  await refButton('Wiki · Seiten · Startseite').waitFor();
+  check(attachment === 'Mietangebot für Testprojekt' && await refButton('Verweis lösen').count() === 3, `${tag} SQLite-Kopie öffnet Testanhang und Rückverweis`);
+  await panel.locator('.diag-actions').filter({hasText:'Lea zieht im März um'}).getByRole('button',{name:'Verweis lösen'}).click();
+  await panel.getByRole('button', {name:/Gespräch.*Lea zieht im März um/}).waitFor({state:'detached'});
+  check(await refButton('Verweis lösen').count() === 2 && await crm.locator('dialog .form-body input').first().inputValue() === decision, `${tag} Rückverweis öffnet Quelle und Lösen erhält den Datensatz`);
+  await cancelForm();
+  await crm.click('[data-role="settings-link"]');
+  await reloadCrm(crm.locator('li.db-item:has-text("Meine Daten") [data-role="db-open"]'));
+  await crm.locator('[data-role="db-switch"]').filter({hasText:'Meine Daten'}).waitFor();
+  await showDecision();
+  await panel.getByRole('button', {name:/Gespräch.*Lea zieht im März um/}).waitFor();
+  check(await refButton('Verweis lösen').count() === 3, `${tag} Lösen in SQLite-Kopie lässt alle Verweise im Original bestehen`);
+  await cancelForm();
+  await crm.click('[data-role="nexus-link"]');
+  await crm.locator('.app-card').getByRole('button', {name:'Persönliches CRM', exact:true}).click();
   await clickCrm('Kontakte');
   await clickCrm('Lea');
+  check(await crm.getByText('Lea zieht im März um',{exact:true}).isVisible(), `${tag} Verweis lösen erhält das Gespräch`);
   await clickCrm('Archivieren');
   await crm.getByLabel('Suche', { exact: true }).waitFor();
   await clickCrm('Einstellungen');

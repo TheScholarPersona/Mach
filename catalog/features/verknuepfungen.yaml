@@ -277,3 +277,36 @@ features:
         test: n:m-Verknüpfung lässt sich nicht entfernen
         covers: [oberflaeche]
     comparisons: { studio-3.0: vorhanden }
+
+  - id: verknuepfungen.appverweise
+    title: Verweise zwischen Apps
+    group: verknuepfungen.n1
+    summary: Gespeicherte Einträge und einzelne CRM-Gespräche oder Zusagen über App-Grenzen hinweg öffnen.
+    usage:
+      - channel: oberflaeche
+        text: Im gespeicherten Eintrag „Verweise zwischen Apps“ öffnen, Ziel-App, Tabelle und Eintrag wählen und den Verweis speichern. Beim Kontakt werden auch Rückverweise auf Gespräche und Erinnerungen angezeigt.
+    rules:
+      - Fehlende Ziele werden als nicht verfügbar angezeigt. Das Lösen ändert ausschließlich den Verweis.
+    technical:
+      components: [apps/forge-web/src/ui/app-references.ts, packages/data-engine/src/app-references.ts, packages/app-service/src/service.ts]
+      api: [referenceInfo, appReferences, editAppReference]
+      notes: [ADR-0066]
+    acceptance:
+      - { id: oeffnen, kind: effekt, text: "Verweise einer Projektentscheidung öffnen den Wiki-Artikel im Markdown-Editor, das CRM-Gespräch und den Dokumenteintrag mit Dateivorschau." }
+      - { id: sqlite, kind: effekt, text: Die wieder geöffnete SQLite-Datei enthält Verweise und Rückverweise sowie die Anhangsdaten. }
+      - { id: datenbank, kind: regel, text: Auch bei identischen Datensatz-IDs gelten ausschließlich die Verweise der geöffneten Datenbank. }
+      - { id: loesen, kind: effekt, text: Der Rückverweis öffnet die Quelle. Lösen erhält beide fachlichen Einträge. }
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/app-references.test.ts
+        test: Eine Entscheidung verweist auf Wiki, Gespräch und Dokument; Löschen, Wiederherstellen und Lösen ändern keine anderen Einträge
+        covers: [loesen, oeffnen]
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: Projektentscheidung öffnet Wiki-Artikel im Markdown-Editor, covers: [oeffnen] }
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: Projektentscheidung öffnet das zugehörige Dokument, covers: [oeffnen] }
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: SQLite-Kopie öffnet Testanhang und Rückverweis, covers: [sqlite] }
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: Lösen in SQLite-Kopie lässt alle Verweise im Original bestehen, covers: [datenbank] }
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: Datenbankwechsel trennt Verweise bei identischen Datensatz-IDs, covers: [datenbank] }
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: App-Verweis öffnet das ausgewählte CRM-Gespräch, covers: [oeffnen] }
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: Rückverweis öffnet Quelle und Lösen erhält den Datensatz, covers: [loesen] }
+      - { kind: e2e, file: tests/e2e/forge-web.e2e.mjs, test: Verweis lösen erhält das Gespräch, covers: [loesen] }
+    comparisons: { studio-3.0: neu }

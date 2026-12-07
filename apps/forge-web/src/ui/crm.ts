@@ -1,3 +1,5 @@
+import { referencePanel } from './app-references.ts';
+import type { ReferencePoint } from '@forge/data-engine';
 import type { AppDefinition, TableDef } from '@forge/definition';
 import type { FieldValues, RecordData } from '@forge/data-engine';
 import type { ForgeApi } from '../worker/protocol.ts';
@@ -120,12 +122,13 @@ export async function startCrm(
   header: HTMLElement,
   api: ForgeApi,
   def: AppDefinition,
-  initial: { tableId?: string; recordId?: string },
+  initial: { tableId?: string; recordId?: string; part?: string },
   below: HTMLElement[],
+  navigate: (point: ReferencePoint) => void,
 ) {
   const peopleTable = def.tables.find((t) => t.key === 'kontakte' && !t.archived);
   const groupTable = def.tables.find((t) => t.key === 'gruppen' && !t.archived);
-  if (!peopleTable || !groupTable) return false;
+  if (!peopleTable || !groupTable || (initial.recordId && initial.tableId !== peopleTable.id)) return false;
   const contacts = peopleTable,
     groups = groupTable;
   // Nach inkompatiblen Studio-Änderungen bleiben die Daten im normalen Tabelleneditor erreichbar.
@@ -327,6 +330,9 @@ export async function startCrm(
   }
   const heading = (text: string) => body.append(el('h3', undefined, text));
   const empty = (text: string) => body.append(el('p', 'muted', text));
+  function links(p: Person, part?: string) {
+    return referencePanel(api, { appId: app, tableId: contacts.id, recordId: p.row.id, part }, navigate);
+  }
   function reminderRow(p: Person, r: Reminder, details: boolean) {
     const box = el('article', 'data-panel');
     box.append(
@@ -334,6 +340,9 @@ export async function startCrm(
       el('p', 'meta', status(r, localDay()) + ' · ' + dateLabel(r.date)),
     );
     if (details) {
+      box.id = 'reminder-' + r.id;
+      box.tabIndex = -1;
+      if (p.reminders.some(stored => stored.id === r.id && !stored.hidden)) box.append(links(p, 'termine/' + r.id));
       const actions = el('div', 'diag-actions');
       if (r.source && p.talks.some((t) => t.id === r.source))
         actions.append(
@@ -375,7 +384,7 @@ export async function startCrm(
       action('Kontakt bearbeiten', () => personForm(p)),
       action('Erinnerung erstellen', () => appointmentForm('reminder', p)),
     );
-    body.append(bar);
+    body.append(bar, links(p));
     heading('Offene Erinnerungen');
     const pending = appointments(p, localDay()).filter((r) => !r.done);
     for (const r of pending) reminderRow(p, r, true);
@@ -399,6 +408,7 @@ export async function startCrm(
           }
         }),
       );
+      row.append(links(p, 'verlauf/' + t.id));
       body.append(row);
     }
     if (!p.talks.length) empty('Noch kein Gespräch festgehalten.');
@@ -704,6 +714,15 @@ export async function startCrm(
   }
   try {
     await reload();
+    if (initial.part && initial.recordId) {
+      const [type, id] = initial.part.split('/');
+      const p = active().find(x => x.row.id === initial.recordId);
+      const reminder = p?.reminders.find(r => type === 'termine' && r.id === id && r.done && !r.hidden);
+      if (p && reminder) { heading('Erledigte Erinnerung'); reminderRow(p, reminder, true); }
+      const node = document.getElementById((type === 'verlauf' ? 'talk-' : 'reminder-') + id);
+      node?.focus();
+      node?.scrollIntoView({ block: 'center' });
+    }
   } catch (error) {
     if (!(error instanceof SyntaxError || error instanceof TypeError)) throw error;
     toast('Die CRM-Felder konnten nicht gelesen werden. Die Tabellenansicht ist geöffnet.', 'bad');
