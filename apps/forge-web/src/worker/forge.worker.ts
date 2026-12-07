@@ -5,10 +5,23 @@
  * Rollen: Runtime-Aufrufe laufen als `user`, Installation und Wiederherstellung als `designer`.
  */
 import { gunzipSync } from 'fflate';
-import { unwrap } from '@forge/foundation';
-import { MemoryBlobStore, MemorySnapshotStore, OpfsBlobStore, OpfsSnapshotStore, SqliteWasmStorage, loadSqlite, openOpfsStorage } from '@forge/adapter-sqlite-wasm';
+import { err, forgeError, ok, unwrap, type Result } from '@forge/foundation';
+import { MemoryBlobStore, MemorySnapshotStore, OpfsBlobStore, OpfsSnapshotStore, SqliteWasmStorage, loadSqlite, openOpfsStorage, readOpfsText, removeOpfsDirectory, writeOpfsText, type OpfsDatabaseFiles } from '@forge/adapter-sqlite-wasm';
 import { openWorkspace } from '@forge/data-engine';
-import { ForgeService, type SessionService } from '@forge/app-service';
+import {
+  activateDatabase,
+  addDatabase,
+  databaseFileName,
+  databaseLocations,
+  ForgeService,
+  newDatabaseId,
+  parseRegistry,
+  removeDatabase,
+  renameDatabase,
+  serializeRegistry,
+  type DatabaseRegistry,
+  type SessionService,
+} from '@forge/app-service';
 import type { ForgeApi, InitInfo, RpcRequest, RpcResponse } from './protocol.ts';
 
 let svc: ForgeService | null = null;
@@ -17,6 +30,15 @@ let designer: SessionService | null = null;
 let info: InitInfo | null = null;
 const verified = new Map<string, { sqlite: Uint8Array; blobs: Record<string, Uint8Array> }>();
 const MIME_BACKUP = 'application/zip';
+
+// Mehrere Datenbanken (ADR-0061): Verzeichnis im OPFS; geöffnet ist genau eine, gewechselt wird mit Neuladen
+const REGISTRY_FILE = 'cuong-databases.json';
+let dbFiles: OpfsDatabaseFiles | null = null;
+let activeDb = { id: '', name: '' };
+const loadRegistry = async (): Promise<DatabaseRegistry> => parseRegistry(await readOpfsText(REGISTRY_FILE).catch(() => null), new Date().toISOString());
+const saveRegistry = (r: DatabaseRegistry) => writeOpfsText(REGISTRY_FILE, serializeRegistry(r));
+const needFiles = (): Result<OpfsDatabaseFiles> => (dbFiles ? ok(dbFiles) : err(forgeError('database.unavailable', 'Mehrere Datenbanken gibt es nur mit dauerhaftem Speicher (OPFS)')));
+const randomId = () => newDatabaseId(crypto.getRandomValues(new Uint8Array(10)));
 
 const rt = () => {
   if (!runtime) throw new Error('Worker nicht initialisiert');
@@ -53,10 +75,14 @@ const api: ForgeApi = {
   async init(wasmGz) {
     if (info) return info;
     const wasm = await gunzip(wasmGz);
-    const opened = await openOpfsStorage('forge-workspace', { wasmBinary: wasm });
-    const snapshots = opened.persistent ? new OpfsSnapshotStore(5) : new MemorySnapshotStore(5);
+    const registry = await loadRegistry();
+    const loc = databaseLocations(registry.active);
+    activeDb = { id: registry.active, name: registry.databases.find((d) => d.id === registry.active)!.name };
+    const opened = await openOpfsStorage(loc.file, { wasmBinary: wasm, minCapacity: 6 + 2 * registry.databases.length });
+    dbFiles = opened.files ?? null;
+    const snapshots = opened.persistent ? new OpfsSnapshotStore(5, loc.snapshots) : new MemorySnapshotStore(5);
     // Dateien (Stufe F1): im OPFS neben der Datenbank; ohne OPFS nur im Arbeitsspeicher
-    const blobs = opened.persistent ? new OpfsBlobStore() : new MemoryBlobStore();
+    const blobs = opened.persistent ? new OpfsBlobStore(loc.blobs) : new MemoryBlobStore();
     const ws = unwrap(
       await openWorkspace(opened.storage, {
         beforePlatformMigration: async (bytes, from, to) => void (await snapshots.put(bytes, { reason: `Vor Plattform-Update ${from} → ${to}`, createdAt: new Date().toISOString() })),
@@ -92,8 +118,85 @@ const api: ForgeApi = {
       ...(opened.fallbackReason ? { fallbackReason: opened.fallbackReason } : {}),
       workspaceId: ws.id,
       deviceId: ws.deviceId,
+      database: { ...activeDb },
     };
     return info;
+  },
+  async listDatabases() {
+    const reg = await loadRegistry();
+    return { available: !!dbFiles, active: reg.active, databases: reg.databases };
+  },
+  async createDatabase(name) {
+    const f = needFiles();
+    if (!f.ok) return f;
+    const id = randomId();
+    const r = addDatabase(await loadRegistry(), { id, name, now: new Date().toISOString() });
+    if (!r.ok) return r;
+    await saveRegistry(r.value);
+    return ok({ id });
+  },
+  async renameDatabase(id, name) {
+    const r = renameDatabase(await loadRegistry(), id, name);
+    if (!r.ok) return r;
+    await saveRegistry(r.value);
+    if (id === activeDb.id) {
+      activeDb = { id, name: r.value.databases.find((d) => d.id === id)!.name };
+      info = { ...info!, database: { ...activeDb } };
+    }
+    return ok(null);
+  },
+  async deleteDatabase(id) {
+    const f = needFiles();
+    if (!f.ok) return f;
+    const reg = await loadRegistry();
+    // Geöffnet ist die Datenbank dieses Workers – auch wenn ein anderes Fenster inzwischen eine andere als aktiv vermerkt hat
+    if (id === activeDb.id) return err(forgeError('database.active', 'Die geöffnete Datenbank lässt sich nicht löschen – zuerst eine andere öffnen'));
+    const r = removeDatabase(reg, id);
+    if (!r.ok) return r;
+    const loc = databaseLocations(id);
+    f.value.remove(id);
+    await removeOpfsDirectory(loc.blobs);
+    await removeOpfsDirectory(loc.snapshots);
+    await saveRegistry(r.value);
+    return ok(null);
+  },
+  async switchDatabase(id) {
+    const f = needFiles();
+    if (!f.ok) return f;
+    const r = activateDatabase(await loadRegistry(), id);
+    if (!r.ok) return r;
+    await saveRegistry(r.value);
+    return ok(null);
+  },
+  async openDatabaseFromBackup(token, name) {
+    const f = needFiles();
+    if (!f.ok) return f;
+    const v = verified.get(token);
+    if (!v) return err(forgeError('backup.expired', 'Backup wurde nicht geprüft oder ist abgelaufen'));
+    const id = randomId();
+    const r = addDatabase(await loadRegistry(), { id, name, now: new Date().toISOString() });
+    if (!r.ok) return r;
+    const loc = databaseLocations(id);
+    try {
+      // Erst Dateien und Datenbank ablegen, dann ins Verzeichnis eintragen – ein Abbruch hinterlässt keinen halben Eintrag
+      const store = new OpfsBlobStore(loc.blobs);
+      for (const [sha, bytes] of Object.entries(v.blobs)) {
+        const put = await store.put(bytes);
+        if (put.sha256 !== sha) throw new Error(`Datei im Backup beschädigt: ${sha}`);
+      }
+      await f.value.write(id, v.sqlite);
+      await saveRegistry(r.value);
+    } catch (e) {
+      try {
+        f.value.remove(id);
+        await removeOpfsDirectory(loc.blobs);
+      } catch {
+        /* Aufräumen nach Fehler – bestmöglich */
+      }
+      return err(forgeError('database.open_failed', `Datenbank konnte nicht angelegt werden: ${(e as Error).message}`));
+    }
+    verified.clear();
+    return ok({ id });
   },
   listApps: () => rt().listApps(),
   installApp: (definition) => ds().installApp(definition, 'template'),
@@ -169,7 +272,7 @@ const api: ForgeApi = {
   async createBackup(opts) {
     const r = await rt().createProtectedBackup(opts ?? {});
     if (!r.ok) return r;
-    return { ok: true, value: { bytes: r.value.bytes, fileName: r.value.fileName, mime: r.value.encrypted === 'none' ? MIME_BACKUP : 'application/octet-stream', encrypted: r.value.encrypted } };
+    return { ok: true, value: { bytes: r.value.bytes, fileName: databaseFileName(activeDb.name, r.value.fileName), mime: r.value.encrypted === 'none' ? MIME_BACKUP : 'application/octet-stream', encrypted: r.value.encrypted } };
   },
   backupProtection: () => rt().backupProtection(),
   setBackupProtection: (input) => ds().setBackupProtection(input),

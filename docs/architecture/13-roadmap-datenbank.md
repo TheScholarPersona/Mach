@@ -18,6 +18,7 @@ Grundlagen: [03 Datenmodell und SQLite](03-datenmodell-und-sqlite.md), [06 Persi
 | Verlauf | Journal jeder Änderung mit HLC und Feld-HLC (Sync-Vorbereitung); Rückgängig dauerhaft; Journal wächst unbegrenzt | ADR-0010 |
 | Schemaänderungen | Migrationsplan mit Vorschau, Konvertierungsmatrix, Schnappschuss davor | Dok. 08 |
 | Leistung | 50 000 Einträge: Liste 40 ms, Suche 30 ms, Import 12 s (≈ 240 µs je Zeile); iPhone/iPad ungemessen | `docs/benchmarks.md` |
+| Mehrere Datenbanken | ✅ im Browser, Öffnen und Speichern als Datei (ADR-0061) | `database-registry.ts` |
 | Zugriff von außen | nur bei geöffnetem CUONG OS (Relay, ADR-0047/-0060); kein CLI, kein Server | – |
 
 ## 2. Ziele [EMPFEHLUNG]
@@ -32,6 +33,11 @@ Unverändert gelten: SQL nur in `data-engine`, keine Gleitkommazahlen für Geld,
 veröffentlichte Migrationen und Fixtures bleiben unverändert, die Auslieferung bleibt eine einzelne Datei.
 
 ## 3. Stufen
+
+### DB0 – Mehrere Datenbanken, Öffnen und Speichern als Datei ✅ (ADR-0061)
+
+Erledigt: Datenbanken im Browser anlegen, wechseln, umbenennen, löschen; Datei (Backup-Format) als neue Datenbank öffnen; „Speichern unter …“
+mit dem Namen der Datenbank im Dateinamen. Automatisch nachgeführte Datei nur in Chrome/Edge möglich – zurückgestellt (Anwender nutzt Safari).
 
 ### DB1 – Datenmodell vervollständigen (0.7)
 

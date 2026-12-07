@@ -571,3 +571,73 @@ features:
         test: 'Vorlage 0.1 (forge.template v1, mit Daten): installieren'
         covers: [austausch]
     comparisons: { studio-3.0: neu }
+
+  - id: sicherung.datenbanken
+    title: Mehrere Datenbanken
+    group: sicherung.datenbanken
+    summary: Mehrere vollständig getrennte Datenbanken im Browser (z. B. „Privat“, „Firma“) – anlegen, wechseln, umbenennen, löschen; eine Datei als neue Datenbank öffnen und die geöffnete als Datei speichern, mit ihrem Namen im Dateinamen (ADR-0061).
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste: Name der geöffneten Datenbank → „Daten & Sicherung“ → „Datenbanken“: Neue Datenbank …, Aus Datei öffnen …, Speichern unter …, Öffnen, Umbenennen, Löschen.'
+      - channel: dateien
+        text: Öffnen und Speichern im Backup-Format .forgebackup bzw. .forgebackup.age – mit allen Dateien und Bildern.
+    rules:
+      - text: Namen sind eindeutig (ohne Groß- und Kleinschreibung).
+        code: database.name_taken
+      - text: Die geöffnete Datenbank lässt sich nicht löschen; die letzte bleibt immer.
+        code: database.active
+      - Speicherorte im Browser entstehen nur aus der ID; die erste Datenbank behält ihre bisherigen Speicherorte.
+      - Gewechselt wird mit Neuladen; jede Datenbank hat eigene Dateien, Schnappschüsse, Einstellungen und eigenen Verlauf.
+    technical:
+      components: [packages/app-service/src/database-registry.ts, packages/adapter-sqlite-wasm/src/index.ts, apps/forge-web/src/worker/forge.worker.ts, apps/forge-web/src/ui/databases.ts]
+      api: [listDatabases, createDatabase, renameDatabase, deleteDatabase, switchDatabase, openDatabaseFromBackup]
+      routes: [settings]
+    acceptance:
+      - id: verzeichnis
+        kind: effekt
+        text: Ohne oder mit beschädigtem Verzeichnis startet CUONG OS mit der bisherigen Datenbank an ihren bisherigen Speicherorten; fremde Einträge werden übergangen.
+      - id: verwalten
+        kind: regel
+        code: database.active
+        text: Anlegen, umbenennen, wechseln und löschen mit eindeutigen Namen; die geöffnete und die letzte Datenbank lassen sich nicht löschen.
+      - id: namen
+        kind: regel
+        code: database.name_taken
+        text: Doppelte Namen werden abgelehnt; der Dateiname beim Speichern trägt den Namen der Datenbank.
+      - id: oberflaeche
+        kind: effekt
+        text: Ein Backup öffnet sich als neue Datenbank mit dem Stand der Datei; Änderungen dort berühren die anderen Datenbanken nicht; leere Datenbank anlegen, umbenennen, zurückwechseln und löschen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/database-registry.test.ts
+        test: ohne oder mit beschädigtem Verzeichnis gilt die bisherige Datenbank mit unveränderten Speicherorten
+        covers: [verzeichnis]
+      - kind: unit
+        file: packages/app-service/test/database-registry.test.ts
+        test: anlegen, umbenennen, wechseln, löschen – mit eindeutigen Namen; die geöffnete und die letzte bleiben
+        covers: [verwalten, namen]
+      - kind: unit
+        file: packages/app-service/test/database-registry.test.ts
+        test: IDs nur aus Kleinbuchstaben und Ziffern; Dateiname beim Speichern trägt den Namen der Datenbank
+        covers: [namen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: aus Datei geöffnete Datenbank enthält nicht den Stand der Datei
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: neue Datenbank nicht leer oder nicht aktiv
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbank nicht umbenannt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbanken nicht getrennt
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Datenbank nicht gelöscht
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: besser }

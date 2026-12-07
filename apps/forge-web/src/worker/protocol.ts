@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, ValidationReport, WidgetDef } from '@forge/definition';
 import type { DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AgentProposal, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AgentProposal, DatabaseEntry, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -15,6 +15,15 @@ export interface InitInfo {
   fallbackReason?: string;
   workspaceId: string;
   deviceId: string;
+  /** Geöffnete Datenbank (ADR-0061). */
+  database: { id: string; name: string };
+}
+
+export interface DatabaseList {
+  /** false: ohne dauerhaften Speicher gibt es nur die eine Datenbank im Arbeitsspeicher. */
+  available: boolean;
+  active: string;
+  databases: DatabaseEntry[];
 }
 
 export type WriteResult = CommandResult;
@@ -41,6 +50,13 @@ export interface FileOut {
 
 export interface ForgeApi {
   init(wasmGz: Uint8Array): Promise<InitInfo>;
+  // Mehrere Datenbanken (ADR-0061); nach switchDatabase lädt die Oberfläche neu
+  listDatabases(): Promise<DatabaseList>;
+  createDatabase(name: string): Promise<Result<{ id: string }>>;
+  renameDatabase(id: string, name: string): Promise<Result<null>>;
+  deleteDatabase(id: string): Promise<Result<null>>;
+  switchDatabase(id: string): Promise<Result<null>>;
+  openDatabaseFromBackup(token: string, name: string): Promise<Result<{ id: string }>>;
   listApps(): Promise<AppSummary[]>;
   installApp(definition: unknown): Promise<Result<string>>;
   getDefinition(appId: string): Promise<AppDefinition>;

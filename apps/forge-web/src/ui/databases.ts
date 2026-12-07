@@ -1,0 +1,130 @@
+/**
+ * Mehrere Datenbanken (ADR-0061): anlegen, wechseln, umbenennen, löschen; Datenbank aus einer Datei öffnen und als Datei speichern.
+ * Gewechselt wird mit Neuladen – so beginnt jede Datenbank mit frischem Zustand (Automationen, Relay, Zwischenspeicher).
+ */
+import type { BackupVerification } from '@forge/vault';
+import { askKey, askPassphrase, runBackup } from './backup.ts';
+import { askText, button, confirmBox, el, toast } from './dom.ts';
+import { pickFile } from './files.ts';
+import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
+
+export const BACKUP_ACCEPT = '.forgebackup,.age,.zip,application/zip,application/octet-stream';
+
+/** Backup-Datei wählen und prüfen, bei Verschlüsselung Passwort bzw. Schlüssel abfragen; null = abgebrochen oder abgelehnt. */
+export async function pickVerifiedBackup(api: ForgeApi): Promise<{ token: string; report: Omit<BackupVerification, 'sqlite' | 'blobs'> } | null> {
+  const file = await pickFile(BACKUP_ACCEPT);
+  if (!file) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let v = await api.verifyBackup(bytes.slice()); // Puffer wird an den Worker übertragen – je Versuch eine Kopie
+  let hint = '';
+  while (!v.token && v.needsSecret) {
+    const secret =
+      v.needsSecret === 'key'
+        ? await askKey('Verschlüsseltes Backup', `${hint}Dieses Backup ist mit einem Schlüssel verschlüsselt. Bitte den aufbewahrten Backup-Schlüssel einfügen oder die Schlüsseldatei laden.`)
+        : await askPassphrase('Verschlüsseltes Backup', `${hint}Dieses Backup ist mit einem Passwort verschlüsselt.`);
+    if (!secret) return null;
+    v = await api.verifyBackup(bytes.slice(), v.needsSecret === 'key' ? { identity: secret } : { passphrase: secret });
+    if (!v.token && v.needsSecret) hint = `${v.report.errors[0] ?? 'Entschlüsselung fehlgeschlagen'}. `;
+  }
+  if (!v.token) {
+    toast(`Backup abgelehnt: ${v.report.errors[0] ?? 'unbekannter Fehler'}`, 'bad');
+    return null;
+  }
+  return { token: v.token, report: v.report };
+}
+
+/** Wechseln = im Verzeichnis vermerken und neu laden. */
+async function switchTo(api: ForgeApi, id: string, reload: () => void): Promise<void> {
+  const r = await api.switchDatabase(id);
+  if (!r.ok) return toast(r.error.message, 'bad');
+  reload();
+}
+
+export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onChanged: () => Promise<void>; onBackup: () => Promise<void>; reload?: () => void }): Promise<HTMLElement> {
+  const reload = opts.reload ?? (() => location.reload());
+  const s = el('section', 'data-panel databases');
+  s.dataset.role = 'databases';
+  s.append(el('h2', undefined, 'Datenbanken'));
+  const list = await api.listDatabases();
+  s.append(
+    el(
+      'p',
+      'muted',
+      list.available
+        ? 'Jede Datenbank ist vollständig getrennt – mit eigenen Apps, Dateien, Schnappschüssen und Verlauf. Alle liegen in diesem Browser; „Speichern unter …“ legt eine Datei ab, z. B. in iCloud Drive.'
+        : 'Ohne dauerhaften Speicher (OPFS) gibt es nur eine Datenbank im Arbeitsspeicher. „Speichern unter …“ sichert sie trotzdem als Datei.',
+    ),
+  );
+  const ul = el('ul', 'db-list');
+  for (const d of list.databases) {
+    const open = d.id === info.database.id;
+    const li = el('li', `db-item${open ? ' active' : ''}`);
+    li.dataset.databaseId = d.id;
+    const name = el('span', 'db-name', d.name);
+    const meta = el('span', 'meta', open ? 'geöffnet' : `angelegt ${new Date(d.createdAt).toLocaleDateString('de-DE')}`);
+    const actions = el('span', 'db-actions');
+    if (!open && list.available) {
+      const b = button('Öffnen', 'ghost small', () => switchTo(api, d.id, reload), `Datenbank „${d.name}“ öffnen`);
+      b.dataset.role = 'db-open';
+      actions.append(b);
+    }
+    const rename = button('Umbenennen', 'ghost small', async () => {
+      const n = await askText('Datenbank umbenennen', 'Der Name erscheint in der Seitenleiste und im Dateinamen beim Speichern.', 'Name der Datenbank', d.name, 'Umbenennen');
+      if (!n || n === d.name) return;
+      const r = await api.renameDatabase(d.id, n);
+      if (!r.ok) return toast(r.error.message, 'bad');
+      toast(`Umbenannt in „${n}“`);
+      await opts.onChanged();
+    }, `Datenbank „${d.name}“ umbenennen`);
+    rename.dataset.role = 'db-rename';
+    actions.append(rename);
+    if (!open && list.available) {
+      const del = button('Löschen', 'ghost small danger', async () => {
+        if (!(await confirmBox(`Datenbank „${d.name}“ löschen?`, 'Alle Apps, Einträge, Dateien und Schnappschüsse dieser Datenbank werden endgültig aus dem Browser entfernt. Das lässt sich nicht rückgängig machen – vorher ggf. öffnen und „Speichern unter …“ wählen.', 'Endgültig löschen'))) return;
+        const r = await api.deleteDatabase(d.id);
+        if (!r.ok) return toast(r.error.message, 'bad');
+        toast(`Datenbank „${d.name}“ gelöscht`);
+        await opts.onChanged();
+      }, `Datenbank „${d.name}“ löschen`);
+      del.dataset.role = 'db-delete';
+      actions.append(del);
+    }
+    li.append(name, meta, actions);
+    ul.append(li);
+  }
+  s.append(ul);
+
+  const bar = el('div', 'diag-actions');
+  if (list.available) {
+    const create = button('Neue Datenbank …', 'primary', async () => {
+      const n = await askText('Neue Datenbank', 'Eine leere Datenbank anlegen und öffnen. Die aktuelle bleibt unverändert erhalten.', 'Name der Datenbank', '', 'Anlegen und öffnen');
+      if (!n) return;
+      const r = await api.createDatabase(n);
+      if (!r.ok) return toast(r.error.message, 'bad');
+      await switchTo(api, r.value.id, reload);
+    });
+    create.dataset.role = 'db-create';
+    const fromFile = button('Aus Datei öffnen …', 'ghost', async () => {
+      const v = await pickVerifiedBackup(api);
+      if (!v) return;
+      const suggested = v.report.summary?.workspaceName?.trim() || 'Geöffnete Datenbank';
+      const taken = new Set(list.databases.map((d) => d.name.toLocaleLowerCase('de-DE')));
+      let initial = suggested;
+      for (let i = 2; taken.has(initial.toLocaleLowerCase('de-DE')); i++) initial = `${suggested} (${i})`;
+      const n = await askText('Datenbank aus Datei öffnen', 'Die Datei wird als neue Datenbank angelegt; die aktuelle bleibt unverändert.', 'Name der Datenbank', initial, 'Anlegen und öffnen');
+      if (!n) return;
+      const r = await api.openDatabaseFromBackup(v.token, n);
+      if (!r.ok) return toast(r.error.message, 'bad');
+      await switchTo(api, r.value.id, reload);
+    });
+    fromFile.dataset.role = 'db-from-file';
+    bar.append(create, fromFile);
+  }
+  const save = button('Speichern unter …', 'ghost', async () => {
+    if (await runBackup(api)) await opts.onBackup();
+  });
+  save.dataset.role = 'db-save';
+  bar.append(save);
+  s.append(bar);
+  return s;
+}

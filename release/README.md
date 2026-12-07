@@ -36,6 +36,10 @@ letzten Bewertung (Säulen, gesamt), Fokus-Warnungen, Heute mit Abhaken, Review-
 Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED unter `http://localhost:1880`).
 Wirksam nach dem Veröffentlichen; laufen, solange CUONG OS geöffnet ist. Protokoll mit „Rückgängig“ je Lauf.
 
+**Mehrere Datenbanken (ADR-0061):** Unter „Daten & Sicherung → Datenbanken“ getrennte Datenbanken anlegen, öffnen (CUONG OS lädt neu),
+umbenennen und löschen. „Aus Datei öffnen …“ legt eine Backup-Datei als neue Datenbank an; „Speichern unter …“ sichert die geöffnete als Datei
+mit ihrem Namen (z. B. in iCloud Drive). Der Name der geöffneten Datenbank steht oben in der Seitenleiste.
+
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt CUONG OS offline.
 Eigene REST-API: `node cuong-os-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter

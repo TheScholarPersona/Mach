@@ -17,6 +17,12 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     '• „Backup wiederherstellen“ prüft die Datei vollständig, bevor sie den aktuellen Stand ersetzt; vorher wird der bisherige Stand gesichert.',
     '• Schnappschüsse entstehen automatisch vor Veröffentlichungen und vor dem Löschen einer App.',
   ]],
+  ['Mehrere Datenbanken', [
+    '• Unter „Daten & Sicherung → Datenbanken“ lassen sich getrennte Datenbanken anlegen, z. B. „Privat“ und „Firma“. Der Name der geöffneten steht oben in der Seitenleiste.',
+    '• „Öffnen“ wechselt die Datenbank; CUONG OS lädt dabei neu. Jede Datenbank hat eigene Apps, Dateien, Schnappschüsse und Einstellungen.',
+    '• „Aus Datei öffnen …“ legt eine Backup-Datei als neue Datenbank an – die geöffnete bleibt unverändert. „Speichern unter …“ sichert die geöffnete als Datei mit ihrem Namen.',
+    '• Löschen entfernt eine Datenbank endgültig aus dem Browser; vorher am besten als Datei speichern.',
+  ]],
   ['Einträge bearbeiten', [
     '• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.',
     '• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.',
