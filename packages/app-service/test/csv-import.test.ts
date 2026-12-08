@@ -115,7 +115,8 @@ describe('CSV-Export und -Import über den Dienst (Stufe E7)', () => {
           return JSON.stringify(strip((await b.user.exportData(APP, { tableId: FZ })).text)) === JSON.stringify(strip((await a.user.exportData(APP, { tableId: FZ })).text));
         },
       ),
-      { numRuns: 10 },
+      // Gegenbeispiel aus CI: Wert beginnt schon mit ' vor einem Formelzeichen
+      { numRuns: 10, examples: [[[{ kz: 'B-A 1', hersteller: "'@!", cents: null, km: null, aktiv: null }]]] },
     );
   }, 120_000);
 });

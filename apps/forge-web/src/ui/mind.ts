@@ -7,6 +7,7 @@ import type { MindGraph, MindNode, MindQuery } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el } from './dom.ts';
 import type { NexusTarget } from './nexus.ts';
+import { __ } from './i18n.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SIZE = 1000;
@@ -39,12 +40,12 @@ export interface MindNav {
 export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: MindNav): Promise<void> {
   const page = el('div', 'mind-page');
   const head = el('header', 'mind-head');
-  head.append(el('p', 'eyebrow', 'Arbeitsbereich · Wissensgraph'), el('h1', 'page-title', 'Mind'), el('p', 'muted', 'Wie Ihre Einträge zusammenhängen: Verknüpfungen und Wiki-Verweise [[…]] über alle Apps.'));
+  head.append(el('p', 'eyebrow', __('Arbeitsbereich · Wissensgraph')), el('h1', 'page-title', __('Mind')), el('p', 'muted', __('Wie Ihre Einträge zusammenhängen: Verknüpfungen und Wiki-Verweise [[…]] über alle Apps.')));
   const controls = el('div', 'mind-controls');
   const appSel = el('select');
-  appSel.setAttribute('aria-label', 'App');
+  appSel.setAttribute('aria-label', __('App'));
   appSel.dataset.role = 'mind-app';
-  const allOpt = el('option', undefined, 'Alle Apps');
+  const allOpt = el('option', undefined, __('Alle Apps'));
   allOpt.value = '';
   appSel.append(allOpt);
   for (const a of await api.listApps()) {
@@ -55,21 +56,21 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
   const iso = el('label', 'check');
   const isoBox = el('input');
   isoBox.type = 'checkbox';
-  iso.append(isoBox, el('span', 'field-label', 'Auch Einträge ohne Verbindung'));
+  iso.append(isoBox, el('span', 'field-label', __('Auch Einträge ohne Verbindung')));
   const depthSel = el('select');
-  depthSel.setAttribute('aria-label', 'Tiefe der Umgebung');
+  depthSel.setAttribute('aria-label', __('Tiefe der Umgebung'));
   depthSel.dataset.role = 'mind-depth';
   for (const d of [1, 2, 3]) {
-    const o = el('option', undefined, d === 1 ? 'direkte Nachbarn' : `${d} Schritte`);
+    const o = el('option', undefined, d === 1 ? __('direkte Nachbarn') : __('{n} Schritte', { n: d }));
     o.value = String(d);
     depthSel.append(o);
   }
   depthSel.value = '2';
   const viewToggle = el('div', 'md-toggle');
   viewToggle.setAttribute('role', 'group');
-  viewToggle.setAttribute('aria-label', 'Darstellung');
-  const bGraph = button('Grafik', 'ghost small', () => setMode('graph'));
-  const bList = button('Liste', 'ghost small', () => setMode('list'));
+  viewToggle.setAttribute('aria-label', __('Darstellung'));
+  const bGraph = button(__('Grafik'), 'ghost small', () => setMode('graph'));
+  const bList = button(__('Liste'), 'ghost small', () => setMode('list'));
   bList.dataset.role = 'mind-list-mode';
   viewToggle.append(bGraph, bList);
   const focusBar = el('div', 'mind-focus');
@@ -110,7 +111,7 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
 
   async function load() {
     const my = ++reqSeq;
-    status.textContent = 'Wird berechnet …';
+    status.textContent = __('Wird berechnet …');
     const q: MindQuery = nav.focus ? { focus: nav.focus, depth: Number(depthSel.value) } : { ...(appSel.value ? { appId: appSel.value } : {}), includeIsolated: isoBox.checked };
     const g = await api.mindGraph(q);
     if (my !== reqSeq) return;
@@ -127,7 +128,7 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
     isoBox.disabled = !!nav.focus;
     if (!nav.focus || !graph) return;
     const center = graph.nodes.find((n) => n.recordId === nav.focus!.recordId);
-    focusBar.append(el('span', undefined, `Umgebung von „${center?.label ?? '…'}“:`), depthSel, button('Zum Überblick', 'ghost small', () => nav.setFocus(undefined)));
+    focusBar.append(el('span', undefined, __('Umgebung von „{name}“:', { name: center?.label ?? '…' })), depthSel, button(__('Zum Überblick'), 'ghost small', () => nav.setFocus(undefined)));
   }
 
   function neighbors(i: number): Set<number> {
@@ -160,10 +161,10 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
   function draw() {
     const g = graph!;
     const n = g.nodes.length;
-    status.textContent = n ? `${n} ${n === 1 ? 'Eintrag' : 'Einträge'}, ${g.edges.length} ${g.edges.length === 1 ? 'Verbindung' : 'Verbindungen'}${g.truncated ? ' – Auswahl begrenzt auf die am stärksten verbundenen' : ''}` : '';
+    status.textContent = n ? (n === 1 ? __('1 Eintrag') : __('{n} Einträge', { n })) + ', ' + (g.edges.length === 1 ? __('1 Verbindung') : __('{n} Verbindungen', { n: g.edges.length })) + (g.truncated ? __(' – Auswahl begrenzt auf die am stärksten verbundenen') : '') : '';
     legend.replaceChildren();
     if (!n) {
-      canvas.replaceChildren(el('p', 'empty', nav.focus ? 'Dieser Eintrag hat noch keine Verbindungen.' : 'Noch keine Verbindungen. Verknüpfungsfelder und Wiki-Verweise [[Seite]] erscheinen hier als Linien.'));
+      canvas.replaceChildren(el('p', 'empty', nav.focus ? __('Dieser Eintrag hat noch keine Verbindungen.') : __('Noch keine Verbindungen. Verknüpfungsfelder und Wiki-Verweise [[Seite]] erscheinen hier als Linien.')));
       listView.replaceChildren();
       panel.hidden = true;
       return;
@@ -177,14 +178,14 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
       legend.append(item);
     }
     const lr = el('span', 'mind-legend-item');
-    lr.append(el('span', 'edge-sample ref'), 'Verknüpfung');
+    lr.append(el('span', 'edge-sample ref'), __('Verknüpfung'));
     const lw = el('span', 'mind-legend-item');
     lw.append(el('span', 'edge-sample wiki'), 'Wiki-Verweis');
     legend.append(lr, lw);
 
     // Grafik
     view = { x: -20, y: -20, w: SIZE + 40, h: SIZE + 40 };
-    const s = svg('svg', { class: 'mind-svg', role: 'group', 'aria-label': `Wissensgraph mit ${n} Einträgen` });
+    const s = svg('svg', { class: 'mind-svg', role: 'group', 'aria-label': __('Wissensgraph mit {n} Einträgen', { n }) });
     svgEl = s;
     const edgesG = svg('g', { class: 'mind-edges' });
     edgeEls = g.edges.map((e) => {
@@ -200,7 +201,7 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
     bodies.length = 0;
     g.nodes.forEach((nd, i) => {
       const r = 6 + Math.min(nd.degree, 12) * 0.9; // Bildschirmpixel
-      const grp = svg('g', { class: `mind-node${nd.degree >= 3 ? ' hub' : ''}`, transform: `translate(${nd.x} ${nd.y})`, tabindex: 0, role: 'button', 'aria-label': `${nd.label} (${g.tables[nd.table]?.name ?? ''}), ${nd.degree} ${nd.degree === 1 ? 'Verbindung' : 'Verbindungen'}` });
+      const grp = svg('g', { class: `mind-node${nd.degree >= 3 ? ' hub' : ''}`, transform: `translate(${nd.x} ${nd.y})`, tabindex: 0, role: 'button', 'aria-label': `${nd.label} (${g.tables[nd.table]?.name ?? ''}), ${nd.degree === 1 ? __('1 Verbindung') : __('{n} Verbindungen', { n: nd.degree })}` });
       grp.dataset.key = nd.key;
       const c = svg('circle', { r });
       c.style.fill = color(nd.table);
@@ -226,7 +227,7 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
     attachPanZoom(s);
     new ResizeObserver(() => applyView()).observe(s);
     const tools = el('div', 'mind-tools');
-    tools.append(button('+', 'ghost small', () => zoom(0.7), 'Vergrößern'), button('−', 'ghost small', () => zoom(1 / 0.7), 'Verkleinern'), button('⤢', 'ghost small', () => fit(), 'Einpassen'));
+    tools.append(button('+', 'ghost small', () => zoom(0.7), __('Vergrößern')), button('−', 'ghost small', () => zoom(1 / 0.7), __('Verkleinern')), button('⤢', 'ghost small', () => fit(), __('Einpassen')));
     canvas.replaceChildren(s, tools);
     applyView();
     drawList();
@@ -325,15 +326,15 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
     const t = g.tables[nd.table]!;
     const out: Node[] = [el('h2', undefined, nd.label), el('p', 'meta', `${t.name} · ${t.appName}`)];
     const acts = el('div', 'diag-actions');
-    acts.append(button('Öffnen', 'primary small', () => nav.open({ appId: nd.appId, tableId: nd.tableId, recordId: nd.recordId })));
-    if (!nav.focus || nav.focus.recordId !== nd.recordId) acts.append(button('Umgebung zeigen', 'ghost small', () => nav.setFocus({ appId: nd.appId, tableId: nd.tableId, recordId: nd.recordId })));
+    acts.append(button(__('Öffnen'), 'primary small', () => nav.open({ appId: nd.appId, tableId: nd.tableId, recordId: nd.recordId })));
+    if (!nav.focus || nav.focus.recordId !== nd.recordId) acts.append(button(__('Umgebung zeigen'), 'ghost small', () => nav.setFocus({ appId: nd.appId, tableId: nd.tableId, recordId: nd.recordId })));
     out.push(acts);
     const conns = g.edges.flatMap((e) => (e.from === i ? [{ other: e.to, e }] : e.to === i ? [{ other: e.from, e }] : []));
-    out.push(el('p', 'field-label', conns.length ? `Verbunden mit (${conns.length})` : 'Keine Verbindungen in dieser Auswahl'));
+    out.push(el('p', 'field-label', conns.length ? __('Verbunden mit ({n})', { n: conns.length }) : __('Keine Verbindungen in dieser Auswahl')));
     const ul = el('ul', 'mind-conns');
     for (const c of conns.sort((a, b) => g.nodes[a.other]!.label.localeCompare(g.nodes[b.other]!.label, 'de'))) {
       const li = el('li');
-      li.append(button(g.nodes[c.other]!.label, 'link-button', () => select(c.other)), el('span', 'meta', ` · ${c.e.kind === 'wiki' ? 'Wiki-Verweis' : c.e.label}`));
+      li.append(button(g.nodes[c.other]!.label, 'link-button', () => select(c.other)), el('span', 'meta', ` · ${c.e.kind === 'wiki' ? __('Wiki-Verweis') : c.e.label}`));
       ul.append(li);
     }
     out.push(ul);
@@ -351,7 +352,7 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
       const names = [...neighbors(i)].map((j) => g.nodes[j]!.label).sort((a, b) => a.localeCompare(b, 'de'));
       li.append(
         button(nd.label, 'link-button', () => nav.open({ appId: nd.appId, tableId: nd.tableId, recordId: nd.recordId })),
-        el('span', 'meta', ` · ${g.tables[nd.table]?.name ?? ''} · ${nd.degree} ${nd.degree === 1 ? 'Verbindung' : 'Verbindungen'}`),
+        el('span', 'meta', ` · ${g.tables[nd.table]?.name ?? ''} · ${nd.degree === 1 ? __('1 Verbindung') : __('{n} Verbindungen', { n: nd.degree })}`),
         el('div', 'mind-list-conns', names.length ? `→ ${names.join(', ')}` : ''),
       );
       ul.append(li);

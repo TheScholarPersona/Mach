@@ -4,6 +4,7 @@
  * und liefert die Antwort zurück. Netzwerkregel: Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk: localhost).
  */
 import type { ForgeApi } from '../worker/protocol.ts';
+import { __ } from './i18n.ts';
 
 export interface RelayStatus {
   state: 'aus' | 'verbinde' | 'verbunden' | 'getrennt';
@@ -63,12 +64,12 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
     } catch (e) {
       if (ctrl.signal.aborted) return;
       greeted = false;
-      show({ state: 'getrennt', detail: `Relay unter ${s.url} nicht erreichbar – läuft es? (${(e as Error).message})` });
+      show({ state: 'getrennt', detail: __('Relay unter {url} nicht erreichbar – läuft es? ({message})', { url: s.url, message: (e as Error).message }) });
       wait = Math.min(wait ? wait * 2 : 1000, 15_000);
       continue;
     }
     if (res.status === 401) {
-      show({ state: 'getrennt', detail: 'Zugangsschlüssel passt nicht zum Relay' });
+      show({ state: 'getrennt', detail: __('Zugangsschlüssel passt nicht zum Relay') });
       wait = 15_000;
       continue;
     }

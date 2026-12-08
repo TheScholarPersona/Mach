@@ -10,6 +10,7 @@ import type { WidgetData, WidgetGroup } from '@forge/data-engine';
 import type { WidgetOutcome } from '@forge/app-service';
 import { bucketLabel, fillBuckets, labelIndexes, niceScale, plotNumber, shares } from '@forge/view-model';
 import { button, el } from './dom.ts';
+import { __ } from './i18n.ts';
 
 const LOCALE = 'de-DE';
 const NS = 'http://www.w3.org/2000/svg';
@@ -65,14 +66,14 @@ function hover(node: Element, tip: Tip, title: string, value: string): void {
 
 function kpi(d: WidgetData): HTMLElement {
   const box = el('div', 'kpi');
-  box.append(el('div', 'kpi-value', fmt(d.value, d.spec)), el('div', 'kpi-sub', `aus ${d.count.toLocaleString(LOCALE)} ${d.count === 1 ? 'Eintrag' : 'Einträgen'}`));
+  box.append(el('div', 'kpi-value', fmt(d.value, d.spec)), el('div', 'kpi-sub', (d.count === 1 ? __('aus 1 Eintrag') : __('aus {n} Einträgen', { n: d.count.toLocaleString(LOCALE) }))));
   return box;
 }
 
 function table(d: WidgetData, groupLabel: string): HTMLElement {
   const t = el('table', 'viz-table');
   const head = el('tr');
-  head.append(el('th', undefined, groupLabel), el('th', 'num', 'Wert'), el('th', 'num', 'Einträge'));
+  head.append(el('th', undefined, groupLabel), el('th', 'num', __('Wert')), el('th', 'num', __('Einträge')));
   t.append(el('thead'));
   t.tHead!.append(head);
   const body = el('tbody');
@@ -83,7 +84,7 @@ function table(d: WidgetData, groupLabel: string): HTMLElement {
   }
   t.append(body);
   if (d.truncated) {
-    const cap = el('caption', undefined, 'Weitere Gruppen ausgeblendet (Begrenzung des Widgets).');
+    const cap = el('caption', undefined, __('Weitere Gruppen ausgeblendet (Begrenzung des Widgets).'));
     t.prepend(cap);
   }
   return t;
@@ -103,7 +104,7 @@ function bars(d: WidgetData, tip: Tip): HTMLElement {
     bar.style.width = `${(Math.max(0, v - Math.max(0, s.min)) / (s.max - Math.max(0, s.min))) * 100}%`;
     bar.tabIndex = 0;
     bar.setAttribute('aria-label', `${g.label}: ${fmt(g.value, d.spec)}`);
-    hover(bar, tip, g.label, `${fmt(g.value, d.spec)} · ${g.count.toLocaleString(LOCALE)} Einträge`);
+    hover(bar, tip, g.label, __('{value} · {n} Einträge', { value: fmt(g.value, d.spec), n: g.count.toLocaleString(LOCALE) }));
     track.append(bar, el('span', 'hbar-value', fmt(g.value, d.spec)));
     row.append(el('span', 'hbar-label', g.label), track);
     list.append(row);
@@ -163,7 +164,7 @@ function line(d: WidgetData, w: WidgetDef, tip: Tip): HTMLElement {
     const s = niceScale(vals.filter((v): v is number => v !== null));
     const x = (i: number) => m.l + (pts.length <= 1 ? (W - m.l - m.r) / 2 : (i / (pts.length - 1)) * (W - m.l - m.r));
     const y = (v: number) => m.t + (1 - (v - s.min) / (s.max - s.min)) * (H - m.t - m.b);
-    const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${w.title}: Verlauf` });
+    const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': __('{title}: Verlauf', { title: w.title }) });
     for (const t of s.ticks) {
       root.append(svg('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), class: t === 0 ? 'axis' : 'grid' }));
       const lab = svg('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' });
@@ -196,7 +197,7 @@ function line(d: WidgetData, w: WidgetDef, tip: Tip): HTMLElement {
     const cross = svg('line', { y1: m.t, y2: H - m.b, class: 'cross', visibility: 'hidden' });
     const focus = svg('circle', { r: 4, class: 'dot', visibility: 'hidden' });
     root.append(cross, focus);
-    const hit = svg('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, class: 'hit', tabindex: 0, role: 'img', 'aria-label': 'Verlauf – Pfeiltasten zeigen die einzelnen Werte' });
+    const hit = svg('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, class: 'hit', tabindex: 0, role: 'img', 'aria-label': __('Verlauf – Pfeiltasten zeigen die einzelnen Werte') });
     const at = (i: number, cx: number, cy: number) => {
       const p = pts[i]!;
       const v = vals[i] ?? null;
@@ -209,7 +210,7 @@ function line(d: WidgetData, w: WidgetDef, tip: Tip): HTMLElement {
         focus.setAttribute('visibility', 'visible');
       } else focus.setAttribute('visibility', 'hidden');
       const label = (d.groups ?? []).find((g) => g.key === p.key)?.label ?? p.label;
-      tip.show(cx, cy, label, `${fmt(p.value, d.spec)} · ${p.count.toLocaleString(LOCALE)} Einträge`);
+      tip.show(cx, cy, label, __('{value} · {n} Einträge', { value: fmt(p.value, d.spec), n: p.count.toLocaleString(LOCALE) }));
     };
     let idx = pts.length - 1;
     hit.addEventListener('pointermove', (e) => {
@@ -243,7 +244,7 @@ function line(d: WidgetData, w: WidgetDef, tip: Tip): HTMLElement {
 
 function groupFieldLabel(def: AppDefinition, w: WidgetDef): string {
   const t = def.tables.find((x) => x.id === w.source.tableId);
-  return t?.fields.find((f) => f.id === w.groupBy?.fieldId)?.label ?? 'Gruppe';
+  return t?.fields.find((f) => f.id === w.groupBy?.fieldId)?.label ?? __('Gruppe');
 }
 
 const STATUS_SLOT: Record<string, string> = { green: 'ok', amber: 'warn', yellow: 'warn', red: 'bad' };
@@ -276,7 +277,7 @@ export function renderWidget(def: AppDefinition, w: WidgetDef, o: WidgetOutcome 
   const body = el('div', 'widget-body');
   card.append(body);
   if (!o) {
-    body.append(el('p', 'meta', 'Lädt …'));
+    body.append(el('p', 'meta', __('Lädt …')));
     return card;
   }
   if (!o.ok) {
@@ -290,7 +291,7 @@ export function renderWidget(def: AppDefinition, w: WidgetDef, o: WidgetOutcome 
   }
   const label = groupFieldLabel(def, w);
   if (!(d.groups ?? []).length) {
-    body.append(el('p', 'meta', 'Keine Daten.'));
+    body.append(el('p', 'meta', __('Keine Daten.')));
     return card;
   }
   const chart = (): HTMLElement => {
@@ -305,12 +306,12 @@ export function renderWidget(def: AppDefinition, w: WidgetDef, o: WidgetOutcome 
   let asTable = w.type === 'table';
   const show = () => body.replaceChildren(asTable ? table(d, label) : chart());
   if (w.type !== 'table') {
-    const toggle = button('Tabelle', 'ghost small', () => {
+    const toggle = button(__('Tabelle'), 'ghost small', () => {
       asTable = !asTable;
-      toggle.textContent = asTable ? 'Diagramm' : 'Tabelle';
+      toggle.textContent = asTable ? __('Diagramm') : __('Tabelle');
       toggle.setAttribute('aria-pressed', String(asTable));
       show();
-    }, 'Werte als Tabelle anzeigen');
+    }, __('Werte als Tabelle anzeigen'));
     toggle.setAttribute('aria-pressed', 'false');
     head.append(toggle);
   }
@@ -327,16 +328,16 @@ export interface DashboardIO {
 }
 
 const PERIODS: [PeriodPreset, string][] = [
-  ['all', 'Gesamter Zeitraum'],
-  ['today', 'Heute'],
-  ['last_7_days', 'Letzte 7 Tage'],
-  ['last_30_days', 'Letzte 30 Tage'],
-  ['last_90_days', 'Letzte 90 Tage'],
-  ['this_month', 'Dieser Monat'],
-  ['last_month', 'Letzter Monat'],
-  ['this_quarter', 'Dieses Quartal'],
-  ['this_year', 'Dieses Jahr'],
-  ['last_year', 'Letztes Jahr'],
+  ['all', __('Gesamter Zeitraum')],
+  ['today', __('Heute')],
+  ['last_7_days', __('Letzte 7 Tage')],
+  ['last_30_days', __('Letzte 30 Tage')],
+  ['last_90_days', __('Letzte 90 Tage')],
+  ['this_month', __('Dieser Monat')],
+  ['last_month', __('Letzter Monat')],
+  ['this_quarter', __('Dieses Quartal')],
+  ['this_year', __('Dieses Jahr')],
+  ['last_year', __('Letztes Jahr')],
 ];
 const EMPTY = '__empty__';
 
@@ -379,18 +380,18 @@ export async function renderDashboard(host: HTMLElement, def: AppDefinition, das
     if ('error' in res) return void grid.replaceChildren(el('p', 'widget-error', res.error));
     const byId = new Map(res.map((o) => [o.widgetId, o] as const));
     grid.replaceChildren(...dash.widgets.map((w) => renderWidget(def, w, byId.get(w.id), tip)));
-    if (!dash.widgets.length) grid.append(el('p', 'meta pad', 'Dieses Dashboard hat noch keine Widgets.'));
+    if (!dash.widgets.length) grid.append(el('p', 'meta pad', __('Dieses Dashboard hat noch keine Widgets.')));
   };
   if (filters.length) {
     const bar = el('div', 'dash-filters');
     bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', 'Filter');
+    bar.setAttribute('aria-label', __('Filter'));
     for (const f of filters) {
       const s = el('select');
       s.dataset.filterId = f.id;
       s.setAttribute('aria-label', f.label);
       const affected = dash.widgets.filter((w) => w.source.tableId === f.tableId).length;
-      s.title = `Wirkt auf ${affected} von ${dash.widgets.length} Widgets`;
+      s.title = __('Wirkt auf {n} von {total} Widgets', { n: affected, total: dash.widgets.length });
       const opt = (value: string, label: string) => {
         const o = el('option', undefined, label);
         o.value = value;
@@ -400,9 +401,9 @@ export async function renderDashboard(host: HTMLElement, def: AppDefinition, das
         s.append(...PERIODS.map(([v, l]) => opt(v, l)));
         s.value = sel[f.id] ?? f.defaultPeriod ?? 'all';
       } else {
-        s.append(opt('', `Alle`));
+        s.append(opt('', __('Alle')));
         for (const o of await io.options(f)) s.append(opt(o.value, o.label));
-        s.append(opt(EMPTY, '(ohne Angabe)'));
+        s.append(opt(EMPTY, __('(ohne Angabe)')));
         s.value = sel[f.id] ?? '';
         if (s.selectedIndex < 0) s.value = ''; // gemerkte Auswahl existiert nicht mehr
       }
@@ -415,7 +416,7 @@ export async function renderDashboard(host: HTMLElement, def: AppDefinition, das
       lab.append(el('span', undefined, f.label), s);
       bar.append(lab);
     }
-    const reset = button('Zurücksetzen', 'ghost small', () => {
+    const reset = button(__('Zurücksetzen'), 'ghost small', () => {
       for (const k of Object.keys(sel)) delete sel[k];
       saveSelections(dash.id, sel);
       for (const s of bar.querySelectorAll<HTMLSelectElement>('select')) {

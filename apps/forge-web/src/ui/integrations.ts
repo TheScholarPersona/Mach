@@ -7,6 +7,7 @@ import type { AppDefinition } from '@forge/definition';
 import type { ForgeApi, ImportSummary } from '../worker/protocol.ts';
 import { button, confirmBox, el, toast } from './dom.ts';
 import { onRelayStatus, relayStatus, restartRelayClient, type RelayStatus } from './rest-api.ts';
+import { __ } from './i18n.ts';
 
 /** Freigaben für das Boot-Skript im localStorage ablegen; true = geändert (Neuladen nötig). */
 export function mirrorNetworkAllow(list: string[]): boolean {
@@ -30,13 +31,13 @@ export function effectiveConnectSrc(): string[] {
 function reloadHint(): HTMLElement {
   const box = el('div', 'notice-box');
   box.dataset.role = 'reload-hint';
-  box.append(el('p', undefined, 'Geänderte Freigaben gelten nach dem Neuladen von CUONG OS.'), button('Jetzt neu laden', 'primary small', () => location.reload()));
+  box.append(el('p', undefined, __('Geänderte Freigaben gelten nach dem Neuladen von CUONG OS.')), button(__('Jetzt neu laden'), 'primary small', () => location.reload()));
   return box;
 }
 
 export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, onUndo: (txId: string) => Promise<void>): Promise<void> {
   const head = el('header', 'page-head');
-  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Integrationen'), el('p', 'muted', 'Verbindungen zu REST-Diensten. CUONG OS greift nur auf ausdrücklich freigegebene Adressen zu – alles andere bleibt blockiert.'));
+  head.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Integrationen')), el('p', 'muted', __('Verbindungen zu REST-Diensten. CUONG OS greift nur auf ausdrücklich freigegebene Adressen zu – alles andere bleibt blockiert.')));
   const allowPanel = el('section', 'data-panel');
   allowPanel.dataset.role = 'network-allow';
   const connPanel = el('section', 'data-panel');
@@ -49,22 +50,22 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
   async function renderAllow(): Promise<void> {
     const list = await api.networkAllow();
     const active = new Set(effectiveConnectSrc());
-    allowPanel.replaceChildren(el('h2', undefined, 'Netz-Freigaben'), el('p', 'muted', 'Adressen, die CUONG OS abrufen darf – z. B. https://api.example.org oder http://localhost:1880 (Node-RED). „*“ als Port erlaubt jeden Port.'));
+    allowPanel.replaceChildren(el('h2', undefined, __('Netz-Freigaben')), el('p', 'muted', __('Adressen, die CUONG OS abrufen darf – z. B. https://api.example.org oder http://localhost:1880 (Node-RED). „*“ als Port erlaubt jeden Port.')));
     const ul = el('ul', 'allow-list');
     for (const a of list) {
       const li = el('li');
       li.dataset.origin = a;
-      li.append(el('code', undefined, a), el('span', `tag ${active.has(a) ? 'new' : 'warn'}`, active.has(a) ? 'aktiv' : 'nach Neuladen'));
-      li.append(button('Entfernen', 'ghost small', async () => save(list.filter((x) => x !== a))));
+      li.append(el('code', undefined, a), el('span', `tag ${active.has(a) ? 'new' : 'warn'}`, active.has(a) ? __('aktiv') : __('nach Neuladen')));
+      li.append(button(__('Entfernen'), 'ghost small', async () => save(list.filter((x) => x !== a))));
       ul.append(li);
     }
-    if (!list.length) ul.append(el('li', 'muted', 'Keine – CUONG OS bleibt ganz ohne Netz.'));
+    if (!list.length) ul.append(el('li', 'muted', __('Keine – CUONG OS bleibt ganz ohne Netz.')));
     const row = el('form', 'inline-row allow-add');
     const input = el('input');
     input.type = 'text';
     input.placeholder = 'https://api.example.org';
-    input.setAttribute('aria-label', 'Neue Freigabe');
-    const add = el('button', 'ghost', 'Freigeben');
+    input.setAttribute('aria-label', __('Neue Freigabe'));
+    const add = el('button', 'ghost', __('Freigeben'));
     add.type = 'submit';
     row.append(input, add);
     row.addEventListener('submit', (e) => {
@@ -91,21 +92,21 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       const d = defs.get(c.target.appId);
       return d ? `${d.app.name} · ${d.tables.find((t) => t.id === c.target.tableId)?.name ?? '?'}` : '?';
     };
-    connPanel.replaceChildren(el('h2', undefined, 'Verbindungen (REST)'), el('p', 'muted', 'Eine Verbindung ruft JSON von einem Dienst ab und übernimmt es in eine Tabelle – mit Vorschau, wie beim Import.'));
+    connPanel.replaceChildren(el('h2', undefined, __('Verbindungen (REST)')), el('p', 'muted', __('Eine Verbindung ruft JSON von einem Dienst ab und übernimmt es in eine Tabelle – mit Vorschau, wie beim Import.')));
     for (const c of list) {
       const card = el('article', 'conn-card');
       card.dataset.connectionId = c.id;
       const title = el('div', 'conn-title');
       title.append(el('strong', undefined, c.name), el('span', 'tag type', c.method));
-      card.append(title, el('code', 'conn-url', c.url), el('p', 'meta', `→ ${targetName(c)} · ${c.mode === 'add' ? 'nur hinzufügen' : c.mode === 'sync' ? 'Abgleich' : 'hinzufügen und aktualisieren'}${c.path ? ` · Liste unter „${c.path}“` : ''}`));
+      card.append(title, el('code', 'conn-url', c.url), el('p', 'meta', `→ ${targetName(c)} · ${c.mode === 'add' ? __('nur hinzufügen') : c.mode === 'sync' ? __('Abgleich') : __('hinzufügen und aktualisieren')}${c.path ? __(' · Liste unter „{path}“', { path: c.path }) : ''}`));
       const acts = el('div', 'diag-actions');
-      const run = button('Abrufen …', 'primary small', () => runDialog(c));
+      const run = button(__('Abrufen …'), 'primary small', () => runDialog(c));
       run.dataset.role = 'connection-run';
       acts.append(
         run,
-        button('Bearbeiten', 'ghost small', () => editDialog(c, defs)),
-        button('Löschen', 'ghost small danger', async () => {
-          if (!(await confirmBox(`Verbindung „${c.name}“ löschen?`, 'Die abgerufenen Daten bleiben erhalten.', 'Löschen'))) return;
+        button(__('Bearbeiten'), 'ghost small', () => editDialog(c, defs)),
+        button(__('Löschen'), 'ghost small danger', async () => {
+          if (!(await confirmBox(__('Verbindung „{name}“ löschen?', { name: c.name }), __('Die abgerufenen Daten bleiben erhalten.'), __('Löschen')))) return;
           await api.deleteConnection(c.id);
           await renderConnections();
         }),
@@ -113,7 +114,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       card.append(acts);
       connPanel.append(card);
     }
-    const addBtn = button('+ Verbindung', 'ghost', () => editDialog(null, defs));
+    const addBtn = button(__('+ Verbindung'), 'ghost', () => editDialog(null, defs));
     addBtn.dataset.role = 'connection-add';
     connPanel.append(addBtn);
   }
@@ -138,52 +139,52 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       i.placeholder = ph;
       return i;
     };
-    const name = text(c?.name ?? '', 'z. B. Wechselkurse');
-    name.setAttribute('aria-label', 'Name');
+    const name = text(c?.name ?? '', __('z. B. Wechselkurse'));
+    name.setAttribute('aria-label', __('Name'));
     const method = el('select');
-    method.setAttribute('aria-label', 'Methode');
+    method.setAttribute('aria-label', __('Methode'));
     for (const m of ['GET', 'POST']) method.append(Object.assign(el('option', undefined, m), { value: m }));
     method.value = c?.method ?? 'GET';
     const url = text(c?.url ?? '', 'https://api.example.org/items');
-    url.setAttribute('aria-label', 'Adresse');
+    url.setAttribute('aria-label', __('Adresse'));
     const headers = el('textarea');
     headers.rows = 2;
-    headers.setAttribute('aria-label', 'Kopfzeilen');
+    headers.setAttribute('aria-label', __('Kopfzeilen'));
     headers.placeholder = 'Authorization: Bearer …';
     headers.value = (c?.headers ?? []).map((h) => `${h.name}: ${h.value}`).join('\n');
     const body = el('textarea');
     body.rows = 3;
-    body.setAttribute('aria-label', 'Inhalt (POST)');
+    body.setAttribute('aria-label', __('Inhalt (POST)'));
     body.value = c?.body ?? '';
-    const path = text(c?.path ?? '', 'z. B. data.items (leer = ganze Antwort)');
-    path.setAttribute('aria-label', 'Pfad zur Liste');
+    const path = text(c?.path ?? '', __('z. B. data.items (leer = ganze Antwort)'));
+    path.setAttribute('aria-label', __('Pfad zur Liste'));
     const pathList = el('datalist');
     pathList.id = `paths-${Math.random().toString(36).slice(2)}`;
     path.setAttribute('list', pathList.id);
     const tableSel = el('select');
-    tableSel.setAttribute('aria-label', 'Zieltabelle');
+    tableSel.setAttribute('aria-label', __('Zieltabelle'));
     for (const [appId, def] of defs)
       for (const t of def.tables.filter((x) => !x.archived)) tableSel.append(Object.assign(el('option', undefined, `${def.app.name} · ${t.name}`), { value: `${appId}|${t.id}` }));
     if (c) tableSel.value = `${c.target.appId}|${c.target.tableId}`;
     const mode = el('select');
-    mode.setAttribute('aria-label', 'Modus');
-    for (const [v, l] of [['add', 'Nur hinzufügen'], ['upsert', 'Hinzufügen und aktualisieren'], ['sync', 'Abgleich (fehlende in den Papierkorb)']]) mode.append(Object.assign(el('option', undefined, l), { value: v }));
+    mode.setAttribute('aria-label', __('Modus'));
+    for (const [v, l] of [['add', __('Nur hinzufügen')], ['upsert', __('Hinzufügen und aktualisieren')], ['sync', __('Abgleich (fehlende in den Papierkorb)')]]) mode.append(Object.assign(el('option', undefined, l), { value: v }));
     mode.value = c?.mode ?? 'upsert';
     const match = el('select');
-    match.setAttribute('aria-label', 'Zuordnung');
+    match.setAttribute('aria-label', __('Zuordnung'));
     const mapping = el('textarea');
     mapping.rows = 4;
-    mapping.setAttribute('aria-label', 'Feldzuordnung');
+    mapping.setAttribute('aria-label', __('Feldzuordnung'));
     mapping.placeholder = 'Kennzeichen = plate\nHersteller = vehicle.make';
     mapping.value = (c?.mapping ?? []).map((m) => `${m.field} = ${m.path}`).join('\n');
     const fieldsHint = el('p', 'field-help');
     const fillMatch = () => {
       const [appId, tableId] = tableSel.value.split('|');
       const t = defs.get(appId!)?.tables.find((x) => x.id === tableId);
-      match.replaceChildren(Object.assign(el('option', undefined, 'neue Einträge, ohne Zuordnung (ID)'), { value: 'id' }));
-      for (const f of t?.fields.filter((x) => !x.archived && ['text', 'email', 'url', 'integer', 'phone', 'date'].includes(x.type)) ?? []) match.append(Object.assign(el('option', undefined, `über „${f.label}“`), { value: f.key }));
+      match.replaceChildren(Object.assign(el('option', undefined, __('neue Einträge, ohne Zuordnung (ID)')), { value: 'id' }));
+      for (const f of t?.fields.filter((x) => !x.archived && ['text', 'email', 'url', 'integer', 'phone', 'date'].includes(x.type)) ?? []) match.append(Object.assign(el('option', undefined, __('über „{field}“', { field: f.label })), { value: f.key }));
       match.value = c && c.target.tableId === tableId ? c.match : (t?.fields.find((f) => f.id === t.primaryFieldId)?.key ?? 'id');
-      fieldsHint.textContent = `Felder der Tabelle: ${t?.fields.filter((f) => !f.archived).map((f) => f.key).join(', ') ?? ''}`;
+      fieldsHint.textContent = __('Felder der Tabelle: {list}', { list: t?.fields.filter((f) => !f.archived).map((f) => f.key).join(', ') ?? '' });
     };
     tableSel.addEventListener('change', fillMatch);
     fillMatch();
@@ -205,28 +206,28 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
         match: match.value,
       };
     };
-    const probe = button('Testen', 'ghost', async () => {
-      probeOut.replaceChildren(el('p', 'meta', 'Rufe ab …'));
+    const probe = button(__('Testen'), 'ghost', async () => {
+      probeOut.replaceChildren(el('p', 'meta', __('Rufe ab …')));
       const r = await api.probeConnection(value());
       if (!r.ok) return void probeOut.replaceChildren(el('p', 'form-error', r.error.message));
       pathList.replaceChildren(...r.value.listPaths.map((p) => Object.assign(el('option'), { value: p })));
-      probeOut.replaceChildren(el('p', 'meta', `Antwort ${r.value.status} · ${r.value.count} ${r.value.count === 1 ? 'Element' : 'Elemente'}${r.value.listPaths.length ? ` · Listen: ${r.value.listPaths.map((p) => p || '(ganze Antwort)').join(', ')}` : ''}`), el('p', 'meta', `Felder: ${r.value.fields.join(', ') || '–'}`));
+      probeOut.replaceChildren(el('p', 'meta', (r.value.count === 1 ? __('Antwort {status} · 1 Element', { status: r.value.status }) : __('Antwort {status} · {n} Elemente', { status: r.value.status, n: r.value.count })) + (r.value.listPaths.length ? __(' · Listen: {list}', { list: r.value.listPaths.map((p) => p || __('(ganze Antwort)')).join(', ') }) : '')), el('p', 'meta', __('Felder: {list}', { list: r.value.fields.join(', ') || '–' })));
     });
     probe.dataset.role = 'connection-probe';
     const actions = el('div', 'form-actions');
-    const save = el('button', 'primary', 'Speichern');
+    const save = el('button', 'primary', __('Speichern'));
     save.type = 'submit';
-    actions.append(probe, el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), save);
+    actions.append(probe, el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), save);
     const grid = el('div', 'form-grid');
-    grid.append(field('Name', name), field('Methode', method), Object.assign(field('Adresse', url, 'Muss unter „Netz-Freigaben“ stehen.'), { className: 'field wide' }), Object.assign(field('Kopfzeilen (eine je Zeile)', headers, 'Liegen im Arbeitsbereich und damit auch in Backups – für Schlüssel ein verschlüsseltes Backup verwenden.'), { className: 'field wide' }), Object.assign(field('Inhalt (nur POST)', body), { className: 'field wide' }), field('Pfad zur Liste', path), field('Zieltabelle', tableSel), field('Modus', mode), field('Zuordnung vorhandener Einträge', match), Object.assign(field('Feldzuordnung (Feld = Pfad; leer = gleichnamige Schlüssel)', mapping), { className: 'field wide' }));
+    grid.append(field(__('Name'), name), field(__('Methode'), method), Object.assign(field(__('Adresse'), url, __('Muss unter „Netz-Freigaben“ stehen.')), { className: 'field wide' }), Object.assign(field(__('Kopfzeilen (eine je Zeile)'), headers, __('Liegen im Arbeitsbereich und damit auch in Backups – für Schlüssel ein verschlüsseltes Backup verwenden.')), { className: 'field wide' }), Object.assign(field(__('Inhalt (nur POST)'), body), { className: 'field wide' }), field(__('Pfad zur Liste'), path), field(__('Zieltabelle'), tableSel), field(__('Modus'), mode), field(__('Zuordnung vorhandener Einträge'), match), Object.assign(field(__('Feldzuordnung (Feld = Pfad; leer = gleichnamige Schlüssel)'), mapping), { className: 'field wide' }));
     grid.append(fieldsHint, pathList);
-    form.append(el('h2', undefined, c ? `Verbindung „${c.name}“` : 'Neue Verbindung'), grid, probeOut, actions);
+    form.append(el('h2', undefined, c ? __('Verbindung „{name}“', { name: c.name }) : __('Neue Verbindung')), grid, probeOut, actions);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const r = await api.saveConnection(value());
       if (!r.ok) return void toast(r.error.message, 'bad');
       d.close();
-      toast(`Verbindung „${r.value.name}“ gespeichert`);
+      toast(__('Verbindung „{name}“ gespeichert', { name: r.value.name }));
       await renderConnections();
     });
     d.append(form);
@@ -241,29 +242,29 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     document.body.append(d);
     d.addEventListener('close', () => d.remove());
     const form = el('form', 'form');
-    form.append(el('h2', undefined, `Abrufen: ${c.name}`), el('p', 'meta', `${pre.value.fetched} ${pre.value.fetched === 1 ? 'Element' : 'Elemente'} empfangen.`), summary(pre.value));
+    form.append(el('h2', undefined, __('Abrufen: {name}', { name: c.name })), el('p', 'meta', (pre.value.fetched === 1 ? __('1 Element empfangen.') : __('{n} Elemente empfangen.', { n: pre.value.fetched }))), summary(pre.value));
     const errors = pre.value.tables.reduce((n, t) => n + t.errors.length, 0);
     const removes = pre.value.tables.reduce((n, t) => n + t.remove, 0);
     const confirmLab = el('label', 'check');
     const confirm = el('input');
     confirm.type = 'checkbox';
-    confirmLab.append(confirm, el('span', 'field-label', `Ich bestätige: ${removes} ${removes === 1 ? 'Eintrag geht' : 'Einträge gehen'} in den Papierkorb`));
+    confirmLab.append(confirm, el('span', 'field-label', (removes === 1 ? __('Ich bestätige: 1 Eintrag geht in den Papierkorb') : __('Ich bestätige: {n} Einträge gehen in den Papierkorb', { n: removes }))));
     if (removes) form.append(confirmLab);
     const actions = el('div', 'form-actions');
-    const go = el('button', 'primary', 'Übernehmen');
+    const go = el('button', 'primary', __('Übernehmen'));
     go.type = 'submit';
     go.disabled = errors > 0;
-    actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => d.close()), go);
+    actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), go);
     form.append(actions);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (removes && !confirm.checked) return void toast('Bitte das Verschieben in den Papierkorb bestätigen', 'bad');
+      if (removes && !confirm.checked) return void toast(__('Bitte das Verschieben in den Papierkorb bestätigen'), 'bad');
       const r = await api.runConnection(c.id, removes ? { confirmRemove: true } : {});
       if (!r.ok) return void toast(r.error.message, 'bad');
       d.close();
       const t = r.value.tables.reduce((a, x) => ({ c: a.c + x.create, u: a.u + x.update, r: a.r + x.remove }), { c: 0, u: 0, r: 0 });
       const txId = r.value.txId;
-      toast(`Übernommen: ${t.c} neu, ${t.u} geändert${t.r ? `, ${t.r} in den Papierkorb` : ''}`, 'ok', txId ? { label: 'Rückgängig', run: () => onUndo(txId) } : undefined);
+      toast(__('Übernommen: {c} neu, {u} geändert', { c: t.c, u: t.u }) + (t.r ? __(', {n} in den Papierkorb', { n: t.r }) : ''), 'ok', txId ? { label: __('Rückgängig'), run: () => onUndo(txId) } : undefined);
     });
     d.append(form);
     d.showModal();
@@ -274,23 +275,23 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     const s = await api.restApiSettings();
     const apps = await api.listApps();
     apiPanel.replaceChildren(
-      el('h2', undefined, 'REST-API (für andere Programme)'),
-      el('p', 'muted', 'Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale CUONG-OS-Relay – solange CUONG OS geöffnet ist. Relay starten: „node cuong-os-relay.mjs“ (liegt neben cuong-os.html), dann Adresse und Zugangsschlüssel hier eintragen.'),
-      el('p', 'muted', 'KI-Agenten auf diesem Rechner lesen die Beschreibung der Schnittstelle unter /api/openapi.json und nennen sich mit der Kopfzeile „X-Agent“. Mit „Ändern als Vorschlag“ landet jede Änderung erst unten unter „Vorschläge von Agenten“ und wird nur nach deiner Freigabe ausgeführt.'),
+      el('h2', undefined, __('REST-API (für andere Programme)')),
+      el('p', 'muted', __('Node-RED, Skripte oder Excel lesen und schreiben freigegebene Tabellen über das lokale CUONG-OS-Relay – solange CUONG OS geöffnet ist. Relay starten: „node cuong-os-relay.mjs“ (liegt neben cuong-os.html), dann Adresse und Zugangsschlüssel hier eintragen.')),
+      el('p', 'muted', __('KI-Agenten auf diesem Rechner lesen die Beschreibung der Schnittstelle unter /api/openapi.json und nennen sich mit der Kopfzeile „X-Agent“. Mit „Ändern als Vorschlag“ landet jede Änderung erst unten unter „Vorschläge von Agenten“ und wird nur nach deiner Freigabe ausgeführt.')),
     );
     const st = el('p', 'relay-status');
     st.dataset.role = 'relay-status';
     const paint = (r: RelayStatus) => {
       st.className = `relay-status s-${r.state}`;
-      st.textContent = r.state === 'aus' ? 'Aus' : r.state === 'verbinde' ? `Verbinde mit ${r.detail} …` : r.state === 'verbunden' ? `Verbunden mit ${r.detail} · ${r.handled} ${r.handled === 1 ? 'Anfrage' : 'Anfragen'} beantwortet` : `Getrennt – ${r.detail}`;
+      st.textContent = r.state === 'aus' ? __('Aus') : r.state === 'verbinde' ? __('Verbinde mit {url} …', { url: r.detail ?? '' }) : r.state === 'verbunden' ? (r.handled === 1 ? __('Verbunden mit {url} · 1 Anfrage beantwortet', { url: r.detail ?? '' }) : __('Verbunden mit {url} · {n} Anfragen beantwortet', { url: r.detail ?? '', n: r.handled ?? 0 })) : __('Getrennt – {detail}', { detail: r.detail ?? '' });
     };
     paint(relayStatus());
     const off = onRelayStatus((r) => (st.isConnected ? paint(r) : off()));
     const form = el('form', 'rest-form');
     const url = Object.assign(el('input'), { type: 'text', value: s.url });
-    url.setAttribute('aria-label', 'Adresse des Relays');
+    url.setAttribute('aria-label', __('Adresse des Relays'));
     const token = Object.assign(el('input'), { type: 'password', value: s.token, autocomplete: 'off' });
-    token.setAttribute('aria-label', 'Zugangsschlüssel');
+    token.setAttribute('aria-label', __('Zugangsschlüssel'));
     const enabled = Object.assign(el('input'), { type: 'checkbox', checked: s.enabled });
     enabled.setAttribute('aria-label', 'REST-API eingeschaltet');
     const labeled = (label: string, input: HTMLElement) => {
@@ -299,27 +300,27 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       return w;
     };
     const on = el('label', 'check');
-    on.append(enabled, el('span', 'field-label', 'Eingeschaltet (mit dem Relay verbinden)'));
+    on.append(enabled, el('span', 'field-label', __('Eingeschaltet (mit dem Relay verbinden)')));
     const grid = el('div', 'form-grid');
-    grid.append(labeled('Adresse des Relays', url), labeled('Zugangsschlüssel', token));
+    grid.append(labeled(__('Adresse des Relays'), url), labeled(__('Zugangsschlüssel'), token));
     // Freigaben je Tabelle (wie „Datenzugriff“ bei HTML-Apps)
     const grants = el('fieldset', 'form-section');
-    grants.append(el('legend', undefined, 'Freigaben'));
+    grants.append(el('legend', undefined, __('Freigaben')));
     const sels: { appId: string; tableId: string; sel: HTMLSelectElement }[] = [];
     for (const a of apps) {
       const def = await api.getDefinition(a.id);
       for (const t of def.tables.filter((x) => !x.archived)) {
         const row = el('label', 'grant-row');
         const sel = el('select');
-        sel.setAttribute('aria-label', `API-Zugriff auf ${a.name} · ${t.name}`);
-        for (const [v, l] of [['', 'Kein Zugriff'], ['read', 'Lesen'], ['propose', 'Lesen, Ändern als Vorschlag'], ['write', 'Lesen und schreiben']] as const) sel.append(Object.assign(el('option', undefined, l), { value: v }));
+        sel.setAttribute('aria-label', __('API-Zugriff auf {app} · {table}', { app: a.name, table: t.name }));
+        for (const [v, l] of [['', __('Kein Zugriff')], ['read', __('Lesen')], ['propose', __('Lesen, Ändern als Vorschlag')], ['write', __('Lesen und schreiben')]] as const) sel.append(Object.assign(el('option', undefined, l), { value: v }));
         sel.value = s.grants.find((g) => g.tableId === t.id)?.mode ?? '';
         row.append(el('span', undefined, `${a.name} · ${t.name} (/api/${t.key})`), sel);
         grants.append(row);
         sels.push({ appId: a.id, tableId: t.id, sel });
       }
     }
-    const save = el('button', 'primary', 'Speichern');
+    const save = el('button', 'primary', __('Speichern'));
     save.type = 'submit';
     save.dataset.role = 'rest-api-save';
     form.append(grid, on, grants, save);
@@ -327,7 +328,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       e.preventDefault();
       const r = await api.setRestApiSettings({ url: url.value.trim(), token: token.value.trim(), enabled: enabled.checked, grants: sels.filter((x) => x.sel.value).map((x) => ({ appId: x.appId, tableId: x.tableId, mode: x.sel.value as 'read' | 'propose' | 'write' })) });
       if (!r.ok) return void toast(r.error.message, 'bad');
-      toast(r.value.enabled ? 'REST-API gespeichert – verbinde mit dem Relay' : 'REST-API ausgeschaltet');
+      toast(r.value.enabled ? __('REST-API gespeichert – verbinde mit dem Relay') : 'REST-API ausgeschaltet');
       void restartRelayClient(api);
     });
     apiPanel.append(st, form, await proposalsPanel());
@@ -339,38 +340,38 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     box.dataset.role = 'agent-proposals';
     const all = await api.listProposals();
     const pending = all.filter((p) => p.status === 'pending');
-    box.append(el('h3', undefined, `Vorschläge von Agenten${pending.length ? ` (${pending.length} offen)` : ''}`));
-    if (!all.length) box.append(el('p', 'meta', 'Noch keine Vorschläge. Gib eine Tabelle mit „Lesen, Ändern als Vorschlag“ frei – Änderungen eines Agenten erscheinen dann hier.'));
-    const verb = { create: 'anlegen', update: 'ändern', remove: 'in den Papierkorb legen' } as const;
-    const statusText = { pending: 'offen', approved: 'freigegeben', rejected: 'abgelehnt', failed: 'fehlgeschlagen' } as const;
+    box.append(el('h3', undefined, (pending.length ? __('Vorschläge von Agenten ({n} offen)', { n: pending.length }) : __('Vorschläge von Agenten'))));
+    if (!all.length) box.append(el('p', 'meta', __('Noch keine Vorschläge. Gib eine Tabelle mit „Lesen, Ändern als Vorschlag“ frei – Änderungen eines Agenten erscheinen dann hier.')));
+    const verb = { create: __('anlegen'), update: __('ändern'), remove: __('in den Papierkorb legen') };
+    const statusText = { pending: __('offen'), approved: __('freigegeben'), rejected: __('abgelehnt'), failed: __('fehlgeschlagen') };
     const valuesList = (v: Record<string, unknown> | undefined) => {
       const dl = el('dl', 'proposal-values');
-      for (const [k, x] of Object.entries(v ?? {})) dl.append(el('dt', undefined, k), el('dd', undefined, Array.isArray(x) ? x.join(', ') : x === null ? '– leeren –' : String(x)));
+      for (const [k, x] of Object.entries(v ?? {})) dl.append(el('dt', undefined, k), el('dd', undefined, Array.isArray(x) ? x.join(', ') : x === null ? __('– leeren –') : String(x)));
       return dl;
     };
     for (const p of [...pending, ...all.filter((x) => x.status !== 'pending').slice(0, 10)]) {
       const card = el('article', `proposal s-${p.status}`);
       card.dataset.proposalId = p.id;
       const head = el('p', 'proposal-head');
-      head.append(el('strong', undefined, `${p.agent}`), document.createTextNode(` möchte in „${p.tableName}“ ${p.recordLabel ? `„${p.recordLabel}“ ` : ''}${verb[p.method]}`), el('span', `tag`, statusText[p.status]));
+      head.append(el('strong', undefined, `${p.agent}`), document.createTextNode(p.recordLabel ? __(' möchte in „{table}“ „{record}“ {action}', { table: p.tableName, record: p.recordLabel, action: verb[p.method] }) : __(' möchte in „{table}“ {action}', { table: p.tableName, action: verb[p.method] })), el('span', `tag`, statusText[p.status]));
       card.append(head, el('p', 'meta', new Date(p.createdAt).toLocaleString('de-DE')));
-      if (p.reason) card.append(el('p', 'proposal-reason', `Begründung: ${p.reason}`));
+      if (p.reason) card.append(el('p', 'proposal-reason', __('Begründung: {text}', { text: p.reason })));
       if (p.method !== 'remove') card.append(valuesList(p.values));
       if (p.message) card.append(el('p', 'meta', p.message));
       if (p.status === 'pending') {
         const row = el('div', 'row-actions');
-        const yes = button('Freigeben', 'primary small', async () => {
+        const yes = button(__('Freigeben'), 'primary small', async () => {
           const r = await api.decideProposal(p.id, 'approve');
           if (!r.ok) return void toast(r.error.message, 'bad');
-          if (r.value.status === 'failed') toast(`Nicht ausgeführt: ${r.value.message ?? ''}`, 'bad');
-          else toast('Vorschlag ausgeführt', 'ok', r.value.txId ? { label: 'Rückgängig', run: async () => { const u = await api.undo(r.value.txId!); toast(u.ok ? 'Rückgängig gemacht' : u.error.message, u.ok ? 'ok' : 'bad'); } } : undefined);
+          if (r.value.status === 'failed') toast(__('Nicht ausgeführt: {message}', { message: r.value.message ?? '' }), 'bad');
+          else toast(__('Vorschlag ausgeführt'), 'ok', r.value.txId ? { label: __('Rückgängig'), run: async () => { const u = await api.undo(r.value.txId!); toast(u.ok ? __('Rückgängig gemacht') : u.error.message, u.ok ? 'ok' : 'bad'); } } : undefined);
           box.replaceWith(await proposalsPanel());
         });
         yes.dataset.role = 'proposal-approve';
-        const no = button('Ablehnen', 'ghost small', async () => {
+        const no = button(__('Ablehnen'), 'ghost small', async () => {
           const r = await api.decideProposal(p.id, 'reject');
           if (!r.ok) return void toast(r.error.message, 'bad');
-          toast('Vorschlag abgelehnt');
+          toast(__('Vorschlag abgelehnt'));
           box.replaceWith(await proposalsPanel());
         });
         no.dataset.role = 'proposal-reject';
@@ -393,7 +394,7 @@ function summary(s: ImportSummary): HTMLElement {
   box.dataset.role = 'connection-preview';
   const tbl = el('table', 'kv import-summary');
   const head = el('tr');
-  for (const h of ['Tabelle', 'neu', 'geändert', 'unverändert', 'übersprungen', 'Papierkorb', 'Fehler']) head.append(el('th', undefined, h));
+  for (const h of [__('Tabelle'), __('neu'), __('geändert'), __('unverändert'), __('übersprungen'), __('Papierkorb'), __('Fehler')]) head.append(el('th', undefined, h));
   tbl.append(head);
   for (const t of s.tables) {
     const tr = el('tr');
@@ -401,11 +402,11 @@ function summary(s: ImportSummary): HTMLElement {
     tbl.append(tr);
   }
   box.append(tbl);
-  const errs = s.tables.flatMap((t) => t.errors.map((e) => `Element ${e.row || '–'}: ${e.message}`));
+  const errs = s.tables.flatMap((t) => t.errors.map((e) => __('Element {row}: {message}', { row: e.row || '–', message: e.message })));
   if (errs.length) {
     const ul = el('ul', 'import-errors');
     for (const e of errs.slice(0, 20)) ul.append(el('li', undefined, e));
-    box.append(el('p', 'form-error', 'Mit Fehlern wird nichts übernommen – Zuordnung oder Daten prüfen:'), ul);
+    box.append(el('p', 'form-error', __('Mit Fehlern wird nichts übernommen – Zuordnung oder Daten prüfen:')), ul);
   }
   return box;
 }

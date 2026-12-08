@@ -6,12 +6,13 @@ import type { BrowserFacts, HealthItem } from '@forge/app-service';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { runBackup } from './backup.ts';
+import { __ } from './i18n.ts';
 
 export const STATUS_TEXT: Record<HealthItem['status'], { icon: string; label: string }> = {
-  ok: { icon: '✓', label: 'In Ordnung' },
-  warn: { icon: '!', label: 'Hinweis' },
-  bad: { icon: '✗', label: 'Handlung nötig' },
-  info: { icon: 'i', label: 'Info' },
+  ok: { icon: '✓', label: __('In Ordnung') },
+  warn: { icon: '!', label: __('Hinweis') },
+  bad: { icon: '✗', label: __('Handlung nötig') },
+  info: { icon: 'i', label: __('Info') },
 };
 
 export async function browserFacts(info: InitInfo, selfTestFailures: string[]): Promise<BrowserFacts> {
@@ -40,12 +41,12 @@ export interface HealthNav {
 export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: InitInfo, selfTestFailures: string[], nav: HealthNav): Promise<void> {
   const page = el('div', 'health');
   const head = el('header', 'health-head');
-  head.append(el('p', 'eyebrow', 'System'), el('h1', 'page-title', 'Systemzustand'));
+  head.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Systemzustand')));
   const summary = el('p', 'health-summary');
   summary.setAttribute('role', 'status');
   head.append(summary);
   const list = el('ul', 'health-list');
-  const refresh = button('Erneut prüfen', 'ghost', () => void load());
+  const refresh = button(__('Erneut prüfen'), 'ghost', () => void load());
   head.append(refresh);
   page.append(head, list);
   root.replaceChildren(page);
@@ -58,15 +59,15 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
       }
       case 'persist': {
         const ok = await navigator.storage?.persist?.();
-        toast(ok ? 'Dauerhafter Speicher gewährt' : 'Nicht gewährt – auf iPhone/iPad: Teilen → „Zum Home-Bildschirm“', ok ? 'ok' : 'bad');
+        toast(ok ? __('Dauerhafter Speicher gewährt') : __('Nicht gewährt – auf iPhone/iPad: Teilen → „Zum Home-Bildschirm“'), ok ? 'ok' : 'bad');
         break;
       }
       case 'reindex':
-        toast(`Suchindex für ${await api.rebuildSearch()} Tabellen neu aufgebaut`);
+        toast(__('Suchindex für {n} Tabellen neu aufgebaut', { n: await api.rebuildSearch() }));
         break;
       case 'gc': {
         const r = await api.collectGarbage();
-        toast(r.ok ? `${r.value.files} ungenutzte Dateien entfernt (${(r.value.bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB)` : r.error.message, r.ok ? 'ok' : 'bad');
+        toast(r.ok ? __('{n} ungenutzte Dateien entfernt ({mb} MB)', { n: r.value.files, mb: (r.value.bytes / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 }) }) : r.error.message, r.ok ? 'ok' : 'bad');
         break;
       }
       case 'open_studio':
@@ -78,7 +79,7 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
     }
     await load();
   };
-  const ACTION_LABEL: Record<string, string> = { backup: 'Backup jetzt erstellen', persist: 'Speicher schützen', reindex: 'Suchindex neu aufbauen', gc: 'Ungenutzte Dateien entfernen', open_studio: 'Im Studio öffnen', restore_hint: 'Zu „Daten & Sicherung“' };
+  const ACTION_LABEL: Record<string, string> = { backup: __('Backup jetzt erstellen'), persist: __('Speicher schützen'), reindex: __('Suchindex neu aufbauen'), gc: __('Ungenutzte Dateien entfernen'), open_studio: __('Im Studio öffnen'), restore_hint: __('Zu „Daten & Sicherung“') };
 
   const load = async () => {
     refresh.disabled = true;
@@ -86,7 +87,7 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
     refresh.disabled = false;
     const n = h.items.filter((i) => i.status === 'warn' || i.status === 'bad').length;
     summary.className = `health-summary s-${h.overall}`;
-    summary.replaceChildren(el('span', `health-icon s-${h.overall}`, STATUS_TEXT[h.overall].icon), document.createTextNode(h.overall === 'ok' ? ' Alles in Ordnung.' : ` ${n} ${n === 1 ? 'Punkt braucht' : 'Punkte brauchen'} Aufmerksamkeit.`));
+    summary.replaceChildren(el('span', `health-icon s-${h.overall}`, STATUS_TEXT[h.overall].icon), document.createTextNode(h.overall === 'ok' ? __(' Alles in Ordnung.') : n === 1 ? __(' 1 Punkt braucht Aufmerksamkeit.') : __(' {n} Punkte brauchen Aufmerksamkeit.', { n })));
     list.replaceChildren(
       ...h.items.map((i) => {
         const li = el('li', `health-item s-${i.status}`);
@@ -98,7 +99,7 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
         title.append(el('strong', undefined, i.title), el('span', `health-label s-${i.status}`, STATUS_TEXT[i.status].label));
         text.append(title, el('p', undefined, i.detail));
         li.append(badge, text);
-        if (i.action) li.append(button(ACTION_LABEL[i.action] ?? 'Beheben', i.status === 'bad' ? 'primary small' : 'ghost small', () => act(i)));
+        if (i.action) li.append(button(ACTION_LABEL[i.action] ?? __('Beheben'), i.status === 'bad' ? 'primary small' : 'ghost small', () => act(i)));
         return li;
       }),
     );
@@ -114,8 +115,8 @@ export async function healthSummaryCard(api: ForgeApi, info: InitInfo, selfTestF
   const card = el('section', `nexus-card health-card s-${h.overall}`);
   card.dataset.role = 'health-summary';
   const title = el('h2');
-  title.append(el('span', `health-icon s-${h.overall}`, STATUS_TEXT[h.overall].icon), document.createTextNode(' Systemzustand'));
-  card.append(title, el('p', 'meta', h.overall === 'ok' ? 'Alles in Ordnung.' : n.map((i) => i.title).join(' · ')));
-  card.append(button('Details', 'ghost small', open));
+  title.append(el('span', `health-icon s-${h.overall}`, STATUS_TEXT[h.overall].icon), document.createTextNode(__(' Systemzustand')));
+  card.append(title, el('p', 'meta', h.overall === 'ok' ? __('Alles in Ordnung.') : n.map((i) => i.title).join(' · ')));
+  card.append(button(__('Details'), 'ghost small', open));
   return card;
 }

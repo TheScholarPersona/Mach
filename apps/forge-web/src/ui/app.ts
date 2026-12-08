@@ -6,7 +6,8 @@ import type { ReferencePoint } from '@forge/data-engine';
  */
 import { fieldType, type CanonicalValue } from '@forge/field-types';
 import { evaluateFilter, type AppDefinition, type FieldDef, type Filter, type TableDef, type ViewDef } from '@forge/definition';
-import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery, VIEW_TYPE_LABELS } from '@forge/view-model';
+import { addDays, datePatch, isoDay, markdownPlainText, rangeFilter, rendererOf, viewFields, viewQuery } from '@forge/view-model';
+import { viewTypeLabel } from './labels.ts';
 import { startCrm } from './crm.ts';
 import { renderCalendar, renderGallery, renderGraph, renderKanban, renderTimeline, type ViewContext } from './views.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
@@ -265,7 +266,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           await refresh();
         });
         b.dataset.viewId = v.id;
-        b.title = VIEW_TYPE_LABELS[v.type] ?? __('Tabelle');
+        b.title = viewTypeLabel(v.type) ?? __('Tabelle');
         b.setAttribute('aria-current', String(v.id === state.viewId));
         b.prepend(icon(VIEW_ICONS[rendererOf(v.type)] ?? 'table', 'icon view-icon'));
         return b;

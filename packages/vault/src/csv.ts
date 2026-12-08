@@ -25,7 +25,8 @@ export function toCsv(tm: TableModel, records: readonly RecordData[], opts: CsvO
   const fields = tm.ordered.filter((m) => (m.storage.kind === 'column' || m.storage.kind === 'system') && !m.field.archived && m.module.supported);
   const cell = (s: string, numeric: boolean) => {
     let v = s;
-    if (escapeFormulas && !numeric && /^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+    // Auch Werte, die schon mit ' vor einem Formelzeichen beginnen, bekommen ein weiteres ' – sonst entfernt der Import ihr eigenes.
+    if (escapeFormulas && !numeric && /^'*[=+\-@\t\r]/.test(v)) v = `'${v}`;
     return /["\n\r]/.test(v) || v.includes(sep) ? `"${v.replace(/"/g, '""')}"` : v;
   };
   const lines = [[...(opts.idColumn ? ['ID'] : []), ...fields.map((m) => cell(m.field.label, false))].join(sep)];

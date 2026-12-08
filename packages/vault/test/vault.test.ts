@@ -114,4 +114,13 @@ describe('CSV-Export', () => {
     expect(row2).toContain(';-0,05 €;'); // negative Zahl bleibt eine Zahl
     expect(row1).toContain(';Diesel;');
   });
+
+  it('maskiert auch Werte, die schon mit \' vor einem Formelzeichen beginnen', async () => {
+    const { ws } = await populated();
+    const model = (await import('@forge/data-engine')).buildAppModel(def());
+    const tm = requireTable(model, T);
+    const { records } = await ws.storage.transaction((tx) => runQuery(tx, tm, { tableId: T, orderBy: [{ fieldId: F.kz, dir: 'asc' }] }), 'read');
+    const r = { ...records[0]!, values: { ...records[0]!.values, [F.hersteller]: "'@!" } };
+    expect(toCsv(tm, [r], { locale: 'de-DE' }).split('\r\n')[1]).toContain(";''@!;");
+  });
 });

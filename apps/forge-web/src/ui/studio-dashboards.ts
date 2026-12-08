@@ -5,14 +5,10 @@
 import type { DashboardDef, DashboardFilterDef, PeriodPreset, TableDef, WidgetDef } from '@forge/definition';
 import type { WidgetOutcome } from '@forge/app-service';
 import {
-  BUCKET_LABELS,
-  PERIOD_LABELS,
   addDashboardFilter,
   filterFieldsFor,
   removeDashboardFilter,
   updateDashboardFilter,
-  MEASURE_LABELS,
-  WIDGET_TYPE_LABELS,
   addWidget,
   checkWidget,
   conditionsToFilter,
@@ -31,6 +27,8 @@ import { button, el } from './dom.ts';
 import { input, labeled } from './controls.ts';
 import { renderWidget, tooltip } from './dashboard.ts';
 import { filterBuilder, type DesignerContext } from './studio-views.ts';
+import { __ } from './i18n.ts';
+import { BUCKET_NAMES, MEASURE_NAMES, PERIOD_NAMES, WIDGET_LABELS } from './labels.ts';
 
 export interface DashboardDesignerContext extends DesignerContext {
   api: ForgeApi;
@@ -57,7 +55,7 @@ function select(options: { value: string; label: string }[], value: string | und
 /** Vorschau-Hinweis statt Fehler, wenn das Widget Felder/Tabellen nutzt, die erst mit dem Veröffentlichen existieren. */
 function previewOutcome(o: WidgetOutcome): WidgetOutcome {
   if (!o.ok && (o.error.code === 'widget.field' || o.error.code === 'widget.table' || o.error.code.startsWith('query.'))) {
-    return { ...o, error: { ...o.error, message: 'Vorschau nach dem Veröffentlichen – das Widget nutzt Felder oder Tabellen aus dem Entwurf.' } };
+    return { ...o, error: { ...o.error, message: __('Vorschau nach dem Veröffentlichen – das Widget nutzt Felder oder Tabellen aus dem Entwurf.') } };
   }
   return o;
 }
@@ -73,12 +71,12 @@ export function dashboardPanel(ctx: DashboardDesignerContext, dash: DashboardDef
   const desc = input('text', dash.description ?? '');
   desc.placeholder = 'optional';
   desc.addEventListener('change', () => ctx.apply((d) => updateDashboard(d, dash.id, { description: desc.value })));
-  head.append(labeled('Name', name), labeled('Beschreibung', desc));
+  head.append(labeled(__('Name'), name), labeled(__('Beschreibung'), desc));
   box.append(head);
 
   // Widgets
   const list = el('div', 'field-list');
-  if (!dash.widgets.length) list.append(el('p', 'meta pad', 'Noch keine Widgets.'));
+  if (!dash.widgets.length) list.append(el('p', 'meta pad', __('Noch keine Widgets.')));
   for (const w of dash.widgets) {
     const row = el('div', 'field-row');
     row.dataset.widgetId = w.id;
@@ -86,16 +84,16 @@ export function dashboardPanel(ctx: DashboardDesignerContext, dash: DashboardDef
     info.append(el('span', 'field-name', w.title));
     const tags = el('span', 'tags');
     const t = ctx.draft().tables.find((x) => x.id === w.source.tableId);
-    tags.append(el('span', 'tag type', WIDGET_TYPE_LABELS[w.type]), el('span', 'tag', `${MEASURE_LABELS[w.measure.fn]} · ${t?.name ?? '?'}`), el('span', 'tag', `Breite ${w.width ?? 1}`));
+    tags.append(el('span', 'tag type', WIDGET_LABELS[w.type]), el('span', 'tag', `${MEASURE_NAMES[w.measure.fn]} · ${t?.name ?? '?'}`), el('span', 'tag', __('Breite {n}', { n: w.width ?? 1 })));
     if (w.source.filter) tags.append(el('span', 'tag', 'gefiltert'));
     info.append(tags);
     const actions = el('div', 'field-actions');
     actions.append(
-      button('↑', 'ghost small', () => ctx.apply((d) => moveWidget(d, dash.id, w.id, -1)), `„${w.title}“ nach vorn`),
-      button('↓', 'ghost small', () => ctx.apply((d) => moveWidget(d, dash.id, w.id, 1)), `„${w.title}“ nach hinten`),
-      button('Bearbeiten', 'ghost small', () => openWidgetDialog(ctx, dash, w)),
-      button('Löschen', 'ghost small danger', async () => {
-        if (await ctx.confirm(`Widget „${w.title}“ löschen?`, 'Nur das Widget wird entfernt – Daten bleiben unverändert.')) await ctx.apply((d) => removeWidget(d, dash.id, w.id));
+      button('↑', 'ghost small', () => ctx.apply((d) => moveWidget(d, dash.id, w.id, -1)), __('„{name}“ nach vorn', { name: w.title })),
+      button('↓', 'ghost small', () => ctx.apply((d) => moveWidget(d, dash.id, w.id, 1)), __('„{name}“ nach hinten', { name: w.title })),
+      button(__('Bearbeiten'), 'ghost small', () => openWidgetDialog(ctx, dash, w)),
+      button(__('Löschen'), 'ghost small danger', async () => {
+        if (await ctx.confirm(__('Widget „{name}“ löschen?', { name: w.title }), __('Nur das Widget wird entfernt – Daten bleiben unverändert.'))) await ctx.apply((d) => removeWidget(d, dash.id, w.id));
       }),
     );
     row.append(info, actions);
@@ -103,9 +101,9 @@ export function dashboardPanel(ctx: DashboardDesignerContext, dash: DashboardDef
   }
   const tools = el('div', 'studio-actions');
   tools.append(
-    button('+ Widget', 'primary', () => openWidgetDialog(ctx, dash, null)),
-    button('Dashboard löschen', 'ghost danger', async () => {
-      if (!(await ctx.confirm(`Dashboard „${dash.name}“ löschen?`, 'Das Dashboard wird beim Veröffentlichen entfernt. Daten bleiben unverändert.'))) return;
+    button(__('+ Widget'), 'primary', () => openWidgetDialog(ctx, dash, null)),
+    button(__('Dashboard löschen'), 'ghost danger', async () => {
+      if (!(await ctx.confirm(__('Dashboard „{name}“ löschen?', { name: dash.name }), __('Das Dashboard wird beim Veröffentlichen entfernt. Daten bleiben unverändert.')))) return;
       const r = await ctx.apply((d) => removeDashboard(d, dash.id));
       if (r) ctx.onRemoved();
     }),
@@ -114,7 +112,7 @@ export function dashboardPanel(ctx: DashboardDesignerContext, dash: DashboardDef
 
   // Filter für das ganze Dashboard (Stufe D5)
   const fsec = el('section', 'form-designer-section');
-  fsec.append(el('h3', undefined, 'Filter für das ganze Dashboard'), el('p', 'meta', 'Ein Filter wirkt auf alle Widgets seiner Tabelle. Die Auswahl treffen die Betrachter; hier legen Sie die Voreinstellung fest.'));
+  fsec.append(el('h3', undefined, __('Filter für das ganze Dashboard')), el('p', 'meta', __('Ein Filter wirkt auf alle Widgets seiner Tabelle. Die Auswahl treffen die Betrachter; hier legen Sie die Voreinstellung fest.')));
   for (const f of dash.filters ?? []) {
     const t = ctx.draft().tables.find((x) => x.id === f.tableId);
     const field = t?.fields.find((x) => x.id === f.fieldId);
@@ -123,26 +121,26 @@ export function dashboardPanel(ctx: DashboardDesignerContext, dash: DashboardDef
     const affected = dash.widgets.filter((w) => w.source.tableId === f.tableId).length;
     row.append(
       el('span', 'field-name', f.label),
-      el('span', 'tag type', f.kind === 'period' ? 'Zeitraum' : 'Auswahl'),
+      el('span', 'tag type', f.kind === 'period' ? __('Zeitraum') : __('Auswahl')),
       el('span', 'tag', `${t?.name ?? '?'} · ${field?.label ?? '?'}`),
-      ...(f.kind === 'period' ? [el('span', 'tag', PERIOD_LABELS[f.defaultPeriod ?? 'all'])] : []),
-      el('span', `tag${affected ? '' : ' warn'}`, affected ? `wirkt auf ${affected} Widget${affected === 1 ? '' : 's'}` : 'wirkt auf kein Widget'),
+      ...(f.kind === 'period' ? [el('span', 'tag', PERIOD_NAMES[f.defaultPeriod ?? 'all'])] : []),
+      el('span', `tag${affected ? '' : ' warn'}`, affected === 1 ? __('wirkt auf 1 Widget') : affected ? __('wirkt auf {n} Widgets', { n: affected }) : __('wirkt auf kein Widget')),
     );
     const act = el('div', 'field-actions');
     act.append(
-      button('Bearbeiten', 'ghost small', () => openFilterDialog(ctx, dash, f)),
-      button('Löschen', 'ghost small danger', () => ctx.apply((d) => removeDashboardFilter(d, dash.id, f.id))),
+      button(__('Bearbeiten'), 'ghost small', () => openFilterDialog(ctx, dash, f)),
+      button(__('Löschen'), 'ghost small danger', () => ctx.apply((d) => removeDashboardFilter(d, dash.id, f.id))),
     );
     row.append(act);
     fsec.append(row);
   }
-  fsec.append(button('+ Filter', 'ghost small', () => openFilterDialog(ctx, dash, null)));
+  fsec.append(button(__('+ Filter'), 'ghost small', () => openFilterDialog(ctx, dash, null)));
   box.append(fsec);
 
   // Vorschau aller Widgets (Daten der aktiven Revision)
   if (dash.widgets.length) {
     const pv = el('section', 'dash-preview');
-    pv.append(el('h3', undefined, 'Vorschau mit den aktuellen Daten'));
+    pv.append(el('h3', undefined, __('Vorschau mit den aktuellen Daten')));
     const page = el('div', 'dashboard');
     const grid = el('div', 'dash-grid');
     const tip = tooltip(page);
@@ -163,15 +161,15 @@ function openWidgetDialog(ctx: DashboardDesignerContext, dash: DashboardDef, w: 
   const tables = draft.tables.filter((t) => !t.archived);
   const form = el('form', 'form widget-dialog');
   form.noValidate = true;
-  form.append(el('h2', undefined, w ? `Widget „${w.title}“` : `Neues Widget in „${dash.name}“`));
+  form.append(el('h2', undefined, w ? __('Widget „{name}“', { name: w.title }) : __('Neues Widget in „{name}“', { name: dash.name })));
 
   const grid = el('div', 'form-grid');
   const title = input('text', w?.title ?? '');
-  const typeSel = select(Object.entries(WIDGET_TYPE_LABELS).map(([value, label]) => ({ value, label })), w?.type ?? 'kpi', 'Darstellung');
-  const tableSel = select(tables.map((t) => ({ value: t.id, label: t.name })), w?.source.tableId ?? tables[0]?.id, 'Tabelle');
-  const fnSel = select(Object.entries(MEASURE_LABELS).map(([value, label]) => ({ value, label })), w?.measure.fn ?? 'count', 'Kennzahl');
-  const widthSel = select([1, 2, 3, 4].map((n) => ({ value: String(n), label: n === 4 ? 'volle Breite' : `${n} von 4` })), String(w?.width ?? 1), 'Breite');
-  grid.append(labeled('Titel', title), labeled('Darstellung', typeSel), labeled('Tabelle', tableSel), labeled('Breite', widthSel), labeled('Kennzahl', fnSel));
+  const typeSel = select(Object.entries(WIDGET_LABELS).map(([value, label]) => ({ value, label })), w?.type ?? 'kpi', __('Darstellung'));
+  const tableSel = select(tables.map((t) => ({ value: t.id, label: t.name })), w?.source.tableId ?? tables[0]?.id, __('Tabelle'));
+  const fnSel = select(Object.entries(MEASURE_NAMES).map(([value, label]) => ({ value, label })), w?.measure.fn ?? 'count', __('Kennzahl'));
+  const widthSel = select([1, 2, 3, 4].map((n) => ({ value: String(n), label: n === 4 ? __('volle Breite') : __('{n} von 4', { n }) })), String(w?.width ?? 1), __('Breite'));
+  grid.append(labeled(__('Titel'), title), labeled(__('Darstellung'), typeSel), labeled(__('Tabelle'), tableSel), labeled(__('Breite'), widthSel), labeled(__('Kennzahl'), fnSel));
 
   const dyn = el('div', 'type-options');
   grid.append(dyn);
@@ -197,35 +195,35 @@ function openWidgetDialog(ctx: DashboardDesignerContext, dash: DashboardDef, w: 
     limitIn = null;
     const fn = fnSel.value;
     const nums = measureFieldsOf(t);
-    if (fn === 'count') fieldSel = select([{ value: '', label: 'Einträge' }, ...t.fields.filter((f) => !f.archived && fieldType(f.type).supported && f.type !== 'formula').map((f) => ({ value: f.id, label: `gefüllte Werte: ${f.label}` }))], keep.f ?? '', 'Gezählt werden');
-    else fieldSel = select(nums.map((f) => ({ value: f.id, label: f.label })), keep.f, 'Zahlenfeld');
-    dyn.append(labeled(fn === 'count' ? 'Gezählt werden' : 'Zahlenfeld', fieldSel));
-    if (fn !== 'count' && !nums.length) dyn.append(el('p', 'form-error', `„${t.name}“ hat kein Zahlenfeld – bitte „Anzahl“ wählen.`));
+    if (fn === 'count') fieldSel = select([{ value: '', label: __('Einträge') }, ...t.fields.filter((f) => !f.archived && fieldType(f.type).supported && f.type !== 'formula').map((f) => ({ value: f.id, label: __('gefüllte Werte: {field}', { field: f.label }) }))], keep.f ?? '', __('Gezählt werden'));
+    else fieldSel = select(nums.map((f) => ({ value: f.id, label: f.label })), keep.f, __('Zahlenfeld'));
+    dyn.append(labeled(fn === 'count' ? __('Gezählt werden') : __('Zahlenfeld'), fieldSel));
+    if (fn !== 'count' && !nums.length) dyn.append(el('p', 'form-error', __('„{table}“ hat kein Zahlenfeld – bitte „Anzahl“ wählen.', { table: t.name })));
     if (typeSel.value !== 'kpi') {
       const gs = groupFieldsForWidget(draft, t).filter((f) => typeSel.value !== 'line' || isDateField(f));
-      groupSel = select(gs.map((f) => ({ value: f.id, label: f.label })), keep.g, 'Gruppieren nach');
-      dyn.append(labeled(typeSel.value === 'line' ? 'Zeitachse' : 'Gruppieren nach', groupSel));
-      if (!gs.length) dyn.append(el('p', 'form-error', typeSel.value === 'line' ? 'Für einen Verlauf braucht die Tabelle ein Datumsfeld.' : 'Keine Felder zum Gruppieren.'));
+      groupSel = select(gs.map((f) => ({ value: f.id, label: f.label })), keep.g, __('Gruppieren nach'));
+      dyn.append(labeled(typeSel.value === 'line' ? __('Zeitachse') : __('Gruppieren nach'), groupSel));
+      if (!gs.length) dyn.append(el('p', 'form-error', typeSel.value === 'line' ? __('Für einen Verlauf braucht die Tabelle ein Datumsfeld.') : __('Keine Felder zum Gruppieren.')));
       const g = t.fields.find((f) => f.id === groupSel!.value);
       if (isDateField(g)) {
-        bucketSel = select(Object.entries(BUCKET_LABELS).map(([value, label]) => ({ value, label })), keep.b ?? 'month', 'Zeitraster');
-        dyn.append(labeled('Zeitraster', bucketSel));
+        bucketSel = select(Object.entries(BUCKET_NAMES).map(([value, label]) => ({ value, label })), keep.b ?? 'month', __('Zeitraster'));
+        dyn.append(labeled(__('Zeitraster'), bucketSel));
       }
       if (typeSel.value !== 'line') {
-        sortSel = select([{ value: 'value_desc', label: 'größte zuerst' }, { value: 'value_asc', label: 'kleinste zuerst' }, { value: 'label', label: 'nach Bezeichnung' }], keep.s ?? 'value_desc', 'Sortierung');
-        dyn.append(labeled('Sortierung', sortSel));
+        sortSel = select([{ value: 'value_desc', label: __('größte zuerst') }, { value: 'value_asc', label: __('kleinste zuerst') }, { value: 'label', label: __('nach Bezeichnung') }], keep.s ?? 'value_desc', __('Sortierung'));
+        dyn.append(labeled(__('Sortierung'), sortSel));
       }
       limitIn = input('number', keep.l);
       limitIn.min = '1';
       limitIn.max = '100';
-      dyn.append(labeled(typeSel.value === 'line' ? 'Anzahl Zeiträume' : 'Höchstens Gruppen', limitIn));
+      dyn.append(labeled(typeSel.value === 'line' ? __('Anzahl Zeiträume') : __('Höchstens Gruppen'), limitIn));
       groupSel.addEventListener('change', () => {
         renderDyn();
         schedule();
       });
     }
     if (t.id !== lastTable) {
-      const fb = filterBuilder(t.fields.filter((f) => !f.archived && fieldType(f.type).supported), t.id === w?.source.tableId ? w?.source.filter : undefined, () => schedule(), 'Nur Einträge, bei denen …');
+      const fb = filterBuilder(t.fields.filter((f) => !f.archived && fieldType(f.type).supported), t.id === w?.source.tableId ? w?.source.filter : undefined, () => schedule(), __('Nur Einträge, bei denen …'));
       readFilter = fb.read;
       filterHost.replaceChildren(fb.root);
       lastTable = t.id;
@@ -269,10 +267,10 @@ function openWidgetDialog(ctx: DashboardDesignerContext, dash: DashboardDef, w: 
     }
     const ps = checkWidget(draft, cur);
     problems.replaceChildren(...ps.map((p) => el('li', undefined, p.message)));
-    const widget = { id: PREVIEW_ID, ...cur, title: cur.title || 'Vorschau' } as WidgetDef;
+    const widget = { id: PREVIEW_ID, ...cur, title: cur.title || __('Vorschau') } as WidgetDef;
     if (ps.some((p) => p.code !== 'widget.title')) {
       preview.replaceChildren(renderWidget(draft, widget, undefined, tip));
-      preview.querySelector('.widget-body')!.replaceChildren(el('p', 'meta', 'Vorschau erscheint, sobald die Angaben vollständig sind.'));
+      preview.querySelector('.widget-body')!.replaceChildren(el('p', 'meta', __('Vorschau erscheint, sobald die Angaben vollständig sind.')));
       return;
     }
     const my = ++seq;
@@ -290,11 +288,11 @@ function openWidgetDialog(ctx: DashboardDesignerContext, dash: DashboardDef, w: 
 
   const err = el('div', 'form-error');
   const actions = el('div', 'form-actions');
-  const save = el('button', 'primary', w ? 'Übernehmen' : 'Hinzufügen');
+  const save = el('button', 'primary', w ? __('Übernehmen') : __('Hinzufügen'));
   save.type = 'submit';
-  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => dialog.close()), save);
+  actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => dialog.close()), save);
   const side = el('div', 'widget-side');
-  side.append(el('h3', undefined, 'Vorschau'), preview, problems);
+  side.append(el('h3', undefined, __('Vorschau')), preview, problems);
   const cols = el('div', 'widget-dialog-cols');
   const left = el('div');
   left.append(grid, filterHost);
@@ -312,7 +310,7 @@ function openWidgetDialog(ctx: DashboardDesignerContext, dash: DashboardDef, w: 
     }
     const r = w ? await ctx.apply((d) => updateWidget(d, dash.id, w.id, cur)) : await ctx.apply((d) => addWidget(d, dash.id, cur), (x) => x.def);
     if (r) dialog.close();
-    else err.textContent = 'Nicht übernommen – siehe Meldung.';
+    else err.textContent = __('Nicht übernommen – siehe Meldung.');
   });
   dialog.replaceChildren(form);
   dialog.showModal();
@@ -328,12 +326,12 @@ function openFilterDialog(ctx: DashboardDesignerContext, dash: DashboardDef, f: 
   const tables = draft.tables.filter((t) => !t.archived).sort((a, b) => Number(used.has(b.id)) - Number(used.has(a.id)));
   const form = el('form', 'form');
   form.noValidate = true;
-  form.append(el('h2', undefined, f ? `Filter „${f.label}“` : `Neuer Filter in „${dash.name}“`));
+  form.append(el('h2', undefined, f ? __('Filter „{name}“', { name: f.label }) : __('Neuer Filter in „{name}“', { name: dash.name })));
   const grid = el('div', 'form-grid');
   const label = input('text', f?.label ?? '');
-  const kindSel = select([{ value: 'period', label: 'Zeitraum' }, { value: 'choice', label: 'Auswahl' }], f?.kind ?? 'period', 'Art');
-  const tableSel = select(tables.map((t) => ({ value: t.id, label: t.name })), f?.tableId ?? tables[0]?.id, 'Tabelle');
-  grid.append(labeled('Bezeichnung', label), labeled('Art', kindSel), labeled('Tabelle', tableSel));
+  const kindSel = select([{ value: 'period', label: __('Zeitraum') }, { value: 'choice', label: __('Auswahl') }], f?.kind ?? 'period', __('Art'));
+  const tableSel = select(tables.map((t) => ({ value: t.id, label: t.name })), f?.tableId ?? tables[0]?.id, __('Tabelle'));
+  grid.append(labeled(__('Bezeichnung'), label), labeled(__('Art'), kindSel), labeled(__('Tabelle'), tableSel));
   const dyn = el('div', 'type-options');
   grid.append(dyn);
   let fieldSel: HTMLSelectElement | null = null;
@@ -342,15 +340,15 @@ function openFilterDialog(ctx: DashboardDesignerContext, dash: DashboardDef, f: 
     dyn.replaceChildren();
     const t = draft.tables.find((x) => x.id === tableSel.value)!;
     const fields = filterFieldsFor(draft, t, kindSel.value as DashboardFilterDef['kind']);
-    fieldSel = select(fields.map((x) => ({ value: x.id, label: x.label })), f?.fieldId, 'Feld');
-    dyn.append(labeled('Feld', fieldSel));
-    if (!fields.length) dyn.append(el('p', 'form-error', kindSel.value === 'period' ? `„${t.name}“ hat kein Datumsfeld.` : `„${t.name}“ hat kein Auswahl-, Ja/Nein- oder Verknüpfungsfeld.`));
+    fieldSel = select(fields.map((x) => ({ value: x.id, label: x.label })), f?.fieldId, __('Feld'));
+    dyn.append(labeled(__('Feld'), fieldSel));
+    if (!fields.length) dyn.append(el('p', 'form-error', kindSel.value === 'period' ? __('„{table}“ hat kein Datumsfeld.', { table: t.name }) : __('„{table}“ hat kein Auswahl-, Ja/Nein- oder Verknüpfungsfeld.', { table: t.name })));
     periodSel = null;
     if (kindSel.value === 'period') {
-      periodSel = select(Object.entries(PERIOD_LABELS).map(([value, l]) => ({ value, label: l })), f?.defaultPeriod ?? 'all', 'Voreinstellung');
-      dyn.append(labeled('Voreinstellung', periodSel));
+      periodSel = select(Object.entries(PERIOD_NAMES).map(([value, l]) => ({ value, label: l })), f?.defaultPeriod ?? 'all', __('Voreinstellung'));
+      dyn.append(labeled(__('Voreinstellung'), periodSel));
     }
-    if (!used.has(t.id)) dyn.append(el('p', 'meta', 'Hinweis: Kein Widget dieses Dashboards nutzt diese Tabelle – der Filter hätte keine Wirkung.'));
+    if (!used.has(t.id)) dyn.append(el('p', 'meta', __('Hinweis: Kein Widget dieses Dashboards nutzt diese Tabelle – der Filter hätte keine Wirkung.')));
     if (!label.value.trim() && fieldSel.selectedOptions[0]) label.placeholder = fieldSel.selectedOptions[0].textContent ?? '';
   };
   kindSel.addEventListener('change', renderDyn);
@@ -358,9 +356,9 @@ function openFilterDialog(ctx: DashboardDesignerContext, dash: DashboardDef, f: 
   renderDyn();
   const err = el('div', 'form-error');
   const actions = el('div', 'form-actions');
-  const save = el('button', 'primary', f ? 'Übernehmen' : 'Hinzufügen');
+  const save = el('button', 'primary', f ? __('Übernehmen') : __('Hinzufügen'));
   save.type = 'submit';
-  actions.append(el('span', 'spacer'), button('Abbrechen', 'ghost', () => dialog.close()), save);
+  actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => dialog.close()), save);
   form.append(grid, err, actions);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -373,7 +371,7 @@ function openFilterDialog(ctx: DashboardDesignerContext, dash: DashboardDef, f: 
     };
     const r = f ? await ctx.apply((d) => updateDashboardFilter(d, dash.id, f.id, input0)) : await ctx.apply((d) => addDashboardFilter(d, dash.id, input0), (x) => x.def);
     if (r) dialog.close();
-    else err.textContent = 'Nicht übernommen – siehe Meldung.';
+    else err.textContent = __('Nicht übernommen – siehe Meldung.');
   });
   dialog.replaceChildren(form);
   dialog.showModal();

@@ -1000,6 +1000,27 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.toolbar button:has-text("+ New")');
   check(await appears(page, 'dialog h2:has-text("New record")') && (await appears(page, 'dialog button:has-text("Save")')), `${tag} Sprache: Formular nicht englisch`);
   await page.click('dialog button:has-text("Cancel")');
+  // Etappe 3: Export-Dialog, Nexus, Zeitstrahl und Mind auf Englisch
+  await page.click('button:has-text("Export …")');
+  check(await appears(page, 'dialog[data-role="export-dialog"]:has-text("Scope"):has-text("Whole app (all tables)")'), `${tag} Sprache: Export-Dialog nicht englisch`);
+  await page.click('dialog[data-role="export-dialog"] button:has-text("Cancel")');
+  await page.click('[data-role="nexus-link"]');
+  check(await appears(page, '[aria-label="Quick actions"]'), `${tag} Sprache: Nexus nicht englisch`);
+  await page.click('[data-role="timeline-link"]');
+  check(await page.waitForSelector('select option:has-text("All changes")', { state: 'attached', timeout: 5000 }).then(() => true, () => false), `${tag} Sprache: Zeitstrahl nicht englisch`);
+  await page.click('[data-role="mind-link"]');
+  check(await appears(page, 'p.eyebrow:has-text("Workspace · knowledge graph")'), `${tag} Sprache: Mind nicht englisch`);
+  // Etappe 4: Studio, Integrationen und Systemzustand auf Englisch
+  await toData();
+  await page.click('[data-role="mode-studio"]');
+  check((await appears(page, 'button:has-text("+ Add field")')) && (await appears(page, 'button:has-text("Rename app")')), `${tag} Sprache: Studio nicht englisch`);
+  await page.click('[data-role="integrations-link"]');
+  check(await appears(page, 'h2:has-text("Network permissions")'), `${tag} Sprache: Integrationen nicht englisch`);
+  await page.click('[data-role="health-link"]');
+  check(await appears(page, 'button:has-text("Check again")'), `${tag} Sprache: Systemzustand nicht englisch`);
+  // Etappe 5: Hilfe auf Englisch
+  await page.click('[data-role="help-link"]');
+  check((await appears(page, 'h1.page-title:text-is("Help")')) && (await appears(page, '[data-role="help"] details[open] summary:has-text("Where is my data?")')), `${tag} Sprache: Hilfe nicht englisch`);
   await Promise.all([page.waitForEvent('load'), page.selectOption('[data-role="lang-switch"]', 'de')]);
   await page.waitForSelector('body[data-ready="true"]');
   await toSettings();
