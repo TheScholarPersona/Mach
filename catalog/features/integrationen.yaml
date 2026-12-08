@@ -334,7 +334,7 @@ features:
         code: handover.view_table
       - Beim Speichern ändert sich nur `handovers`; ein offener Entwurf übernimmt die Vorlagen.
       - Höchstens 2000 Einträge je Tabelle; Filter und Sortierung kommen aus der gewählten Ansicht; abgewählte Felder werden weder beschrieben noch übergeben.
-      - Kein Rückweg – die Antwort des Sprachmodells wird nicht automatisch übernommen.
+      - Die Antwort des Sprachmodells wird nie ungeprüft übernommen; den Rückweg beschreibt „AI Handover – Antwort übernehmen“ (ADR-0069).
     technical:
       components: [packages/app-service/src/handover.ts, packages/app-service/src/service.ts, packages/studio-core/src/handovers.ts, packages/definition/src/semantics.ts, apps/forge-web/src/ui/handover.ts]
       api: [handover, saveHandovers]
@@ -402,3 +402,77 @@ features:
         test: AI Handover nicht als .md gespeichert
         covers: [oberflaeche]
     comparisons: { studio-3.0: neu }
+  - id: integrationen.ai-handover-rueckweg
+    title: AI Handover – Antwort übernehmen
+    group: integrationen.ai-handover
+    summary: Mit dem Abschnitt „Änderungen zurückgeben“ stehen IDs in den Daten und ein JSON-Format für Änderungen im Handover. Die Antwort des Sprachmodells wird eingefügt, jede Änderung gegen die App geprüft und die gewählten als Vorschläge gespeichert oder sofort übernommen – mit Journal und Rückgängig (ADR-0069).
+    usage:
+      - channel: oberflaeche
+        text: 'Im AI Handover unter „Abschnitte“ „Änderungen zurückgeben“ einschalten, kopieren, im Sprachmodell fragen; die Antwort über „Antwort übernehmen …“ einfügen, „Prüfen“, Änderungen wählen, dann „Ausgewählte übernehmen“ oder „Als Vorschläge speichern“ (Freigabe unter „Integrationen“).'
+      - channel: api
+        text: "handoverReply(appId, text, 'check' | 'propose' | 'apply', { only }) → { items, problems }"
+    rules:
+      - text: Tabelle, Eintrag, Felder und Werte werden wie bei einem Vorschlag eines Agenten geprüft; Unpassendes wird mit Grund gemeldet und nie ausgeführt.
+        code: bridge.field
+      - Verknüpfungen dürfen den Namen des Ziel-Eintrags nennen; nur eindeutige Namen werden aufgelöst.
+      - Höchstens 100 Änderungen je Antwort; jede läuft als eigener Command mit Akteur „api:ai-handover“.
+    technical:
+      components: [packages/app-service/src/handover-reply.ts, packages/app-service/src/handover.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/handover.ts]
+      api: [handoverReply]
+    acceptance:
+      - id: dokument
+        kind: effekt
+        text: Mit dem Abschnitt „Änderungen zurückgeben“ enthält das Handover die IDs der Einträge und das JSON-Format; ohne ihn bleibt das Dokument unverändert.
+      - id: lesen
+        kind: effekt
+        text: Der JSON-Block wird im Fließtext gefunden; fehlerhafte Positionen werden einzeln gemeldet.
+      - id: pruefen
+        kind: regel
+        code: bridge.field
+        text: Jede Änderung wird gegen Tabelle, Eintrag, Felder und Werte geprüft, ohne etwas zu ändern.
+      - id: uebernehmen
+        kind: effekt
+        text: Gewählte Änderungen werden als Vorschläge gespeichert oder sofort ausgeführt und lassen sich rückgängig machen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/handover-reply.test.ts
+        test: findet den JSON-Block im Fließtext, versteht deutsche und englische Schlüssel
+        covers: [lesen]
+      - kind: unit
+        file: packages/app-service/test/handover-reply.test.ts
+        test: meldet fehlende Antwort, fehlendes JSON und fehlerhafte Positionen einzeln
+        covers: [lesen]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: 'Abschnitt „Änderungen zurückgeben“ nur auf Wunsch; dann mit IDs in den Daten (Tabelle und Abschnitte)'
+        covers: [dokument]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: '[regel] prüft jede Änderung gegen die App, ohne etwas zu ändern'
+        covers: [pruefen]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: '„propose“ legt die gültigen als offene Vorschläge an – in der Reihenfolge der Antwort'
+        covers: [uebernehmen]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: '„apply“ führt die gültigen sofort aus – mit Journal und Rückgängig'
+        covers: [uebernehmen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Rückweg ohne IDs in den Daten'
+        covers: [dokument]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Antwort nicht geprüft'
+        covers: [pruefen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Antwort nicht übernommen'
+        covers: [uebernehmen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Übernahme nicht rückgängig'
+        covers: [uebernehmen]
+    comparisons: { studio-3.0: neu }
+

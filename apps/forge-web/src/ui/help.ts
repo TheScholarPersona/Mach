@@ -73,6 +73,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Tabellen, Ansicht (Filter und Sortierung), Felder, Abschnitte und Höchstzahl der Einträge lassen sich anpassen. Platzhalter im Auftrag: {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}.'),
     __('• „Kopieren“ legt den Text in die Zwischenablage, „Als .md speichern“ als Datei. „Als Vorlage speichern“ legt die Einstellungen in der App ab – sie reisen mit Export und Backup.'),
     __('• Die Daten verlassen CUONG OS erst beim Kopieren oder Speichern. Vorher in der Vorschau prüfen, was enthalten ist.'),
+    __('• Rückweg: Unter „Abschnitte“ „Änderungen zurückgeben“ einschalten. Die Antwort des Sprachmodells über „Antwort übernehmen …“ einfügen und „Prüfen“ – übernommen wird nur, was Sie auswählen, sofort mit Rückgängig oder als Vorschlag zur Freigabe unter „Integrationen“.'),
   ]],
   [__('Persönliches CRM'), [
     __('Über „Neue App“ die Vorlage „Persönliches CRM“ verwenden. Auf „Heute“ reicht ein Anzeigename für den ersten Kontakt.'),

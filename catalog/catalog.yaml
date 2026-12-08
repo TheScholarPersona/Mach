@@ -164,7 +164,7 @@ areas:
     summary: Netz-Freigaben, REST-Verbindungen zu fremden Diensten, die eigene REST-API über ein lokales Relay und das AI Handover an Sprachmodelle.
     status: katalogisiert
     owns:
-      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, listProposals, decideProposal, handover, saveHandovers]
+      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, listProposals, decideProposal, handover, saveHandovers, handoverReply]
       routes: [integrations]
     groups:
       - { id: integrationen.netz, title: Netz-Freigaben }

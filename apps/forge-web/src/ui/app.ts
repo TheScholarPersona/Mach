@@ -157,9 +157,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const importBtn = withIcon(button(__('Import …'), 'ghost', () => openImportDialog(api, exchange()), __('JSON-Daten importieren (mit Vorschau)')), 'upload');
   importBtn.dataset.role = 'import';
   // AI Handover (ADR-0062): aktuelle Tabelle mit Ansicht; in der Kopfzeile für die ganze App
-  const handoverBtn = button(__('AI Handover …'), 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId }), __('Tabelle als Markdown für ein Sprachmodell aufbereiten'));
+  const handoverBtn = button(__('AI Handover …'), 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId, onChanged: refresh }), __('Tabelle als Markdown für ein Sprachmodell aufbereiten'));
   handoverBtn.dataset.role = 'handover';
-  const appHandoverBtn = button(__('AI Handover'), 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def }), __('Ganze App als Markdown für ein Sprachmodell aufbereiten'));
+  const appHandoverBtn = button(__('AI Handover'), 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def, onChanged: refresh }), __('Ganze App als Markdown für ein Sprachmodell aufbereiten'));
   appHandoverBtn.dataset.role = 'app-handover';
   pills.append(appHandoverBtn);
   // Mehrfachbearbeitung (Stufe M1): nur sichtbar, solange Einträge markiert sind

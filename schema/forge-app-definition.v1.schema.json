@@ -303,9 +303,9 @@
         "answerFormat": { "type": "string", "maxLength": 4000 },
         "sections": {
           "type": "object",
-          "description": "Abschnitte ein- oder ausschalten; fehlende gelten als eingeschaltet.",
+          "description": "Abschnitte ein- oder ausschalten; fehlende gelten als eingeschaltet – außer `changes` (Rückweg, ADR-0069), der nur mit true erscheint.",
           "additionalProperties": false,
-          "properties": { "context": { "type": "boolean" }, "model": { "type": "boolean" }, "rules": { "type": "boolean" }, "data": { "type": "boolean" } }
+          "properties": { "context": { "type": "boolean" }, "model": { "type": "boolean" }, "rules": { "type": "boolean" }, "data": { "type": "boolean" }, "changes": { "type": "boolean", "description": "Abschnitt „Änderungen zurückgeben“: IDs in den Daten und das JSON-Format für Änderungsvorschläge (ADR-0069)" } }
         },
         "limit": { "type": "integer", "minimum": 0, "maximum": 2000, "default": 200, "description": "Höchstzahl der Einträge je Tabelle im Abschnitt Daten" },
         "layout": { "enum": ["table", "sections"], "default": "table" },

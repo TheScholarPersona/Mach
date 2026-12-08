@@ -4,7 +4,7 @@
  * Die Vorschau erzeugt der Worker; die Oberfläche setzt nur Text (kein innerHTML).
  */
 import type { AppDefinition, HandoverDef, HandoverSection } from '@forge/definition';
-import { HANDOVER_DEFAULT_TASK, type HandoverSpec } from '@forge/app-service';
+import { HANDOVER_DEFAULT_TASK, type HandoverReplyItem, type HandoverReplyResult, type HandoverSpec } from '@forge/app-service';
 import { addHandover, removeHandover, updateHandover, type HandoverInput } from '@forge/studio-core';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, confirmBox, el, toast } from './dom.ts';
@@ -19,6 +19,8 @@ export interface HandoverContext {
   /** Geöffnet aus einer Tabelle: diese Tabelle (mit der aktuellen Ansicht) ist vorgewählt. */
   tableId?: string;
   viewId?: string | null;
+  /** Nach übernommenen Änderungen (Rückweg) und deren Rückgängig: Ansicht neu laden. */
+  onChanged?: () => Promise<void>;
 }
 
 const SECTIONS: readonly [HandoverSection, string][] = [
@@ -26,6 +28,7 @@ const SECTIONS: readonly [HandoverSection, string][] = [
   ['model', __('Datenmodell (Felder, Typen, Pflicht, Auswahlwerte, Formeln)')],
   ['rules', __('Regeln (Automationen)')],
   ['data', __('Daten (Einträge)')],
+  ['changes', __('Änderungen zurückgeben (IDs und JSON-Format für Vorschläge)')],
 ];
 
 /** Vorlagen, die zum Aufruf passen: aus einer Tabelle die mit dieser Tabelle und die für die ganze App; sonst alle. */
@@ -129,7 +132,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     const lab = el('label', 'check');
     const c = el('input');
     c.type = 'checkbox';
-    c.checked = true;
+    c.checked = key !== 'changes';
     c.dataset.section = key;
     lab.append(c, el('span', 'field-label', label));
     secBox.append(lab);
@@ -192,7 +195,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     description.input.value = h?.description ?? '';
     task.input.value = h?.task ?? HANDOVER_DEFAULT_TASK;
     answer.input.value = h?.answerFormat ?? '';
-    for (const [k, c] of secChecks) c.checked = h?.sections?.[k] !== false;
+    for (const [k, c] of secChecks) c.checked = k === 'changes' ? h?.sections?.changes === true : h?.sections?.[k] !== false;
     layout.value = h?.layout ?? 'table';
     limit.value = String(h?.limit ?? 200);
     const excluded = new Set(h?.excludeFieldIds ?? []);
@@ -281,6 +284,8 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     await publish(r.value.handovers ?? [], __('Vorlage „{name}“ gelöscht', { name: h.name }), '');
   });
   del.dataset.role = 'handover-delete';
+  const reply = button(__('Antwort übernehmen …'), 'ghost', () => openHandoverReplyDialog(api, ctx.appId, ctx.onChanged), __('Antwort des Sprachmodells mit Änderungen prüfen und übernehmen'));
+  reply.dataset.role = 'handover-reply';
 
   pick.addEventListener('change', () => {
     load(pick.value ? (def.handovers ?? []).find((h) => h.id === pick.value) ?? null : null);
@@ -299,7 +304,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   const more = el('details', 'handover-more');
   more.append(el('summary', undefined, __('Abschnitte, Umfang und Kontext')), secBox, description.box);
   const actions = el('div', 'form-actions');
-  actions.append(store, del, el('span', 'spacer'), button(__('Schließen'), 'ghost', () => d.close()), save, copy);
+  actions.append(store, del, el('span', 'spacer'), button(__('Schließen'), 'ghost', () => d.close()), reply, save, copy);
   form.append(
     el('h2', undefined, __('AI Handover')),
     el('p', 'meta', __('Ein Markdown-Dokument zum Kopieren in ein Sprachmodell (z. B. Claude oder ChatGPT). Es verlässt CUONG OS erst, wenn Sie es kopieren oder speichern – prüfen Sie vorher, welche Daten enthalten sind.')),
@@ -317,4 +322,127 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   load(null);
   d.showModal();
   void render();
+}
+
+/**
+ * Rückweg (ADR-0069): Antwort des Sprachmodells einfügen, prüfen und die gewählten Änderungen als Vorschläge speichern
+ * oder sofort übernehmen. Jede Änderung läuft als eigener Command (Journal, Rückgängig); der Akteur ist „api:ai-handover“.
+ */
+export function openHandoverReplyDialog(api: ForgeApi, appId: string, onChanged?: () => Promise<void>): void {
+  const { d, form } = dialog('handover-reply-dialog');
+  form.classList.add('handover');
+  const text = el('textarea', 'handover-preview');
+  text.rows = 10;
+  text.dataset.role = 'handover-reply-text';
+  text.setAttribute('aria-label', __('Antwort des Sprachmodells'));
+  text.placeholder = __('Antwort hier einfügen – CUONG OS sucht den JSON-Block mit „aenderungen“.');
+  const out = el('div', 'proposals');
+  out.dataset.role = 'handover-reply-result';
+  const verb = { create: __('anlegen'), update: __('ändern'), remove: __('in den Papierkorb legen') };
+  let checked: { result: HandoverReplyResult; boxes: Map<number, HTMLInputElement> } | null = null;
+
+  const valuesList = (v: Record<string, unknown> | undefined) => {
+    const dl = el('dl', 'proposal-values');
+    for (const [k, x] of Object.entries(v ?? {})) dl.append(el('dt', undefined, k), el('dd', undefined, Array.isArray(x) ? x.join(', ') : x === null ? __('– leeren –') : String(x)));
+    return dl;
+  };
+  const card = (i: HandoverReplyItem, box: HTMLInputElement | null) => {
+    const c = el('article', `proposal ${i.ok ? 's-pending' : 's-failed'}`);
+    c.dataset.index = String(i.index);
+    const head = el('p', 'proposal-head');
+    const what = i.recordLabel !== undefined ? __('{n}. „{record}“ in „{table}“ {action}', { n: i.index, record: i.recordLabel, table: i.tableName, action: verb[i.action] }) : __('{n}. In „{table}“ {action}', { n: i.index, table: i.tableName, action: verb[i.action] });
+    if (box) {
+      const lab = el('label', 'check');
+      lab.append(box, el('strong', undefined, what));
+      head.append(lab);
+    } else head.append(el('strong', undefined, what));
+    c.append(head);
+    if (i.reason) c.append(el('p', 'proposal-reason', __('Begründung: {text}', { text: i.reason })));
+    if (i.action !== 'remove') c.append(valuesList(i.given ?? i.values));
+    if (i.message) c.append(el('p', i.ok ? 'meta' : 'form-error', i.message));
+    return c;
+  };
+
+  const check = async () => {
+    const r = await api.handoverReply(appId, text.value, 'check');
+    if (!r.ok) return void toast(r.error.message, 'bad');
+    const boxes = new Map<number, HTMLInputElement>();
+    out.replaceChildren();
+    for (const p of r.value.problems) out.append(el('p', 'form-error', p.index === null ? p.message : __('{n}. {message}', { n: p.index, message: p.message })));
+    const good = r.value.items.filter((i) => i.ok).length;
+    out.append(el('p', 'meta', __('{ok} von {total} Änderungen passen zur App.', { ok: good, total: r.value.items.length })));
+    for (const i of r.value.items) {
+      let box: HTMLInputElement | null = null;
+      if (i.ok) {
+        box = el('input');
+        box.type = 'checkbox';
+        box.checked = true;
+        box.setAttribute('aria-label', __('Änderung {n} übernehmen', { n: i.index }));
+        boxes.set(i.index, box);
+      }
+      out.append(card(i, box));
+    }
+    checked = { result: r.value, boxes };
+    propose.disabled = apply.disabled = !good;
+  };
+
+  const chosen = () => (checked ? [...checked.boxes].filter(([, b]) => b.checked).map(([n]) => n) : []);
+  const run = async (mode: 'propose' | 'apply') => {
+    const only = chosen();
+    if (!only.length) return void toast(__('Bitte mindestens eine Änderung wählen'), 'bad');
+    const r = await api.handoverReply(appId, text.value, mode, { only });
+    if (!r.ok) return void toast(r.error.message, 'bad');
+    const items = r.value.items;
+    const failed = items.filter((i) => !i.ok || i.status === 'failed');
+    if (mode === 'propose') {
+      const n = items.filter((i) => i.proposalId).length;
+      toast(n === 1 ? __('1 Vorschlag gespeichert – freigeben unter „Integrationen“') : __('{n} Vorschläge gespeichert – freigeben unter „Integrationen“', { n }));
+    } else {
+      const done = items.filter((i) => i.status === 'approved' && i.txId);
+      const undo = done.length
+        ? {
+            label: __('Rückgängig'),
+            run: async () => {
+              for (const i of [...done].reverse()) {
+                const u = await api.undo(i.txId!);
+                if (!u.ok) return void toast(u.error.message, 'bad');
+              }
+              toast(__('Rückgängig gemacht'));
+              await onChanged?.();
+            },
+          }
+        : undefined;
+      if (done.length) await onChanged?.();
+      toast(failed.length ? __('{n} Änderungen übernommen, {m} nicht', { n: done.length, m: failed.length }) : done.length === 1 ? __('1 Änderung übernommen') : __('{n} Änderungen übernommen', { n: done.length }), failed.length ? 'bad' : 'ok', undo);
+    }
+    if (failed.length) {
+      out.replaceChildren(el('p', 'meta', __('Nicht übernommen:')), ...failed.map((i) => card(i, null)));
+      checked = null;
+      propose.disabled = apply.disabled = true;
+    } else d.close();
+  };
+
+  const checkBtn = button(__('Prüfen'), 'ghost', () => void check());
+  checkBtn.dataset.role = 'handover-reply-check';
+  const propose = button(__('Als Vorschläge speichern'), 'ghost', () => void run('propose'), __('Erscheinen unter „Integrationen“ zur Freigabe'));
+  propose.dataset.role = 'handover-reply-propose';
+  const apply = button(__('Ausgewählte übernehmen'), 'primary', () => void run('apply'));
+  apply.dataset.role = 'handover-reply-apply';
+  propose.disabled = apply.disabled = true;
+  text.addEventListener('input', () => {
+    checked = null;
+    propose.disabled = apply.disabled = true;
+  });
+  form.addEventListener('submit', (e) => e.preventDefault());
+  const actions = el('div', 'form-actions');
+  actions.append(checkBtn, el('span', 'spacer'), button(__('Schließen'), 'ghost', () => d.close()), propose, apply);
+  form.append(
+    el('h2', undefined, __('Antwort übernehmen')),
+    el('p', 'meta', __('Fügen Sie die Antwort des Sprachmodells ein. Das Handover braucht dafür den Abschnitt „Änderungen zurückgeben“. CUONG OS prüft jede Änderung gegen die App; übernommen wird nur, was Sie auswählen – jede Änderung lässt sich rückgängig machen.')),
+    text,
+    out,
+    actions,
+  );
+  d.showModal();
+  text.focus();
 }

@@ -340,6 +340,7 @@ const api: ForgeApi = {
   importDocuments: (appId, tableId, files, opts) => settled(rt().importDocuments(appId, tableId, files, opts)),
   handover: (appId, spec) => rt().handover(appId, spec),
   saveHandovers: (appId, handovers) => ds().saveHandovers(appId, handovers),
+  handoverReply: (appId, text, mode, opts) => settled(rt().handoverReply(appId, text, mode, opts)),
   async exportMarkdown(appId, opts) {
     const { text, fileName } = await rt().exportMarkdown(appId, opts);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/markdown' };

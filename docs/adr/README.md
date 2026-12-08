@@ -72,3 +72,4 @@ Ein ADR dokumentiert genau eine Architekturentscheidung mit Kontext, Alternative
 | [0066](0066-app-verweise.md) | Navigierbare Verweise zwischen Apps und Rückverweise ohne Löschfolgen | Akzeptiert | [FEST] | mittel |
 | [0067](0067-obsidian-austausch.md) | Austausch mit Obsidian: Verknüpfungen als [[Name]], Anhänge unter attachments/, Unterordner nach Feld, Notizen auch ohne Inhaltsfeld, „In Obsidian öffnen“ (obsidian://) | Akzeptiert | [EMPFEHLUNG] | gering |
 | [0068](0068-sprache-umschalten.md) | Sprache der Oberfläche umschalten (Deutsch/Englisch): deutscher Text als Schlüssel in `__()`, Wörterbuch en.json, Prüfung in lint, Wechsel mit Neuladen, Formate bleiben deutsch, Einführung in Etappen | Akzeptiert | [EMPFEHLUNG] | gering |
+| [0069](0069-ai-handover-rueckweg.md) | AI Handover – Rückweg: Abschnitt „Änderungen zurückgeben“ (IDs, JSON-Format), Antwort prüfen und als Vorschläge oder sofort mit Rückgängig übernehmen | Akzeptiert | [EMPFEHLUNG] | gering |

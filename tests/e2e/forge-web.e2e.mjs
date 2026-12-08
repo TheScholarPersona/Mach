@@ -826,7 +826,24 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click(`${hd} [data-role="handover-delete"]`);
   await page.click('dialog.sheet button.solid:has-text("Löschen")');
   check(await appears(page, '.toast:has-text("Vorlage „Flottencheck“ gelöscht")'), `${tag} AI-Handover-Vorlage nicht gelöscht`);
+  // ADR-0069: Rückweg – Abschnitt „Änderungen zurückgeben“ (IDs in den Daten), Antwort prüfen, Auswahl übernehmen, rückgängig
+  await page.click(`${hd} .handover-more summary`);
+  await page.check(`${hd} input[data-section="changes"]`);
+  const withIds = await page.waitForFunction((s) => { const v = document.querySelector(s)?.value ?? ''; return v.includes('## Änderungen zurückgeben') ? v : null; }, `${hd} [data-role="handover-preview"]`, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+  const golfId = /\| ([0-9a-f-]{36}) \| M-AB 1234 \|/.exec(withIds)?.[1];
+  check(!!golfId, `${tag} AI Handover: Rückweg ohne IDs in den Daten`);
+  await page.click(`${hd} [data-role="handover-reply"]`);
+  const rd = 'dialog[data-role="handover-reply-dialog"]';
+  const replyText = 'Vorschläge:\n```json\n' + JSON.stringify({ cuong: 'aenderungen', aenderungen: [{ aktion: 'aendern', tabelle: 'Fahrzeuge', id: golfId, werte: { Modell: 'Golf 9' }, begruendung: 'Modellwechsel' }, { aktion: 'anlegen', tabelle: 'Autos', werte: { Kennzeichen: 'X' } }] }) + '\n```';
+  await page.fill(`${rd} [data-role="handover-reply-text"]`, replyText);
+  await page.click(`${rd} [data-role="handover-reply-check"]`);
+  check(await appears(page, `${rd} [data-role="handover-reply-result"]:has-text("1 von 2 Änderungen passen zur App.")`) && await appears(page, `${rd} .proposal.s-failed:has-text("Tabelle „Autos“ gibt es in dieser App nicht")`), `${tag} AI Handover: Antwort nicht geprüft`);
+  await page.click(`${rd} [data-role="handover-reply-apply"]`);
+  check(await appears(page, '.toast:has-text("1 Änderung übernommen")'), `${tag} AI Handover: Antwort nicht übernommen`);
   await page.click(`${hd} button:has-text("Schließen")`);
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234"):has-text("Golf 9")'), `${tag} AI Handover: Änderung nicht in der Tabelle`);
+  await page.click('.toast:has-text("1 Änderung übernommen") button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("M-AB 1234"):has-text("Golf 9")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} AI Handover: Übernahme nicht rückgängig`);
 
   // Stufe E7: CSV-Export mit ID-Spalte über den Dialog, CSV-Import (Werte wie angezeigt) mit Vorschau und Rückgängig
   await page.click('[data-role="export"]');

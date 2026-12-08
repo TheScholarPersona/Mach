@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AgentProposal, DatabaseEntry, HandoverResult, HandoverSpec, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -121,6 +121,8 @@ export interface ForgeApi {
   /** AI Handover (ADR-0062): Markdown für ein Sprachmodell; Vorlagen stehen in der App-Definition. */
   handover(appId: string, spec: HandoverSpec): Promise<HandoverResult>;
   saveHandovers(appId: string, handovers: HandoverDef[]): Promise<Result<{ revision: number }>>;
+  /** Rückweg (ADR-0069): Antwort prüfen, als Vorschläge anlegen oder sofort übernehmen. */
+  handoverReply(appId: string, text: string, mode: 'check' | 'propose' | 'apply', opts?: { only?: number[] }): Promise<Result<HandoverReplyResult>>;
   referenceInfo(p: ReferencePoint): Promise<{ label: string; parts: { id: string; label: string }[] } | null>;
   appReferences(p: ReferencePoint): Promise<{ source: ReferencePoint; target: ReferencePoint; incoming: boolean }[]>;
   editAppReference(source: ReferencePoint, target: ReferencePoint, remove: boolean): Promise<Result<boolean>>;

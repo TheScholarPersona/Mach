@@ -230,7 +230,8 @@ export interface AutomationDef extends Extensions {
 
 // ---------- AI Handover (ADR-0062) ----------
 
-export type HandoverSection = 'context' | 'model' | 'rules' | 'data';
+/** `changes` (Rückweg, ADR-0069) erscheint nur mit true; die übrigen fehlen = eingeschaltet. */
+export type HandoverSection = 'context' | 'model' | 'rules' | 'data' | 'changes';
 
 /** Vorlage für ein AI Handover: Markdown zum Kopieren in ein Sprachmodell. Ohne `tables` gilt sie für die ganze App. */
 export interface HandoverDef extends Extensions {
@@ -241,7 +242,7 @@ export interface HandoverDef extends Extensions {
   /** Auftrag an das Sprachmodell; Platzhalter {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}. */
   task?: string;
   answerFormat?: string;
-  /** Fehlende Abschnitte gelten als eingeschaltet. */
+  /** Fehlende Abschnitte gelten als eingeschaltet – außer `changes` (nur mit true). */
   sections?: Partial<Record<HandoverSection, boolean>>;
   /** Höchstzahl der Einträge je Tabelle (Standard 200). */
   limit?: number;

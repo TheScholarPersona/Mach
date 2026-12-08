@@ -26,6 +26,8 @@ export interface MarkdownOptions {
   /** Anzeigenamen verknüpfter Einträge: Feld-ID → Eintrags-ID → Name. */
   labels: Readonly<Record<string, Readonly<Record<string, string>>>>;
   locale?: string;
+  /** ID je Eintrag mit ausgeben (AI Handover mit Rückweg, ADR-0069). */
+  ids?: boolean;
 }
 
 const isMarkdownField = (f: FieldDef) => f.type === 'long_text' && (f.options as { format?: string } | undefined)?.format === 'markdown';
@@ -60,9 +62,9 @@ const yaml = (s: string) => JSON.stringify(s); // JSON-Zeichenkette ist gültige
 function tableBlock(t: MarkdownTable, o: MarkdownOptions): string {
   const fields = t.fields ?? t.table.fields.filter((f) => !f.archived);
   if (!t.records.length) return '_Keine Einträge._\n';
-  const head = `| ${fields.map((f) => cell(f.label)).join(' | ')} |`;
-  const sep = `| ${fields.map((f) => (['integer', 'decimal', 'currency', 'percent'].includes(f.type) ? '---:' : '---')).join(' | ')} |`;
-  const rows = t.records.map((r) => `| ${fields.map((f) => cell(displayValue(f, r, o.labels, o.locale))).join(' | ')} |`);
+  const head = `| ${[...(o.ids ? ['ID'] : []), ...fields.map((f) => cell(f.label))].join(' | ')} |`;
+  const sep = `| ${[...(o.ids ? ['---'] : []), ...fields.map((f) => (['integer', 'decimal', 'currency', 'percent'].includes(f.type) ? '---:' : '---'))].join(' | ')} |`;
+  const rows = t.records.map((r) => `| ${[...(o.ids ? [r.id] : []), ...fields.map((f) => cell(displayValue(f, r, o.labels, o.locale)))].join(' | ')} |`);
   return `${[head, sep, ...rows].join('\n')}\n`;
 }
 
@@ -74,8 +76,9 @@ function sectionsBlock(t: MarkdownTable, o: MarkdownOptions, level: number): str
   for (const r of t.records) {
     out.push(`${h} ${inline(primary ? displayValue(primary, r, o.labels, o.locale) || '(ohne Namen)' : r.id)}`, '');
     const list = fields.filter((f) => !isMarkdownField(f)).map((f) => [f, displayValue(f, r, o.labels, o.locale)] as const).filter(([, v]) => v !== '');
+    if (o.ids) out.push(`- **ID:** ${r.id}`);
     for (const [f, v] of list) out.push(`- **${inline(f.label)}:** ${inline(v)}`);
-    if (list.length) out.push('');
+    if (list.length || o.ids) out.push('');
     for (const f of fields.filter(isMarkdownField)) {
       const md = r.values[f.id];
       if (typeof md !== 'string' || !md.trim()) continue;

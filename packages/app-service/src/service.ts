@@ -12,6 +12,7 @@ import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort
 import { extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
 import { ATTACHMENT_DIR, documentFileName, documentLayout, mimeFromName, noteLayout, parseDocument, safePathPart, titleFromFileName, toDocument, type DocumentLayout, type NoteLayout } from './markdown-document.ts';
 import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
+import { parseHandoverReply, type ReplyAction, type ReplyChange } from './handover-reply.ts';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
 import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
@@ -2488,6 +2489,86 @@ export class SessionService {
     return ok({ revision: r.value.model.def.app.revision });
   }
 
+  /**
+   * Rückweg des AI Handovers (ADR-0069): Antwort eines Sprachmodells lesen und jede Änderung gegen die App prüfen.
+   * `check` ändert nichts; `propose` legt die gültigen als Vorschläge an (Freigabe unter „Integrationen“);
+   * `apply` legt sie an und gibt sie sofort frei – jede als eigener Command mit Journal und Rückgängig.
+   * `only`: nur diese Positionen (ab 1) übernehmen.
+   */
+  async handoverReply(appId: string, text: string, mode: 'check' | 'propose' | 'apply', opts: { only?: number[] } = {}): Promise<Result<HandoverReplyResult>> {
+    if (typeof text !== 'string') return err(forgeError('handover.reply', 'Antwort als Text erwartet'));
+    const parsed = parseHandoverReply(text);
+    const model = await this.svc.model(appId);
+    const only = Array.isArray(opts.only) ? new Set(opts.only) : null;
+    const items: HandoverReplyItem[] = [];
+    for (const c of parsed.changes) if (!only || only.has(c.index)) items.push(await this.checkReplyChange(appId, model, c));
+    if (mode !== 'check') {
+      const valid = items.filter((i) => i.ok);
+      const pending = await this.listProposals({ pendingOnly: true });
+      if (pending.length + valid.length > MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${pending.length} Vorschläge auf Freigabe (höchstens ${MAX_PENDING})`));
+      const created: AgentProposal[] = valid.map((i) => ({
+        id: this.ws.uuid.next(),
+        createdAt: this.ws.nowIso(),
+        agent: HANDOVER_AGENT,
+        appId,
+        tableId: i.tableId!,
+        tableName: i.tableName,
+        method: i.action,
+        ...(i.recordId ? { recordId: i.recordId } : {}),
+        ...(i.recordLabel !== undefined ? { recordLabel: i.recordLabel } : {}),
+        ...(i.values ? { values: i.values } : {}),
+        ...(i.reason ? { reason: i.reason } : {}),
+        status: 'pending',
+      }));
+      // Reihenfolge der Antwort beibehalten: die erste Änderung steht in der Liste oben
+      await this.saveProposals([...created, ...(await this.listProposals())]);
+      valid.forEach((i, n) => {
+        i.proposalId = created[n]!.id;
+        i.status = 'pending';
+      });
+      if (mode === 'apply') {
+        for (const i of valid) {
+          const r = await this.decideProposal(i.proposalId!, 'approve');
+          if (!r.ok) continue;
+          i.status = r.value.status;
+          if (r.value.txId) i.txId = r.value.txId;
+          if (r.value.message) i.message = r.value.message;
+        }
+      }
+    }
+    return ok({ items, problems: parsed.problems });
+  }
+
+  private async checkReplyChange(appId: string, model: AppModel, c: ReplyChange): Promise<HandoverReplyItem> {
+    const n = c.table.toLowerCase();
+    const live = model.def.tables.filter((t) => !t.archived);
+    const t = live.find((x) => x.id === c.table) ?? live.find((x) => x.key.toLowerCase() === n) ?? live.find((x) => x.name.toLowerCase() === n);
+    const base = { index: c.index, action: c.action, tableName: t?.name ?? c.table, ...(c.reason ? { reason: c.reason } : {}), ...(c.id ? { recordId: c.id } : {}), ...(c.values ? { given: c.values } : {}) };
+    const fail = (message: string, code: string): HandoverReplyItem => ({ ...base, ok: false, message, code });
+    if (!t) return fail(`Tabelle „${c.table}“ gibt es in dieser App nicht`, 'handover.reply_table');
+    const tm = requireTable(model, t.id);
+    let recordLabel: string | undefined;
+    if (c.action !== 'create') {
+      const cur = await this.getRecord(appId, t.id, c.id!);
+      if (!cur) return fail(`Eintrag ${c.id} gibt es in „${t.name}“ nicht`, 'record.not_found');
+      recordLabel = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [cur.id]), 'read'))[cur.id] ?? '';
+    }
+    let values: Record<string, unknown> | undefined;
+    if (c.action !== 'remove') {
+      // Verknüpfungen dürfen den Namen des Ziels nennen (wie beim Import)
+      const row = { values: { ...c.values! } };
+      const refErrors = await this.resolveReferenceNames(model, t, [row]);
+      if (refErrors.length) return fail(refErrors.map((e) => e.message).join('; '), 'bridge.value');
+      values = row.values;
+      const conv = fromBridgeValues(t, values);
+      if (!conv.ok) return fail(conv.error.message, conv.error.code);
+      const v = conv.value as FieldValues;
+      const issues = validateValues(tm, c.action === 'create' ? withDefaults(tm, v) : v, c.action === 'create' ? 'create' : 'update');
+      if (issues.length) return fail(`Bitte Werte prüfen: ${issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ')}`, 'record.invalid');
+    }
+    return { ...base, tableId: t.id, ...(recordLabel !== undefined ? { recordLabel } : {}), ...(values ? { values } : {}), ok: true };
+  }
+
   async listSnapshots(): Promise<SnapshotInfo[]> {
     return this.svc.options.snapshots ? this.svc.options.snapshots.list() : [];
   }
@@ -2869,6 +2950,38 @@ export interface BulkResult {
 }
 
 /** Vorschlag, wie ihn der Agent sieht (ohne interne IDs von App und Tabelle). */
+/** Kennung, unter der Vorschläge aus einem AI Handover erscheinen (ADR-0069). */
+export const HANDOVER_AGENT = 'ai-handover';
+
+/** Eine Änderung aus der Antwort, geprüft gegen die App (ADR-0069). */
+export interface HandoverReplyItem {
+  index: number;
+  action: ReplyAction;
+  tableId?: string;
+  tableName: string;
+  recordId?: string;
+  recordLabel?: string;
+  /** Werte wie in der REST-API (Verknüpfungen als ID). */
+  values?: Record<string, unknown>;
+  /** Werte wie in der Antwort (zur Anzeige; Verknüpfungen mit Namen). */
+  given?: Record<string, unknown>;
+  reason?: string;
+  ok: boolean;
+  /** Grund, warum die Änderung nicht passt, oder Fehler beim Ausführen. */
+  message?: string;
+  /** Fehlercode, wenn die Änderung nicht passt (z. B. „bridge.field“). */
+  code?: string;
+  proposalId?: string;
+  status?: AgentProposal['status'];
+  txId?: string;
+}
+
+export interface HandoverReplyResult {
+  items: HandoverReplyItem[];
+  /** Probleme der Antwort als Ganzes oder einzelner Positionen, die keine Änderung ergaben. */
+  problems: { index: number | null; message: string }[];
+}
+
 function publicProposal(p: AgentProposal) {
   return { id: p.id, status: p.status, method: p.method, table: p.tableName, createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
 }

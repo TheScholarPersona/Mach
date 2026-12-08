@@ -57,7 +57,9 @@ mit Vorschau, Zuordnung über ID oder Titel und Rückgängig.
 
 **AI Handover (ADR-0062):** In jeder Tabelle „AI Handover …“, im Kopf der App „AI Handover“: ein Markdown-Dokument mit Auftrag, Kontext,
 Datenmodell, Regeln, Daten und Antwortformat zum Kopieren in ein Sprachmodell. Tabellen, Ansicht, Felder, Abschnitte, Auftrag und Antwortformat
-sind anpassbar; „Als Vorlage speichern“ legt die Einstellungen in der App-Definition ab. Kein automatischer Rückweg.
+sind anpassbar; „Als Vorlage speichern“ legt die Einstellungen in der App-Definition ab.
+**Rückweg (ADR-0069):** Mit dem Abschnitt „Änderungen zurückgeben“ antwortet das Sprachmodell mit einem JSON-Block; „Antwort übernehmen …“
+prüft jede Änderung gegen die App und übernimmt nur die ausgewählten – sofort (mit Rückgängig) oder als Vorschläge zur Freigabe unter „Integrationen“.
 
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt CUONG OS offline.
