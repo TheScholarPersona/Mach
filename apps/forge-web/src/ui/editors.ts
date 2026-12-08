@@ -7,7 +7,7 @@ import type { AppDefinition, FieldDef } from '@forge/definition';
 import { forgeError, type Result } from '@forge/foundation';
 import { button, el } from './dom.ts';
 import { formatBytes, thumb, type FileApi } from './filestore.ts';
-import { renderMarkdown, wikiTargets, type WikiHit } from './markdown.ts';
+import { renderMarkdown, wikiTargets, type RenderOptions, type WikiHit } from './markdown.ts';
 import { parseFrontmatter } from '@forge/app-service';
 import { __ } from './i18n.ts';
 
@@ -44,7 +44,11 @@ export interface EditorExtras {
   versions?: (current: readonly string[], apply: (refs: string[]) => void) => void;
   /** Markdown-Felder (Stufe G1): Wiki-Verweise auflösen und öffnen. */
   wiki?: { resolve: (titles: string[]) => Promise<Record<string, WikiHit>>; open: (target: string, hit: WikiHit | null) => void };
+  /** Markdown-Felder (ADR-0070): Dateien des Eintrags für eingebettete Bilder (![[bild.png]]), beim Zeichnen gelesen. */
+  embeds?: Embeds;
 }
+
+export type Embeds = () => RenderOptions['embeds'];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 function isoToLocalInput(iso: string): string {
@@ -80,7 +84,7 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
   switch (f.type) {
     case 'long_text': {
       if (f.options?.format === 'markdown') {
-        read = markdownEditor(root, label, id, value === null ? '' : String(value), extras.wiki, (s) => m.parse(s, spec, { locale: LOCALE }));
+        read = markdownEditor(root, label, id, value === null ? '' : String(value), extras.wiki, (s) => m.parse(s, spec, { locale: LOCALE }), extras.embeds);
         break;
       }
       const t = el('textarea');
@@ -334,7 +338,7 @@ export function createEditor(f: FieldDef, value: CanonicalValue | null, extras: 
  * Markdown-Feld (Stufe G1): Umschalten zwischen Ansicht (gerendert, Wiki-Verweise anklickbar) und Bearbeiten.
  * Bestehender Inhalt startet in der Ansicht, leerer im Bearbeiten.
  */
-function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, initial: string, wiki: EditorExtras['wiki'], parse: (s: string) => Result<CanonicalValue | null>): () => Result<CanonicalValue | null> {
+function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, initial: string, wiki: EditorExtras['wiki'], parse: (s: string) => Result<CanonicalValue | null>, embeds?: Embeds): () => Result<CanonicalValue | null> {
   root.classList.add('md-field');
   const ta = el('textarea', 'md-input');
   ta.id = id;
@@ -361,7 +365,8 @@ function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, 
     const targets = wikiTargets(text);
     const resolved = wiki && targets.length ? await wiki.resolve(targets) : {};
     if (my !== seq) return; // veraltet
-    view.replaceChildren(text.trim() ? renderMarkdown(text, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
+    const emb = embeds?.();
+    view.replaceChildren(text.trim() ? renderMarkdown(text, { resolved, ...(wiki ? { onWiki: wiki.open } : {}), ...(emb ? { embeds: emb } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
   }
   function show(mode: 'view' | 'edit') {
     root.dataset.mode = mode;
@@ -421,7 +426,7 @@ function multiReferenceEditor(root: HTMLElement, legend: string, selectedIds: re
  * Seite als ein Markdown-Dokument (ADR-0063): YAML-Kopf für Eigenschaften, „# Titel“, Inhalt. Ansicht zeigt die Eigenschaften
  * als Liste und den Rest formatiert (Wiki-Verweise anklickbar); Bearbeiten ist ein einziges Textfeld.
  */
-export function documentEditor(initial: string, wiki: EditorExtras['wiki'], startIn: 'view' | 'edit'): { root: HTMLElement; read(): string; setError(message: string | null): void; focus(): void } {
+export function documentEditor(initial: string, wiki: EditorExtras['wiki'], startIn: 'view' | 'edit', embeds?: Embeds): { root: HTMLElement; read(): string; setError(message: string | null): void; focus(): void } {
   const root = el('div', 'field md-field doc-field');
   root.dataset.role = 'document';
   const ta = el('textarea', 'md-input doc-input');
@@ -464,7 +469,8 @@ export function documentEditor(initial: string, wiki: EditorExtras['wiki'], star
       parts.push(dl);
     }
     if (!fm.ok) parts.push(el('p', 'form-error', fm.error.message));
-    parts.push(body.trim() ? renderMarkdown(body, { resolved, ...(wiki ? { onWiki: wiki.open } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
+    const emb = embeds?.();
+    parts.push(body.trim() ? renderMarkdown(body, { resolved, ...(wiki ? { onWiki: wiki.open } : {}), ...(emb ? { embeds: emb } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
     view.replaceChildren(...parts);
   }
   function show(mode: 'view' | 'edit') {

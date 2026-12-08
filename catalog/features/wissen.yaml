@@ -575,3 +575,47 @@ features:
         covers: [oberflaeche]
     dependsOn: [wissen.markdown-dokument]
     comparisons: { studio-3.0: besser }
+  - id: wissen.eingebettete-bilder
+    title: Eingebettete Bilder in Markdown
+    group: wissen.wiki
+    summary: '![[bild.png]], ![[bild.png|300]] und ![Text](attachments/bild.png) zeigt die Markdown-Ansicht aus dem Bild- oder Dateifeld desselben Eintrags an; fremde Adressen werden nie geladen (ADR-0070).'
+    usage:
+      - channel: oberflaeche
+        text: 'Bild ins Bildfeld des Eintrags legen (oder Vault mit Bildern einlesen) und im Inhalt ![[name.png]] schreiben; in der Ansicht erscheint das Bild, ein Klick öffnet den Betrachter.'
+    rules:
+      - Zugeordnet wird über den Dateinamen ohne Ordner, Groß/klein egal; ohne passende Datei erscheint ein gekennzeichneter Platzhalter.
+      - Adressen mit Schema (https:, data:) und absolute Pfade werden nie eingebettet.
+      - Eingebettete Ziele sind keine Wiki-Verweise und bleiben beim Umbenennen einer Seite unverändert.
+    technical:
+      components: [packages/view-model/src/markdown.ts, apps/forge-web/src/ui/markdown.ts, apps/forge-web/src/ui/editors.ts, apps/forge-web/src/ui/app.ts]
+      routes: [app:data]
+    acceptance:
+      - id: syntax
+        kind: effekt
+        text: Der Parser erkennt ![[…]] mit Breite oder Text und ![Text](relativer Pfad); Adressen mit Schema nie.
+      - id: verweise
+        kind: effekt
+        text: Einbettungen zählen nicht als Wiki-Verweise; Umbenennen lässt sie stehen.
+      - id: anzeige
+        kind: effekt
+        text: Ein Bild aus dem Bildfeld erscheint in der Ansicht mit der angegebenen Breite; ein fehlendes ist gekennzeichnet.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: '![[bild.png]], Breite, Text und ![Text](relativer/pfad.png) werden eingebettet; Adressen mit Schema nie'
+        covers: [syntax]
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: 'Einbettungen sind keine Wiki-Verweise; Umbenennen lässt sie stehen; Vergleichsname ohne Ordner und Groß/klein'
+        covers: [verweise]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Obsidian: eingebettetes Bild nicht aus dem Bildfeld angezeigt'
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Obsidian: fehlendes Bild nicht gekennzeichnet'
+        covers: [anzeige]
+    dependsOn: [wissen.obsidian]
+    comparisons: { studio-3.0: neu }
+

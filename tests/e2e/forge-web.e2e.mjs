@@ -1647,6 +1647,28 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog [data-role="open-obsidian"]');
   check(await page.waitForFunction(() => globalThis.__obsidian === 'obsidian://open?vault=Mein%20Vault&file=Projekt%2FGartenhaus%202027', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Obsidian: falsche Adresse beim Öffnen`);
   await page.click('dialog button:has-text("Abbrechen")');
+  // ADR-0070: eingebettete Bilder (![[plan.png]]) aus dem Bildfeld des Eintrags – Bildfeld im Studio anlegen, Bild wählen, Ansicht
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Seiten")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Bilder');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'image');
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Bildfeld im Wiki nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'Plan.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
+  await page.waitForSelector('dialog .file-item:has-text("Plan.png")');
+  await page.click('dialog [data-role="md-edit"]');
+  await page.fill('dialog [data-role="document-text"]', (await page.inputValue('dialog [data-role="document-text"]')) + '\n\n![[attachments/plan.png|120]] ![[fehlt.png]]\n');
+  await page.click('dialog [data-role="md-view"]');
+  await page.waitForSelector('dialog .md img.md-embed[data-embed="attachments/plan.png"]');
+  const embW = await page.$eval('dialog .md img.md-embed', (img) => new Promise((res) => (img.complete && img.naturalWidth ? res(img.naturalWidth) : img.addEventListener('load', () => res(img.naturalWidth)))));
+  check(embW === 1 && (await page.$eval('dialog .md img.md-embed', (img) => img.style.width)) === '120px', `${tag} Obsidian: eingebettetes Bild nicht aus dem Bildfeld angezeigt`);
+  check(await appears(page, 'dialog .md .md-embed.missing[data-embed="fehlt.png"]'), `${tag} Obsidian: fehlendes Bild nicht gekennzeichnet`);
+  await page.click('dialog button:has-text("Abbrechen")');
 
   // ---------- Stufe G2: Verlauf eines Eintrags und Zeitstrahl ----------
   await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');

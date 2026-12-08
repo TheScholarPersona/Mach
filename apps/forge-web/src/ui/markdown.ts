@@ -2,8 +2,11 @@
  * Markdown-Anzeige (Stufe G1, ADR-0030): Syntaxbaum aus @forge/view-model → DOM-Knoten.
  * Nur textContent und erlaubte Attribute, nie innerHTML (Regel 4). Links nur http(s)/mailto (im Kern geprüft).
  */
-import { normalizeTitle, parseMarkdown, walkBlocks, type Block, type Inline } from '@forge/view-model';
+import { embedName, normalizeTitle, parseMarkdown, walkBlocks, type Block, type Inline } from '@forge/view-model';
+import type { FileRef } from '@forge/field-types';
 import { el } from './dom.ts';
+import { isImageRef, type FileApi } from './filestore.ts';
+import { __ } from './i18n.ts';
 
 export interface WikiHit {
   id: string;
@@ -15,6 +18,8 @@ export interface RenderOptions {
   resolved?: Record<string, WikiHit>;
   /** Klick auf einen Wiki-Verweis (Treffer oder null = Seite fehlt). */
   onWiki?: (target: string, hit: WikiHit | null) => void;
+  /** Eingebettete Dateien (ADR-0070): Dateien des Eintrags (Bild- und Dateifelder), zugeordnet über den Dateinamen. */
+  embeds?: { files: FileApi; refs: readonly FileRef[] };
 }
 
 /** Alle Wiki-Ziele eines Texts (für die Auflösung vor dem Zeichnen). */
@@ -71,7 +76,7 @@ function blocks(bs: readonly Block[], o: RenderOptions): Node[] {
             c.type = 'checkbox';
             c.checked = it.task;
             c.disabled = true;
-            c.setAttribute('aria-label', it.task ? 'erledigt' : 'offen');
+            c.setAttribute('aria-label', it.task ? __('erledigt') : __('offen'));
             li.append(c, ' ');
           }
           li.append(...inline(it.content, o), ...blocks(it.children, o));
@@ -112,13 +117,46 @@ function inline(ns: readonly Inline[], o: RenderOptions): Node[] {
         const a = el('a', `wiki-link${hit ? '' : ' missing'}`, n.label);
         a.href = '#';
         a.dataset.wikiTarget = n.target;
-        a.title = hit ? `Seite „${hit.label}“ öffnen` : `Seite „${n.target}“ fehlt – anlegen`;
+        a.title = hit ? __('Seite „{title}“ öffnen', { title: hit.label }) : __('Seite „{title}“ fehlt – anlegen', { title: n.target });
         a.addEventListener('click', (e) => {
           e.preventDefault();
           o.onWiki?.(n.target, hit);
         });
         return a;
       }
+      case 'embed':
+        return embed(n, o);
     }
   });
+}
+
+/** Eingebettete Datei: Bild aus dem Eintrag als <img src="blob:…">, andere Datei als Knopf zum Betrachter, sonst Hinweis. */
+function embed(n: Extract<Inline, { t: 'embed' }>, o: RenderOptions): Node {
+  const want = embedName(n.target);
+  const ref = o.embeds?.refs.find((r) => embedName(r.name) === want);
+  if (!ref || !o.embeds) {
+    const miss = el('span', 'md-embed missing', n.label);
+    miss.dataset.embed = n.target;
+    miss.title = __('„{name}“ ist keine Datei dieses Eintrags', { name: n.target });
+    return miss;
+  }
+  const files = o.embeds.files;
+  if (!isImageRef(ref)) {
+    const b = el('button', 'md-embed file', `📎 ${n.label}`);
+    b.type = 'button';
+    b.dataset.embed = n.target;
+    b.addEventListener('click', () => files.view(ref));
+    return b;
+  }
+  const img = el('img', 'md-embed');
+  img.alt = n.label;
+  img.dataset.embed = n.target;
+  img.loading = 'lazy';
+  if (n.width) img.style.width = `${Math.min(n.width, 2000)}px`;
+  img.addEventListener('click', () => files.view(ref));
+  void files.url(ref).then((u) => {
+    if (u) img.src = u;
+    else img.replaceWith(el('span', 'md-embed missing', __('„{name}“ fehlt oder ist beschädigt', { name: ref.name })));
+  });
+  return img;
 }

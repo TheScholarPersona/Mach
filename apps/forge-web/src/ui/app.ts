@@ -788,7 +788,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       }
       if (await confirmBox(__('Seite „{title}“ anlegen?', { title: target }), __('Diese Seite gibt es noch nicht.'), __('Anlegen'))) await openForm(null, { [t.primaryFieldId]: target });
     };
-    const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) } };
+    // Eingebettete Bilder (ADR-0070): Dateien aus den Bild- und Dateifeldern des Eintrags – aktuelle Eingabe, sonst gespeicherter Wert
+    const fileFields = t.fields.filter((f) => !f.archived && (f.type === 'file' || f.type === 'image'));
+    const embeds = fileFields.length
+      ? () => ({
+          files,
+          refs: fileFields.flatMap((f) => {
+            const r = editors.get(f.id)?.read();
+            return refsOf(r?.ok ? r.value : (record?.values[f.id] ?? prefill[f.id] ?? null));
+          }),
+        })
+      : undefined;
+    const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) }, ...(embeds ? { embeds } : {}) };
     const h = el("h2", undefined, `${t.name} · ${record ? __('Eintrag bearbeiten') : __('Neuer Eintrag')}`);
     const body = el('div', 'form-body');
     // Seite als Markdown-Dokument (ADR-0063): Titel, Eigenschaften und Inhalt in einem Text. Standard für seitenartige Tabellen
@@ -806,7 +817,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (docLayout && docMode) {
       const r = await api.getDocument(state.appId, t.id, record?.id, record ? undefined : (prefill as FieldValues));
       if (!r.ok) return void toast(r.error.message, 'bad');
-      doc = documentEditor(r.value.text, wikiExtras.wiki, record ? 'view' : 'edit');
+      doc = documentEditor(r.value.text, wikiExtras.wiki, record ? 'view' : 'edit', embeds);
       body.append(doc.root);
     }
     /** Abschnitt mit eigener Spaltenzahl (auf schmalen Bildschirmen immer einspaltig). */

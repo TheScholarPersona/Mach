@@ -50,6 +50,7 @@ SQLite-Dateien werden abgelehnt). Bei eingeschaltetem Backup-Schutz nicht verfü
 **Obsidian (ADR-0067):** Der Markdown-Ordner passt zu Obsidian – Verknüpfungen als `[[Name]]`, Dateien und Bilder unter `attachments/`,
 Unterordner nach einem Feld (z. B. „Bereich“), auch Tabellen ohne Markdown-Feld als Notizen. Ein Vault als .zip lässt sich mit
 eingebetteten Bildern einlesen. „In Obsidian öffnen“ im Eintrag springt direkt zur Notiz.
+Eingebettete Bilder (`![[bild.png]]`, ADR-0070) zeigt die Markdown-Ansicht direkt aus dem Bildfeld des Eintrags an.
 
 **Wiki in Markdown (ADR-0063):** Wiki-Seiten öffnen als ein Markdown-Text – YAML-Kopf für Eigenschaften, „# Titel“, Inhalt.
 „Als Felder bearbeiten“ schaltet zurück. Export „Markdown-Ordner (.zip)“ und Import von .md-Dateien bzw. .zip (z. B. Obsidian-Vault)
