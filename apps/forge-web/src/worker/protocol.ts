@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, AutomationNotice, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -106,6 +106,10 @@ export interface ForgeApi {
   bulkEdit(appId: string, tableId: string, recordIds: string[], op: BulkOp, opts?: { dryRun?: boolean }): Promise<Result<BulkResult>>;
   /** Automationen (ADR-0051): Protokoll der Läufe; zeitgesteuerte von Hand starten (Designer). */
   automationRuns(appId?: string): Promise<AutomationRun[]>;
+  /** Hinweise aus Automationen (ADR-0071), neueste zuerst. */
+  automationNotices(appId?: string): Promise<AutomationNotice[]>;
+  /** Hinweise als gelesen markieren (ohne IDs: alle); liefert die Zahl der ungelesenen. */
+  markNoticesRead(ids?: string[]): Promise<number>;
   /** Life OS (ADR-0059): Cockpit aus den Einträgen der Vorlage. */
   lifeOs(appId: string): Promise<Result<LifeOsOverview>>;
   /** Agenten-API (ADR-0060): Vorschläge von Agenten anzeigen und entscheiden. */

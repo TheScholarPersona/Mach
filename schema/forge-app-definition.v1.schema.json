@@ -333,14 +333,16 @@
       "oneOf": [
         { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": { "kind": { "const": "record_created" } } },
         { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": { "kind": { "const": "record_updated" }, "fields": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/fieldId" } } } },
-        { "type": "object", "required": ["kind", "every"], "additionalProperties": false, "properties": { "kind": { "const": "schedule" }, "every": { "enum": ["hour", "day"] }, "at": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" } } }
+        { "type": "object", "required": ["kind", "every"], "additionalProperties": false, "properties": { "kind": { "const": "schedule" }, "every": { "enum": ["hour", "day"] }, "at": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" } } },
+        { "type": "object", "required": ["kind", "fieldId"], "additionalProperties": false, "description": "Datum erreicht (ADR-0071): täglich ab `at` für jeden Eintrag, dessen Datumsfeld plus `offsetDays` heute ist (verpasste Tage bis 31 werden nachgeholt).", "properties": { "kind": { "const": "date_reached" }, "fieldId": { "$ref": "#/$defs/fieldId" }, "offsetDays": { "type": "integer", "minimum": -365, "maximum": 365, "default": 0, "description": "Tage relativ zum Datum: -3 = drei Tage vorher" }, "at": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" } } }
       ]
     },
     "automationAction": {
       "oneOf": [
         { "type": "object", "required": ["kind", "values"], "additionalProperties": false, "properties": { "kind": { "const": "set_fields" }, "values": { "$ref": "#/$defs/automationAssignments" } } },
         { "type": "object", "required": ["kind", "tableId", "values"], "additionalProperties": false, "properties": { "kind": { "const": "create_record" }, "tableId": { "$ref": "#/$defs/tableId" }, "values": { "$ref": "#/$defs/automationAssignments" } } },
-        { "type": "object", "required": ["kind", "url"], "additionalProperties": false, "properties": { "kind": { "const": "webhook" }, "url": { "type": "string", "pattern": "^https?://", "maxLength": 2000 } } }
+        { "type": "object", "required": ["kind", "url"], "additionalProperties": false, "properties": { "kind": { "const": "webhook" }, "url": { "type": "string", "pattern": "^https?://", "maxLength": 2000 } } },
+        { "type": "object", "required": ["kind", "message"], "additionalProperties": false, "description": "Hinweis in CUONG OS (ADR-0071): erscheint unter „Hinweise“ in der Kopfzeile, mit dem auslösenden Eintrag.", "properties": { "kind": { "const": "notify" }, "message": { "type": "string", "minLength": 1, "maxLength": 500 } } }
       ]
     },
     "automationAssignments": {
@@ -348,16 +350,17 @@
       "maxItems": 100,
       "items": {
         "type": "object",
-        "description": "Ein Feld bekommt einen festen Wert (`value`, JSON-Form des Feldtyps), den Wert eines Felds des auslösenden Eintrags (`fromField`) oder einen besonderen Wert (`special`: today, now, trigger = Verweis auf den auslösenden Eintrag).",
+        "description": "Ein Feld bekommt einen festen Wert (`value`, JSON-Form des Feldtyps), den Wert eines Felds des auslösenden Eintrags (`fromField`), einen besonderen Wert (`special`: today, now, trigger = Verweis auf den auslösenden Eintrag) oder ein Rechenergebnis (`formula`, Formelsprache über die Felder des auslösenden Eintrags, ADR-0071).",
         "required": ["fieldId"],
         "additionalProperties": false,
         "properties": {
           "fieldId": { "$ref": "#/$defs/fieldId" },
           "value": true,
           "fromField": { "$ref": "#/$defs/fieldId" },
-          "special": { "enum": ["today", "now", "trigger"] }
+          "special": { "enum": ["today", "now", "trigger"] },
+          "formula": { "$ref": "#/$defs/formulaExpression" }
         },
-        "oneOf": [{ "required": ["value"], "properties": { "value": true } }, { "required": ["fromField"], "properties": { "fromField": true } }, { "required": ["special"], "properties": { "special": true } }]
+        "oneOf": [{ "required": ["value"], "properties": { "value": true } }, { "required": ["fromField"], "properties": { "fromField": true } }, { "required": ["special"], "properties": { "special": true } }, { "required": ["formula"], "properties": { "formula": true } }]
       }
     },
     "dashboard": {

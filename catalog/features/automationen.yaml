@@ -163,3 +163,95 @@ features:
         test: Lauf der Automation fehlt im Protokoll
         covers: [oberflaeche]
     comparisons: { studio-3.0: anders }
+
+  - id: automationen.datum-rechnen-hinweis
+    title: Datum erreicht, Werte rechnen, Hinweis
+    group: automationen.ablauf
+    summary: Auslöser „Datum erreicht“ (Datumsfeld plus/minus Tage ist heute, z. B. 3 Tage vor „Fällig“), Wertquelle „berechnet (Formel)“ mit der Formelsprache der Formelfelder über die Felder des auslösenden Eintrags, und die Aktion „Hinweis anzeigen“, die eine Meldung mit dem Eintrag unter „Hinweise“ in der Kopfzeile ablegt (ADR-0071).
+    usage:
+      - channel: studio
+        text: Studio → „Automationen“ → „+ Automation“ → Auslöser „ein Datum erreicht ist“ (Datumsfeld, Tage vorher/danach, ab Uhrzeit); bei „Felder setzen“ als Quelle „berechnet (Formel)“, z. B. DATEADD([Fällig]; 7); „+ Hinweis“ mit Text.
+      - channel: oberflaeche
+        text: Kopfzeile → „Hinweise“ (Zahl der ungelesenen) → „Öffnen“ springt zum Eintrag; „Alle als gelesen markieren“.
+      - channel: api
+        text: automationNotices(appId?), markNoticesRead(ids?) → Zahl der ungelesenen.
+    rules:
+      - text: „Datum erreicht“ geht nur mit einem Datumsfeld der Tabelle; der Versatz liegt zwischen -365 und 365 Tagen.
+        code: automation.trigger_date
+      - Formeln in Automationen verwenden nur Felder des auslösenden Eintrags (keine Verknüpfungen); das Ergebnis muss zum Typ des Zielfelds passen.
+      - Jeder Eintrag kommt je Datum einmal; verpasste Tage (CUONG OS geschlossen) werden bis 31 Tage nachgeholt.
+      - Hinweise sind keine Datenänderung (kein Journal); gespeichert bleiben die letzten 200.
+    technical:
+      components: [schema/forge-app-definition.v1.schema.json, packages/definition/src/automations.ts, packages/definition/src/load.ts, packages/definition/src/semantics.ts, packages/formula/src/check.ts, packages/studio-core/src/automations.ts, packages/app-service/src/automation-engine.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/studio-automations.ts, apps/forge-web/src/ui/notices.ts, apps/forge-web/src/main.ts]
+      api: [automationNotices, markNoticesRead]
+    acceptance:
+      - id: gueltig
+        kind: effekt
+        text: Auslöser „Datum erreicht“, Rechenwerte und Hinweise sind nach Schema und Semantik gültig; Ungültiges lehnt das Schema ab.
+      - id: datumsfeld
+        kind: regel
+        code: automation.trigger_date
+        text: „Datum erreicht“ auf einem Feld, das kein Datum ist, wird abgelehnt; ebenso Formeln mit Verknüpfungen oder fremden Feldern und leere Hinweise.
+      - id: faellig
+        kind: effekt
+        text: Ab der Uhrzeit bearbeitet die Automation einmal am Tag die Einträge, deren Datum plus Versatz erreicht ist; verpasste Tage werden nachgeholt, schon vergangene beim ersten Lauf nicht.
+      - id: rechnen
+        kind: effekt
+        text: Rechenwerte werden mit der Formelsprache gebildet und im Typ des Zielfelds gespeichert; passt das Ergebnis nicht, steht der Fehler im Protokoll und nichts wird geändert.
+      - id: hinweis
+        kind: effekt
+        text: Hinweise erscheinen mit Eintrag unter „Hinweise“, zählen als ungelesen und lassen sich einzeln (beim Öffnen) oder alle als gelesen markieren.
+    evidence:
+      - kind: unit
+        file: packages/definition/test/automations.test.ts
+        test: 'gültig: Schema und Semantik'
+        covers: [gueltig]
+      - kind: unit
+        file: packages/definition/test/automations.test.ts
+        test: 'Schema lehnt ab: Versatz über 365, Hinweis ohne Text, Formel neben Wert'
+        covers: [gueltig]
+      - kind: unit
+        file: packages/definition/test/automations.test.ts
+        test: '[regel] Semantik: nur Datumsfelder, nur Felder des Eintrags, Zielfeld muss Rechenergebnis aufnehmen, Hinweistext'
+        covers: [datumsfeld]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: läuft ab der Uhrzeit für Einträge, deren Datum minus 3 Tage erreicht ist; einmal je Tag, Verpasstes nachholen
+        covers: [faellig, rechnen, hinweis]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'von Hand: die Einträge, deren Datum heute erreicht ist; Hinweis mit dem Namen zum Zeitpunkt der Aktion'
+        covers: [faellig]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'Rechenergebnis passt nicht ins Zielfeld: Fehler im Protokoll, nichts geändert'
+        covers: [rechnen]
+      - kind: unit
+        file: packages/app-service/test/automations.test.ts
+        test: Typprüfung der Formeln beim Veröffentlichen (Text in ein Datumsfeld)
+        covers: [rechnen]
+      - kind: unit
+        file: packages/app-service/test/automations.test.ts
+        test: 'Zeitfenster: erster Lauf nur heute, danach seit dem letzten Lauf, höchstens 31 Tage nachholen'
+        covers: [faellig]
+      - kind: unit
+        file: packages/studio-core/test/automations.test.ts
+        test: 'Datum erreicht und Werte rechnen (ADR-0071): Formeltext übersetzen, Versatz 0 weglassen, Typfehler ablehnen'
+        covers: [gueltig, rechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: „Datum erreicht“ hat den Eintrag nicht bearbeitet
+        covers: [faellig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Automation: Wert nicht berechnet'
+        covers: [rechnen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Hinweise: Hinweis der Automation fehlt'
+        covers: [hinweis]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Hinweise: nach dem Öffnen nicht gelesen'
+        covers: [hinweis]
+    comparisons: { studio-3.0: neu }

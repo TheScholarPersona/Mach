@@ -15,7 +15,7 @@ export type { HtmlAppSummary, HtmlVersionInfo } from '@forge/data-engine';
 export { parseStudio3Schemas, studio3Template, studio3Data, type ConversionReport, type S3Schema } from './studio3.ts';
 export { findCandidates, genericTemplate, parseStructure, inferType, parseNumber, parseDate, type PageStructure, type Candidate } from './html-structure.ts';
 export type { ConversionPreview, DocumentImportResult } from './service.ts';
-export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, type AutomationRun } from './automation-engine.ts';
+export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, dateReachedWhere, computeFormula, addDays, DATE_CATCH_UP_DAYS, NOTICE_LOG_SIZE, type AutomationRun, type AutomationNotice } from './automation-engine.ts';
 
 export { newTableCsv } from './csv-import.ts';
 export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';

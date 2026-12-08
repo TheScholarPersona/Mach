@@ -178,7 +178,7 @@ areas:
     summary: Wenn … dann … – Auslöser (angelegt, geändert, zeitgesteuert), Bedingung und Aktionen (Felder setzen, Eintrag anlegen, Webhook) als Teil der App-Definition (ADR-0051).
     status: katalogisiert
     owns:
-      api: [automationRuns, runAutomationNow]
+      api: [automationRuns, runAutomationNow, automationNotices, markNoticesRead]
     groups:
       - { id: automationen.ablauf, title: Auslöser und Aktionen }
       - { id: automationen.studio, title: Gestalten und Protokoll }

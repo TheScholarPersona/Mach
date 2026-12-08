@@ -45,6 +45,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt CUONG OS, was mit den vorhandenen Daten geschieht.'),
     __('• Felder werden archiviert statt gelöscht; ihre Werte bleiben erhalten.'),
     __('• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange CUONG OS offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.'),
+    __('• „Datum erreicht“ löst z. B. 3 Tage vor „Fällig“ aus; als Quelle „berechnet (Formel)“ rechnet Werte wie DATEADD([Fällig]; 7); „+ Hinweis“ legt eine Meldung unter „Hinweise“ oben in der Kopfzeile ab – „Öffnen“ springt zum Eintrag.'),
   ]],
   [__('KI-Agenten und REST-API'), [
     __('• Unter „Integrationen → REST-API“ das Relay eintragen und je Tabelle wählen: nur lesen, Ändern als Vorschlag oder lesen und schreiben.'),

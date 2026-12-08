@@ -26,6 +26,7 @@ import { onProposal, restartRelayClient } from './ui/rest-api.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 import { __, LANGS, lang, setLang, applyLang, type Lang } from './ui/i18n.ts';
+import { announceNewNotices, noticesButton } from './ui/notices.ts';
 
 const root = document.getElementById('app')!;
 /** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
@@ -263,6 +264,18 @@ async function boot(): Promise<void> {
     return b;
   };
 
+  // Neue Hinweise aus Automationen melden (ADR-0071): beim Start nur die Zahl an der Glocke, danach ein Toast
+  let refreshBell: () => Promise<void> = async () => {};
+  const seenNotices = new Set<string>();
+  let firstNotices = true;
+  const pollNotices = async () => {
+    const changed = await announceNewNotices(api, seenNotices, firstNotices).catch(() => false);
+    firstNotices = false;
+    if (changed) await refreshBell();
+  };
+  setTimeout(() => void pollNotices(), 3_000);
+  setInterval(() => void pollNotices(), 20_000);
+
   /** Seitenleiste und Kopfzeile (Pfad, Speicherstatus, Backup). */
   async function renderSidebar(): Promise<void> {
     const openProposals = (await api.listProposals({ pendingOnly: true })).length;
@@ -367,7 +380,10 @@ async function boot(): Promise<void> {
       }
       actions.append(tabs);
     }
-    actions.append(storage, backupBtn);
+    // Hinweise aus Automationen (ADR-0071)
+    const bell = noticesButton(api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: { appId: t.appId, tableId: t.tableId, ...(t.recordId ? { recordId: t.recordId } : {}) } }), (id) => apps.find((a) => a.id === id)?.name ?? __('App'));
+    refreshBell = bell.refresh;
+    actions.append(bell.root, storage, backupBtn);
     topbar.replaceChildren(trail, actions);
   }
 

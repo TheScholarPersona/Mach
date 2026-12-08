@@ -3,7 +3,7 @@
  * bekannte Funktionen, Listen nur in Aggregatfunktionen, Lookups nicht auf Formelfelder (Version 1),
  * grobe Typverträglichkeit mit dem Ergebnistyp.
  */
-import type { AppDefinition, FieldDef, FormulaNode, TableDef } from '@forge/definition';
+import { formulaTargetType, type AppDefinition, type FieldDef, type FormulaNode, type TableDef } from '@forge/definition';
 import { AGGREGATES, FUNCTIONS } from './evaluate.ts';
 import { directionOf, fieldById } from './schema.ts';
 
@@ -83,7 +83,7 @@ export function checkFormula(ast: FormulaNode, def: AppDefinition, table: TableD
   return issues;
 }
 
-/** Prüft alle Formelfelder einer Definition (für Studio und Migrationsplaner). */
+/** Prüft alle Formelfelder einer Definition und die Rechenwerte der Automationen (ADR-0071) – für Studio und Migrationsplaner. */
 export function checkDefinitionFormulas(def: AppDefinition): FormulaIssue[] {
   const out: FormulaIssue[] = [];
   def.tables.forEach((t, ti) =>
@@ -92,5 +92,19 @@ export function checkDefinitionFormulas(def: AppDefinition): FormulaIssue[] {
       out.push(...checkFormula(f.options.expression.ast, def, t, f.options.resultType, `/tables/${ti}/fields/${fi}/options/expression/ast`));
     }),
   );
+  (def.automations ?? []).forEach((a, ai) => {
+    const source = def.tables.find((t) => t.id === a.tableId);
+    if (!source) return;
+    a.actions.forEach((act, ci) => {
+      if (act.kind !== 'set_fields' && act.kind !== 'create_record') return;
+      const target = def.tables.find((t) => t.id === (act.kind === 'create_record' ? act.tableId : a.tableId));
+      act.values.forEach((v, vi) => {
+        if (!v.formula) return;
+        const f = target?.fields.find((x) => x.id === v.fieldId);
+        const want = f ? formulaTargetType(f) : undefined;
+        out.push(...checkFormula(v.formula.ast, def, source, want, `/automations/${ai}/actions/${ci}/values/${vi}/formula/ast`));
+      });
+    });
+  });
   return out;
 }

@@ -22,7 +22,7 @@ import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
-import { AUTOMATION_ORIGINS, enabledAutomations, isDue, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationRun } from './automation-engine.ts';
+import { addDays, AUTOMATION_ORIGINS, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { agentName, buildOpenApi, KEEP_DECIDED, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
@@ -1434,10 +1434,19 @@ export class SessionService {
         continue;
       }
       for (const a of enabledAutomations(model.def)) {
-        if (!isDue(a.trigger, last[a.id] ? Date.parse(last[a.id]!) : null, now)) continue;
+        const lastMs = last[a.id] ? Date.parse(last[a.id]!) : null;
+        if (!isDue(a.trigger, lastMs, now)) continue;
         // Erst vermerken, dann laufen: ein langer Lauf startet nicht doppelt
         last[a.id] = new Date(now).toISOString();
         await updateWorkspaceSettings(this.ws, { automationLastRun: { ...last } });
+        if (a.trigger.kind === 'date_reached') {
+          // Datum erreicht (ADR-0071): Einträge seit dem letzten Lauf (verpasste Tage begrenzt nachholen)
+          const where = dateReachedWhere(a, local(now).day, lastMs === null ? null : local(lastMs).day);
+          if (!where) continue;
+          const run = await this.runScheduled(model, a, a.trigger.kind, false, where);
+          if (run) out.push(run);
+          continue;
+        }
         const run = await this.runScheduled(model, a, 'schedule', false);
         if (run) out.push(run);
       }
@@ -1452,14 +1461,18 @@ export class SessionService {
     const model = await this.svc.model(appId);
     const a = (model.def.automations ?? []).find((x) => x.id === automationId);
     if (!a) return err(forgeError('automation.missing', 'Automation nicht gefunden – erst veröffentlichen'));
-    if (a.trigger.kind !== 'schedule') return err(forgeError('automation.not_schedule', 'Nur zeitgesteuerte Automationen lassen sich von Hand starten'));
-    return ok((await this.runScheduled(model, a, 'manual', true))!);
+    if (a.trigger.kind !== 'schedule' && a.trigger.kind !== 'date_reached') return err(forgeError('automation.not_schedule', 'Nur zeitgesteuerte Automationen lassen sich von Hand starten'));
+    // „Datum erreicht“ von Hand: die Einträge, deren Datum heute erreicht ist
+    const today = this.today();
+    const where = a.trigger.kind === 'date_reached' ? (dateReachedWhere(a, today, addDays(today, -1)) ?? undefined) : undefined;
+    return ok((await this.runScheduled(model, a, 'manual', true, where))!);
   }
 
   /** Alle Einträge, die die Bedingung erfüllen (höchstens SCHEDULE_BATCH), mit den Aktionen bearbeiten. */
-  private async runScheduled(model: AppModel, a: AutomationDef, trigger: AutomationRun['trigger'], logEmpty: boolean): Promise<AutomationRun | null> {
+  private async runScheduled(model: AppModel, a: AutomationDef, trigger: AutomationRun['trigger'], logEmpty: boolean, whereOverride?: Filter): Promise<AutomationRun | null> {
     const appId = model.def.app.id;
-    const res = await this.query(appId, { tableId: a.tableId, ...(a.condition ? { where: a.condition } : {}), limit: SCHEDULE_BATCH });
+    const where = whereOverride ?? a.condition;
+    const res = await this.query(appId, { tableId: a.tableId, ...(where ? { where } : {}), limit: SCHEDULE_BATCH });
     if (!res.records.length && !logEmpty) return null;
     const r = res.records.length ? await this.runAutomationActions(model, a, res.records) : { ok: true, message: 'Kein Eintrag erfüllt die Bedingung', txIds: [] };
     return this.logAutomationRun({ appId, a, trigger, records: res.records.length, ...r });
@@ -1471,7 +1484,8 @@ export class SessionService {
     const appId = model.def.app.id;
     const t = model.def.tables.find((x) => x.id === a.tableId)!;
     const txIds: string[] = [];
-    const done = { set: 0, created: 0, sent: 0 };
+    const done = { set: 0, created: 0, sent: 0, noticed: 0 };
+    const notices: AutomationNotice[] = [];
     const clock = { nowIso: this.ws.nowIso(), today: this.today() };
     const failed = (rec: RecordData, msg: string) => ({ ok: false, message: `${records.length > 1 ? `Eintrag ${rec.id.slice(-6)}: ` : ''}${msg}`, txIds });
     for (const rec of records) {
@@ -1508,11 +1522,36 @@ export class SessionService {
             return failed(rec, `Webhook: keine Antwort von ${new URL(act.url).origin} (${(e as Error).message})`);
           }
           done.sent++;
+        } else if (act.kind === 'notify') {
+          // Hinweis in CUONG OS (ADR-0071): gesammelt und am Ende gespeichert – keine Datenänderung, kein Journal
+          notices.push({ id: this.ws.uuid.next(), at: clock.nowIso, appId, automationId: a.id, name: a.name, tableId: t.id, recordId: rec.id, label: await this.recordLabel(model, t.id, rec.id), message: act.message, read: false });
+          done.noticed++;
         }
       }
     }
-    const parts = [done.set && `${done.set}× Felder gesetzt`, done.created && `${done.created}× angelegt`, done.sent && `${done.sent}× Webhook gesendet`].filter(Boolean);
+    if (notices.length) await this.addNotices(notices);
+    const parts = [done.set && `${done.set}× Felder gesetzt`, done.created && `${done.created}× angelegt`, done.sent && `${done.sent}× Webhook gesendet`, done.noticed && `${done.noticed}× Hinweis`].filter(Boolean);
     return { ok: true, message: parts.join(', ') || 'Nichts zu tun', txIds };
+  }
+
+  /** Hinweise aus Automationen (ADR-0071), neueste zuerst; optional nur einer App. */
+  async automationNotices(appId?: string): Promise<AutomationNotice[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const list = Array.isArray(s.automationNotices) ? (s.automationNotices as AutomationNotice[]) : [];
+    return appId ? list.filter((n) => n.appId === appId) : list;
+  }
+
+  /** Hinweise als gelesen markieren (ohne IDs: alle). Gibt die Anzahl der noch ungelesenen zurück. */
+  async markNoticesRead(ids?: readonly string[]): Promise<number> {
+    const want = ids ? new Set(ids) : null;
+    const list = (await this.automationNotices()).map((n) => (!n.read && (!want || want.has(n.id)) ? { ...n, read: true } : n));
+    await updateWorkspaceSettings(this.ws, { automationNotices: list });
+    return list.filter((n) => !n.read).length;
+  }
+
+  private async addNotices(add: readonly AutomationNotice[]): Promise<void> {
+    const prev = await this.automationNotices();
+    await updateWorkspaceSettings(this.ws, { automationNotices: [...[...add].reverse(), ...prev].slice(0, NOTICE_LOG_SIZE) });
   }
 
   private async recordLabel(model: AppModel, tableId: string, id: string): Promise<string> {

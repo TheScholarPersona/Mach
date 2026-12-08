@@ -2010,6 +2010,45 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="mode-studio"]');
   await page.click('[data-role="studio-automations"]');
   check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("HH-AU 1")'), `${tag} Lauf der Automation fehlt im Protokoll`);
+
+  // ADR-0071: „Datum erreicht“ (Kaufdatum ist heute) → Hinweis und Wert rechnen; Hinweis unter „Hinweise“, „Öffnen“ zeigt den Eintrag
+  await page.click('[data-role="mode-data"]');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-AU 2');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'VW');
+  await page.fill('dialog >> label:has-text("Kaufdatum") >> xpath=following-sibling::input', today);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 2")'), `${tag} Eintrag für „Datum erreicht“ nicht angelegt`);
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  await page.click('[data-role="automation-add"]');
+  await page.fill('form[data-role="automation-dialog"] input[type="text"] >> nth=0', 'Jahrestag');
+  await page.selectOption('[data-role="automation-trigger"]', 'date_reached');
+  await page.selectOption('[data-role="automation-date-field"]', { label: 'Kaufdatum' });
+  await page.selectOption('[data-role="automation-date-when"]', 'on');
+  await page.fill('form[data-role="automation-dialog"] input[type="time"]', '23:59'); // nicht vom Minutentakt, nur von Hand
+  await page.click('[data-role="automation-add-notify"]');
+  await page.fill('[data-role="automation-notify-message"]', 'Jahrestag prüfen');
+  await page.click('[data-role="automation-add-set"]');
+  await page.selectOption('.action-box[data-action="set_fields"] .assign-row select[aria-label="Feld"]', { label: 'Hersteller' });
+  await page.selectOption('.action-box[data-action="set_fields"] .assign-row select[aria-label="Quelle"]', 'formula');
+  await page.fill('[data-role="automation-formula"]', '[Hersteller] & " (geprüft)"');
+  await page.click('form[data-role="automation-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="automations"] .field-row:has-text("Jahrestag"):has-text("„Kaufdatum“ ist heute"):has-text("Hinweis „Jahrestag prüfen“")'), `${tag} Automation „Datum erreicht“ nicht angelegt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Automation „Datum erreicht“ nicht veröffentlicht`);
+  await page.click('[data-role="automations"] .field-row:has-text("Jahrestag") [data-role="automation-run"]');
+  check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Jahrestag"):has-text("1× Felder gesetzt, 1× Hinweis")'), `${tag} „Datum erreicht“ hat den Eintrag nicht bearbeitet`);
+  await page.click('[data-role="mode-data"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 2"):has-text("Automatisch (geprüft)")'), `${tag} Automation: Wert nicht berechnet`);
+  check(await appears(page, '[data-role="notices-count"]:has-text("1")'), `${tag} Hinweise: Zahl der ungelesenen fehlt`);
+  await page.click('[data-role="notices"]');
+  check(await appears(page, 'dialog[data-role="notices-dialog"] [data-role="notice"].unread:has-text("Jahrestag prüfen"):has-text("HH-AU 2")'), `${tag} Hinweise: Hinweis der Automation fehlt`);
+  await page.click('dialog[data-role="notices-dialog"] [data-role="notice-open"]');
+  check(await appears(page, 'dialog[open] >> label:has-text("Kennzeichen") >> xpath=following-sibling::input[@value="HH-AU 2"]') || (await page.inputValue('dialog[open] >> label:has-text("Kennzeichen") >> xpath=following-sibling::input').catch(() => '')) === 'HH-AU 2', `${tag} Hinweise: „Öffnen“ zeigt den Eintrag nicht`);
+  await page.keyboard.press('Escape');
+  check(await page.locator('[data-role="notices-count"]').isHidden(), `${tag} Hinweise: nach dem Öffnen nicht gelesen`);
   await page.click('[data-role="nexus-link"]');
 
   // ADR-0058: Vorlage „Life OS“ aus der Galerie – zwölf Lebensbereiche, Scorecard, n:m-Lebensbereiche im Ziel, Good-Time-Abschnitt nur bei passendem Typ

@@ -52,6 +52,10 @@ Unterordner nach einem Feld (z. B. „Bereich“), auch Tabellen ohne Markdown-F
 eingebetteten Bildern einlesen. „In Obsidian öffnen“ im Eintrag springt direkt zur Notiz.
 Eingebettete Bilder (`![[bild.png]]`, ADR-0070) zeigt die Markdown-Ansicht direkt aus dem Bildfeld des Eintrags an.
 
+**Automationen (ADR-0071):** Neuer Auslöser „Datum erreicht“ (z. B. 3 Tage vor „Fällig“, einmal am Tag ab einer Uhrzeit; verpasste
+Tage werden bis 31 nachgeholt), Wertquelle „berechnet (Formel)“ (z. B. `DATEADD([Fällig]; 7)`) und die Aktion „Hinweis“: Die Meldung
+erscheint oben unter „Hinweise“ mit der Zahl der ungelesenen; „Öffnen“ springt zum Eintrag.
+
 **Wiki in Markdown (ADR-0063):** Wiki-Seiten öffnen als ein Markdown-Text – YAML-Kopf für Eigenschaften, „# Titel“, Inhalt.
 „Als Felder bearbeiten“ schaltet zurück. Export „Markdown-Ordner (.zip)“ und Import von .md-Dateien bzw. .zip (z. B. Obsidian-Vault)
 mit Vorschau, Zuordnung über ID oder Titel und Rückgängig.
