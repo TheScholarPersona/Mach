@@ -7,7 +7,7 @@ import type { AppDefinition, FieldDef } from '@forge/definition';
 import { forgeError, type Result } from '@forge/foundation';
 import { button, el } from './dom.ts';
 import { formatBytes, thumb, type FileApi } from './filestore.ts';
-import { renderMarkdown, wikiTargets, type RenderOptions, type WikiHit } from './markdown.ts';
+import { renderMarkdown, resolveCites, wikiTargets, type RenderOptions, type WikiHit } from './markdown.ts';
 import { parseFrontmatter } from '@forge/app-service';
 import { __ } from './i18n.ts';
 
@@ -364,9 +364,10 @@ function markdownEditor(root: HTMLElement, label: HTMLLabelElement, id: string, 
     const my = ++seq;
     const targets = wikiTargets(text);
     const resolved = wiki && targets.length ? await wiki.resolve(targets) : {};
+    const cites = await resolveCites(text);
     if (my !== seq) return; // veraltet
     const emb = embeds?.();
-    view.replaceChildren(text.trim() ? renderMarkdown(text, { resolved, ...(wiki ? { onWiki: wiki.open } : {}), ...(emb ? { embeds: emb } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
+    view.replaceChildren(text.trim() ? renderMarkdown(text, { resolved, cites, ...(wiki ? { onWiki: wiki.open } : {}), ...(emb ? { embeds: emb } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
   }
   function show(mode: 'view' | 'edit') {
     root.dataset.mode = mode;
@@ -460,6 +461,7 @@ export function documentEditor(initial: string, wiki: EditorExtras['wiki'], star
     const body = fm.ok ? fm.value.body : ta.value;
     const targets = wikiTargets(body);
     const resolved = wiki && targets.length ? await wiki.resolve(targets) : {};
+    const cites = await resolveCites(body);
     if (my !== seq) return;
     const parts: Node[] = [];
     const props = fm.ok ? fm.value.entries.filter(([, v]) => v !== null && !(Array.isArray(v) && !v.length)) : [];
@@ -470,7 +472,7 @@ export function documentEditor(initial: string, wiki: EditorExtras['wiki'], star
     }
     if (!fm.ok) parts.push(el('p', 'form-error', fm.error.message));
     const emb = embeds?.();
-    parts.push(body.trim() ? renderMarkdown(body, { resolved, ...(wiki ? { onWiki: wiki.open } : {}), ...(emb ? { embeds: emb } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
+    parts.push(body.trim() ? renderMarkdown(body, { resolved, cites, ...(wiki ? { onWiki: wiki.open } : {}), ...(emb ? { embeds: emb } : {}) }) : el('p', 'muted', __('Noch kein Inhalt.')));
     view.replaceChildren(...parts);
   }
   function show(mode: 'view' | 'edit') {

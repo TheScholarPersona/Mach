@@ -2135,6 +2135,38 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.keyboard.press('Escape');
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0073: Literatur – Vorlage, BibTeX einlesen (Dublette erkannt), Literaturverzeichnis (APA), Zitat [@schlüssel] im Wiki öffnet die Quelle
+  await page.click('[data-role="new-app"]');
+  await page.click('dialog .template-card[data-template="Literatur"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Literatur")'), `${tag} Literatur: Vorlage nicht angelegt`);
+  await page.click('[data-role="bib-import-open"]');
+  await page.fill('#bib-import-text', '@book{ahrens, title={How to take smart notes}, author={S{\\"o}nke Ahrens}, year={2017}, isbn={978-1542866507}}\n@article{nguyen2023, author={Nguyen, Anh and Tran, Binh}, title={Lernen mit Karteikarten}, journal={Zeitschrift für Didaktik}, volume={12}, number={3}, pages={45--67}, year={2023}}');
+  await page.click('dialog[data-role="bib-import"] [data-role="bib-preview-run"]');
+  check(await appears(page, 'dialog[data-role="bib-import"] .bib-list li.dup:has-text("How to take smart notes")') && (await appears(page, 'dialog[data-role="bib-import"] .bib-list li.new:has-text("Lernen mit Karteikarten"):has-text("[@nguyen2023]")')), `${tag} Literatur: Vorschau erkennt Dublette nicht`);
+  await page.click('dialog[data-role="bib-import"] [data-role="bib-apply"]');
+  check(await appears(page, '.grid tbody tr:has-text("Lernen mit Karteikarten"):has-text("Nguyen, Anh; Tran, Binh")'), `${tag} Literatur: BibTeX nicht eingelesen`);
+  await page.click('[data-role="bib-export-open"]');
+  await page.waitForSelector('dialog[data-role="bib-export"] [data-role="bib-apa"] .bib-entry');
+  const apaLines = await page.$$eval('dialog[data-role="bib-export"] [data-role="bib-apa"] .bib-entry', (ps) => ps.map((p) => p.textContent));
+  const apaItalic = await page.$$eval('dialog[data-role="bib-export"] [data-role="bib-apa"] .bib-entry em', (es) => es.map((e) => e.textContent));
+  check(apaLines.includes('Nguyen, A., & Tran, B. (2023). Lernen mit Karteikarten. Zeitschrift für Didaktik, 12(3), 45–67.') && apaItalic.includes('How to take smart notes.'), `${tag} Literatur: Literaturverzeichnis (APA) falsch`);
+  await page.click('dialog[data-role="bib-export"] input[name="bib-fmt"][value="bibtex"]');
+  check(await page.waitForFunction(() => document.querySelector('dialog[data-role="bib-export"] [data-role="bib-output"] textarea')?.value.includes('@article{nguyen2023,'), null, { timeout: 5000 }).then(() => true, () => false), `${tag} Literatur: BibTeX-Export fehlt`);
+  await page.click('dialog[data-role="bib-export"] button:has-text("Schließen")');
+  await page.click('[data-role="app-link"]:has-text("Wissen")');
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.click('dialog [data-role="md-edit"]');
+  await page.fill('dialog [data-role="document-text"]', (await page.inputValue('dialog [data-role="document-text"]')) + '\n\nSiehe [@nguyen2023, S. 50] und [@unbekannt].\n');
+  await page.click('dialog [data-role="md-view"]');
+  check(await appears(page, 'dialog .md .cite a.cite-link:text-is("Nguyen & Tran, 2023, S. 50")') && (await appears(page, 'dialog .md .cite.missing:text-is("[@unbekannt]")')), `${tag} Literatur: Zitat im Wiki nicht aufgelöst`);
+  await page.click('dialog button:has-text("Speichern")');
+  await page.waitForSelector('dialog[open]', { state: 'detached' }).catch(() => {});
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.click('dialog .md .cite a.cite-link');
+  check(await appears(page, 'dialog [data-role="cite-usages"] button:has-text("Gartenhaus 2027 (Wissen)")') && (await appears(page, '[data-role="app-link"].active:has-text("Literatur")')), `${tag} Literatur: Zitat öffnet die Quelle nicht oder „Zitiert in“ fehlt`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

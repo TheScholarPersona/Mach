@@ -2,7 +2,7 @@
  * Markdown-Anzeige (Stufe G1, ADR-0030): Syntaxbaum aus @forge/view-model → DOM-Knoten.
  * Nur textContent und erlaubte Attribute, nie innerHTML (Regel 4). Links nur http(s)/mailto (im Kern geprüft).
  */
-import { embedName, normalizeTitle, parseMarkdown, walkBlocks, type Block, type Inline } from '@forge/view-model';
+import { embedName, extractCitations, normalizeTitle, parseMarkdown, walkBlocks, type Block, type Inline } from '@forge/view-model';
 import type { FileRef } from '@forge/field-types';
 import { el } from './dom.ts';
 import { isImageRef, type FileApi } from './filestore.ts';
@@ -13,7 +13,40 @@ export interface WikiHit {
   label: string;
 }
 
+/** Aufgelöstes Zitat (ADR-0073): Quelle in einer Literatur-App. */
+export interface CiteHit {
+  appId: string;
+  tableId: string;
+  recordId: string;
+  key: string;
+  title: string;
+  short: string;
+}
+
+/** Ereignis „Eintrag in einer anderen App öffnen“ (Detail: NexusTarget); main.ts schließt Dialoge und wechselt die App. */
+export const OPEN_RECORD_EVENT = 'forge:open-record';
+
+let citeProvider: ((keys: string[]) => Promise<Record<string, CiteHit>>) | null = null;
+
+/** Auflösung der Zitierschlüssel (einmal beim Start gesetzt, Worker-Aufruf). */
+export function setCiteProvider(p: (keys: string[]) => Promise<Record<string, CiteHit>>): void {
+  citeProvider = p;
+}
+
+/** Zitierschlüssel eines Texts auflösen (Groß/klein egal); ohne Zitate oder Anbieter leer. */
+export async function resolveCites(text: string): Promise<Record<string, CiteHit>> {
+  const keys = extractCitations(text);
+  if (!keys.length || !citeProvider) return {};
+  try {
+    return await citeProvider(keys);
+  } catch {
+    return {};
+  }
+}
+
 export interface RenderOptions {
+  /** Aufgelöste Zitate je Schlüssel in Kleinbuchstaben (ADR-0073). */
+  cites?: Record<string, CiteHit>;
   /** Aufgelöste Wiki-Ziele je Vergleichsform (fehlende Seiten fehlen). */
   resolved?: Record<string, WikiHit>;
   /** Klick auf einen Wiki-Verweis (Treffer oder null = Seite fehlt). */
@@ -126,8 +159,45 @@ function inline(ns: readonly Inline[], o: RenderOptions): Node[] {
       }
       case 'embed':
         return embed(n, o);
+      case 'cite':
+        return cite(n, o);
     }
   });
+}
+
+/** Zitat: „(Ahrens, 2017, S. 12; Bush, 1945)“ mit Link zur Quelle; nicht gefundene Schlüssel bleiben gekennzeichnet. */
+function cite(n: Extract<Inline, { t: 'cite' }>, o: RenderOptions): Node {
+  const hits = n.items.map((it) => o.cites?.[it.key.toLowerCase()] ?? null);
+  const span = el('span', `cite${hits.every((h) => h) ? '' : ' missing'}`);
+  span.dataset.role = 'cite';
+  if (!hits.some((h) => h)) {
+    span.textContent = n.raw;
+    span.title = __('Quelle nicht gefunden – Zitierschlüssel in einer Literatur-App eintragen');
+    return span;
+  }
+  span.append('(');
+  n.items.forEach((it, i) => {
+    if (i) span.append('; ');
+    const hit = hits[i];
+    const text = hit ? `${hit.short}${it.locator ? `, ${it.locator}` : ''}` : `@${it.key}${it.locator ? `, ${it.locator}` : ''}`;
+    if (!hit) {
+      const miss = el('span', 'cite-missing', text);
+      miss.title = __('Quelle „{key}“ nicht gefunden', { key: it.key });
+      span.append(miss);
+      return;
+    }
+    const a = el('a', 'cite-link', text);
+    a.href = '#';
+    a.title = hit.title;
+    a.dataset.citeKey = hit.key;
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      document.dispatchEvent(new CustomEvent(OPEN_RECORD_EVENT, { detail: { appId: hit.appId, tableId: hit.tableId, recordId: hit.recordId } }));
+    });
+    span.append(a);
+  });
+  span.append(')');
+  return span;
 }
 
 /** Eingebettete Datei: Bild aus dem Eintrag als <img src="blob:…">, andere Datei als Knopf zum Betrachter, sonst Hinweis. */

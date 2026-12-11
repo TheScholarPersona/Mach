@@ -681,6 +681,15 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .md a.wiki-link { text-decoration: none; border-bottom: 1px solid currentColor; }
 .md a.wiki-link.missing { color: var(--bad); border-bottom-style: dashed; }
 .md a.wiki-link.missing::after { content: " +"; font-size: 0.8em; }
+.md .cite a.cite-link { text-decoration: none; border-bottom: 1px dotted currentColor; }
+.md .cite.missing, .md .cite .cite-missing { color: var(--bad); }
+.bib-text { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+.bib-list { list-style: none; padding: 0; margin: 0.5rem 0; max-height: 40vh; overflow: auto; }
+.bib-list li { padding: 0.35rem 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; }
+.bib-list li.dup { opacity: 0.6; }
+.bib-list li .tag { margin-left: auto; }
+.bib-apa { max-height: 45vh; overflow: auto; }
+.bib-apa .bib-entry { padding-left: 1.5em; text-indent: -1.5em; margin: 0 0 0.6em; overflow-wrap: anywhere; }
 .link-button { background: none; border: 0; padding: 0; min-height: 24px; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 
 /* Zeitstrahl und Verlauf (Stufe G2) */

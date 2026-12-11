@@ -19,6 +19,7 @@ import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
 import { openRecordHistory } from './timeline.ts';
+import { citeUsagesBox, openBibExportDialog, openBibImportDialog, type LiteratureContext } from './literature.ts';
 import { MIND_EVENT, type MindFocus } from './mind.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
@@ -192,6 +193,28 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const link = await getFolderLink(folderKey());
     if (link && (await syncFolder(folderCtx, link, { interactive: false }))) await updateFolderBtn();
   });
+  // Literatur (ADR-0073): in der Tabelle „Quellen“ einer Literatur-App BibTeX/RIS einlesen und Literaturverzeichnis
+  const isLiterature = def['x-cuong-literatur'] === 1;
+  const sourcesTable = isLiterature ? def.tables.find((x) => x.key === 'quellen' && !x.archived) : undefined;
+  const litCtx = async (): Promise<LiteratureContext> => ({
+    api,
+    appId: state.appId,
+    projects: (await api.literatureInfo(state.appId))?.projects ?? [],
+    selected: () => [...state.selected],
+    onImported: async (txId, message) => {
+      toast(message, 'ok', txId ? undoAction(txId) : undefined);
+      await refresh();
+    },
+  });
+  const bibImportBtn = withIcon(button(__('BibTeX/RIS …'), 'ghost', async () => openBibImportDialog(await litCtx()), __('Literatur aus Zotero, Citavi oder Google Scholar einlesen (BibTeX, RIS)')), 'upload');
+  bibImportBtn.dataset.role = 'bib-import-open';
+  const bibExportBtn = withIcon(button(__('Literaturverzeichnis …'), 'ghost', async () => openBibExportDialog(await litCtx()), __('Literaturverzeichnis (APA), BibTeX oder RIS erzeugen')), 'download');
+  bibExportBtn.dataset.role = 'bib-export-open';
+  const updateLiteratureBtns = () => {
+    const show = !!sourcesTable && state.tableId === sourcesTable.id;
+    bibImportBtn.hidden = !show;
+    bibExportBtn.hidden = !show;
+  };
   // AI Handover (ADR-0062): aktuelle Tabelle mit Ansicht; in der Kopfzeile für die ganze App
   const handoverBtn = button(__('AI Handover …'), 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId, onChanged: refresh }), __('Tabelle als Markdown für ein Sprachmodell aufbereiten'));
   handoverBtn.dataset.role = 'handover';
@@ -222,7 +245,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
   const relatedButton = button(__('Verknüpfte Spalten'), 'ghost', chooseRelated);
-  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, folderBtn, handoverBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, bibImportBtn, bibExportBtn, folderBtn, handoverBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -393,6 +416,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   async function refresh(): Promise<void> {
     void updateFolderBtn();
+    updateLiteratureBtns();
     if (state.dashboardId === LIFEOS) {
       toolbar.hidden = true;
       viewBar.hidden = true;
@@ -1015,6 +1039,12 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           if (!bl.length) return void (list.textContent = __('Keine Seite verweist hierher.'));
           list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.label || __('(ohne Titel)'), 'link-button', () => wikiOpen(b.label, b))]));
         });
+      }
+      // Literatur (ADR-0073): wie zitieren und wo die Quelle schon zitiert wird
+      if (sourcesTable && t.id === sourcesTable.id) {
+        const keyField = t.fields.find((f) => f.key === 'zitierschluessel' && !f.archived);
+        const key = keyField ? String(record.values[keyField.id] ?? '').trim() : '';
+        grid.append(citeUsagesBox(api, appId, record.id, key));
       }
     }
     const meta = el('p', 'meta');

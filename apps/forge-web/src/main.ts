@@ -7,6 +7,7 @@ import { startNexus, type NexusTarget } from './ui/nexus.ts';
 import { openNewAppDialog } from './ui/templates.ts';
 import { renderHealthPage } from './ui/health.ts';
 import { renderTimelinePage } from './ui/timeline.ts';
+import { OPEN_RECORD_EVENT, setCiteProvider } from './ui/markdown.ts';
 import { MIND_EVENT, renderMindPage, type MindFocus } from './ui/mind.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
@@ -235,6 +236,13 @@ async function boot(): Promise<void> {
     await render();
   };
   // „Im Graph zeigen“ aus einem Eintrag (Stufe G3): Formular schließen, Umgebung im Wissensgraph öffnen
+  // Zitat angeklickt (ADR-0073): Quelle in der Literatur-App öffnen
+  setCiteProvider((keys) => api.citeResolve(keys));
+  document.addEventListener(OPEN_RECORD_EVENT, (e) => {
+    const t = (e as CustomEvent<NexusTarget>).detail;
+    for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+    void go({ kind: 'app', appId: t.appId, mode: 'data', open: t });
+  });
   document.addEventListener(MIND_EVENT, (e) => {
     const f = (e as CustomEvent<MindFocus>).detail;
     for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();

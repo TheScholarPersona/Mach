@@ -6,6 +6,7 @@ import wiki from '../../../../schema/templates/wiki.forgetemplate.json';
 import leadership from '../../../../schema/templates/leadership.forgetemplate.json';
 import crm from '../../../../schema/templates/crm.forgetemplate.json';
 import lifeos from '../../../../schema/templates/lifeos.forgetemplate.json';
+import literatur from '../../../../schema/templates/literatur.forgetemplate.json';
 
 export function builtinTemplates(): AppTemplate[] {
   return [
@@ -15,6 +16,7 @@ export function builtinTemplates(): AppTemplate[] {
     haushaltsbuch as unknown as AppTemplate,
     dokumententresor as unknown as AppTemplate,
     wiki as unknown as AppTemplate,
+    literatur as unknown as AppTemplate,
     leadership as unknown as AppTemplate,
   ];
 }

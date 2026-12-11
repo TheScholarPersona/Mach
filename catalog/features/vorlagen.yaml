@@ -508,3 +508,99 @@ features:
         test: Review aus dem Cockpit nicht vorbelegt
         covers: [oberflaeche]
     comparisons: { studio-3.0: neu }
+
+  - id: vorlagen.literatur
+    title: Literaturverwaltung (Vorlage „Literatur“)
+    group: vorlagen.fach
+    summary: 'Einfache Literaturverwaltung: Quellen mit Leseliste, Zitate & Notizen, Projekte und Personen; BibTeX/RIS aus Zotero oder Citavi einlesen (Dubletten bleiben draußen), Literaturverzeichnis im Stil APA, Export als BibTeX/RIS und Zitate [@schlüssel] in jedem Markdown-Feld (ADR-0073).'
+    usage:
+      - channel: oberflaeche
+        text: 'Nexus → „Neue App“ → Vorlage „Literatur“. In „Quellen“: „BibTeX/RIS …“ zum Einlesen, „Literaturverzeichnis …“ zum Kopieren oder Speichern. Im Wiki mit [@schlüssel] oder [@schlüssel, S. 12] zitieren.'
+    rules:
+      - Autoren als „Nachname, Vorname; …“ in der Reihenfolge des Zitats; ohne Komma gilt der Name als Organisation.
+      - Als vorhanden gilt eine Quelle mit gleicher DOI, gleicher ISBN oder gleichem Titel und Jahr; sie wird nicht erneut eingelesen.
+      - Einlesen ist eine Transaktion und lässt sich rückgängig machen.
+      - Zitate werden über alle Literatur-Apps aufgelöst; nicht gefundene Schlüssel sind gekennzeichnet.
+    technical:
+      components: [schema/templates/literatur.forgetemplate.json, apps/forge-web/src/templates/index.ts, packages/app-service/src/bibliography.ts, packages/app-service/src/literature.ts, packages/app-service/src/service.ts, packages/view-model/src/markdown.ts, apps/forge-web/src/ui/literature.ts, apps/forge-web/src/ui/markdown.ts, apps/forge-web/src/ui/editors.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/main.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [importBibliography, exportBibliography, citeResolve, citeUsages, literatureInfo]
+      routes: [app:data]
+    acceptance:
+      - id: formate
+        kind: effekt
+        text: BibTeX und RIS werden mit Makros, LaTeX-Akzenten, Namen und Organisationen gelesen; Schreiben und wieder Lesen ergibt dieselben Angaben.
+      - id: apa
+        kind: effekt
+        text: Das Verzeichnis folgt APA mit deutschen Begriffen für Artikel, Buch, Kapitel und Webseite; Kurzbeleg und Zitierschlüssel stimmen.
+      - id: import
+        kind: effekt
+        text: Die Vorschau zeigt Dubletten; das Einlesen legt Quellen und Personen an, ordnet ein Projekt zu und ist rückgängig zu machen.
+      - id: zitate
+        kind: effekt
+        text: '[@schlüssel] im Markdown wird zur Quelle aufgelöst, und die Quelle kennt ihre Verwendungen.'
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche werden Vorlage, Einlesen, Verzeichnis, BibTeX-Export und Zitat im Wiki samt Sprung zur Quelle genutzt.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/literature.test.ts
+        test: 'BibTeX: Felder, Makros, LaTeX-Akzente, Namen und Organisation; unvollständiger Eintrag wird gemeldet'
+        covers: [formate]
+      - kind: unit
+        file: packages/app-service/test/literature.test.ts
+        test: 'RIS: Typ, Autoren, Seiten, DOI, Schlagworte und Webseite; Format wird erkannt'
+        covers: [formate]
+      - kind: unit
+        file: packages/app-service/test/literature.test.ts
+        test: 'Rundweg: BibTeX und RIS schreiben und wieder lesen ergibt dieselben Angaben'
+        covers: [formate]
+      - kind: unit
+        file: packages/app-service/test/literature.test.ts
+        test: 'APA: Artikel, Buch mit Auflage, Kapitel mit Herausgebern, Webseite ohne Jahr; Kurzbeleg und Schlüssel'
+        covers: [apa]
+      - kind: unit
+        file: packages/app-service/test/literature.test.ts
+        test: 'Markdown: [@schlüssel], Fundstelle und mehrere Quellen; kein Zitat in Code oder bei E-Mail-Adressen'
+        covers: [zitate]
+      - kind: integration
+        file: packages/app-service/test/literature.test.ts
+        test: 'Import: Vorschau zeigt Dubletten, Einlesen legt Quellen und Personen an, Rückgängig nimmt alles zurück'
+        covers: [import]
+      - kind: integration
+        file: packages/app-service/test/literature.test.ts
+        test: 'Verzeichnis: APA sortiert, Auswahl nach Projekt; BibTeX schlägt fehlende Schlüssel vor'
+        covers: [apa]
+      - kind: integration
+        file: packages/app-service/test/literature.test.ts
+        test: 'Zitate: [@schlüssel] aus dem Wiki wird über alle Literatur-Apps aufgelöst; die Quelle kennt ihre Verwendungen'
+        covers: [zitate]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Literatur: Vorlage nicht angelegt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Literatur: Vorschau erkennt Dublette nicht'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Literatur: BibTeX nicht eingelesen'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Literatur: Literaturverzeichnis (APA) falsch'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Literatur: BibTeX-Export fehlt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Literatur: Zitat im Wiki nicht aufgelöst'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Literatur: Zitat öffnet die Quelle nicht oder „Zitiert in“ fehlt'
+        covers: [oberflaeche]
+    dependsOn: [vorlagen.galerie, wissen.seiten]
+    comparisons: { studio-3.0: neu }

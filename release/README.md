@@ -57,6 +57,11 @@ einem Ordner, z. B. dem Obsidian-Vault. CUONG OS gleicht alle 30 Sekunden und be
 wurden Datei und Eintrag beide geändert, entscheidest du im Dialog. Umbenennen in Obsidian bleibt derselbe Eintrag (`forge_id`).
 Die Verbindung gilt nur auf diesem Gerät; Safari und iPhone nutzen weiter Export/Import als .zip.
 
+**Literatur (ADR-0073):** Neue Vorlage „Literatur“ – Quellen mit Leseliste, Zitate & Notizen, Projekte und Personen. „BibTeX/RIS …“
+liest Exporte aus Zotero, Citavi oder Google Scholar ein (Vorschau, vorhandene Quellen werden erkannt, rückgängig machbar);
+„Literaturverzeichnis …“ erzeugt das Verzeichnis im Stil APA (deutsch) oder BibTeX/RIS. In jedem Markdown-Feld zitiert
+`[@schlüssel]` bzw. `[@schlüssel, S. 12]` eine Quelle – die Ansicht zeigt „(Ahrens, 2017, S. 12)“, ein Klick öffnet die Quelle mit „Zitiert in“.
+
 **Automationen (ADR-0071):** Neuer Auslöser „Datum erreicht“ (z. B. 3 Tage vor „Fällig“, einmal am Tag ab einer Uhrzeit; verpasste
 Tage werden bis 31 nachgeholt), Wertquelle „berechnet (Formel)“ (z. B. `DATEADD([Fällig]; 7)`) und die Aktion „Hinweis“: Die Meldung
 erscheint oben unter „Hinweise“ mit der Zahl der ungelesenen; „Öffnen“ springt zum Eintrag.

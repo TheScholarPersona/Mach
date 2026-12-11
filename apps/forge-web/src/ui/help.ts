@@ -78,6 +78,13 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Die Daten verlassen CUONG OS erst beim Kopieren oder Speichern. Vorher in der Vorschau prüfen, was enthalten ist.'),
     __('• Rückweg: Unter „Abschnitte“ „Änderungen zurückgeben“ einschalten. Die Antwort des Sprachmodells über „Antwort übernehmen …“ einfügen und „Prüfen“ – übernommen wird nur, was Sie auswählen, sofort mit Rückgängig oder als Vorschlag zur Freigabe unter „Integrationen“.'),
   ]],
+  [__('Literatur'), [
+    __('Über „Neue App“ die Vorlage „Literatur“ verwenden: Quellen mit Leseliste, Zitate & Notizen, Projekte und Personen.'),
+    __('• „BibTeX/RIS …“ in „Quellen“ liest einen Export aus Zotero, Citavi oder Google Scholar ein. Die Vorschau zeigt, was schon vorhanden ist (gleiche DOI, ISBN oder gleicher Titel und Jahr).'),
+    __('• „Literaturverzeichnis …“ erzeugt das Verzeichnis im Stil APA für markierte Quellen, ein Projekt oder alle – zum Kopieren oder als BibTeX/RIS.'),
+    __('• Zitieren in jedem Markdown-Feld, z. B. im Wiki: [@ahrens2017] oder [@ahrens2017, S. 12]. Die Ansicht zeigt (Ahrens, 2017, S. 12); ein Klick öffnet die Quelle, dort steht „Zitiert in“.'),
+    __('• Autoren als „Nachname, Vorname“, mehrere mit Semikolon. Ohne Komma gilt der Name als Organisation.'),
+  ]],
   [__('Persönliches CRM'), [
     __('Über „Neue App“ die Vorlage „Persönliches CRM“ verwenden. Auf „Heute“ reicht ein Anzeigename für den ersten Kontakt.'),
     __('„Kontakt festhalten“ speichert ein Gespräch. Für eine Folgeerinnerung im selben Formular Datum und Anlass angeben.'),

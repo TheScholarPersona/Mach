@@ -26,3 +26,5 @@ export { parseHandoverReply, HANDOVER_REPLY_MAX_CHARS, type ReplyAction, type Re
 export { documentFileName, documentLayout, embedsOf, mimeFromName, noteLayout, notePath, safePathPart, unwrapWikilink, ATTACHMENT_DIR, type NoteLayout, parseDocument, parseFrontmatter, titleFromFileName, toDocument, yamlValue, DOCUMENT_ID_KEY, type DocumentLayout, type Frontmatter, type ParsedDocument } from './markdown-document.ts';
 export { planFolderSync, type FolderAction, type FolderConflictReason, type FolderPlanOptions, type FolderSide, type FolderSyncEntry, type FolderSyncState } from './folder-sync.ts';
 export { FOLDER_SYNC_LIMIT, type FolderSyncInput, type FolderSyncResult } from './service.ts';
+export { compareEntries, detectBibFormat, duplicateKeys, formatApa, isCiteKey, latexToText, normalizePersonName, parseBibliography, parseBibtex, parseRis, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type BibEntry, type Run, type SourceKind } from './bibliography.ts';
+export { CITE_RESOLVE_LIMIT, type BibExportInput, type BibExportResult, type BibImportInput, type BibImportItem, type BibImportResult, type CiteHit, type CiteUsage } from './service.ts';

@@ -9,7 +9,9 @@ import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, 
 import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
-import { extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
+import { extractCitations, extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
+import { compareEntries, duplicateKeys, formatApa, isCiteKey, parseBibliography, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type Run, type SourceKind } from './bibliography.ts';
+import { entryFromValues, isLiteratureApp, literatureLayout, rowFromEntry } from './literature.ts';
 import { planFolderSync, type FolderAction, type FolderConflictReason, type FolderSide, type FolderSyncEntry, type FolderSyncState } from './folder-sync.ts';
 import { ATTACHMENT_DIR, documentFileName, documentLayout, mimeFromName, noteLayout, parseDocument, safePathPart, titleFromFileName, toDocument, type DocumentLayout, type NoteLayout } from './markdown-document.ts';
 import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
@@ -24,7 +26,7 @@ import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { addDays, AUTOMATION_ORIGINS, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
-import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
+import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { agentName, buildOpenApi, KEEP_DECIDED, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
 import {
@@ -264,6 +266,76 @@ export interface FolderSyncInput {
   folderField?: string;
   apply: boolean;
 }
+
+// ================= Literatur (ADR-0073) =================
+
+export interface BibImportInput {
+  text: string;
+  format?: 'auto' | 'bibtex' | 'ris';
+  apply: boolean;
+  /** Neue Quellen diesem Projekt zuordnen. */
+  projectId?: string;
+}
+
+export interface BibImportItem {
+  title: string;
+  authors: string;
+  year: number | null;
+  kind: SourceKind;
+  key: string;
+  /** Vorhandene Quelle mit gleicher DOI, ISBN oder gleichem Titel und Jahr (wird nicht eingelesen). */
+  duplicateOf: { id: string; label: string } | null;
+}
+
+export interface BibImportResult {
+  format: 'bibtex' | 'ris';
+  executed: boolean;
+  total: number;
+  created: number;
+  duplicates: number;
+  newPersons: number;
+  /** Höchstens 500 für die Vorschau. */
+  items: BibImportItem[];
+  problems: string[];
+  errors: string[];
+  txId?: string;
+}
+
+export interface BibExportInput {
+  format: 'bibtex' | 'ris' | 'apa';
+  recordIds?: string[];
+  projectId?: string;
+}
+
+export interface BibExportResult {
+  text: string;
+  count: number;
+  /** Nur APA: Verzeichnis als Markdown (*kursiv*) und als Textteile für die Anzeige. */
+  markdown?: string;
+  entries?: Run[][];
+  /** Quellen ohne Zitierschlüssel (beim BibTeX-Export vorgeschlagen, nicht gespeichert). */
+  missingKeys: number;
+}
+
+export interface CiteHit {
+  appId: string;
+  tableId: string;
+  recordId: string;
+  key: string;
+  title: string;
+  /** Kurzbeleg ohne Fundstelle, z. B. „Ahrens, 2017“. */
+  short: string;
+}
+
+export interface CiteUsage {
+  appId: string;
+  appName: string;
+  tableId: string;
+  recordId: string;
+  label: string;
+}
+
+export const CITE_RESOLVE_LIMIT = 200;
 
 export interface FolderSyncResult {
   executed: boolean;
@@ -1765,6 +1837,188 @@ export class SessionService {
       }
     }
     return ok({ executed: true, counts, conflicts, needAssets: [...needAssets], writes, deletes, state: { tableId, entries: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)), at: this.ws.nowIso() }, txIds, problems });
+  }
+
+  // ================= Literatur (ADR-0073) =================
+
+  private async literatureOf(appId: string) {
+    const model = await this.svc.model(appId);
+    const layout = literatureLayout(model.def);
+    if (!layout) return err(forgeError('literature.not_literature', 'Keine Literatur-App (Vorlage „Literatur“)'));
+    return ok({ model, layout, tm: requireTable(model, layout.sources.id) });
+  }
+
+  /** BibTeX oder RIS einlesen: Vorschau (apply false) oder neue Quellen und Personen in einer Transaktion; Dubletten bleiben draußen. */
+  async importBibliography(appId: string, input: BibImportInput): Promise<Result<BibImportResult>> {
+    const lit = await this.literatureOf(appId);
+    if (!lit.ok) return lit;
+    const { model, layout, tm } = lit.value;
+    if (typeof input.text !== 'string') return err(forgeError('bib.input', 'Text fehlt'));
+    const parsed = parseBibliography(input.text, input.format ?? 'auto');
+    if (!parsed.format) return err(forgeError('bib.format', parsed.problems[0] ?? 'Format nicht erkannt'));
+    if (!parsed.entries.length) return err(forgeError('bib.none', parsed.problems[0] ? `Keine lesbaren Einträge: ${parsed.problems[0]}` : 'Keine Einträge gefunden'));
+    if (input.projectId && !layout.f.projekte) return err(forgeError('bib.project', 'Diese App hat kein Feld „Projekte“'));
+    const current = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read')).filter((r) => !r.deletedAt);
+    const dupIndex = new Map<string, { id: string; label: string }>();
+    const taken = new Set<string>();
+    for (const r of current) {
+      const e = entryFromValues(layout, r.values);
+      for (const k of duplicateKeys(e)) if (!dupIndex.has(k)) dupIndex.set(k, { id: r.id, label: e.title });
+      if (e.key) taken.add(e.key.toLowerCase());
+    }
+    // Personen: vorhandene über den Namen, neue mit fester ID
+    const personIds = new Map<string, string>();
+    const newPersons: { id: string; name: string }[] = [];
+    if (layout.persons && layout.personName && layout.f.personen) {
+      const ptm = requireTable(model, layout.persons.id);
+      const people = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, ptm), 'read')).filter((r) => !r.deletedAt);
+      for (const p of people.sort((a, b) => a.id.localeCompare(b.id))) {
+        const n = String(p.values[layout.personName.id] ?? '').trim().toLowerCase();
+        if (n && !personIds.has(n)) personIds.set(n, p.id);
+      }
+    }
+    const items: BibImportItem[] = [];
+    const rows: Record<string, unknown>[] = [];
+    for (const e of parsed.entries) {
+      const keys = duplicateKeys(e);
+      const dup = keys.map((k) => dupIndex.get(k)).find((x) => x) ?? null;
+      if (!dup) {
+        e.key = e.key && isCiteKey(e.key) && !taken.has(e.key.toLowerCase()) ? e.key : suggestCiteKey(e, taken);
+        taken.add(e.key.toLowerCase());
+        // Spätere gleiche Einträge derselben Datei gelten als Dublette
+        for (const k of keys) dupIndex.set(k, { id: '', label: e.title });
+        const row = rowFromEntry(layout, e);
+        if (layout.f.personen && layout.persons) {
+          const ids: string[] = [];
+          for (const name of e.authors.slice(0, 50)) {
+            const k = name.toLowerCase();
+            let id = personIds.get(k);
+            if (!id) {
+              id = this.ws.uuid.next();
+              personIds.set(k, id);
+              newPersons.push({ id, name: name.slice(0, 200) });
+            }
+            if (!ids.includes(id)) ids.push(id);
+          }
+          if (ids.length) row[layout.f.personen.key] = ids;
+        }
+        if (input.projectId && layout.f.projekte) row[layout.f.projekte.key] = [input.projectId];
+        rows.push(row);
+      }
+      if (items.length < 500) items.push({ title: e.title, authors: e.authors.join('; '), year: e.year, kind: e.kind, key: e.key, duplicateOf: dup });
+    }
+    const base = { format: parsed.format, total: parsed.entries.length, duplicates: parsed.entries.length - rows.length, items, problems: parsed.problems.slice(0, 50) };
+    if (!input.apply || !rows.length) return ok({ ...base, executed: false, created: 0, newPersons: newPersons.length, errors: [] });
+    const tables: { id: string; records: Record<string, unknown>[] }[] = [];
+    if (newPersons.length && layout.persons && layout.personName) tables.push({ id: layout.persons.id, records: newPersons.map((p) => ({ id: p.id, [layout.personName!.key]: p.name })) });
+    tables.push({ id: layout.sources.id, records: rows });
+    const r = await this.importData(appId, { format: DATA_FORMAT, formatVersion: DATA_FORMAT_VERSION, tables }, { mode: 'add' });
+    if (!r.ok) return r;
+    const errors = r.value.tables.flatMap((t) => t.errors.map((e) => `${t.name}, Eintrag ${e.row}: ${e.message}`)).slice(0, 50);
+    if (!r.value.executed) return ok({ ...base, executed: false, created: 0, newPersons: newPersons.length, errors: errors.length ? errors : ['Nicht eingelesen'] });
+    return ok({ ...base, executed: true, created: rows.length, newPersons: newPersons.length, errors, ...(r.value.txId ? { txId: r.value.txId } : {}) });
+  }
+
+  /** Literaturverzeichnis (APA), BibTeX oder RIS: markierte Quellen, die eines Projekts oder alle. */
+  async exportBibliography(appId: string, input: BibExportInput): Promise<Result<BibExportResult>> {
+    const lit = await this.literatureOf(appId);
+    if (!lit.ok) return lit;
+    const { layout, tm } = lit.value;
+    if (!['bibtex', 'ris', 'apa'].includes(input.format)) return err(forgeError('bib.format', 'Unbekanntes Format'));
+    let records = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read')).filter((r) => !r.deletedAt);
+    if (input.recordIds?.length) {
+      const want = new Set(input.recordIds);
+      records = records.filter((r) => want.has(r.id));
+    } else if (input.projectId) {
+      const pf = layout.f.projekte;
+      if (!pf) return err(forgeError('bib.project', 'Diese App hat kein Feld „Projekte“'));
+      records = records.filter((r) => Array.isArray(r.values[pf.id]) && (r.values[pf.id] as string[]).includes(input.projectId!));
+    }
+    const entries = records.map((r) => entryFromValues(layout, r.values)).sort(compareEntries);
+    let missingKeys = 0;
+    if (input.format !== 'apa') {
+      const taken = new Set(entries.map((e) => e.key.toLowerCase()).filter(Boolean));
+      for (const e of entries)
+        if (!e.key) {
+          missingKeys++;
+          e.key = suggestCiteKey(e, taken);
+          taken.add(e.key.toLowerCase());
+        }
+      return ok({ text: input.format === 'bibtex' ? toBibtex(entries) : toRis(entries), count: entries.length, missingKeys });
+    }
+    const runs = entries.map(formatApa);
+    return ok({ text: runs.map(runsText).join('\n'), markdown: runs.map(runsMarkdown).join('\n\n'), entries: runs, count: entries.length, missingKeys });
+  }
+
+  /** Zitierschlüssel → Quelle aus den Literatur-Apps des Arbeitsbereichs (Groß/klein egal; bei gleichem Schlüssel die erste App). */
+  async citeResolve(keys: readonly string[]): Promise<Record<string, CiteHit>> {
+    const wanted = new Set(keys.slice(0, CITE_RESOLVE_LIMIT).map((k) => k.toLowerCase()));
+    const out: Record<string, CiteHit> = {};
+    if (!wanted.size) return out;
+    for (const a of await this.listApps()) {
+      const model = await this.svc.model(a.id);
+      const layout = literatureLayout(model.def);
+      if (!layout?.f.zitierschluessel) continue;
+      const tm = requireTable(model, layout.sources.id);
+      const keyField = layout.f.zitierschluessel.id;
+      const records = await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read');
+      for (const r of records) {
+        if (r.deletedAt) continue;
+        const k = String(r.values[keyField] ?? '').trim().toLowerCase();
+        if (!k || !wanted.has(k) || out[k]) continue;
+        const e = entryFromValues(layout, r.values);
+        out[k] = { appId: a.id, tableId: tm.table.id, recordId: r.id, key: e.key, title: e.title, short: shortCite(e) };
+      }
+    }
+    return out;
+  }
+
+  /** Wo eine Quelle zitiert wird: Einträge mit Markdown-Feldern in allen Apps, die [@schlüssel] enthalten. */
+  async citeUsages(appId: string, recordId: string): Promise<CiteUsage[]> {
+    const lit = await this.literatureOf(appId);
+    const keyField = lit.ok ? lit.value.layout.f.zitierschluessel : undefined;
+    if (!lit.ok || !keyField) return [];
+    const { tm } = lit.value;
+    const rec = await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read').then((rs) => rs.find((r) => r.id === recordId));
+    const key = String(rec?.values[keyField.id] ?? '').trim();
+    if (!key) return [];
+    const k = key.toLowerCase();
+    const out: CiteUsage[] = [];
+    for (const a of await this.listApps()) {
+      const model = await this.svc.model(a.id);
+      for (const t of model.tables.values()) {
+        const fields = this.wikiFields(t);
+        if (!fields.length) continue;
+        const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: `@${key}` }));
+        const hits = await this.ws.storage.transaction(async (tx) => {
+          const r = await runQuery(tx, t, { tableId: t.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 500 });
+          const found = r.records.filter((x) => fields.some((f) => typeof x.values[f] === 'string' && extractCitations(x.values[f] as string).some((c) => c.toLowerCase() === k)));
+          const labels = await recordLabels(tx, t, found.map((x) => x.id));
+          return found.map((x) => ({ appId: a.id, appName: a.name, tableId: t.table.id, recordId: x.id, label: labels[x.id] ?? '' }));
+        }, 'read');
+        out.push(...hits);
+        if (out.length >= 200) return out;
+      }
+    }
+    return out.sort((x, y) => x.appName.localeCompare(y.appName, 'de') || x.label.localeCompare(y.label, 'de'));
+  }
+
+  /** Kennzeichen für die Oberfläche: ist das eine Literatur-App, und welche Tabelle sind die Quellen. */
+  async literatureInfo(appId: string): Promise<{ sourcesTableId: string; projects: { id: string; label: string }[] } | null> {
+    const model = await this.svc.model(appId);
+    if (!isLiteratureApp(model.def)) return null;
+    const layout = literatureLayout(model.def);
+    if (!layout) return null;
+    let projects: { id: string; label: string }[] = [];
+    if (layout.projects) {
+      const ptm = requireTable(model, layout.projects.id);
+      projects = await this.ws.storage.transaction(async (tx) => {
+        const rs = (await listRecordsForExport(tx, ptm)).filter((r) => !r.deletedAt);
+        const labels = await recordLabels(tx, ptm, rs.map((r) => r.id));
+        return rs.map((r) => ({ id: r.id, label: labels[r.id] ?? '' })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
+      }, 'read');
+    }
+    return { sourcesTableId: layout.sources.id, projects };
   }
 
   // ================= Life OS (ADR-0059) =================
