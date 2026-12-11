@@ -3,6 +3,7 @@
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
+import './setup/debug-env.mjs';
 import { studioDataFixture } from './setup/studio-data.mjs';
 import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
@@ -108,6 +109,7 @@ const a11yAudit = () => {
 const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog ohne Namen', img: 'Bild ohne Alternativtext', ids: 'doppelte IDs', lang: 'Dokumentsprache passt nicht zur gewählten Sprache', target: 'Bedienelement kleiner als 24 × 24 px' };
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
+browser.on('disconnected', () => console.error('Browser getrennt (Prozess beendet)'));
 for (const colorScheme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
   // ADR-0072: Der Ordner-Dialog des Browsers lässt sich nicht fernsteuern – ein Ordner im Browserspeicher (OPFS) hat dieselbe Schnittstelle
