@@ -128,6 +128,7 @@ for (const colorScheme of ['light', 'dark']) {
   page.on('console', (m) => m.type() === 'error' && !(/Content Security Policy|Refused to connect/.test(m.text()) && /example\.org/.test(m.text())) && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
   const tag = `[${colorScheme}]`;
+  page.on('crash', () => console.error(`${tag} Seite abgestürzt (renderer crash)`));
   // Barrierefreiheit (Stufe S1b): Prüfung nach jedem Klick, Funde gesammelt und am Ende je Regel gemeldet
   const a11y = Object.fromEntries(Object.keys(A11Y).map((k) => [k, new Map()]));
   const audit = async (after) => {
@@ -1682,8 +1683,10 @@ for (const colorScheme of ['light', 'dark']) {
   }, [vaultDir, name, text]);
   const vaultRead = (name) => page.evaluate(async ([d, n]) => {
     try {
-      const dir = await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d);
-      return await (await (await dir.getFileHandle(n)).getFile()).text();
+      let dir = await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d);
+      const parts = n.split('/');
+      for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+      return await (await (await dir.getFileHandle(parts[parts.length - 1])).getFile()).text();
     } catch {
       return null;
     }
@@ -1692,19 +1695,8 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('[data-role="folder-link"]');
   await page.click('dialog[data-role="folder-link-dialog"] [data-role="folder-pick"]');
   check(await appears(page, '.grid tbody tr:has-text("Aus Obsidian")'), `${tag} Ordner verbinden: Datei aus dem Ordner nicht als Seite eingelesen`);
-  // Unterordner nach „Bereich“ (Voreinstellung) – die Datei irgendwo im Ordner suchen
-  const written = await page.evaluate(async (d) => {
-    const find = async (dir) => {
-      for await (const h of dir.values()) {
-        if (h.kind === 'directory') {
-          const hit = await find(h);
-          if (hit) return hit;
-        } else if (h.name === 'Gartenhaus 2027.md') return (await h.getFile()).text();
-      }
-      return null;
-    };
-    return find(await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d));
-  }, vaultDir);
+  // Unterordner nach „Bereich“ (Voreinstellung): die Seite liegt unter „Projekt/“ – gezielt lesen, ohne den Ordner zu durchlaufen
+  const written = (await vaultRead('Projekt/Gartenhaus 2027.md')) ?? (await vaultRead('Gartenhaus 2027.md'));
   check(typeof written === 'string' && written.includes('# Gartenhaus 2027') && written.includes('forge_id:'), `${tag} Ordner verbinden: Seite nicht als Datei geschrieben`);
   check(await appears(page, '[data-role="folder-link"]:has-text("Ordner: e2e-vault")'), `${tag} Ordner verbinden: Verbindung nicht angezeigt`);
   await vaultWrite('Aus Obsidian.md', (await vaultRead('Aus Obsidian.md')).replace('# Aus Obsidian', '# Aus Obsidian geändert'));
