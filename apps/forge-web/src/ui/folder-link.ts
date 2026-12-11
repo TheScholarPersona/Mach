@@ -55,7 +55,14 @@ function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const db = open.result;
-      const req = run(db.transaction(STORE, mode).objectStore(STORE));
+      let req: IDBRequest<T>;
+      try {
+        req = run(db.transaction(STORE, mode).objectStore(STORE));
+      } catch (e) {
+        // z. B. DataCloneError: der Ordner-Zugriff lässt sich nicht speichern
+        db.close();
+        return reject(e as Error);
+      }
       req.onsuccess = () => {
         resolve(req.result);
         db.close();
@@ -68,15 +75,30 @@ function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest
   });
 }
 
+/** Verbindungen, deren Ordner-Zugriff der Browser nicht speichern kann: gelten bis zum Neuladen. */
+const sessionLinks = new Map<string, FolderLink>();
+
 export async function getFolderLink(key: string): Promise<FolderLink | null> {
+  const mem = sessionLinks.get(key);
+  if (mem) return mem;
   try {
     return ((await idb('readonly', (s) => s.get(key))) as FolderLink | undefined) ?? null;
   } catch {
     return null;
   }
 }
-const putLink = (link: FolderLink) => idb('readwrite', (s) => s.put(link));
-const deleteLink = (key: string) => idb('readwrite', (s) => s.delete(key));
+async function putLink(link: FolderLink): Promise<void> {
+  try {
+    await idb('readwrite', (s) => s.put(link));
+    sessionLinks.delete(link.key);
+  } catch {
+    sessionLinks.set(link.key, link);
+  }
+}
+async function deleteLink(key: string): Promise<void> {
+  sessionLinks.delete(key);
+  await idb('readwrite', (s) => s.delete(key));
+}
 
 async function permission(h: DirHandle, ask: boolean): Promise<boolean> {
   if (!h.queryPermission) return true;

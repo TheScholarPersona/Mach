@@ -1,4 +1,4 @@
-/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement */
+/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement, File, TextEncoder, TextDecoder, DOMException */
 // E2E: öffnet dist/cuong-os.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
@@ -113,7 +113,44 @@ browser.on('disconnected', () => console.error('Browser getrennt (Prozess beende
 for (const colorScheme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
   // ADR-0072: Der Ordner-Dialog des Browsers lässt sich nicht fernsteuern – ein Ordner im Browserspeicher (OPFS) hat dieselbe Schnittstelle
-  await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await window.navigator.storage.getDirectory()).getDirectoryHandle('e2e-vault', { create: true }); });
+  // Ordner verbinden (ADR-0072): Ordner im Speicher der Seite statt echter Dateien. Die File System Access API ließ den
+  // Browser-Prozess der Headless-Shell in der CI ohne Meldung enden; getestet wird so der Abgleich über die Oberfläche.
+  await ctx.addInitScript(() => {
+    const files = new Map();
+    window.__e2eVault = files;
+    const fileHandle = (path, name) => ({
+      kind: 'file',
+      name,
+      getFile: async () => new File([files.get(path) ?? new Uint8Array()], name),
+      createWritable: async () => {
+        let data = new Uint8Array();
+        return { write: async (b) => { data = typeof b === 'string' ? new TextEncoder().encode(b) : new Uint8Array(b); }, close: async () => { files.set(path, data); } };
+      },
+    });
+    const dirHandle = (prefix, name) => ({
+      kind: 'directory',
+      name,
+      async *values() {
+        const seen = new Set();
+        for (const p of [...files.keys()].filter((k) => k.startsWith(prefix))) {
+          const rest = p.slice(prefix.length);
+          const first = rest.split('/')[0];
+          if (seen.has(first)) continue;
+          seen.add(first);
+          yield rest.includes('/') ? dirHandle(`${prefix}${first}/`, first) : fileHandle(p, first);
+        }
+      },
+      getDirectoryHandle: async (n) => dirHandle(`${prefix}${n}/`, n),
+      getFileHandle: async (n, o) => {
+        if (!files.has(prefix + n) && !o?.create) throw new DOMException('fehlt', 'NotFoundError');
+        return fileHandle(prefix + n, n);
+      },
+      removeEntry: async (n) => void files.delete(prefix + n),
+      queryPermission: async () => 'granted',
+      requestPermission: async () => 'granted',
+    });
+    window.showDirectoryPicker = async () => dirHandle('', 'e2e-vault');
+  });
   const page = await ctx.newPage();
   const foreign = [];
   const consoleErrors = [];
@@ -1676,23 +1713,8 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog button:has-text("Abbrechen")');
 
   // ADR-0072: Ordner verbinden – Datei aus dem Ordner wird Seite, Seiten werden Dateien, Änderung im Ordner kommt an
-  const vaultDir = 'e2e-vault';
-  const vaultWrite = (name, text) => page.evaluate(async ([d, n, t]) => {
-    const dir = await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d, { create: true });
-    const w = await (await dir.getFileHandle(n, { create: true })).createWritable();
-    await w.write(t);
-    await w.close();
-  }, [vaultDir, name, text]);
-  const vaultRead = (name) => page.evaluate(async ([d, n]) => {
-    try {
-      let dir = await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d);
-      const parts = n.split('/');
-      for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
-      return await (await (await dir.getFileHandle(parts[parts.length - 1])).getFile()).text();
-    } catch {
-      return null;
-    }
-  }, [vaultDir, name]);
+  const vaultWrite = (name, text) => page.evaluate(([n, t]) => void window.__e2eVault.set(n, new TextEncoder().encode(t)), [name, text]);
+  const vaultRead = (name) => page.evaluate((n) => (window.__e2eVault.has(n) ? new TextDecoder().decode(window.__e2eVault.get(n)) : null), name);
   await vaultWrite('Aus Obsidian.md', '# Aus Obsidian\n\nGeschrieben in Obsidian');
   await page.click('[data-role="folder-link"]');
   await page.click('dialog[data-role="folder-link-dialog"] [data-role="folder-pick"]');
