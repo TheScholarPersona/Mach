@@ -10,6 +10,7 @@ import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isS
 import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
+import { planFolderSync, type FolderAction, type FolderConflictReason, type FolderSide, type FolderSyncEntry, type FolderSyncState } from './folder-sync.ts';
 import { ATTACHMENT_DIR, documentFileName, documentLayout, mimeFromName, noteLayout, parseDocument, safePathPart, titleFromFileName, toDocument, type DocumentLayout, type NoteLayout } from './markdown-document.ts';
 import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
 import { parseHandoverReply, type ReplyAction, type ReplyChange } from './handover-reply.ts';
@@ -242,6 +243,43 @@ export class ForgeService {
     this.ws = reopened.value;
     this.invalidate();
   }
+}
+
+/** Höchstzahl der .md-Dateien in einem verbundenen Ordner (ADR-0072). */
+export const FOLDER_SYNC_LIMIT = 5000;
+
+/** Eingabe des Ordner-Abgleichs (ADR-0072). */
+export interface FolderSyncInput {
+  /** .md-Dateien des Ordners (Pfade relativ zum Ordner, mit „/“). */
+  files: { path: string; bytes: Uint8Array }[];
+  /** Alle übrigen Dateien des Ordners (nur Pfade) – für Anhänge und um Namenskonflikte zu vermeiden. */
+  paths?: string[];
+  /** Inhalt der Anhänge, die die Planung unter `needAssets` angefordert hat. */
+  assets?: { path: string; bytes: Uint8Array }[];
+  state: FolderSyncState | null;
+  /** Erstes Verbinden von Datei und Eintrag: welche Seite gilt? Ohne Angabe: Konflikt. */
+  prefer?: FolderSide;
+  /** Entscheidungen für Konflikte (Pfad → Seite). */
+  resolve?: Record<string, FolderSide>;
+  folderField?: string;
+  apply: boolean;
+}
+
+export interface FolderSyncResult {
+  executed: boolean;
+  counts: { imported: number; exported: number; removedRecords: number; removedFiles: number; conflicts: number };
+  conflicts: { path: string; recordId: string; title: string; reason: FolderConflictReason }[];
+  /** Anhänge, die für das Einlesen gebraucht werden (Pfade im Ordner). */
+  needAssets: string[];
+  /** Zu schreibende Dateien (Notizen und fehlende Anhänge). */
+  writes: { path: string; bytes: Uint8Array }[];
+  /** Zu löschende Dateien. */
+  deletes: string[];
+  /** Neuer Stand – erst speichern, wenn alle Schreib- und Löschvorgänge gelungen sind. */
+  state: FolderSyncState;
+  /** Transaktionen in Ausführungsreihenfolge – Rückgängig in umgekehrter Reihenfolge. */
+  txIds: string[];
+  problems: { path: string; message: string }[];
 }
 
 /** Ergebnis des Einlesens von .md-Dateien (ADR-0063); Fehler je Datei bzw. je Zeile mit Dateinamen. */
@@ -1566,6 +1604,169 @@ export class SessionService {
     return run;
   }
 
+  // ================= Ordner verbinden (ADR-0072) =================
+
+  /**
+   * Abgleich einer Tabelle mit einem Ordner voller .md-Dateien. Der Dienst liest und schreibt keine Dateien: Die Oberfläche übergibt
+   * den Ordnerinhalt und den Stand des letzten Abgleichs und schreibt/löscht danach, was `writes`/`deletes` nennen.
+   * `apply: false` plant nur (Vorschau, benötigte Anhänge); `apply: true` führt alles außer offenen Konflikten aus.
+   */
+  async folderSync(appId: string, tableId: string, input: FolderSyncInput): Promise<Result<FolderSyncResult>> {
+    const model = await this.svc.model(appId);
+    const { tm, layout } = this.noteLayoutOf(model, tableId);
+    const folder = this.folderFieldOf(layout, input.folderField);
+    if (!folder.ok) return folder;
+    const isMd = (p: string) => /\.(md|markdown)$/i.test(p) && !/(^|\/)\./.test(p) && !/(^|\/)(\.obsidian|\.trash|__MACOSX)\//.test(p);
+    const md = input.files.filter((f) => isMd(f.path));
+    if (md.length > FOLDER_SYNC_LIMIT) return err(forgeError('folder.too_many', `Höchstens ${FOLDER_SYNC_LIMIT} Markdown-Dateien je Ordner`));
+    const dec = new TextDecoder('utf-8');
+    const hashOf = new Map(md.map((f) => [f.path, sha256Bytes(f.bytes)]));
+    const bytesOf = new Map(md.map((f) => [f.path, f.bytes]));
+    let state = input.state && input.state.tableId === tableId ? input.state : null;
+    let records = await this.allRecords(model, tm);
+    // Umbenannt oder verschoben (z. B. in Obsidian): neue Datei trägt die forge_id einer verbundenen, nicht mehr vorhandenen Datei
+    if (state) {
+      const present = new Set(md.map((f) => f.path));
+      const known = new Set(state.entries.map((e) => e.path));
+      const gone = new Map(state.entries.filter((e) => !present.has(e.path)).map((e) => [e.recordId, e]));
+      const moved = new Map<string, string>(); // alter Pfad → neuer Pfad
+      for (const f of md) {
+        if (known.has(f.path) || !gone.size) continue;
+        const id = /^---[\s\S]*?^forge_id:\s*["']?([^"'\s]+)/m.exec(dec.decode(f.bytes.subarray(0, 4096)))?.[1];
+        const e = id ? gone.get(id) : undefined;
+        if (e && !moved.has(e.path)) {
+          moved.set(e.path, f.path);
+          gone.delete(id!);
+        }
+      }
+      if (moved.size) state = { ...state, entries: state.entries.map((e) => (moved.has(e.path) ? { ...e, path: moved.get(e.path)! } : e)) };
+    }
+    let alive = new Map(records.map((r) => [r.id, r]));
+    const entryBy = new Map((state?.entries ?? []).map((e) => [e.path, e]));
+    const mappedIds = new Set((state?.entries ?? []).map((e) => e.recordId));
+    // Neue Dateien zu noch nicht verbundenen Einträgen zuordnen: forge_id, sonst eindeutiger Titel
+    const byTitle = new Map<string, string[]>();
+    for (const r of records) {
+      if (mappedIds.has(r.id)) continue;
+      const k = normalizeTitle(String(r.values[layout.title.id] ?? ''));
+      if (k) byTitle.set(k, [...(byTitle.get(k) ?? []), r.id]);
+    }
+    const parsed = new Map<string, ReturnType<typeof parseDocument>>();
+    const parse = (path: string) => {
+      if (!parsed.has(path)) parsed.set(path, parseDocument(layout, tm.table, dec.decode(bytesOf.get(path)!), { fallbackTitle: titleFromFileName(path) }));
+      return parsed.get(path)!;
+    };
+    const matchNew: Record<string, string> = {};
+    const claimed = new Set<string>();
+    for (const f of md) {
+      if (entryBy.has(f.path)) continue;
+      const p = parse(f.path);
+      if (!p.ok) continue;
+      const byId = p.value.id && alive.has(p.value.id) && !mappedIds.has(p.value.id) ? p.value.id : undefined;
+      const hits = byTitle.get(normalizeTitle(String(p.value.values[layout.title.key] ?? ''))) ?? [];
+      const id = byId ?? (hits.length === 1 ? hits[0] : undefined);
+      if (id && !claimed.has(id)) {
+        matchNew[f.path] = id;
+        claimed.add(id);
+      }
+    }
+    // Erstes Verbinden: gleicher Inhalt wie die Fassung des Eintrags → nur verbinden
+    const same = new Set<string>();
+    const firstPairs = Object.entries(matchNew);
+    if (firstPairs.length) {
+      const recs = firstPairs.map(([, id]) => alive.get(id)!);
+      const gen = await this.noteFiles(model, tm, layout, recs, folder.value, { pathOf: new Map(firstPairs.map(([path, id]) => [id, path])), taken: new Set(input.paths?.map((x) => x.toLocaleLowerCase('de-DE'))) });
+      for (const [path] of firstPairs) if (gen.files[path] && sha256Bytes(gen.files[path]) === hashOf.get(path)) same.add(path);
+    }
+    const actions = planFolderSync(md.map((f) => ({ path: f.path, hash: hashOf.get(f.path)! })), records.map((r) => ({ id: r.id, version: r.version })), state, { matchNew, same, ...(input.prefer ? { prefer: input.prefer } : {}), ...(input.resolve ? { resolve: input.resolve } : {}) });
+    const titleOf = (id: string | undefined, path: string) => (id && alive.get(id) ? String(alive.get(id)!.values[layout.title.id] ?? '') : titleFromFileName(path));
+    const conflicts = actions.filter((a): a is Extract<FolderAction, { kind: 'conflict' }> => a.kind === 'conflict').map((a) => ({ path: a.path, recordId: a.recordId, title: titleOf(a.recordId, a.path), reason: a.reason }));
+    const imports = actions.filter((a): a is Extract<FolderAction, { kind: 'import' }> => a.kind === 'import');
+    // Anhänge, auf die zu lesende Dateien verweisen (nach Dateiname, wie Obsidian)
+    const others = (input.paths ?? []).filter((p) => !isMd(p));
+    const byBase = new Map<string, string[]>();
+    for (const p of others) {
+      const b = (p.split('/').pop() ?? p).toLocaleLowerCase('de-DE');
+      byBase.set(b, [...(byBase.get(b) ?? []), p]);
+    }
+    const needAssets = new Set<string>();
+    for (const a of imports) {
+      const p = parse(a.path);
+      if (!p.ok) continue;
+      for (const link of [...Object.values(p.value.fileLinks ?? {}).flat(), ...(p.value.embeds ?? [])]) {
+        const clean = link.replace(/^\.\//, '').replace(/#.*$/, '');
+        const dir = a.path.includes('/') ? a.path.slice(0, a.path.lastIndexOf('/') + 1) : '';
+        const exact = [dir + clean, clean].find((c) => others.includes(c));
+        const hits = byBase.get((clean.split('/').pop() ?? clean).toLocaleLowerCase('de-DE')) ?? [];
+        const hit = exact ?? (hits.length === 1 ? hits[0] : undefined);
+        if (hit) needAssets.add(hit);
+      }
+    }
+    const count = (k: FolderAction['kind']) => actions.filter((a) => a.kind === k).length;
+    const counts = { imported: imports.length, exported: count('export'), removedRecords: count('remove_record'), removedFiles: count('remove_file'), conflicts: conflicts.length };
+    const problems: { path: string; message: string }[] = [];
+    for (const a of imports) {
+      const p = parse(a.path);
+      if (!p.ok) problems.push({ path: a.path, message: p.error.message });
+    }
+    if (!input.apply) return ok({ executed: false, counts, conflicts, needAssets: [...needAssets], writes: [], deletes: [], state: state ?? { tableId, entries: [] }, txIds: [], problems });
+    if (problems.length) return ok({ executed: false, counts, conflicts, needAssets: [...needAssets], writes: [], deletes: [], state: state ?? { tableId, entries: [] }, txIds: [], problems });
+
+    const txIds: string[] = [];
+    const entries = new Map<string, FolderSyncEntry>();
+    // 1. Dateien → Einträge (eine Transaktion); neue Einträge bekommen ihre ID vorab, damit die Zuordnung feststeht
+    const idFor: Record<string, string> = {};
+    for (const a of imports) idFor[a.path] = a.recordId ?? this.ws.uuid.next();
+    if (imports.length) {
+      const assets = (input.assets ?? []).filter((x) => needAssets.has(x.path));
+      const r = await this.importDocuments(appId, tableId, [...imports.map((a) => ({ name: a.path, bytes: bytesOf.get(a.path)! })), ...assets.map((x) => ({ name: x.path, bytes: x.bytes }))], { mode: 'upsert', ids: idFor, ...(input.folderField ? { folderField: input.folderField } : {}) });
+      if (!r.ok) return r;
+      if (!r.value.executed) {
+        const msgs = [...r.value.fileErrors.map((e) => ({ path: e.file, message: e.message })), ...r.value.tables.flatMap((t) => t.errors.map((e) => ({ path: e.file ?? '', message: e.message })))];
+        return ok({ executed: false, counts, conflicts, needAssets: [...needAssets], writes: [], deletes: [], state: state ?? { tableId, entries: [] }, txIds: [], problems: msgs.length ? msgs : [{ path: '', message: 'Einlesen nicht ausgeführt' }] });
+      }
+      if (r.value.txId) txIds.push(r.value.txId);
+      records = await this.allRecords(model, tm);
+      alive = new Map(records.map((x) => [x.id, x]));
+      for (const a of imports) {
+        const rec = alive.get(idFor[a.path]!);
+        if (rec) entries.set(a.path, { path: a.path, recordId: rec.id, hash: hashOf.get(a.path)!, version: rec.version });
+      }
+    }
+    // 2. Einträge → Dateien
+    const exportsList = actions.filter((a): a is Extract<FolderAction, { kind: 'export' }> => a.kind === 'export' && alive.has(a.recordId));
+    const writes: { path: string; bytes: Uint8Array }[] = [];
+    if (exportsList.length) {
+      const pathOf = new Map(exportsList.filter((a) => a.path).map((a) => [a.recordId, a.path!]));
+      const taken = new Set([...md.map((f) => f.path), ...(input.paths ?? [])].map((x) => x.toLocaleLowerCase('de-DE')));
+      const gen = await this.noteFiles(model, tm, layout, exportsList.map((a) => alive.get(a.recordId)!), folder.value, { pathOf, taken });
+      for (const [path, bytes] of Object.entries(gen.files)) writes.push({ path, bytes });
+      for (const a of exportsList) {
+        const path = gen.pathOf.get(a.recordId)!;
+        entries.set(path, { path, recordId: a.recordId, hash: sha256Bytes(gen.files[path]!), version: alive.get(a.recordId)!.version });
+      }
+    }
+    // 3. Löschen: Einträge in den Papierkorb (je ein Command), Dateien löscht die Oberfläche
+    const deletes: string[] = [];
+    for (const a of actions) {
+      if (a.kind === 'remove_record') {
+        const r = await this.execute({ type: 'record.delete', appId, tableId, recordId: a.recordId });
+        if (r.ok) txIds.push(r.txId);
+        else if (r.error.code !== 'record.not_found') problems.push({ path: a.path, message: r.error.message });
+      } else if (a.kind === 'remove_file') deletes.push(a.path);
+      else if (a.kind === 'keep') {
+        const old = entryBy.get(a.path);
+        const rec = alive.get(a.recordId);
+        if (rec) entries.set(a.path, old && old.recordId === a.recordId ? old : { path: a.path, recordId: a.recordId, hash: hashOf.get(a.path)!, version: rec.version });
+      } else if (a.kind === 'conflict') {
+        // Offener Konflikt: alter Stand bleibt, damit er beim nächsten Mal wieder erscheint
+        const old = entryBy.get(a.path);
+        if (old) entries.set(a.path, old);
+      }
+    }
+    return ok({ executed: true, counts, conflicts, needAssets: [...needAssets], writes, deletes, state: { tableId, entries: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)), at: this.ws.nowIso() }, txIds, problems });
+  }
+
   // ================= Life OS (ADR-0059) =================
 
   /**
@@ -2255,9 +2456,27 @@ export class SessionService {
     const folder = this.folderFieldOf(layout, opts.folderField);
     if (!folder.ok) throw new Error(folder.error.message);
     const records = await this.allRecords(model, tm);
+    const out = await this.noteFiles(model, tm, layout, records, folder.value);
+    const slug = (x: string) => x.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'seiten';
+    return { bytes: zip(out.files), fileName: `${slug(model.def.app.name)}-${slug(tm.table.name)}-markdown.zip`, count: records.length, attachments: out.attachments, missingFiles: out.missingFiles };
+  }
+
+  /**
+   * .md-Datei je Eintrag mit Anhängen (für Export und Ordner-Abgleich). `pathOf`: feste Pfade (verbundene Dateien);
+   * `taken`: schon belegte Pfade im Ordner (klein geschrieben) – neue Dateien weichen aus; vorhandene Anhänge gleichen Namens werden wiederverwendet.
+   */
+  private async noteFiles(model: AppModel, tm: TableModel, layout: NoteLayout, records: RecordData[], folder: NoteLayout['props'][number] | null, opts: { pathOf?: ReadonlyMap<string, string>; taken?: ReadonlySet<string> } = {}): Promise<{ files: Record<string, Uint8Array>; pathOf: Map<string, string>; attachments: number; missingFiles: number }> {
     const values = await this.documentValues(model, tm, layout, records);
+    const lower = (x: string) => x.toLocaleLowerCase('de-DE');
     const used = new Map<string, Set<string>>();
+    for (const p of [...(opts.taken ?? []), ...[...(opts.pathOf?.values() ?? [])].map(lower)]) {
+      const i = p.lastIndexOf('/');
+      const dir = i >= 0 ? p.slice(0, i) : '';
+      if (!used.has(dir)) used.set(dir, new Set());
+      used.get(dir)!.add(i >= 0 ? p.slice(i + 1) : p);
+    }
     const files: Record<string, Uint8Array> = {};
+    const pathOf = new Map<string, string>();
     const enc = new TextEncoder();
     const attachmentBySha = new Map<string, string>();
     const usedAttachments = new Set<string>();
@@ -2269,35 +2488,43 @@ export class SessionService {
         for (const ref of refs) {
           let path = attachmentBySha.get(ref.sha256);
           if (!path) {
-            const bytes = await this.getFile(ref.sha256);
-            if (!bytes) {
-              missingFiles++;
-              continue;
-            }
-            // Gleicher Name, anderer Inhalt → „name (2).ext“; Obsidian findet Anhänge über den Dateinamen
             const clean = safePathPart(cleanFileName(ref.name), 'datei');
-            const dot = clean.lastIndexOf('.');
-            const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
-            let name = clean;
-            for (let n = 2; usedAttachments.has(name.toLocaleLowerCase('de-DE')); n++) name = `${stem} (${n})${ext}`;
-            usedAttachments.add(name.toLocaleLowerCase('de-DE'));
-            path = `${ATTACHMENT_DIR}/${name}`;
+            // Im Ordner schon vorhanden (gleicher Name): wiederverwenden – Obsidian findet Anhänge über den Dateinamen
+            if (opts.taken?.has(lower(`${ATTACHMENT_DIR}/${clean}`))) path = `${ATTACHMENT_DIR}/${clean}`;
+            else {
+              const bytes = await this.getFile(ref.sha256);
+              if (!bytes) {
+                missingFiles++;
+                continue;
+              }
+              // Gleicher Name, anderer Inhalt → „name (2).ext“
+              const dot = clean.lastIndexOf('.');
+              const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
+              let name = clean;
+              for (let n = 2; usedAttachments.has(lower(name)); n++) name = `${stem} (${n})${ext}`;
+              path = `${ATTACHMENT_DIR}/${name}`;
+              files[path] = bytes;
+            }
+            usedAttachments.add(lower(path.slice(ATTACHMENT_DIR.length + 1)));
             attachmentBySha.set(ref.sha256, path);
-            files[path] = bytes;
           }
           (attachments[f.key] ??= []).push(path);
         }
       }
       const v = values[i]!;
-      const dirValue = folder.value ? v[folder.value.key] : null;
-      const dir = typeof dirValue === 'string' && dirValue.trim() ? safePathPart(dirValue, '') : '';
-      const set = used.get(dir) ?? new Set<string>();
-      used.set(dir, set);
-      const name = documentFileName(String(v[layout.title.key] ?? ''), set);
-      files[dir ? `${dir}/${name}` : name] = enc.encode(toDocument(layout, v, { id: r.id, links: true, attachments }));
+      let path = opts.pathOf?.get(r.id);
+      if (!path) {
+        const dirValue = folder ? v[folder.key] : null;
+        const dir = typeof dirValue === 'string' && dirValue.trim() ? safePathPart(dirValue, '') : '';
+        const set = used.get(lower(dir)) ?? new Set<string>();
+        used.set(lower(dir), set);
+        const name = documentFileName(String(v[layout.title.key] ?? ''), set);
+        path = dir ? `${dir}/${name}` : name;
+      }
+      pathOf.set(r.id, path);
+      files[path] = enc.encode(toDocument(layout, v, { id: r.id, links: true, attachments }));
     }
-    const slug = (x: string) => x.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'seiten';
-    return { bytes: zip(files), fileName: `${slug(model.def.app.name)}-${slug(tm.table.name)}-markdown.zip`, count: records.length, attachments: attachmentBySha.size, missingFiles };
+    return { files, pathOf, attachments: attachmentBySha.size, missingFiles };
   }
 
   /**
@@ -2305,7 +2532,7 @@ export class SessionService {
    * EINER Transaktion. Zuordnung: Eintrags-ID im Kopf, sonst gleicher Titel; sonst neu. Anhänge aus der .zip kommen in die
    * Datei- und Bildfelder (verlinkt im Kopf oder im Inhalt eingebettet); der Unterordner füllt optional ein Feld (ADR-0067).
    */
-  async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string }): Promise<Result<DocumentImportResult>> {
+  async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string; ids?: Readonly<Record<string, string | null>> }): Promise<Result<DocumentImportResult>> {
     const model = await this.svc.model(appId);
     const { tm, layout } = this.noteLayoutOf(model, tableId);
     const folder = this.folderFieldOf(layout, opts.folderField);
@@ -2401,7 +2628,9 @@ export class SessionService {
         if (dir) values[folder.value.key] = dir;
       }
       const hits = byTitle.get(normalizeTitle(String(values[layout.title.key] ?? ''))) ?? [];
-      const id = p.value.id && alive.has(p.value.id) ? p.value.id : hits.length === 1 ? hits[0] : p.value.id;
+      // Ordner-Abgleich (ADR-0072) legt die Zuordnung fest: ID oder null = neuer Eintrag (kein Abgleich über Titel)
+      const forced = opts.ids && d.name in opts.ids ? opts.ids[d.name] : undefined;
+      const id = forced !== undefined ? (forced ?? undefined) : p.value.id && alive.has(p.value.id) ? p.value.id : hits.length === 1 ? hits[0] : p.value.id;
       const existing = id ? alive.get(id) : undefined;
       // Datei- und Bildfelder: verlinkte Anhänge; ohne Datei in der Auswahl bleibt ein gleichnamiger vorhandener Anhang
       const fileFields = layout.files ?? [];

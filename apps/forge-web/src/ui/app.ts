@@ -27,6 +27,7 @@ import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
 import { documentLayout, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
+import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
 import { __ } from './i18n.ts';
 
 /** Bis zu so vielen Eigenschaften öffnet eine Tabelle mit Markdown-Inhalt als Dokument (ADR-0063). */
@@ -156,6 +157,41 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   exportBtn.dataset.role = 'export';
   const importBtn = withIcon(button(__('Import …'), 'ghost', () => openImportDialog(api, exchange()), __('JSON-Daten importieren (mit Vorschau)')), 'upload');
   importBtn.dataset.role = 'import';
+  // Ordner verbinden (ADR-0072): Notiz- und Wiki-Tabellen mit einem Ordner voller .md-Dateien abgleichen – nur Chrome/Edge
+  const folderKey = () => folderLinkKey(_info.workspaceId, state.appId, state.tableId);
+  const folderCtx: FolderSyncContext = {
+    api,
+    appId: state.appId,
+    table: () => table(),
+    onChanged: () => refresh(),
+    undo: async (txIds) => {
+      for (const tx of [...txIds].reverse()) {
+        const u = await api.undo(tx);
+        if (!u.ok && u.error.code !== 'undo.already') return void toast(u.error.message, 'bad');
+      }
+      toast(__('Rückgängig gemacht'));
+      await refresh();
+    },
+  };
+  const folderBtn = withIcon(button(__('Ordner …'), 'ghost', () => openFolderLinkDialog(folderCtx, folderKey(), () => void updateFolderBtn()), __('Mit einem Ordner voller Markdown-Dateien abgleichen (z. B. Obsidian)')), 'data');
+  folderBtn.dataset.role = 'folder-link';
+  folderBtn.hidden = true;
+  async function updateFolderBtn(): Promise<void> {
+    const t = table();
+    folderBtn.hidden = !folderLinkSupported() || !noteLayout(t);
+    if (folderBtn.hidden) return;
+    const link = await getFolderLink(folderKey());
+    const label = folderBtn.querySelector('.label');
+    if (label) label.textContent = link ? (link.conflicts ? __('Ordner: {name} ({n} Konflikte)', { name: link.name, n: link.conflicts }) : __('Ordner: {name}', { name: link.name })) : __('Ordner …');
+    folderBtn.classList.toggle('linked', !!link);
+  }
+  // Hintergrund-Abgleich der angezeigten Tabelle (nur mit erteilter Erlaubnis; Konflikte bleiben offen)
+  const stopFolderSync = startFolderAutoSync(async () => {
+    if (!root.isConnected) return stopFolderSync();
+    if (!folderLinkSupported() || !noteLayout(table()) || document.querySelector('dialog[open]')) return;
+    const link = await getFolderLink(folderKey());
+    if (link && (await syncFolder(folderCtx, link, { interactive: false }))) await updateFolderBtn();
+  });
   // AI Handover (ADR-0062): aktuelle Tabelle mit Ansicht; in der Kopfzeile für die ganze App
   const handoverBtn = button(__('AI Handover …'), 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId, onChanged: refresh }), __('Tabelle als Markdown für ein Sprachmodell aufbereiten'));
   handoverBtn.dataset.role = 'handover';
@@ -186,7 +222,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
   const relatedButton = button(__('Verknüpfte Spalten'), 'ghost', chooseRelated);
-  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, handoverBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, folderBtn, handoverBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -356,6 +392,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   async function refresh(): Promise<void> {
+    void updateFolderBtn();
     if (state.dashboardId === LIFEOS) {
       toolbar.hidden = true;
       viewBar.hidden = true;

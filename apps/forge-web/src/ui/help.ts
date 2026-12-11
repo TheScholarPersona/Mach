@@ -63,6 +63,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Zurück: den Vault als .zip komprimieren (Dateien-App oder Finder) und unter „Import …“ wählen. Eingebettete Bilder (![[bild.png]]) kommen ins Bildfeld; die Vorschau zeigt vorher alles.'),
     __('• „In Obsidian öffnen“ im Eintrag springt zur Notiz. Beim ersten Mal den Namen des Vaults und den Ordner im Vault angeben – das gilt nur auf diesem Gerät.'),
     __('• Das geht auch mit Tabellen ohne Markdown-Feld, z. B. Kontakten.'),
+    __('• In Chrome oder Edge verbindet „Ordner …“ die Tabelle direkt mit einem Ordner (z. B. dem Vault): Änderungen gehen alle 30 Sekunden in beide Richtungen, Konflikte entscheidest du selbst. Gilt nur auf diesem Gerät.'),
     __('• Eingebettete Bilder wie ![[bild.png]] zeigt die Ansicht aus dem Bild- oder Dateifeld des Eintrags an, wenn dort eine Datei mit diesem Namen liegt; ![[bild.png|300]] legt die Breite fest.'),
   ]],
   [__('Sprache / Language'), [

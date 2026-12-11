@@ -24,3 +24,5 @@ export { activateDatabase, addDatabase, databaseFileName, databaseLocations, new
 export { buildHandover, fillPlaceholders, fieldTypeLabel, handoverFields, handoverLimit, handoverTables, HANDOVER_DEFAULT_LIMIT, HANDOVER_DEFAULT_TASK, HANDOVER_MAX_LIMIT, HANDOVER_REPLY_MAX, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
 export { parseHandoverReply, HANDOVER_REPLY_MAX_CHARS, type ReplyAction, type ReplyChange, type ReplyParse, type ReplyProblem } from './handover-reply.ts';
 export { documentFileName, documentLayout, embedsOf, mimeFromName, noteLayout, notePath, safePathPart, unwrapWikilink, ATTACHMENT_DIR, type NoteLayout, parseDocument, parseFrontmatter, titleFromFileName, toDocument, yamlValue, DOCUMENT_ID_KEY, type DocumentLayout, type Frontmatter, type ParsedDocument } from './markdown-document.ts';
+export { planFolderSync, type FolderAction, type FolderConflictReason, type FolderPlanOptions, type FolderSide, type FolderSyncEntry, type FolderSyncState } from './folder-sync.ts';
+export { FOLDER_SYNC_LIMIT, type FolderSyncInput, type FolderSyncResult } from './service.ts';

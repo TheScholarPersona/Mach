@@ -89,7 +89,7 @@ areas:
     summary: Persönliches Wiki mit Seitenverweisen, Zeitstrahl, Verlauf je Eintrag und Wissensgraph.
     status: katalogisiert
     owns:
-      api: [wikiResolve, wikiBacklinks, wikiReferrerCount, wikiRelink, getDocument, saveDocument, exportDocuments, importDocuments, timeline, recordHistory, mindGraph]
+      api: [wikiResolve, wikiBacklinks, wikiReferrerCount, wikiRelink, getDocument, saveDocument, exportDocuments, importDocuments, folderSync, timeline, recordHistory, mindGraph]
       routes: [timeline, mind]
     groups:
       - id: wissen.wiki

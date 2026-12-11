@@ -110,6 +110,8 @@ const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog o
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
 for (const colorScheme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+  // ADR-0072: Der Ordner-Dialog des Browsers lässt sich nicht fernsteuern – ein Ordner im Browserspeicher (OPFS) hat dieselbe Schnittstelle
+  await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await window.navigator.storage.getDirectory()).getDirectoryHandle('e2e-vault', { create: true }); });
   const page = await ctx.newPage();
   const foreign = [];
   const consoleErrors = [];
@@ -1669,6 +1671,46 @@ for (const colorScheme of ['light', 'dark']) {
   check(embW === 1 && (await page.$eval('dialog .md img.md-embed', (img) => img.style.width)) === '120px', `${tag} Obsidian: eingebettetes Bild nicht aus dem Bildfeld angezeigt`);
   check(await appears(page, 'dialog .md .md-embed.missing[data-embed="fehlt.png"]'), `${tag} Obsidian: fehlendes Bild nicht gekennzeichnet`);
   await page.click('dialog button:has-text("Abbrechen")');
+
+  // ADR-0072: Ordner verbinden – Datei aus dem Ordner wird Seite, Seiten werden Dateien, Änderung im Ordner kommt an
+  const vaultDir = 'e2e-vault';
+  const vaultWrite = (name, text) => page.evaluate(async ([d, n, t]) => {
+    const dir = await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d, { create: true });
+    const w = await (await dir.getFileHandle(n, { create: true })).createWritable();
+    await w.write(t);
+    await w.close();
+  }, [vaultDir, name, text]);
+  const vaultRead = (name) => page.evaluate(async ([d, n]) => {
+    try {
+      const dir = await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d);
+      return await (await (await dir.getFileHandle(n)).getFile()).text();
+    } catch {
+      return null;
+    }
+  }, [vaultDir, name]);
+  await vaultWrite('Aus Obsidian.md', '# Aus Obsidian\n\nGeschrieben in Obsidian');
+  await page.click('[data-role="folder-link"]');
+  await page.click('dialog[data-role="folder-link-dialog"] [data-role="folder-pick"]');
+  check(await appears(page, '.grid tbody tr:has-text("Aus Obsidian")'), `${tag} Ordner verbinden: Datei aus dem Ordner nicht als Seite eingelesen`);
+  // Unterordner nach „Bereich“ (Voreinstellung) – die Datei irgendwo im Ordner suchen
+  const written = await page.evaluate(async (d) => {
+    const find = async (dir) => {
+      for await (const h of dir.values()) {
+        if (h.kind === 'directory') {
+          const hit = await find(h);
+          if (hit) return hit;
+        } else if (h.name === 'Gartenhaus 2027.md') return (await h.getFile()).text();
+      }
+      return null;
+    };
+    return find(await (await window.navigator.storage.getDirectory()).getDirectoryHandle(d));
+  }, vaultDir);
+  check(typeof written === 'string' && written.includes('# Gartenhaus 2027') && written.includes('forge_id:'), `${tag} Ordner verbinden: Seite nicht als Datei geschrieben`);
+  check(await appears(page, '[data-role="folder-link"]:has-text("Ordner: e2e-vault")'), `${tag} Ordner verbinden: Verbindung nicht angezeigt`);
+  await vaultWrite('Aus Obsidian.md', (await vaultRead('Aus Obsidian.md')).replace('# Aus Obsidian', '# Aus Obsidian geändert'));
+  await page.click('[data-role="folder-link"]');
+  await page.click('dialog[data-role="folder-link-dialog"] [data-role="folder-sync-now"]');
+  check(await appears(page, '.grid tbody tr:has-text("Aus Obsidian geändert")'), `${tag} Ordner verbinden: Änderung im Ordner nicht übernommen`);
 
   // ---------- Stufe G2: Verlauf eines Eintrags und Zeitstrahl ----------
   await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');

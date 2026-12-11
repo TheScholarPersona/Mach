@@ -340,6 +340,7 @@ const api: ForgeApi = {
     return { ...r, mime: 'application/zip' };
   },
   importDocuments: (appId, tableId, files, opts) => settled(rt().importDocuments(appId, tableId, files, opts)),
+  folderSync: (appId, tableId, input) => settled(rt().folderSync(appId, tableId, input)),
   handover: (appId, spec) => rt().handover(appId, spec),
   saveHandovers: (appId, handovers) => ds().saveHandovers(appId, handovers),
   handoverReply: (appId, text, mode, opts) => settled(rt().handoverReply(appId, text, mode, opts)),

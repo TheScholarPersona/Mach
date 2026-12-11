@@ -618,4 +618,72 @@ features:
         covers: [anzeige]
     dependsOn: [wissen.obsidian]
     comparisons: { studio-3.0: neu }
+  - id: wissen.ordner-verbinden
+    title: Ordner verbinden (Chrome/Edge)
+    group: wissen.wiki
+    summary: 'Notiz- und Wiki-Tabellen gleichen sich direkt mit einem Markdown-Ordner ab, z. B. einem Obsidian-Vault: Änderungen in beide Richtungen, Konflikte nur nach Entscheidung, Umbenennen über forge_id (ADR-0072).'
+    usage:
+      - channel: oberflaeche
+        text: 'In Chrome oder Edge „Ordner …“ in der Werkzeugleiste, Ordner wählen und zulassen. Danach gleicht CUONG OS alle 30 Sekunden und beim Zurückkehren ins Fenster ab; Konflikte zeigt die Schaltfläche.'
+    rules:
+      - Nur in Browsern mit Ordnerzugriff (Chrome, Edge); Verbindung und Abgleichstand gelten nur auf diesem Gerät.
+      - Ist eine Datei und ihr Eintrag seit dem letzten Abgleich geändert, wird nichts überschrieben, bis entschieden ist.
+      - Gelöschte Einträge landen im Papierkorb; jeder Abgleich lässt sich rückgängig machen.
+      - Höchstens 5000 Markdown-Dateien; versteckte Ordner wie .obsidian werden übersprungen.
+    technical:
+      components: [packages/app-service/src/folder-sync.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/folder-link.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [folderSync]
+      routes: [app:data]
+    acceptance:
+      - id: planung
+        kind: effekt
+        text: Nur eine Seite geändert wird übertragen, beide geändert ergibt einen Konflikt, Löschen wird übertragen.
+      - id: abgleich
+        kind: effekt
+        text: Der erste Abgleich schreibt Einträge als Dateien und liest Dateien als Einträge; danach ist nichts mehr zu tun.
+      - id: umbenennen
+        kind: effekt
+        text: Eine umbenannte Datei mit gleicher forge_id bleibt derselbe Eintrag.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche wird eine Datei zur Seite, eine Seite zur Datei und eine Änderung im Ordner übernommen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'Planung: eine Seite geändert gilt, beide geändert = Konflikt, Löschen wird übertragen'
+        covers: [planung]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'erster Abgleich: Einträge werden zu Dateien, Dateien zu Einträgen; danach ist nichts mehr zu tun'
+        covers: [abgleich]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'Änderungen in beide Richtungen, Konflikt erst nach Entscheidung, Löschen auf beiden Seiten'
+        covers: [planung]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'Umbenennen in Obsidian: gleiche forge_id bleibt derselbe Eintrag; Kopie einer vorhandenen Datei wird ein neuer'
+        covers: [umbenennen]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'erstes Verbinden mit gleichem Inhalt verbindet nur; fehlerhafte Datei verhindert den Abgleich'
+        covers: [abgleich]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Datei aus dem Ordner nicht als Seite eingelesen'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Seite nicht als Datei geschrieben'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Verbindung nicht angezeigt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Änderung im Ordner nicht übernommen'
+        covers: [oberflaeche]
+    dependsOn: [wissen.obsidian]
+    comparisons: { studio-3.0: neu }
 

@@ -52,6 +52,11 @@ Unterordner nach einem Feld (z. B. „Bereich“), auch Tabellen ohne Markdown-F
 eingebetteten Bildern einlesen. „In Obsidian öffnen“ im Eintrag springt direkt zur Notiz.
 Eingebettete Bilder (`![[bild.png]]`, ADR-0070) zeigt die Markdown-Ansicht direkt aus dem Bildfeld des Eintrags an.
 
+**Ordner verbinden (ADR-0072, Chrome/Edge):** „Ordner …“ in der Werkzeugleiste einer Notiz- oder Wiki-Tabelle verbindet sie direkt mit
+einem Ordner, z. B. dem Obsidian-Vault. CUONG OS gleicht alle 30 Sekunden und beim Zurückkehren ins Fenster in beide Richtungen ab;
+wurden Datei und Eintrag beide geändert, entscheidest du im Dialog. Umbenennen in Obsidian bleibt derselbe Eintrag (`forge_id`).
+Die Verbindung gilt nur auf diesem Gerät; Safari und iPhone nutzen weiter Export/Import als .zip.
+
 **Automationen (ADR-0071):** Neuer Auslöser „Datum erreicht“ (z. B. 3 Tage vor „Fällig“, einmal am Tag ab einer Uhrzeit; verpasste
 Tage werden bis 31 nachgeholt), Wertquelle „berechnet (Formel)“ (z. B. `DATEADD([Fällig]; 7)`) und die Aktion „Hinweis“: Die Meldung
 erscheint oben unter „Hinweise“ mit der Zahl der ungelesenen; „Öffnen“ springt zum Eintrag.
