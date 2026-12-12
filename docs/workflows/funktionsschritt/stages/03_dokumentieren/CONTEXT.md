@@ -9,7 +9,8 @@
 1. **ADR** `docs/adr/NNNN-<thema>.md` nach Vorlage (Status, Kategorie, Datum, Umkehrkosten, Kontext, Entscheidung, Alternativen,
    Konsequenzen, Überprüfung); Aussagen mit [FEST]/[EMPFEHLUNG]/[ANNAHME]/[OFFEN]. Eine Zeile in `docs/adr/README.md`.
    Bestehende ADRs nicht umschreiben, sondern ersetzen.
-2. **Katalog:** Feature in `catalog/features/<bereich>.yaml` mit usage, rules, technical, acceptance, evidence.
+2. **Katalog:** nach dem [Workflow „Feature-Katalog“](../../../feature-katalog/CONTEXT.md) (Erkennen → Beschreiben → Belegen →
+   Prüfen → Veröffentlichen). Feature in `catalog/features/<bereich>.yaml` mit usage, rules, technical, acceptance, evidence.
    - `evidence.test` = Vitest-Testname exakt bzw. E2E-Meldung ohne Präfix.
    - Neue Dienstmethoden in **beide** Listen: `owns.api` des Bereichs in `catalog/catalog.yaml` **und** `technical.api` des Features.
 3. **Hilfe:** Thema oder Punkt in `apps/forge-web/src/ui/help.ts`.

@@ -19,7 +19,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Sicherung, Verschlüsselung | [09](architecture/09-backup-und-wiederherstellung.md), ADR-0017, ADR-0029 |
 | Synchronisation (eigener Server: später) | [06](architecture/06-persistenz-und-synchronisation.md), ADR-0013 |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
-| Feature-Katalog | ADR-0038, `catalog/catalog.yaml`, `catalog/features/<bereich>.yaml` |
+| Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |
 | Wiederkehrender Fehler, Verbesserung des Ablaufs | [Feedback](feedback/README.md) |
 | Frage des Anwenders ohne Codeänderung | nur antworten; passende Hilfe steht in `apps/forge-web/src/ui/help.ts` und `release/README.md` |

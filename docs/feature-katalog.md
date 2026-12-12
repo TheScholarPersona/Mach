@@ -2,6 +2,7 @@
 
 Geprüfte Übersicht aller FORGE-Funktionen – fachlich (was kann man tun?) und technisch (welche Bestandteile, welche Nachweise?).
 Entscheidung und Regeln: [ADR-0038](adr/0038-feature-katalog.md). Ansicht: `pnpm catalog:build` → `catalog/dist/feature-katalog.html` (auch CI-Artefakt „feature-katalog“).
+Arbeitsablauf als ICM-Pipeline mit fünf Stages: [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md) (ADR-0074).
 
 ## Aufbau
 
