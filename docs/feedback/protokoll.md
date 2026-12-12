@@ -1,0 +1,69 @@
+# Feedback-Protokoll
+
+Siehe [README](README.md) für Ablauf und Vorlage. Neueste Einträge oben.
+
+## Offen
+
+### F-008 Schritte des Abschlusses hängen am Gedächtnis
+- Beobachtung: Die Reihe „Release-Dateien, SHA256SUMS, README-Absatz, Bericht“ stand nur im Sitzungskontext und ging nach einer
+  Zusammenfassung teilweise verloren.
+- Betroffene Stage: 03_dokumentieren, 05_abschliessen
+- Ursache: ungeschriebener Ablauf.
+- Änderung: als Stage-Contracts festgehalten (ADR-0074). Zusätzlich vorgeschlagen sind automatische Prüfungen in `verify`:
+  - jede ADR-Datei hat eine Zeile in `docs/adr/README.md`;
+  - `release/SHA256SUMS` passt zu den Dateien;
+  - jeder Link in `docs/CONTEXT.md` und in den Stage-Contracts führt zu einer vorhandenen Datei.
+- Test: Eine absichtlich fehlende README-Zeile lässt `verify` scheitern.
+- Status: Ablauf umgesetzt (`docs/workflows/funktionsschritt/`); Prüfungen vorgeschlagen.
+
+## Umgesetzt
+
+### F-007 Browser-Absturz in der CI mit echten Ordner-Handles
+- Beobachtung: Die Chrome-Headless-Shell der CI beendete sich beim Ordnerabgleich mit OPFS-Handles ohne Meldung; lokal lief alles.
+- Betroffene Stage: 04_pruefen, 05_abschliessen
+- Ursache: Verhalten des Browsers in der CI-Umgebung.
+- Änderung: E2E verwendet einen Ordner im Arbeitsspeicher (`window.__e2eVault`); Browser-Ausgaben in der CI über
+  `tests/e2e/setup/debug-env.mjs`.
+- Status: umgesetzt (`tests/e2e/forge-web.e2e.mjs`).
+
+### F-006 IndexedDB-Fehler ließ einen Dialog hängen
+- Beobachtung: `put` mit einem nicht kopierbaren Wert warf synchron; das Promise wurde nie erfüllt.
+- Betroffene Stage: 02_umsetzen
+- Ursache: synchroner Fehler innerhalb eines Promise-Konstruktors ohne `try/catch` um den Aufruf.
+- Änderung: IndexedDB-Aufrufe in `try/catch` mit `reject`; Rückfall auf den Arbeitsspeicher.
+- Status: umgesetzt (`apps/forge-web/src/ui/folder-link.ts`).
+
+### F-005 Katalog meldet UNASSIGNED für neue Dienstmethoden
+- Beobachtung: mehrfach nach neuen API-Methoden.
+- Betroffene Stage: 03_dokumentieren
+- Ursache: Methode nur in `technical.api` oder nur in `owns.api` eingetragen.
+- Änderung: Regel „beide Listen“ im Stage-Contract 03.
+- Status: umgesetzt (Stage 03, Schritt 2).
+
+### F-004 E2E-Prüfung mit `:text-is` brüchig
+- Beobachtung: Text mit eingebetteten Elementen (z. B. kursiv) wurde nicht gefunden.
+- Betroffene Stage: 02_umsetzen
+- Ursache: `:text-is` vergleicht nicht den zusammengesetzten Text verschachtelter Elemente.
+- Änderung: bei gemischtem Inhalt `$$eval(…, els => els.map(e => e.textContent))` verwenden.
+- Status: umgesetzt (Literatur-Block in `tests/e2e/forge-web.e2e.mjs`).
+
+### F-003 Neue Texte ohne Übersetzung
+- Beobachtung: nach jeder UI-Erweiterung Dutzende fehlende Einträge in `en.json`.
+- Betroffene Stage: 03_dokumentieren
+- Ursache: Übersetzung erst am Ende nachgezogen.
+- Änderung: `node tools/check-i18n.mjs` läuft in `pnpm lint`; Stage 03 nennt Sortierung und Format.
+- Status: umgesetzt (`tools/check-i18n.mjs`, Stage 03, Schritt 4).
+
+### F-002 Vorlage fehlt in der Galerie
+- Beobachtung: neue Vorlage im Schema vorhanden, im Browser nicht auswählbar.
+- Betroffene Stage: 02_umsetzen
+- Ursache: Registrierung in `apps/forge-web/src/templates/index.ts` vergessen.
+- Änderung: Regel im Stage-Contract 02.
+- Status: umgesetzt (Stage 02, „Vorlage“).
+
+### F-001 Formatierer ändert Dateien nach dem Schreiben
+- Beobachtung: Gezielte Ersetzungen schlugen fehl, weil die Datei auf der Platte inzwischen anders formatiert war.
+- Betroffene Stage: 02_umsetzen, 04_pruefen
+- Ursache: automatische Formatierung nach dem Schreiben.
+- Änderung: vor gezielten Änderungen die Datei neu lesen.
+- Status: umgesetzt (Stage 04, Ablauf).

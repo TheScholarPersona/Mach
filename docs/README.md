@@ -35,6 +35,8 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 | 11 | [MVP und Implementierungsreihenfolge](architecture/11-mvp-und-implementierungsreihenfolge.md) | 14, 15 |
 | 12 | [Risiken, technische Schulden, Irreversibilität](architecture/12-risiken-und-irreversibilitaet.md) | 16, Irreversibilität |
 | 13 | [Roadmap Datenbank](architecture/13-roadmap-datenbank.md) | Weiterentwicklung von Datenmodell, Abfragen, Pflege, CLI und Sync |
+| –  | [Einstieg und Routing (ICM)](CONTEXT.md) | Arbeitsabläufe für Menschen und Agenten (ADR-0074) |
+| –  | [Workflow „Funktionsschritt“](workflows/funktionsschritt/CONTEXT.md) und [Feedback-Protokoll](feedback/README.md) | Stage-Contracts, wiederkehrende Fehler |
 | –  | [Architecture Decision Records](adr/README.md) | 2 |
 | –  | [Spike S1·S3·S6: SQLite-WASM, OPFS, Tabs, Einzeldatei](spikes/S1-S3-S6-sqlite-opfs-singlefile.md) | Ergebnisse |
 | –  | [Spike S4: Verschlüsselte Backups und lokale Verschlüsselung](spikes/S4-verschluesselung.md) | Ergebnisse, Gerätetest offen |

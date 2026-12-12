@@ -1,0 +1,29 @@
+# Stage 05 – Abschließen
+
+## Inputs
+- Grüner Lauf aus Stage 04.
+- Sitzungsvorgaben: Arbeits-Branch, Attribution der Commits.
+
+## Ablauf
+1. **Release-Dateien** aktualisieren (nur wenn sich Produkt, Katalog oder Relay geändert haben):
+   ```bash
+   cp apps/forge-web/dist/cuong-os.html release/ && cp catalog/dist/feature-katalog.html release/ \
+     && cmp tools/forge-relay/relay.mjs release/cuong-os-relay.mjs \
+     && (cd release && sha256sum cuong-os.html feature-katalog.html cuong-os-relay.mjs > SHA256SUMS)
+   ```
+2. **Commit** mit deutscher Betreffzeile („Bereich: was“ + ADR-Nummer), Text mit dem Warum. Attribution laut Sitzungsvorgabe.
+   Keine Modellkennungen und keine persönlichen Daten in Commits oder Dateien. Vorher `git status` und `git diff --cached` prüfen.
+3. **Push** nur auf den vorgegebenen Branch; kein Force-Push, kein Rebase, kein Pull Request ohne Auftrag.
+4. **CI** prüfen: `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`. Rot → neuer Funktionsschritt „Fehlerbehebung“.
+5. **Bericht** an den Anwender auf Deutsch: was gebaut wurde, wie man es nutzt, Grenzen, Prüfergebnis (Tests, Features, CI), Commit.
+   Die neue `release/cuong-os.html` übergeben.
+
+## Outputs
+- Commit auf dem Branch, aktualisiertes `release/` mit stimmigen `SHA256SUMS`, Bericht.
+
+## Verify
+- `cd release && sha256sum -c SHA256SUMS` ist erfolgreich.
+- Der Bericht nennt Fehlschläge und ausgelassene Schritte offen.
+
+## Review Gate
+- Mergen, Freigeben oder Veröffentlichen außerhalb des Branches nur auf ausdrücklichen Auftrag.

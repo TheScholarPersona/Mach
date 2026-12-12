@@ -1,0 +1,22 @@
+# Stage 04 – Prüfen
+
+## Inputs
+- Arbeitsstand aus Stage 02 und 03.
+- [Feedback-Protokoll](../../../../feedback/protokoll.md) bei Fehlern.
+
+## Ablauf
+- `pnpm run verify` ausführen: Validator aktuell, Lint (ESLint, Paketgrenzen, Übersetzung), Typen, Tests, Build, Einzeldatei, E2E,
+  Katalog.
+- Bei Fehlern den betroffenen Teil einzeln wiederholen (`pnpm lint`, `pnpm typecheck`, `pnpm vitest run <datei>`, `pnpm e2e`),
+  Ursache beheben, dann den vollen Lauf wiederholen.
+- Ein Formatierer kann Dateien nach dem Schreiben umformatieren: vor gezielten Änderungen die Datei neu lesen.
+
+## Outputs
+- Vollständig grüner `verify`-Lauf; Zahl der Features und Nachweise aus der Katalogausgabe für den Bericht.
+
+## Verify
+- Kein Test übersprungen, abgeschwächt oder auskommentiert, um grün zu werden.
+- Ein unerwarteter Fehler mit neuer Ursache ist als Eintrag im Feedback-Protokoll erfasst.
+
+## Review Gate
+- Ohne grünen Lauf kein Commit (Regel 12).
