@@ -5,7 +5,7 @@
 - [Feedback-Protokoll](../../../../feedback/protokoll.md) bei Fehlern.
 
 ## Ablauf
-- `pnpm run verify` ausführen: Validator aktuell, Lint (ESLint, Paketgrenzen, Übersetzung), Typen, Tests, Build, Einzeldatei, E2E,
+- `pnpm run verify` ausführen: Validator aktuell, Lint (ESLint, Paketgrenzen, Übersetzung, Dokumentation mit `tools/check-docs.mjs`), Typen, Tests, Build, Einzeldatei, E2E,
   Katalog.
 - Bei Fehlern den betroffenen Teil einzeln wiederholen (`pnpm lint`, `pnpm typecheck`, `pnpm vitest run <datei>`, `pnpm e2e`),
   Ursache beheben, dann den vollen Lauf wiederholen.

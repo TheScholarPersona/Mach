@@ -22,7 +22,7 @@
 - Commit auf dem Branch, aktualisiertes `release/` mit stimmigen `SHA256SUMS`, Bericht.
 
 ## Verify
-- `cd release && sha256sum -c SHA256SUMS` ist erfolgreich.
+- `node tools/check-docs.mjs` ist erfolgreich (prüft auch `release/SHA256SUMS`; die CI wiederholt das).
 - Der Bericht nennt Fehlschläge und ausgelassene Schritte offen.
 
 ## Review Gate

@@ -4,19 +4,22 @@ Siehe [README](README.md) für Ablauf und Vorlage. Neueste Einträge oben.
 
 ## Offen
 
+(keine)
+
+## Umgesetzt
+
 ### F-008 Schritte des Abschlusses hängen am Gedächtnis
 - Beobachtung: Die Reihe „Release-Dateien, SHA256SUMS, README-Absatz, Bericht“ stand nur im Sitzungskontext und ging nach einer
   Zusammenfassung teilweise verloren.
 - Betroffene Stage: 03_dokumentieren, 05_abschliessen
 - Ursache: ungeschriebener Ablauf.
-- Änderung: als Stage-Contracts festgehalten (ADR-0074). Zusätzlich vorgeschlagen sind automatische Prüfungen in `verify`:
+- Änderung: als Stage-Contracts festgehalten (ADR-0074). Zusätzlich automatische Prüfungen in `verify`:
   - jede ADR-Datei hat eine Zeile in `docs/adr/README.md`;
   - `release/SHA256SUMS` passt zu den Dateien;
   - jeder Link in `docs/CONTEXT.md` und in den Stage-Contracts führt zu einer vorhandenen Datei.
 - Test: Eine absichtlich fehlende README-Zeile lässt `verify` scheitern.
-- Status: Ablauf umgesetzt (`docs/workflows/funktionsschritt/`); Prüfungen vorgeschlagen.
-
-## Umgesetzt
+- Status: umgesetzt (`docs/workflows/funktionsschritt/`, `tools/check-docs.mjs` in `pnpm lint`). Die erste Prüfung fand ein
+  als Bild gedeutetes Syntaxbeispiel in `docs/adr/README.md`.
 
 ### F-007 Browser-Absturz in der CI mit echten Ordner-Handles
 - Beobachtung: Die Chrome-Headless-Shell der CI beendete sich beim Ordnerabgleich mit OPFS-Handles ohne Meldung; lokal lief alles.

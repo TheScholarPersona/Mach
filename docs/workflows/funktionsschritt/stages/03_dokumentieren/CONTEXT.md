@@ -23,6 +23,7 @@
 
 ## Verify
 - `node tools/check-i18n.mjs` meldet keine fehlenden Texte.
+- `node tools/check-docs.mjs`: ADR-Zeile vorhanden, Links und Pfade stimmen.
 - `pnpm catalog:check` nach einem Testlauf ohne Fehler (UNASSIGNED, fehlender Nachweis).
 
 ## Review Gate
