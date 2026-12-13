@@ -27,4 +27,6 @@ export { documentFileName, documentLayout, embedsOf, mimeFromName, noteLayout, n
 export { planFolderSync, type FolderAction, type FolderConflictReason, type FolderPlanOptions, type FolderSide, type FolderSyncEntry, type FolderSyncState } from './folder-sync.ts';
 export { FOLDER_SYNC_LIMIT, type FolderSyncInput, type FolderSyncResult } from './service.ts';
 export { compareEntries, detectBibFormat, duplicateKeys, formatApa, isCiteKey, latexToText, normalizePersonName, parseBibliography, parseBibtex, parseRis, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type BibEntry, type Run, type SourceKind } from './bibliography.ts';
+export { icmContractFiles, icmProblems, icmSlug, isIcmApp, stageFolder, type IcmFile, type IcmStage, type IcmWorkflow } from './icm.ts';
+export { type IcmContracts } from './service.ts';
 export { CITE_RESOLVE_LIMIT, type BibExportInput, type BibExportResult, type BibImportInput, type BibImportItem, type BibImportResult, type CiteHit, type CiteUsage } from './service.ts';

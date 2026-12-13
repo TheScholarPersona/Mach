@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, AutomationNotice, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -130,6 +130,8 @@ export interface ForgeApi {
   citeResolve(keys: string[]): Promise<Record<string, CiteHit>>;
   citeUsages(appId: string, recordId: string): Promise<CiteUsage[]>;
   literatureInfo(appId: string): Promise<{ sourcesTableId: string; projects: { id: string; label: string }[] } | null>;
+  icmInfo(appId: string): Promise<{ workflowsTableId: string } | null>;
+  icmContracts(appId: string, workflowId: string): Promise<Result<IcmContracts>>;
   /** AI Handover (ADR-0062): Markdown für ein Sprachmodell; Vorlagen stehen in der App-Definition. */
   handover(appId: string, spec: HandoverSpec): Promise<HandoverResult>;
   saveHandovers(appId: string, handovers: HandoverDef[]): Promise<Result<{ revision: number }>>;

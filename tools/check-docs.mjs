@@ -83,6 +83,8 @@ export function codePaths(text) {
       const p = m[1].replace(/[.,;:]$/, '');
       if (!ROOTS.some((r) => p.startsWith(`${r}/`))) continue;
       if (/[<>{}*]|\bNN/.test(p)) continue;
+      // Build-Ausgaben (dist/) entstehen erst nach `pnpm build`; lint läuft in der CI vorher.
+      if (/(^|\/)dist(\/|$)/.test(p)) continue;
       out.push({ line: i + 1, path: p.replace(/\/$/, '') });
     }
   }

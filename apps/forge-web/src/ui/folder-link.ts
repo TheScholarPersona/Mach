@@ -146,6 +146,43 @@ async function writeFile(root: DirHandle, path: string, bytes: Uint8Array): Prom
   await w.close();
 }
 
+/** Ordner wählen (Chrome/Edge); null bei Abbruch. Für Funktionen, die nur einmal Dateien schreiben (z. B. ICM, ADR-0075). */
+export async function pickFolder(): Promise<DirHandle | null> {
+  try {
+    return await (globalThis as unknown as { showDirectoryPicker(o: object): Promise<DirHandle> }).showDirectoryPicker({ id: 'cuong-folder', mode: 'readwrite' });
+  } catch {
+    return null;
+  }
+}
+
+export type { DirHandle as FolderHandle };
+
+/**
+ * Dateien in einen Ordner schreiben. Gleicher Inhalt bleibt unberührt; eine vorhandene Datei mit anderem Inhalt wird nur mit
+ * `replace` überschrieben, sonst als Konflikt gemeldet und nicht geschrieben.
+ */
+export async function writeFolderFiles(root: DirHandle, files: readonly { path: string; text: string }[], replace: boolean): Promise<{ written: string[]; unchanged: string[]; conflicts: string[] }> {
+  const out = { written: [] as string[], unchanged: [] as string[], conflicts: [] as string[] };
+  if (!(await permission(root, true))) throw new Error(__('Kein Schreibzugriff auf den Ordner'));
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  for (const f of files) {
+    let old: string | null;
+    try {
+      old = dec.decode(await readFile(root, f.path));
+    } catch {
+      old = null;
+    }
+    if (old === f.text) out.unchanged.push(f.path);
+    else if (old !== null && !replace) out.conflicts.push(f.path);
+    else {
+      await writeFile(root, f.path, enc.encode(f.text));
+      out.written.push(f.path);
+    }
+  }
+  return out;
+}
+
 async function removeFile(root: DirHandle, path: string): Promise<void> {
   const { dir, name } = await fileAt(root, path, false);
   await dir.removeEntry(name);

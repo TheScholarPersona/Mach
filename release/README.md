@@ -57,6 +57,11 @@ einem Ordner, z. B. dem Obsidian-Vault. CUONG OS gleicht alle 30 Sekunden und be
 wurden Datei und Eintrag beide geändert, entscheidest du im Dialog. Umbenennen in Obsidian bleibt derselbe Eintrag (`forge_id`).
 Die Verbindung gilt nur auf diesem Gerät; Safari und iPhone nutzen weiter Export/Import als .zip.
 
+**ICM-Workflow (ADR-0075):** Neue Vorlage „ICM-Workflow“ – Workflows mit nummerierten Stages (Inputs, Ablauf, Outputs, Prüfung,
+Freigabe), Läufe als Kanban, Freigaben und Verbesserungen. „Stage-Contracts …“ im Eintrag eines Workflows erzeugt die
+`CONTEXT.md`-Dateien für Agenten wie Claude Code: kopieren, als .md speichern oder in Chrome/Edge direkt in einen Ordner schreiben –
+von Hand geänderte Dateien werden erst nach „Ersetzen“ überschrieben. Lücken (fehlende Inputs/Outputs, doppelte Nummern) zeigt der Dialog.
+
 **Literatur (ADR-0073):** Neue Vorlage „Literatur“ – Quellen mit Leseliste, Zitate & Notizen, Projekte und Personen. „BibTeX/RIS …“
 liest Exporte aus Zotero, Citavi oder Google Scholar ein (Vorschau, vorhandene Quellen werden erkannt, rückgängig machbar);
 „Literaturverzeichnis …“ erzeugt das Verzeichnis im Stil APA (deutsch) oder BibTeX/RIS. In jedem Markdown-Feld zitiert

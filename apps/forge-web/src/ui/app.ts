@@ -20,6 +20,7 @@ import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
 import { openRecordHistory } from './timeline.ts';
 import { citeUsagesBox, openBibExportDialog, openBibImportDialog, type LiteratureContext } from './literature.ts';
+import { openIcmDialog } from './icm.ts';
 import { MIND_EVENT, type MindFocus } from './mind.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
@@ -1045,6 +1046,16 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const keyField = t.fields.find((f) => f.key === 'zitierschluessel' && !f.archived);
         const key = keyField ? String(record.values[keyField.id] ?? '').trim() : '';
         grid.append(citeUsagesBox(api, appId, record.id, key));
+      }
+      // ICM-Workflow (ADR-0075): Stage-Contracts dieses Workflows als CONTEXT.md-Dateien
+      if (def['x-cuong-icm'] === 1 && t.key === 'workflows') {
+        const box = el('div', 'field related');
+        box.dataset.role = 'icm-box';
+        box.append(el('span', 'field-label', __('Stage-Contracts')));
+        const open = button(__('Stage-Contracts …'), 'ghost', () => openIcmDialog(api, appId, record.id), __('CONTEXT.md des Workflows und je Stage als Dateien für einen Agenten'));
+        open.dataset.role = 'icm-open';
+        box.append(el('p', 'meta', __('Für Agenten wie Claude Code: Workflow und Stages als Ordner mit CONTEXT.md-Dateien.')), open);
+        grid.append(box);
       }
     }
     const meta = el('p', 'meta');

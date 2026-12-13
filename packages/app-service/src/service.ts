@@ -12,6 +12,7 @@ import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort
 import { extractCitations, extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
 import { compareEntries, duplicateKeys, formatApa, isCiteKey, parseBibliography, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type Run, type SourceKind } from './bibliography.ts';
 import { entryFromValues, isLiteratureApp, literatureLayout, rowFromEntry } from './literature.ts';
+import { icmContractFiles, icmProblems, icmSlug, isIcmApp, type IcmFile, type IcmStage } from './icm.ts';
 import { planFolderSync, type FolderAction, type FolderConflictReason, type FolderSide, type FolderSyncEntry, type FolderSyncState } from './folder-sync.ts';
 import { ATTACHMENT_DIR, documentFileName, documentLayout, mimeFromName, noteLayout, parseDocument, safePathPart, titleFromFileName, toDocument, type DocumentLayout, type NoteLayout } from './markdown-document.ts';
 import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
@@ -336,6 +337,17 @@ export interface CiteUsage {
 }
 
 export const CITE_RESOLVE_LIMIT = 200;
+
+/** Stage-Contracts eines ICM-Workflows (ADR-0075). */
+export interface IcmContracts {
+  workflowId: string;
+  name: string;
+  /** Ordner, in dem die Dateien liegen (erster Pfadteil). */
+  folder: string;
+  files: IcmFile[];
+  /** Hinweise auf Lücken (fehlende Inputs, Outputs, doppelte Nummern). */
+  problems: string[];
+}
 
 export interface FolderSyncResult {
   executed: boolean;
@@ -2019,6 +2031,57 @@ export class SessionService {
       }, 'read');
     }
     return { sourcesTableId: layout.sources.id, projects };
+  }
+
+  // ================= ICM-Workflow (ADR-0075) =================
+
+  /** Tabelle „Workflows“ einer App aus der Vorlage „ICM-Workflow“ – für die Oberfläche; null bei anderen Apps. */
+  async icmInfo(appId: string): Promise<{ workflowsTableId: string } | null> {
+    const model = await this.svc.model(appId);
+    if (!isIcmApp(model.def)) return null;
+    const t = model.def.tables.find((x) => x.key === 'workflows' && !x.archived);
+    return t ? { workflowsTableId: t.id } : null;
+  }
+
+  /** Stage-Contracts eines Workflows als Dateien nach ICM (`<ordner>/CONTEXT.md`, `stages/NN_name/CONTEXT.md`). */
+  async icmContracts(appId: string, workflowId: string): Promise<Result<IcmContracts>> {
+    const model = await this.svc.model(appId);
+    if (!isIcmApp(model.def)) return err(forgeError('icm.not_icm', 'Keine ICM-App (Vorlage „ICM-Workflow“)'));
+    const live = model.def.tables.filter((t) => !t.archived);
+    const wt = live.find((t) => t.key === 'workflows');
+    const st = live.find((t) => t.key === 'stages');
+    if (!wt || !st) return err(forgeError('icm.layout', 'Die Tabellen „Workflows“ und „Stages“ fehlen'));
+    const field = (t: TableDef, key: string) => t.fields.find((f) => f.key === key && !f.archived);
+    const link = field(st, 'workflow');
+    if (!link || link.type !== 'reference') return err(forgeError('icm.layout', 'In „Stages“ fehlt das Feld „Workflow“'));
+    const wtm = requireTable(model, wt.id);
+    const stm = requireTable(model, st.id);
+    const [workflows, stages] = await this.ws.storage.transaction(async (tx) => [await listRecordsForExport(tx, wtm), await listRecordsForExport(tx, stm)] as const, 'read');
+    const w = workflows.find((r) => r.id === workflowId && !r.deletedAt);
+    if (!w) return err(forgeError('icm.workflow', 'Workflow nicht gefunden'));
+    const text = (t: TableDef, values: Record<string, unknown>, key: string) => {
+      const f = field(t, key);
+      const v = f ? values[f.id] : undefined;
+      if (v == null) return '';
+      if (f?.type === 'single_select') return ((f.options?.choices ?? []) as { id: string; label: string }[]).find((c) => c.id === v)?.label ?? '';
+      return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+    };
+    const name = text(wt, w.values, 'name') || String(w.values[wt.primaryFieldId] ?? '');
+    const list: IcmStage[] = stages
+      .filter((r) => !r.deletedAt && r.values[link.id] === workflowId)
+      .map((r) => ({
+        nr: Number(text(st, r.values, 'nr')) || 0,
+        title: text(st, r.values, 'titel') || String(r.values[st.primaryFieldId] ?? ''),
+        executor: text(st, r.values, 'ausfuehrung'),
+        inputs: text(st, r.values, 'inputs'),
+        process: text(st, r.values, 'ablauf'),
+        outputs: text(st, r.values, 'outputs'),
+        verify: text(st, r.values, 'pruefung'),
+        gate: r.values[field(st, 'freigabe')?.id ?? ''] === true,
+        gateText: text(st, r.values, 'freigabe_text'),
+      }));
+    const wf = { name, purpose: text(wt, w.values, 'zweck'), folder: text(wt, w.values, 'ordner'), rules: text(wt, w.values, 'regeln'), references: text(wt, w.values, 'referenzen'), stages: list };
+    return ok({ workflowId, name, folder: icmSlug(wf.folder || name), files: icmContractFiles(wf), problems: icmProblems(wf) });
   }
 
   // ================= Life OS (ADR-0059) =================

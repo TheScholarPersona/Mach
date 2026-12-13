@@ -117,7 +117,7 @@ areas:
     summary: App-Vorlagen einbauen, speichern, exportieren und installieren – inklusive Fachvorlagen.
     status: katalogisiert
     owns:
-      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate, lifeOs, importBibliography, exportBibliography, citeResolve, citeUsages, literatureInfo]
+      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate, lifeOs, importBibliography, exportBibliography, citeResolve, citeUsages, literatureInfo, icmInfo, icmContracts]
     groups:
       - { id: vorlagen.galerie, title: Vorlagen-Galerie }
       - { id: vorlagen.fach, title: Fachvorlagen }

@@ -1302,12 +1302,16 @@ for (const colorScheme of ['light', 'dark']) {
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
     await page.mouse.up();
   };
-  const tomorrow = await page.evaluate((t) => new Date(Date.parse(`${t}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), today);
-  await dragTo('.cal-day.today .cal-entry:has-text("K-AL 77")', `.cal-day[data-day="${tomorrow}"]`);
-  check(await appears(page, '.toast:has-text("Verschoben um 1 Tag später")'), `${tag} Ziehen im Kalender ohne Wirkung`);
-  check(await appears(page, `.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`), `${tag} gezogener Eintrag nicht am neuen Tag`);
-  await page.focus(`.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`);
-  await page.keyboard.press('Alt+ArrowLeft');
+  // Nachbartag in derselben Kalenderzeile: sonntags (letzte Spalte) der Vortag, sonst der Folgetag
+  const sunday = await page.evaluate((t) => new Date(`${t}T00:00:00Z`).getUTCDay() === 0, today);
+  const neighbor = await page.evaluate(([t, d]) => new Date(Date.parse(`${t}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10), [today, sunday ? -1 : 1]);
+  // Kalenderzeile in die Mitte rollen: unten liegt sonst die Meldung „Angelegt“ über dem Ziel-Tag
+  await page.$eval('.cal-day.today', (c) => c.scrollIntoView({ block: 'center' }));
+  await dragTo('.cal-day.today .cal-entry:has-text("K-AL 77")', `.cal-day[data-day="${neighbor}"]`);
+  check(await appears(page, `.toast:has-text("${sunday ? 'Verschoben um 1 Tag früher' : 'Verschoben um 1 Tag später'}")`), `${tag} Ziehen im Kalender ohne Wirkung`);
+  check(await appears(page, `.cal-day[data-day="${neighbor}"] .cal-entry:has-text("K-AL 77")`), `${tag} gezogener Eintrag nicht am neuen Tag`);
+  await page.focus(`.cal-day[data-day="${neighbor}"] .cal-entry:has-text("K-AL 77")`);
+  await page.keyboard.press(sunday ? 'Alt+ArrowRight' : 'Alt+ArrowLeft');
   check(await appears(page, '.cal-day.today .cal-entry:has-text("K-AL 77")'), `${tag} Verschieben per Tastatur im Kalender wirkungslos`);
   // Zeitleiste: Balken eine Woche nach rechts ziehen
   await page.click('.view-tab:has-text("Kaufzeitleiste")');
@@ -2180,6 +2184,27 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
   await page.click('dialog .md .cite a.cite-link');
   check(await appears(page, 'dialog [data-role="cite-usages"] button:has-text("Gartenhaus 2027 (Wissen)")') && (await appears(page, '[data-role="app-link"].active:has-text("Literatur")')), `${tag} Literatur: Zitat öffnet die Quelle nicht oder „Zitiert in“ fehlt`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0075: ICM-Workflow – Vorlage, Stage-Contracts eines Workflows ansehen und in einen Ordner schreiben (Konflikt nur nach „Ersetzen“)
+  await page.click('[data-role="new-app"]');
+  await page.click('dialog .template-card[data-template="ICM-Workflow"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("ICM-Workflow")'), `${tag} ICM: Vorlage nicht angelegt`);
+  await page.click('.grid tbody tr:has-text("Wissensintegration")');
+  await page.click('dialog [data-role="icm-open"]');
+  await page.waitForSelector('dialog[data-role="icm-contracts"] .icm-file');
+  const icmPaths = await page.$$eval('dialog[data-role="icm-contracts"] .icm-file', (ds) => ds.map((x) => x.dataset.path));
+  const icmRoot = await page.$eval('dialog[data-role="icm-contracts"] .icm-file .icm-text', (x) => x.textContent);
+  check(icmPaths.length === 5 && icmPaths[2] === 'wissensintegration/stages/02_auswerten/CONTEXT.md' && icmRoot.includes('| 02 | [Auswerten](stages/02_auswerten/CONTEXT.md) | Agent | Stimmen Richtung und Quellenbewertung? |'), `${tag} ICM: Stage-Contracts fehlen oder falsch`);
+  await page.click('dialog[data-role="icm-contracts"] [data-role="icm-write"]');
+  check(await appears(page, 'dialog[data-role="icm-contracts"] [data-role="icm-status"]:has-text("5 geschrieben, 0 unverändert")') && (await vaultRead('wissensintegration/stages/02_auswerten/CONTEXT.md'))?.includes('## Review Gate\n\n- Stimmen Richtung und Quellenbewertung?: nach dem Schreiben stoppen'), `${tag} ICM: Stage-Contracts nicht in den Ordner geschrieben`);
+  await vaultWrite('wissensintegration/CONTEXT.md', '# von Hand geändert\n');
+  await page.click('dialog[data-role="icm-contracts"] [data-role="icm-write"]');
+  const icmConflict = await appears(page, 'dialog[data-role="icm-contracts"] [data-role="icm-status"]:has-text("1 Dateien gibt es")') && (await vaultRead('wissensintegration/CONTEXT.md')) === '# von Hand geändert\n';
+  await page.click('dialog[data-role="icm-contracts"] [data-role="icm-write"]:has-text("Ersetzen")');
+  check(icmConflict && (await appears(page, 'dialog[data-role="icm-contracts"] [data-role="icm-status"]:has-text("1 geschrieben, 4 unverändert")')) && (await vaultRead('wissensintegration/CONTEXT.md'))?.startsWith('# Workflow „Wissensintegration“'), `${tag} ICM: geänderte Datei ohne Rückfrage überschrieben`);
+  await page.click('dialog[data-role="icm-contracts"] button:has-text("Schließen")');
   await page.keyboard.press('Escape');
   await page.click('[data-role="nexus-link"]');
 

@@ -85,6 +85,12 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Zitieren in jedem Markdown-Feld, z. B. im Wiki: [@ahrens2017] oder [@ahrens2017, S. 12]. Die Ansicht zeigt (Ahrens, 2017, S. 12); ein Klick öffnet die Quelle, dort steht „Zitiert in“.'),
     __('• Autoren als „Nachname, Vorname“, mehrere mit Semikolon. Ohne Komma gilt der Name als Organisation.'),
   ]],
+  [__('ICM-Workflow'), [
+    __('Über „Neue App“ die Vorlage „ICM-Workflow“ verwenden: wiederholbare Arbeitsabläufe nach der Interpretable Context Methodology – Workflows mit Stages, Läufe, Freigaben und Verbesserungen.'),
+    __('• Jede Stage beschreibt Inputs, Ablauf, Outputs und Prüfung; „Freigabe nötig“ heißt: danach stoppen, bis ein Mensch freigibt.'),
+    __('• Im Eintrag eines Workflows erzeugt „Stage-Contracts …“ die Dateien CONTEXT.md für einen Agenten wie Claude Code – zum Kopieren, Speichern oder (Chrome/Edge) direkt in einen Ordner. Von Hand geänderte Dateien werden erst nach „Ersetzen“ überschrieben.'),
+    __('• Läufe zeigen den Stand (Geplant bis Freigegeben, Blockiert, Veraltet); wiederkehrende Fehler kommen unter „Verbesserungen“ und ändern die Stage, nicht nur das Ergebnis.'),
+  ]],
   [__('Persönliches CRM'), [
     __('Über „Neue App“ die Vorlage „Persönliches CRM“ verwenden. Auf „Heute“ reicht ein Anzeigename für den ersten Kontakt.'),
     __('„Kontakt festhalten“ speichert ein Gespräch. Für eine Folgeerinnerung im selben Formular Datum und Anlass angeben.'),

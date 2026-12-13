@@ -8,6 +8,21 @@ Siehe [README](README.md) für Ablauf und Vorlage. Neueste Einträge oben.
 
 ## Umgesetzt
 
+### F-010 Dokumentprüfung verlangt Build-Ausgaben vor dem Build
+- Beobachtung: CI rot nach dem Workflow „Feature-Katalog“: `catalog/dist/…` „gibt es nicht“; lokal grün, weil `dist/` vom letzten
+  Build noch lag.
+- Betroffene Stage: 04_pruefen
+- Ursache: `pnpm lint` (mit `tools/check-docs.mjs`) läuft in der CI vor `pnpm build`.
+- Änderung: Pfade unter `dist/` werden in der Pfadprüfung übersprungen.
+- Status: umgesetzt (`tools/check-docs.mjs`).
+
+### F-009 E2E abhängig vom Wochentag
+- Beobachtung: Am Sonntag scheiterte der Kalendertest „Ziehen auf den Nachbartag“; lokal an anderen Tagen grün.
+- Betroffene Stage: 04_pruefen
+- Ursache: Der Nachbartag lag in der nächsten Woche bzw. die Zielzelle wurde von der Meldung „Angelegt“ verdeckt.
+- Änderung: Nachbartag am Sonntag ist der Vortag; Zielzelle vor dem Ziehen in die Mitte gescrollt.
+- Status: umgesetzt (`tests/e2e/forge-web.e2e.mjs`).
+
 ### F-008 Schritte des Abschlusses hängen am Gedächtnis
 - Beobachtung: Die Reihe „Release-Dateien, SHA256SUMS, README-Absatz, Bericht“ stand nur im Sitzungskontext und ging nach einer
   Zusammenfassung teilweise verloren.

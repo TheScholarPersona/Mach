@@ -604,3 +604,72 @@ features:
         covers: [oberflaeche]
     dependsOn: [vorlagen.galerie, wissen.seiten]
     comparisons: { studio-3.0: neu }
+
+  - id: vorlagen.icm
+    title: ICM-Workflow (Vorlage „ICM-Workflow“)
+    group: vorlagen.fach
+    summary: 'Wiederholbare Arbeitsabläufe nach der Interpretable Context Methodology: Workflows mit Stages (Inputs, Ablauf, Outputs, Prüfung, Freigabe), Läufe mit Status, menschliche Freigaben und Verbesserungen; aus einem Workflow entstehen die Stage-Contracts als CONTEXT.md-Dateien für Agenten wie Claude Code – zum Kopieren, Speichern oder direkt in einen Ordner (ADR-0075).'
+    usage:
+      - channel: oberflaeche
+        text: 'Nexus → „Neue App“ → Vorlage „ICM-Workflow“. Im Eintrag eines Workflows: „Stage-Contracts …“ → ansehen, kopieren, speichern oder (Chrome/Edge) „In Ordner schreiben …“.'
+      - channel: api
+        text: icmInfo, icmContracts
+    rules:
+      - Ordner und Stage-Ordner entstehen aus Namen und Nummern (NN_name, Umlaute umschrieben); Stages in der Reihenfolge ihrer Nummer.
+      - Eine Stage mit „Freigabe nötig“ endet mit einem Halt bis zur menschlichen Freigabe; sonst verweist sie auf die nächste Stage.
+      - Fehlende Inputs oder Outputs, doppelte Nummern und Freigaben ohne Angabe werden als Lücken gemeldet.
+      - Beim Schreiben in einen Ordner bleiben gleiche Dateien unberührt; von Hand geänderte werden erst nach „Ersetzen“ überschrieben.
+      - text: Nur Apps aus der Vorlage „ICM-Workflow“ liefern Stage-Contracts.
+        code: icm.not_icm
+    technical:
+      components: [schema/templates/icm.forgetemplate.json, apps/forge-web/src/templates/index.ts, packages/app-service/src/icm.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/icm.ts, apps/forge-web/src/ui/folder-link.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [icmInfo, icmContracts]
+      routes: [app:data]
+    acceptance:
+      - id: ordner
+        kind: effekt
+        text: Ordner- und Stage-Namen sind dateisystemtauglich; Lücken (Inputs, Outputs, Nummern, Freigabe) werden gemeldet.
+      - id: vertraege
+        kind: effekt
+        text: Die CONTEXT.md des Workflows enthält Regeln, Stage-Tabelle und Referenzen; jede Stage Inputs, Ablauf, Outputs, Verify und Review Gate in fester Reihenfolge.
+      - id: vorlage
+        kind: effekt
+        text: Die Vorlage installiert sich mit Beispiel-Workflow, Läufen und Freigaben; Änderungen an Stages erscheinen in den Stage-Contracts.
+      - id: nur-icm
+        kind: regel
+        text: Andere Apps liefern keine Stage-Contracts.
+        code: icm.not_icm
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche werden Vorlage und Stage-Contracts genutzt und in einen Ordner geschrieben; eine von Hand geänderte Datei wird erst nach „Ersetzen“ überschrieben.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/icm.test.ts
+        test: 'Ordner: Name ohne Umlaute und Sonderzeichen, Stages als NN_name; Hinweise auf fehlende Inputs, Outputs, doppelte Nummern und Freigabe ohne Angabe'
+        covers: [ordner]
+      - kind: unit
+        file: packages/app-service/test/icm.test.ts
+        test: 'Stage-Contracts: Workflow-CONTEXT.md mit Regeln, Stage-Tabelle und Referenzen; je Stage Inputs, Ablauf, Outputs, Verify und Review Gate in Reihenfolge'
+        covers: [vertraege]
+      - kind: integration
+        file: packages/app-service/test/icm.test.ts
+        test: 'Vorlage: installiert mit Beispiel-Workflow; Stage-Contracts entstehen aus den Einträgen, Änderungen an einer Stage erscheinen; andere Apps werden abgelehnt'
+        covers: [vorlage, nur-icm]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'ICM: Vorlage nicht angelegt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'ICM: Stage-Contracts fehlen oder falsch'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'ICM: Stage-Contracts nicht in den Ordner geschrieben'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'ICM: geänderte Datei ohne Rückfrage überschrieben'
+        covers: [oberflaeche]
+    dependsOn: [vorlagen.galerie, vorlagen.literatur]
+    comparisons: { studio-3.0: neu }
