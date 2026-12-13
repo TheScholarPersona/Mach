@@ -551,3 +551,52 @@ features:
         covers: [oberflaeche]
     dependsOn: [integrationen.ai-handover-rueckweg]
     comparisons: { studio-3.0: neu }
+
+  - id: integrationen.relay-status
+    title: Statusseite des Relays
+    group: integrationen.rest-api
+    summary: 'Die Adresse des Relays im Browser zeigt eine Statusseite: läuft das Relay, ist CUONG OS verbunden, wie viele Anfragen wurden beantwortet – und ein Test des Zugangsschlüssels. Ohne Schlüssel erreichbar, aber ohne Daten (ADR-0077).'
+    usage:
+      - channel: dateien
+        text: 'Relay starten, dann im Browser http://127.0.0.1:8787/ öffnen (die Adresse steht auch im Terminal).'
+      - channel: api
+        text: 'GET /_status → { relay, version, forge: "verbunden" | "getrennt", answered, uptimeSeconds }'
+    rules:
+      - Statusseite und /_status zeigen weder Schlüssel noch Daten; alle anderen Pfade brauchen den Schlüssel.
+      - Die Seite lädt nichts von außen; ihr einziges Skript ist per Hash in der CSP erlaubt und schreibt nur Text.
+      - Der eingegebene Schlüssel wird nicht gespeichert.
+      - text: Antworten mit 401 nennen, wie der Schlüssel mitgeschickt wird.
+        code: relay.unauthorized
+    technical:
+      components: [tools/forge-relay/relay.mjs]
+      notes: [ADR-0047, ADR-0077]
+    acceptance:
+      - id: seite
+        kind: effekt
+        text: Statusseite ohne Schlüssel mit strenger CSP; /_status meldet Verbindung und beantwortete Aufträge, ohne Schlüssel oder Daten.
+      - id: hinweis
+        kind: regel
+        text: Ohne Schlüssel antwortet die API mit 401 und nennt die Kopfzeile.
+        code: relay.unauthorized
+      - id: browser
+        kind: effekt
+        text: Im Browser zeigt die Seite die Verbindung zu CUONG OS und erkennt falschen und richtigen Schlüssel.
+    evidence:
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'Statusseite (ADR-0077): ohne Schlüssel erreichbar, strenge CSP mit Hash des einzigen Skripts, kein Schlüssel und keine Daten; Status zeigt Verbindung und beantwortete Aufträge; 401 mit Hinweis'
+        covers: [seite, hinweis]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Relay-Statusseite zeigt die Verbindung nicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Relay-Statusseite erkennt falschen Schlüssel nicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Relay-Statusseite: Schlüsseltest oder Skript fehlerhaft'
+        covers: [browser]
+    dependsOn: [integrationen.rest-api]
+    comparisons: { studio-3.0: neu }

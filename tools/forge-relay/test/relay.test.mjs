@@ -1,5 +1,6 @@
 // Tests des REST-Relays (Stufe R2) – mit einer nachgebildeten CUONG-OS-Seite, die Aufträge abholt und beantwortet.
 import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { createRelay } from '../relay.mjs';
 
 const TOKEN = 'test-token-0123456789abcdef';
@@ -89,5 +90,35 @@ describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
     expect((await fetch(`${base}/api/_proposals`, { method: 'POST', headers: auth, body: '{}' })).status).toBe(405);
     expect((await fetch(`${base}/api/_intern`, { headers: auth })).status).toBe(404);
     forge.stop = true;
+  });
+
+  it('Statusseite (ADR-0077): ohne Schlüssel erreichbar, strenge CSP mit Hash des einzigen Skripts, kein Schlüssel und keine Daten; Status zeigt Verbindung und beantwortete Aufträge; 401 mit Hinweis', async () => {
+    const base = await start({ forgeGoneMs: 200 });
+    const page = await fetch(`${base}/`);
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toContain('text/html');
+    expect(html).toContain('CUONG-OS-Relay');
+    expect(html).not.toContain(TOKEN);
+    const csp = page.headers.get('content-security-policy');
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("connect-src 'self'");
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    expect(scripts).toHaveLength(1);
+    expect(csp).toContain(`'sha256-${createHash('sha256').update(scripts[0]).digest('base64')}'`);
+    expect(scripts[0]).not.toMatch(/innerHTML|eval\(|new Function/);
+
+    const s0 = await (await fetch(`${base}/_status`)).json();
+    expect(s0).toMatchObject({ relay: 'cuong-os', version: 1, forge: 'getrennt', answered: 0 });
+    expect(JSON.stringify(s0)).not.toContain(TOKEN);
+    const forge = fakeForge(base, async () => ({ ok: true, value: [] }));
+    expect((await fetch(`${base}/api`, { headers: auth })).status).toBe(200);
+    const s1 = await (await fetch(`${base}/_status`)).json();
+    expect([s1.forge, s1.answered]).toEqual(['verbunden', 1]);
+    forge.stop = true;
+
+    const denied = await (await fetch(`${base}/api`)).json();
+    expect(denied.error.code).toBe('relay.unauthorized');
+    expect(denied.error.hint).toContain('Authorization: Bearer');
   });
 });

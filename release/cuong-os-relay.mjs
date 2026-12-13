@@ -23,10 +23,63 @@
 //   GET    /api/_proposals           eigene Vorschläge mit Status;  GET /api/_proposals/<id>  einer
 //   Kopfzeilen: „X-Agent: <name>“ (Kennung im Journal), „X-Reason: <Begründung>“ (bei Vorschlägen).
 //   Tabellen mit Freigabe „Vorschläge“: POST/PATCH/DELETE antworten mit 202 { proposal } – ausgeführt erst nach Freigabe in CUONG OS.
+//
+// Ohne Schlüssel (ADR-0077):
+//   GET    /                         Statusseite für den Browser (läuft, CUONG OS verbunden, Schlüssel testen)
+//   GET    /_status                  { relay, version, forge: "verbunden" | "getrennt", answered, uptimeSeconds } – ohne Schlüssel und ohne Daten
 import { createServer } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const MAX_BODY = 5 * 1024 * 1024;
+
+// ---------- Statusseite (ADR-0077): feste Seite, ein Skript mit Hash in der CSP, Werte nur über textContent ----------
+const STATUS_SCRIPT = `(function(){
+var $=function(id){return document.getElementById(id);};
+function paint(s){var on=s.forge==='verbunden';$('forge').textContent=on?'verbunden':'nicht verbunden';$('forge').className=on?'ok':'bad';
+$('forge-hint').textContent=on?'CUONG OS ist geöffnet und holt Anfragen ab.':'CUONG OS in Chrome öffnen und unter „Integrationen → REST-API“ Adresse und Schlüssel eintragen und einschalten.';
+$('answered').textContent=String(s.answered);}
+function poll(){fetch('/_status',{cache:'no-store'}).then(function(r){return r.json();}).then(function(s){$('relay').textContent='läuft';$('relay').className='ok';paint(s);},function(){$('relay').textContent='nicht erreichbar';$('relay').className='bad';});}
+poll();setInterval(poll,3000);
+var base=location.origin;$('base').textContent=base;$('curl').textContent='curl -H "Authorization: Bearer <Schlüssel>" '+base+'/api';
+$('test').addEventListener('submit',function(e){e.preventDefault();var k=$('key').value.trim();var out=$('result');out.className='';out.textContent='Prüfe …';
+fetch('/api',{headers:{authorization:'Bearer '+k},cache:'no-store'}).then(function(r){return r.json().then(function(j){return {s:r.status,j:j};});}).then(function(x){
+if(x.s===200){var t=Array.isArray(x.j)?x.j:[];out.className='ok';out.textContent='Schlüssel stimmt. Freigegebene Tabellen: '+(t.length?t.map(function(v){return v.name+' (/api/'+v.key+')';}).join(', '):'keine – in CUONG OS freigeben');}
+else if(x.s===401){out.className='bad';out.textContent='Schlüssel stimmt nicht. Nach jedem Neustart des Relays gibt es einen neuen – siehe Terminal, oder FORGE_RELAY_TOKEN setzen.';}
+else if(x.s===503){out.className='bad';out.textContent='Schlüssel stimmt, aber CUONG OS ist nicht verbunden.';}
+else{out.className='bad';out.textContent='Antwort '+x.s+': '+((x.j&&x.j.error&&x.j.error.message)||'');}},function(){out.className='bad';out.textContent='Relay nicht erreichbar.';});});
+})();`;
+const STATUS_SCRIPT_HASH = createHash('sha256').update(STATUS_SCRIPT).digest('base64');
+const STATUS_CSP = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${STATUS_SCRIPT_HASH}'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;
+const STATUS_HTML = `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CUONG-OS-Relay</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--card:#fff;--line:#e2e2dc;--ok:#1f7a3f;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ececea;--muted:#a3a39e;--card:#20201f;--line:#33332f;--ok:#5fcf86;--bad:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 16px}h1{font-size:1.5rem;margin:0 0 4px}p{margin:.4rem 0}
+.muted{color:var(--muted)}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:16px 0}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}dt{color:var(--muted)}dd{margin:0}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+code,pre{font:14px/1.4 ui-monospace,Menlo,monospace}pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+form{display:flex;gap:8px;flex-wrap:wrap}input{flex:1 1 240px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:var(--fg);color:var(--bg);cursor:pointer}
+</style></head><body><main>
+<h1>CUONG-OS-Relay</h1><p class="muted">Vermittelt REST-Anfragen anderer Programme an das geöffnete CUONG OS. Es speichert keine Daten.</p>
+<section><dl>
+<dt>Relay</dt><dd id="relay" class="ok">läuft</dd>
+<dt>CUONG OS</dt><dd><span id="forge">…</span><br><span id="forge-hint" class="muted"></span></dd>
+<dt>Beantwortet</dt><dd id="answered">0</dd>
+<dt>Adresse</dt><dd><code id="base"></code></dd>
+</dl></section>
+<section><h2 style="font-size:1.1rem;margin:0 0 8px">Zugangsschlüssel testen</h2>
+<p class="muted">Der Schlüssel steht im Terminal, in dem das Relay läuft. Er bleibt auf dieser Seite und wird nicht gespeichert.</p>
+<form id="test"><input id="key" type="password" autocomplete="off" aria-label="Zugangsschlüssel" placeholder="Zugangsschlüssel"><button type="submit">Testen</button></form>
+<p id="result" aria-live="polite"></p></section>
+<section><h2 style="font-size:1.1rem;margin:0 0 8px">Warum zeigt /api im Browser „401“?</h2>
+<p>Die Adressleiste kann den Schlüssel nicht mitschicken. Programme senden ihn in der Kopfzeile <code>Authorization: Bearer &lt;Schlüssel&gt;</code>, zum Beispiel:</p>
+<pre id="curl"></pre>
+<p class="muted">KI-Agenten finden die Beschreibung der Schnittstelle unter <code>/api/openapi.json</code>.</p></section>
+</main><script>${STATUS_SCRIPT}</script></body></html>`;
 
 /** Relay-Server erzeugen (für Tests und den Start von der Kommandozeile). */
 export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_000, forgeGoneMs = 3_000 } = {}) {
@@ -36,6 +89,9 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
   const pollers = []; // wartende Abfragen der CUONG-OS-Seite
   let lastSeen = 0; // letzter Kontakt der CUONG-OS-Seite
   let seq = 0;
+  let answered = 0; // von CUONG OS beantwortete Aufträge
+  const startedAt = Date.now();
+  const forgeConnected = () => Date.now() - lastSeen < forgeGoneMs || pollers.length > 0;
 
   const authorized = (req) => {
     const h = String(req.headers.authorization ?? '');
@@ -66,7 +122,7 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
   const dispatch = (call) =>
     new Promise((resolve) => {
       const id = `job-${++seq}-${randomBytes(4).toString('hex')}`;
-      const forgeOnline = Date.now() - lastSeen < forgeGoneMs || pollers.length > 0;
+      const forgeOnline = forgeConnected();
       const timer = setTimeout(() => {
         pending.delete(id);
         const i = queue.findIndex((j) => j.id === id);
@@ -88,7 +144,13 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
       res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, if-match, x-agent, x-reason', 'access-control-max-age': '600' });
       return res.end();
     }
-    if (!authorized(req)) return send(res, 401, { error: { code: 'relay.unauthorized', message: 'Zugangsschlüssel fehlt oder ist falsch' } });
+    // ---------- Status ohne Schlüssel (ADR-0077): keine Daten, nur ob Relay und CUONG OS bereit sind ----------
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': STATUS_CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' });
+      return res.end(STATUS_HTML);
+    }
+    if (req.method === 'GET' && url.pathname === '/_status') return send(res, 200, { relay: 'cuong-os', version: 1, forge: forgeConnected() ? 'verbunden' : 'getrennt', answered, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) });
+    if (!authorized(req)) return send(res, 401, { error: { code: 'relay.unauthorized', message: 'Zugangsschlüssel fehlt oder ist falsch', hint: 'Kopfzeile „Authorization: Bearer <Schlüssel>“ mitschicken; Status und Schlüsseltest unter /' } });
 
     // ---------- Seite der CUONG-OS-Anwendung ----------
     if (url.pathname === '/_forge/hello' && req.method === 'GET') {
@@ -136,6 +198,7 @@ export function createRelay({ token, jobTimeoutMs = 30_000, pollTimeoutMs = 25_0
       if (!p) return send(res, 404, { error: { code: 'relay.unknown_job', message: 'Auftrag unbekannt oder abgelaufen' } });
       pending.delete(msg.id);
       clearTimeout(p.timer);
+      answered++;
       p.resolve(msg.ok ? { ok: true, status: 200, value: msg.value } : { ok: false, status: STATUS[msg.error?.code] ?? 400, error: msg.error });
       return send(res, 204);
     }
@@ -214,6 +277,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   createRelay({ token }).listen(port, host, () => {
     console.log(`CUONG-OS-Relay läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
     console.log(`Zugangsschlüssel: ${token}`);
+    console.log(`Status im Browser: http://${host === '0.0.0.0' ? 'localhost' : host}:${port}/`);
     console.log('In CUONG OS unter „Integrationen → REST-API“ Adresse und Schlüssel eintragen, Tabellen freigeben und verbinden.');
   });
 }

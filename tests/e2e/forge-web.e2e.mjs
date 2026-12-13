@@ -998,6 +998,21 @@ for (const colorScheme of ['light', 'dark']) {
   await page.selectOption(`${rp} select[aria-label="API-Zugriff auf Fahrzeugverwaltung · Fahrzeuge"]`, 'write');
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} CUONG OS verbindet sich nicht mit dem Relay`);
+  // ADR-0077: Statusseite des Relays im Browser – ohne Schlüssel, Verbindung sichtbar, Schlüsseltest falsch/richtig, Skript trotz strenger CSP
+  const sp = await ctx.newPage();
+  const spErrors = [];
+  sp.on('console', (m) => m.type() === 'error' && !/status of 401/.test(m.text()) && spErrors.push(m.text())); // 401 beim falschen Schlüssel ist gewollt
+  sp.on('pageerror', (e) => spErrors.push(String(e)));
+  await sp.goto(`${RELAY_URL}/`);
+  check(await appears(sp, '#relay:text-is("läuft")') && await appears(sp, '#forge:text-is("verbunden")'), `${tag} Relay-Statusseite zeigt die Verbindung nicht`);
+  await sp.fill('#key', 'falscher-schluessel-123456');
+  await sp.click('#test button');
+  check(await appears(sp, '#result:has-text("Schlüssel stimmt nicht")'), `${tag} Relay-Statusseite erkennt falschen Schlüssel nicht`);
+  await sp.fill('#key', RELAY_TOKEN);
+  await sp.click('#test button');
+  check(await appears(sp, '#result:has-text("Schlüssel stimmt.")') && await appears(sp, '#result:has-text("Fahrzeuge (/api/fahrzeuge)")') && !spErrors.length, `${tag} Relay-Statusseite: Schlüsseltest oder Skript fehlerhaft`);
+  if (spErrors.length) console.error(`${tag} Relay-Statusseite: ${spErrors.join(' | ')}`);
+  await sp.close();
   const apiList = await relayCall('/api/fahrzeuge?search=1234');
   const apiListJson = await apiList.json();
   check(apiList.status === 200 && apiListJson.records?.some((r) => r.values?.kennzeichen === 'M-AB 1234'), `${tag} REST-API liefert die Einträge nicht`);

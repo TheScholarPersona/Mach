@@ -89,7 +89,8 @@ und die Kontextlänge so wählen, dass das Handover hineinpasst. Es verlassen ke
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt CUONG OS offline.
 Eigene REST-API: `node cuong-os-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter
-„Integrationen → REST-API“ eintragen, Tabellen freigeben, einschalten. Dann z. B.
+„Integrationen → REST-API“ eintragen, Tabellen freigeben, einschalten. **Statusseite (ADR-0077):** die Adresse des Relays im Browser
+(`http://127.0.0.1:8787/`) zeigt, ob das Relay läuft und CUONG OS verbunden ist, und testet den Zugangsschlüssel. Dann z. B.
 `curl -H "Authorization: Bearer <Schlüssel>" http://127.0.0.1:8787/api/fahrzeuge` – funktioniert, solange CUONG OS geöffnet ist.
 
 **KI-Agenten (ADR-0060):** Je Tabelle „Nur lesen“, „Lesen, Ändern als Vorschlag“ oder „Lesen und schreiben“ wählen. Agenten lesen die
