@@ -476,3 +476,78 @@ features:
         covers: [uebernehmen]
     comparisons: { studio-3.0: neu }
 
+  - id: integrationen.lokale-ki
+    title: Lokale KI (LM Studio, Ollama)
+    group: integrationen.ai-handover
+    summary: 'Das AI Handover geht auf Knopfdruck an ein Sprachmodell auf diesem Rechner – LM Studio, Ollama oder ein anderer Server mit OpenAI-kompatibler Schnittstelle. Die Antwort öffnet direkt „Antwort übernehmen“ und wird dort geprüft; Daten verlassen den Rechner nicht (ADR-0076).'
+    usage:
+      - channel: oberflaeche
+        text: '„Integrationen → Lokale KI“: Adresse (LM Studio http://localhost:1234), optional Modell, „Verbindung testen“, einschalten, speichern. Im AI Handover „An lokale KI senden“.'
+      - channel: api
+        text: localAiSettings, setLocalAiSettings, localAiModels, localAiChat
+    rules:
+      - Nur Adressen unter den Netz-Freigaben (ab Werk localhost); Speichern nur als Designer.
+      - Ohne festgelegtes Modell gilt das erste, das der Server meldet; Einbettungsmodelle werden ausgelassen.
+      - 'Denkschritte von Reasoning-Modellen (<think>…</think>) gehören nicht zur Antwort.'
+      - text: Gesendet wird nur, wenn die lokale KI eingeschaltet ist, und nur auf Knopfdruck.
+        code: localai.disabled
+    technical:
+      components: [packages/app-service/src/local-ai.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, apps/forge-web/src/ui/local-ai.ts, apps/forge-web/src/ui/handover.ts, apps/forge-web/src/ui/integrations.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [localAiSettings, setLocalAiSettings, localAiModels, localAiChat]
+      routes: [integrations]
+    acceptance:
+      - id: format
+        kind: effekt
+        text: Adresse, Anfrage und Antworten folgen der OpenAI-kompatiblen Schnittstelle; Fehlermeldungen des Servers werden gezeigt.
+      - id: dienst
+        kind: effekt
+        text: Einstellungen sind gespeichert und geprüft; Senden nutzt das gewählte oder geladene Modell mit langer Zeitgrenze.
+      - id: aus
+        kind: regel
+        text: Ausgeschaltet wird nichts gesendet.
+        code: localai.disabled
+      - id: fehler
+        kind: effekt
+        text: Nicht erreichbarer Server, fehlendes Modell und zu kleine Kontextlänge werden verständlich gemeldet.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche werden Modelle abgefragt, die lokale KI eingeschaltet und ein Handover gesendet; die Antwort wird im Rückweg geprüft.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Adresse: Ursprung ohne /v1 und Schrägstrich; Pfade, Zugangsdaten und fremde Schemata abgelehnt'
+        covers: [format]
+      - kind: unit
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Anfrage und Antworten: Systemhinweis, niedrige Temperatur, ohne Streaming; Modelle ohne Einbettung; Denkschritte entfernt; Fehler des Servers'
+        covers: [format]
+      - kind: integration
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Einstellungen: Standard LM Studio, nur Designer, nur freigegebene Adressen; Senden nur eingeschaltet, ohne Modell das erste gemeldete, lange Zeitgrenze'
+        covers: [dienst, aus]
+      - kind: integration
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Fehler: Server nicht erreichbar mit Hinweis auf CORS, kein Modell geladen, Fehlermeldung des Servers wird gezeigt'
+        covers: [fehler]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: fehlender Server ohne Hinweis'
+        covers: [fehler]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Modelle nicht abgefragt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Einstellungen nicht gespeichert'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Antwort nicht im Rückweg geprüft'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Anfrage oder Antwort falsch'
+        covers: [oberflaeche]
+    dependsOn: [integrationen.ai-handover-rueckweg]
+    comparisons: { studio-3.0: neu }

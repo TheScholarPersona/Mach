@@ -77,6 +77,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• „Kopieren“ legt den Text in die Zwischenablage, „Als .md speichern“ als Datei. „Als Vorlage speichern“ legt die Einstellungen in der App ab – sie reisen mit Export und Backup.'),
     __('• Die Daten verlassen CUONG OS erst beim Kopieren oder Speichern. Vorher in der Vorschau prüfen, was enthalten ist.'),
     __('• Rückweg: Unter „Abschnitte“ „Änderungen zurückgeben“ einschalten. Die Antwort des Sprachmodells über „Antwort übernehmen …“ einfügen und „Prüfen“ – übernommen wird nur, was Sie auswählen, sofort mit Rückgängig oder als Vorschlag zur Freigabe unter „Integrationen“.'),
+    __('• Lokale KI: Unter „Integrationen → Lokale KI“ LM Studio oder Ollama eintragen und einschalten. Im AI Handover erscheint dann „An lokale KI senden“ – die Antwort öffnet direkt „Antwort übernehmen“. In LM Studio den Server starten und „Enable CORS“ einschalten; das Modell braucht genug Kontextlänge für das Handover.'),
   ]],
   [__('Literatur'), [
     __('Über „Neue App“ die Vorlage „Literatur“ verwenden: Quellen mit Leseliste, Zitate & Notizen, Projekte und Personen.'),

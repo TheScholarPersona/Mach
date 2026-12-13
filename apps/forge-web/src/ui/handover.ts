@@ -11,6 +11,7 @@ import { button, confirmBox, el, toast } from './dom.ts';
 import { deliver } from './files.ts';
 import { dialog } from './exchange.ts';
 import { __ } from './i18n.ts';
+import { localAiSendButton } from './local-ai.ts';
 
 export interface HandoverContext {
   appId: string;
@@ -305,6 +306,14 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   more.append(el('summary', undefined, __('Abschnitte, Umfang und Kontext')), secBox, description.box);
   const actions = el('div', 'form-actions');
   actions.append(store, del, el('span', 'spacer'), button(__('Schließen'), 'ghost', () => d.close()), reply, save, copy);
+  // Lokale KI (ADR-0076): nur wenn eingeschaltet; die Antwort öffnet den Rückweg
+  void localAiSendButton(
+    api,
+    async () => (await render(), preview.value),
+    (a) => openHandoverReplyDialog(api, ctx.appId, ctx.onChanged, { text: a.text, model: a.model }),
+  ).then((b) => {
+    if (b) actions.insertBefore(b, reply);
+  });
   form.append(
     el('h2', undefined, __('AI Handover')),
     el('p', 'meta', __('Ein Markdown-Dokument zum Kopieren in ein Sprachmodell (z. B. Claude oder ChatGPT). Es verlässt CUONG OS erst, wenn Sie es kopieren oder speichern – prüfen Sie vorher, welche Daten enthalten sind.')),
@@ -328,7 +337,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
  * Rückweg (ADR-0069): Antwort des Sprachmodells einfügen, prüfen und die gewählten Änderungen als Vorschläge speichern
  * oder sofort übernehmen. Jede Änderung läuft als eigener Command (Journal, Rückgängig); der Akteur ist „api:ai-handover“.
  */
-export function openHandoverReplyDialog(api: ForgeApi, appId: string, onChanged?: () => Promise<void>): void {
+export function openHandoverReplyDialog(api: ForgeApi, appId: string, onChanged?: () => Promise<void>, initial?: { text: string; model: string }): void {
   const { d, form } = dialog('handover-reply-dialog');
   form.classList.add('handover');
   const text = el('textarea', 'handover-preview');
@@ -439,10 +448,15 @@ export function openHandoverReplyDialog(api: ForgeApi, appId: string, onChanged?
   form.append(
     el('h2', undefined, __('Antwort übernehmen')),
     el('p', 'meta', __('Fügen Sie die Antwort des Sprachmodells ein. Das Handover braucht dafür den Abschnitt „Änderungen zurückgeben“. CUONG OS prüft jede Änderung gegen die App; übernommen wird nur, was Sie auswählen – jede Änderung lässt sich rückgängig machen.')),
+    ...(initial ? [el('p', 'meta', __('Antwort der lokalen KI ({model}):', { model: initial.model }))] : []),
     text,
     out,
     actions,
   );
   d.showModal();
   text.focus();
+  if (initial) {
+    text.value = initial.text;
+    if (/"aenderungen"/.test(initial.text)) void check();
+  }
 }

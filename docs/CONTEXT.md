@@ -15,6 +15,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Vorlage (Fach-App) | ADR-0026, ADR-0054 (Kennzeichen `x-cuong-*`), `schema/templates/`, `apps/forge-web/src/templates/index.ts` |
 | Wiki, Markdown, Ordner, Obsidian | ADR-0030, ADR-0063, ADR-0067, ADR-0070, ADR-0072 |
 | Literatur, Zitate | ADR-0073, `packages/app-service/src/bibliography.ts` |
+| AI Handover, lokale KI (LM Studio) | ADR-0062, ADR-0069, ADR-0076, `packages/app-service/src/local-ai.ts` |
 | Vorlage ICM-Workflow, Stage-Contracts | ADR-0075, `packages/app-service/src/icm.ts`, `apps/forge-web/src/ui/icm.ts` |
 | Speicher, OPFS, Einzeldatei, `file://` | ADR-0011, ADR-0021, ADR-0053, [Spike S1·S3·S6](spikes/S1-S3-S6-sqlite-opfs-singlefile.md) |
 | Sicherung, Verschlüsselung | [09](architecture/09-backup-und-wiederherstellung.md), ADR-0017, ADR-0029 |

@@ -8,6 +8,7 @@ import type { ForgeApi, ImportSummary } from '../worker/protocol.ts';
 import { button, confirmBox, el, toast } from './dom.ts';
 import { onRelayStatus, relayStatus, restartRelayClient, type RelayStatus } from './rest-api.ts';
 import { __ } from './i18n.ts';
+import { renderLocalAiPanel } from './local-ai.ts';
 
 /** Freigaben für das Boot-Skript im localStorage ablegen; true = geändert (Neuladen nötig). */
 export function mirrorNetworkAllow(list: string[]): boolean {
@@ -44,7 +45,9 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
   connPanel.dataset.role = 'connections';
   const apiPanel = el('section', 'data-panel');
   apiPanel.dataset.role = 'rest-api';
-  root.replaceChildren(head, allowPanel, connPanel, apiPanel);
+  const aiPanel = el('section', 'data-panel');
+  aiPanel.dataset.role = 'local-ai';
+  root.replaceChildren(head, allowPanel, connPanel, aiPanel, apiPanel);
 
   // ---------- Netz-Freigaben ----------
   async function renderAllow(): Promise<void> {
@@ -385,6 +388,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
 
   await renderAllow();
   await renderConnections();
+  await renderLocalAiPanel(aiPanel, api);
   await renderApi();
 }
 

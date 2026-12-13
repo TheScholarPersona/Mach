@@ -24,6 +24,7 @@ import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_
 import { bundleHtml, type BundleFile } from './html-bundle.ts';
 import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
+import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { addDays, AUTOMATION_ORIGINS, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
@@ -883,6 +884,78 @@ export class SessionService {
     if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
     const agent = agentName((input as { agent?: unknown } | null)?.agent);
     return this.bridgeCall(input, s.grants, { actor: `api:${agent}`, readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben', rest: true });
+  }
+
+  // ================= Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076) =================
+
+  /** Einstellungen der lokalen KI (LM Studio, Ollama …): Adresse, Modell, eingeschaltet. */
+  async localAiSettings(): Promise<LocalAiSettings> {
+    const s = (await getWorkspaceSettings(this.ws)).localAi as { url?: unknown; model?: unknown; enabled?: unknown } | undefined;
+    const url = typeof s?.url === 'string' ? normalizeAiUrl(s.url) : null;
+    return { url: url ?? LOCAL_AI_DEFAULT.url, model: typeof s?.model === 'string' ? s.model : '', enabled: s?.enabled === true };
+  }
+
+  /** Einstellungen speichern (nur Designer): Adresse muss unter den Netz-Freigaben stehen. */
+  async setLocalAiSettings(input: { url: string; model: string; enabled: boolean }): Promise<Result<LocalAiSettings>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const url = normalizeAiUrl(String(input?.url ?? ''));
+    if (!url) return err(forgeError('localai.url', 'Adresse ungültig (z. B. http://localhost:1234 für LM Studio)'));
+    if (!isAllowed(url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `Die Adresse ist nicht freigegeben – unter „Netz-Freigaben“ ${url} hinzufügen`));
+    const model = String(input?.model ?? '').trim().slice(0, 200);
+    const value: LocalAiSettings = { url, model, enabled: !!input?.enabled };
+    await updateWorkspaceSettings(this.ws, { localAi: value });
+    return ok(value);
+  }
+
+  /** Aufruf der lokalen KI über den HTTP-Port; Netzfehler mit Hinweis auf Server und CORS. */
+  private async localAiRequest(req: { method: 'GET' | 'POST'; url: string; body?: string; timeoutMs: number }): Promise<Result<unknown>> {
+    const http = this.svc.options.http;
+    if (!http) return err(forgeError('connection.unavailable', 'Netzzugriffe sind in dieser Umgebung nicht verfügbar'));
+    if (!isAllowed(req.url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `${new URL(req.url).origin} ist nicht freigegeben – unter „Integrationen → Netz-Freigaben“ hinzufügen`));
+    let res;
+    try {
+      res = await http.request({ method: req.method, url: req.url, headers: req.body !== undefined ? { 'content-type': 'application/json' } : {}, ...(req.body !== undefined ? { body: req.body } : {}), timeoutMs: req.timeoutMs });
+    } catch (e) {
+      const m = (e as Error)?.name === 'TimeoutError' ? 'Zeitüberschreitung' : (e as Error)?.message ?? String(e);
+      return err(forgeError('localai.network', `Keine Antwort von ${new URL(req.url).origin} (${m}). Läuft der Server in LM Studio („Developer → Start Server“), und ist dort „Enable CORS“ eingeschaltet?`));
+    }
+    if (res.text.length > MAX_RESPONSE_BYTES) return err(forgeError('connection.too_large', 'Die Antwort ist zu groß'));
+    if (res.status < 200 || res.status >= 300) return err(forgeError('localai.status', serverErrorMessage(res.status, res.text)));
+    try {
+      return ok(JSON.parse(res.text) as unknown);
+    } catch {
+      return err(forgeError('localai.format', `Die Antwort ist kein JSON (${res.contentType || 'ohne Typ'})`));
+    }
+  }
+
+  /** Modelle, die der Server anbietet (`GET /v1/models`); optional mit einer noch nicht gespeicherten Adresse. */
+  async localAiModels(url?: string): Promise<Result<string[]>> {
+    const origin = url === undefined ? (await this.localAiSettings()).url : normalizeAiUrl(url);
+    if (!origin) return err(forgeError('localai.url', 'Adresse ungültig (z. B. http://localhost:1234 für LM Studio)'));
+    const r = await this.localAiRequest({ method: 'GET', url: modelsUrl(origin), timeoutMs: 10_000 });
+    return r.ok ? parseModels(r.value) : r;
+  }
+
+  /**
+   * Text an die lokale KI senden und die Antwort zurückgeben. Nur wenn eingeschaltet; ohne festgelegtes Modell gilt das erste
+   * gemeldete. Es wird nichts gespeichert – die Antwort geht an den Rückweg (ADR-0069) oder wird nur angezeigt.
+   */
+  async localAiChat(prompt: string): Promise<Result<LocalAiAnswer>> {
+    const s = await this.localAiSettings();
+    if (!s.enabled) return err(forgeError('localai.disabled', 'Die lokale KI ist ausgeschaltet – unter „Integrationen → Lokale KI“ einschalten'));
+    const text = String(prompt ?? '');
+    if (!text.trim()) return err(forgeError('localai.empty_prompt', 'Es gibt nichts zu senden'));
+    if (text.length > 4_000_000) return err(forgeError('localai.too_large', 'Der Text ist zu lang für die lokale KI'));
+    let model = s.model;
+    if (!model) {
+      const m = await this.localAiModels();
+      if (!m.ok) return m;
+      if (!m.value.length) return err(forgeError('localai.no_model', 'In LM Studio ist kein Modell geladen – bitte ein Modell laden oder unter „Lokale KI“ eines eintragen'));
+      model = m.value[0]!;
+    }
+    const r = await this.localAiRequest({ method: 'POST', url: chatUrl(s.url), body: chatRequestBody(model, text), timeoutMs: LOCAL_AI_TIMEOUT_MS });
+    return r.ok ? parseChatResponse(r.value, model) : r;
   }
 
   // ================= Agenten-API: Vorschläge mit Freigabe (ADR-0060) =================

@@ -81,6 +81,11 @@ sind anpassbar; „Als Vorlage speichern“ legt die Einstellungen in der App-De
 **Rückweg (ADR-0069):** Mit dem Abschnitt „Änderungen zurückgeben“ antwortet das Sprachmodell mit einem JSON-Block; „Antwort übernehmen …“
 prüft jede Änderung gegen die App und übernimmt nur die ausgewählten – sofort (mit Rückgängig) oder als Vorschläge zur Freigabe unter „Integrationen“.
 
+**Lokale KI (ADR-0076):** Unter „Integrationen → Lokale KI“ LM Studio (`http://localhost:1234`) oder Ollama (`http://localhost:11434`)
+eintragen, „Verbindung testen“, einschalten, speichern. Im AI Handover sendet „An lokale KI senden“ das Dokument an das Modell; die Antwort
+öffnet „Antwort übernehmen“ und wird geprüft. In LM Studio: Modell laden, unter „Developer“ den Server starten, „Enable CORS“ einschalten
+und die Kontextlänge so wählen, dass das Handover hineinpasst. Es verlassen keine Daten den Rechner.
+
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt CUONG OS offline.
 Eigene REST-API: `node cuong-os-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter

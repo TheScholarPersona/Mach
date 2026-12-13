@@ -105,7 +105,7 @@ const api: ForgeApi = {
       // REST-Verbindungen (Stufe R1): fetch im Worker; die Netzwerkregel (CSP) lässt nur freigegebene Adressen zu
       http: {
         async request(req) {
-          const res = await fetch(req.url, { method: req.method, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+          const res = await fetch(req.url, { method: req.method, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(req.timeoutMs ?? 15_000) });
           return { status: res.status, contentType: res.headers.get('content-type') ?? '', text: await res.text() };
         },
       },
@@ -244,6 +244,10 @@ const api: ForgeApi = {
   probeConnection: (c) => ds().probeConnection(c),
   runConnection: (id, opts) => ds().runConnection(id, opts),
   restApiSettings: () => ds().restApiSettings(),
+  localAiSettings: () => rt().localAiSettings(),
+  setLocalAiSettings: (s) => ds().setLocalAiSettings(s),
+  localAiModels: (url) => rt().localAiModels(url),
+  localAiChat: (prompt) => rt().localAiChat(prompt),
   deleteApp: (appId, opts) => ds().deleteApp(appId, opts),
   setRestApiSettings: (s) => ds().setRestApiSettings(s),
   apiBridge: (call) => ds().apiBridge(call),

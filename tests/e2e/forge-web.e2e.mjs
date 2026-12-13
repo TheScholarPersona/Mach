@@ -29,6 +29,25 @@ await new Promise((r) => relay.once('listening', r));
 const RELAY_URL = `http://127.0.0.1:${relay.address().port}`;
 const relayCall = (path, init = {}) => fetch(`${RELAY_URL}${path}`, { ...init, headers: { authorization: `Bearer ${RELAY_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
 
+// ADR-0076: nachgebauter LM-Studio-Server (OpenAI-kompatibel, CORS wie „Enable CORS“) auf 127.0.0.1
+const aiCalls = [];
+const lmStudio = createServer((req, res) => {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+  if (req.method === 'OPTIONS') return void res.writeHead(204, cors).end();
+  if (req.url === '/v1/models') return void res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'qwen2.5-7b-instruct' }, { id: 'text-embedding-nomic-embed-text-v1.5' }] }));
+  let body = '';
+  req.on('data', (c) => (body += c));
+  req.on('end', () => {
+    const j = JSON.parse(body || '{}');
+    aiCalls.push(j);
+    const id = /\| ([0-9a-f-]{36}) \| M-AB 1234 \|/.exec(j.messages?.[1]?.content ?? '')?.[1] ?? 'unbekannt';
+    const content = '<think>Ich prüfe die Fahrzeuge.</think>\nVorschlag:\n```json\n' + JSON.stringify({ cuong: 'aenderungen', aenderungen: [{ aktion: 'aendern', tabelle: 'Fahrzeuge', id, werte: { Modell: 'Golf 8 GTI' }, begruendung: 'laut Datenblatt' }] }) + '\n```';
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ model: j.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 80 } }));
+  });
+}).listen(0, '127.0.0.1');
+await new Promise((r) => lmStudio.once('listening', r));
+const LMSTUDIO_URL = `http://127.0.0.1:${lmStudio.address().port}`;
+
 const server = createServer((req, res) => {
   if (req.url === '/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
   else res.writeHead(404).end();
@@ -158,7 +177,7 @@ for (const colorScheme of ['light', 'dark']) {
   // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
   const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
   // Abrufe des Test-REST-Dienstes (Stufe R1) sind gewollt und freigegeben
-  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && foreign.push(r.url()));
+  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && !r.url().startsWith(LMSTUDIO_URL) && !r.url().startsWith('http://127.0.0.1:9/') && foreign.push(r.url()));
   page.on('requestfailed', (r) => {
     if (!PROBE.test(r.url())) return;
     const i = foreign.indexOf(r.url());
@@ -1009,8 +1028,29 @@ for (const colorScheme of ['light', 'dark']) {
   await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);
+  // ADR-0076: Lokale KI – nicht erreichbarer Server mit Hinweis, Modelle abfragen, einschalten; im AI Handover senden, Antwort im Rückweg geprüft
+  const lp = '[data-role="local-ai"]';
+  await page.fill(`${lp} input[aria-label="Adresse der lokalen KI"]`, 'http://127.0.0.1:9');
+  await page.click(`${lp} [data-role="local-ai-test"]`);
+  check(await appears(page, `${lp} [data-role="local-ai-status"]:has-text("Enable CORS")`), `${tag} Lokale KI: fehlender Server ohne Hinweis`);
+  await page.fill(`${lp} input[aria-label="Adresse der lokalen KI"]`, `${LMSTUDIO_URL}/v1`);
+  await page.click(`${lp} [data-role="local-ai-test"]`);
+  check(await appears(page, `${lp} [data-role="local-ai-status"]:has-text("Modelle: qwen2.5-7b-instruct")`) && !(await page.textContent(`${lp} [data-role="local-ai-status"]`)).includes('embed'), `${tag} Lokale KI: Modelle nicht abgefragt`);
+  await page.check(`${lp} input[aria-label="Lokale KI eingeschaltet"]`);
+  await page.click(`${lp} [data-role="local-ai-save"]`);
+  check(await appears(page, '.toast:has-text("Lokale KI gespeichert")') && (await page.inputValue(`${lp} input[aria-label="Adresse der lokalen KI"]`)) === LMSTUDIO_URL, `${tag} Lokale KI: Einstellungen nicht gespeichert`);
   await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
+  await page.click('[data-role="handover"]');
+  await page.click(`${hd} .handover-more summary`);
+  await page.check(`${hd} input[data-section="changes"]`);
+  await page.waitForFunction((s) => (document.querySelector(s)?.value ?? '').includes('## Änderungen zurückgeben'), `${hd} [data-role="handover-preview"]`, { timeout: 5000 });
+  await page.click(`${hd} [data-role="handover-ai-send"]`);
+  check(await appears(page, `${rd} [data-role="handover-reply-result"]:has-text("1 von 1 Änderungen passen zur App.")`) && await appears(page, `${rd}:has-text("Antwort der lokalen KI (qwen2.5-7b-instruct)")`), `${tag} Lokale KI: Antwort nicht im Rückweg geprüft`);
+  const aiReq = aiCalls.at(-1);
+  check(aiReq?.model === 'qwen2.5-7b-instruct' && aiReq.stream === false && aiReq.messages?.[1]?.content.startsWith('# AI Handover:') && !(await page.inputValue(`${rd} [data-role="handover-reply-text"]`)).includes('<think>'), `${tag} Lokale KI: Anfrage oder Antwort falsch`);
+  await page.click(`${rd} button:has-text("Schließen")`);
+  await page.click(`${hd} button:has-text("Schließen")`);
   check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
 
   // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
@@ -2259,6 +2299,7 @@ await browser.close();
 server.close();
 api.close();
 relay.close();
+lmStudio.close();
 if (failures.length) {
   console.error('E2E FEHLGESCHLAGEN:\n- ' + failures.join('\n- '));
   process.exit(1);
