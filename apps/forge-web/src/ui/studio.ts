@@ -48,6 +48,7 @@ import { dashboardPanel } from './studio-dashboards.ts';
 import { automationsPanel } from './studio-automations.ts';
 import { csvTableDialog, relationDialog } from './studio-data.ts';
 import { openSaveTemplateDialog } from './templates.ts';
+import { openAiDraftDialog } from './ai-draft.ts';
 import { fieldGroupLabel, fieldTypeLabel } from './labels.ts';
 import { __ } from './i18n.ts';
 
@@ -185,6 +186,23 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       ),
       button(__('Als Vorlage …'), 'ghost', () => openSaveTemplateDialog(api, state.appId, state.active.app.name, state.isDraft)),
     );
+    // KI-Entwurf (ADR-0078): nur ergänzen; das Ergebnis wird ein normaler Entwurf (Migrationsplan beim Veröffentlichen)
+    const aiBtn = withIcon(
+      button(__('Mit KI ergänzen …'), 'ghost', () =>
+        openAiDraftDialog({
+          api,
+          base: state.isDraft ? state.draft : startDraft(state.active, { nowIso: () => new Date().toISOString() }),
+          onAccept: async (definition) => {
+            const r = await apply(() => ({ ok: true, value: definition }));
+            if (r) toast(__('Ergänzung als Entwurf übernommen – zum Abschluss veröffentlichen'));
+            return !!r;
+          },
+        }),
+      ),
+      'bolt',
+    );
+    aiBtn.dataset.role = 'studio-ai';
+    actions.prepend(aiBtn);
     // App endgültig löschen (Stufe A2): Bestätigung durch den Namen, vorher Schnappschuss
     if (onDeleted) {
       const del = button(__('App löschen …'), 'ghost danger', () => openDeleteApp(api, state.appId, state.active.app.name, onDeleted));

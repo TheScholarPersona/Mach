@@ -28,6 +28,7 @@ import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 import { __, LANGS, lang, setLang, applyLang, type Lang } from './ui/i18n.ts';
 import { announceNewNotices, noticesButton } from './ui/notices.ts';
+import { openAiDraftDialog } from './ui/ai-draft.ts';
 
 const root = document.getElementById('app')!;
 /** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
@@ -410,6 +411,20 @@ async function boot(): Promise<void> {
         lastBackupAt,
         openHealth: () => void go({ kind: 'health' }),
         newApp: () => void newApp(),
+        newAiApp: () =>
+          void openAiDraftDialog({
+            api,
+            onAccept: async (definition, studio) => {
+              const r = await api.createAiApp(definition);
+              if (!r.ok) {
+                toast(r.error.message, 'bad');
+                return false;
+              }
+              toast(__('App „{name}“ angelegt', { name: definition.app.name }));
+              await go({ kind: 'app', appId: r.value, mode: studio ? 'studio' : 'data' });
+              return true;
+            },
+          }),
         importHtml: async () => {
           const id = await importHtmlFile(api);
           if (id) await go({ kind: 'html', id });

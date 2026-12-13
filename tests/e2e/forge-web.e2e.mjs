@@ -40,6 +40,36 @@ const lmStudio = createServer((req, res) => {
   req.on('end', () => {
     const j = JSON.parse(body || '{}');
     aiCalls.push(j);
+    const ask = j.messages?.[1]?.content ?? '';
+    // ADR-0078: KI-Entwurf – erste Runde mit unbekanntem Feldtyp, nach dem Korrekturauftrag richtig
+    if (ask.startsWith('Du entwirfst eine Anwendung für CUONG OS')) {
+      const fixed = ask.includes('## Probleme in deinem Entwurf');
+      const draft = {
+        name: 'Vertragsablage',
+        description: 'Verträge mit Kunden',
+        tables: [
+          { name: 'Kunden', fields: [{ label: 'Firma', type: 'text', required: true }, { label: 'E-Mail', type: 'email' }] },
+          {
+            name: 'Verträge',
+            fields: [
+              { label: 'Titel', type: 'text', required: true },
+              { label: 'Kunde', type: 'reference', target: 'Kunden', inverse: 'Verträge' },
+              { label: 'Status', type: fixed ? 'single_select' : 'ampel', choices: ['Entwurf', 'Aktiv', 'Gekündigt'] },
+              { label: 'Betrag', type: 'currency' },
+              { label: 'Ende', type: 'date' },
+            ],
+            views: [{ name: 'Nach Status', type: 'kanban', field: 'Status' }],
+          },
+        ],
+        automations: [
+          { name: 'Ende melden', table: 'Verträge', trigger: 'date_reached', dateField: 'Ende', offsetDays: -30, action: 'notify', message: 'Vertrag endet in 30 Tagen' },
+          { name: 'An Buchhaltung', table: 'Verträge', trigger: 'record_created', action: 'webhook', url: 'https://buchhaltung.example.org/hook' },
+        ],
+        dashboards: [{ name: 'Übersicht', widgets: [{ title: 'Summe', type: 'kpi', table: 'Verträge', measure: 'sum', field: 'Betrag' }] }],
+      };
+      const content = '<think>Ich plane die Tabellen.</think>\n```json\n' + JSON.stringify(draft) + '\n```';
+      return void res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ model: j.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 3000, completion_tokens: 400 } }));
+    }
     const id = /\| ([0-9a-f-]{36}) \| M-AB 1234 \|/.exec(j.messages?.[1]?.content ?? '')?.[1] ?? 'unbekannt';
     const content = '<think>Ich prüfe die Fahrzeuge.</think>\nVorschlag:\n```json\n' + JSON.stringify({ cuong: 'aenderungen', aenderungen: [{ aktion: 'aendern', tabelle: 'Fahrzeuge', id, werte: { Modell: 'Golf 8 GTI' }, begruendung: 'laut Datenblatt' }] }) + '\n```';
     res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ model: j.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 80 } }));
@@ -1067,6 +1097,37 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click(`${rd} button:has-text("Schließen")`);
   await page.click(`${hd} button:has-text("Schließen")`);
   check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
+
+  // ADR-0078: KI-Entwurf – Nexus „Neue App mit KI“ mit lokaler KI (Korrekturschleife), Webhook eigens bestätigen, im Studio öffnen;
+  // im Studio „Mit KI ergänzen“ über eingefügte Antwort (nur ergänzen, Entwurf)
+  const ad = '[data-role="ai-draft-dialog"]';
+  await page.click('[data-role="nexus-link"]');
+  await page.click('.quick-actions button:has-text("Neue App mit KI")');
+  await page.waitForSelector(ad);
+  await page.fill(`${ad} [data-role="ai-draft-description"]`, 'Verträge mit Kunden verwalten, 30 Tage vor Ende erinnern');
+  const callsBefore = aiCalls.length;
+  await page.click(`${ad} [data-role="ai-draft-local"]`);
+  check(await appears(page, `${ad} [data-role="ai-draft-preview"] h3:has-text("Vorschau: „Vertragsablage“")`) && await appears(page, `${ad} [data-role="ai-draft-status"]:has-text("2 Runden")`), `${tag} KI-Entwurf: keine Vorschau nach Korrekturrunde`);
+  const draftCalls = aiCalls.slice(callsBefore).map((c) => c.messages?.[1]?.content ?? '');
+  check(draftCalls.length === 2 && draftCalls[1].includes('Unbekannter Feldtyp „ampel“') && !draftCalls[0].includes('M-AB 1234'), `${tag} KI-Entwurf: Korrekturauftrag falsch oder Daten gesendet`);
+  check(await appears(page, `${ad} .ai-draft-group[data-kind="relation"]:has-text("Verträge → Kunden")`) && await appears(page, `${ad} .ai-draft-group[data-kind="automation"]:has-text("Ende melden")`), `${tag} KI-Entwurf: Vorschau unvollständig`);
+  check(await page.isDisabled(`${ad} [data-role="ai-draft-apply"]`), `${tag} KI-Entwurf: Webhook ohne Bestätigung übernehmbar`);
+  await page.check(`${ad} [data-role="ai-draft-risk"]`);
+  await page.click(`${ad} [data-role="ai-draft-apply-studio"]`);
+  check(await appears(page, '.toast:has-text("App „Vertragsablage“ angelegt")') && await appears(page, '.studio-title h1:has-text("Vertragsablage")'), `${tag} KI-Entwurf: App nicht angelegt oder Studio nicht geöffnet`);
+  check(await appears(page, '.studio-table:has-text("Verträge")') && await appears(page, '[data-role="studio-automations"]:has-text("(2)")'), `${tag} KI-Entwurf: Tabellen oder Automationen fehlen`);
+  await page.click('[data-role="studio-ai"]');
+  await page.waitForSelector(ad);
+  check(await appears(page, `${ad} h2:has-text("Mit KI ergänzen")`), `${tag} KI-Entwurf: Studio-Dialog fehlt`);
+  await page.click(`${ad} .ai-draft-paste summary`).catch(() => {});
+  await page.fill(`${ad} [data-role="ai-draft-answer"]`, 'Gern:\n' + JSON.stringify({ name: 'x', tables: [{ name: 'Verträge', fields: [{ label: 'Status', type: 'text' }, { label: 'Kündigungsfrist', type: 'integer' }] }, { name: 'Ansprechpartner', fields: [{ label: 'Name', type: 'text' }, { label: 'Kunde', type: 'reference', target: 'Kunden' }] }] }));
+  await page.click(`${ad} [data-role="ai-draft-check"]`);
+  check(await appears(page, `${ad} [data-role="ai-draft-preview"] h3:has-text("Was dazukommt")`) && await appears(page, `${ad} [data-role="ai-draft-preview"]:has-text("Bereits vorhanden, bleibt unverändert: Verträge, Status")`) && await appears(page, `${ad} .ai-draft-group[data-kind="field"]:has-text("Kündigungsfrist")`), `${tag} KI-Entwurf: Ergänzung nicht richtig angezeigt`);
+  await page.click(`${ad} [data-role="ai-draft-apply"]`);
+  check(await appears(page, '.toast:has-text("Ergänzung als Entwurf übernommen")') && await appears(page, '[data-role="draft-status"]:has-text("Entwurf")') && await appears(page, '.studio-table:has-text("Ansprechpartner")'), `${tag} KI-Entwurf: Ergänzung nicht als Entwurf übernommen`);
+  await page.click('[data-role="nexus-link"]');
+  await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
 
   // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
   await page.click('.grid tbody tr');

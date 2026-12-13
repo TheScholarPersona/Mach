@@ -224,6 +224,8 @@ export interface ForgeApi {
   planPublish(appId: string): Promise<Result<MigrationPlan>>;
   publish(appId: string, expectedDefinitionHash: string, confirmedSteps: string[]): Promise<Result<{ revision: number; migrationId: string }>>;
   createNewApp(definition: AppDefinition): Promise<Result<string>>;
+  /** KI-Entwurf (ADR-0078): neue App mit Herkunft „ai“. */
+  createAiApp(definition: AppDefinition): Promise<Result<string>>;
   listSnapshots(): Promise<SnapshotInfo[]>;
   downloadSnapshot(ref: string): Promise<FileOut | null>;
   restoreSnapshot(ref: string, opts?: { passphrase?: string }): Promise<{ preRestore: FileOut } | { error: string; code?: string }>;

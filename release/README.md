@@ -86,6 +86,13 @@ eintragen, „Verbindung testen“, einschalten, speichern. Im AI Handover sende
 öffnet „Antwort übernehmen“ und wird geprüft. In LM Studio: Modell laden, unter „Developer“ den Server starten, „Enable CORS“ einschalten
 und die Kontextlänge so wählen, dass das Handover hineinpasst. Es verlassen keine Daten den Rechner.
 
+**KI-Entwurf für Apps (ADR-0078):** Im Nexus „Neue App mit KI“ wählen und die App in eigenen Worten beschreiben. „Mit lokaler KI entwerfen“
+nutzt die lokale KI (Probleme gehen automatisch bis zu dreimal zur Korrektur zurück); ohne lokale KI „Auftrag kopieren“, in einen KI-Chat
+einfügen und die Antwort unter „Antwort einer KI einfügen“ prüfen. Die Vorschau zeigt Tabellen, Felder, Verknüpfungen, Ansichten,
+Automationen und Dashboards; Webhooks müssen eigens bestätigt werden. Im Studio ergänzt „Mit KI ergänzen …“ eine App, ohne Vorhandenes
+zu ändern – danach wie gewohnt veröffentlichen. Gesendet wird nur die Struktur, nie Daten. Für den Entwurf eignen sich Modelle ab etwa
+14 Milliarden Parametern mit mindestens 8 000 Token Kontextlänge besser als sehr kleine Modelle.
+
 **Integrationen:** Seite „Integrationen“ – Netz-Freigaben (ab Werk nur localhost; neue Freigaben gelten nach dem Neuladen) und
 REST-Verbindungen, die JSON von Diensten abrufen und mit Vorschau in eine Tabelle übernehmen. Ohne Freigabe bleibt CUONG OS offline.
 Eigene REST-API: `node cuong-os-relay.mjs` starten (Node 18 oder neuer; gibt Adresse und Zugangsschlüssel aus), in CUONG OS unter

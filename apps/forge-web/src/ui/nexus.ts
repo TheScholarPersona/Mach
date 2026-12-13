@@ -69,6 +69,8 @@ export interface NexusContext {
   lastBackupAt: string | null;
   openHealth(): void;
   newApp(): void;
+  /** Neue App mit KI entwerfen (ADR-0078). */
+  newAiApp(): void;
   importHtml(): Promise<void>;
   openPage(kind: 'timeline' | 'mind' | 'health' | 'settings'): void;
   /** Nach Änderungen, die die Seitenleiste betreffen (Backup-Status). */
@@ -117,6 +119,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   const act = (label: string, name: IconName, cls: string, run: () => unknown) => withIcon(button(label, cls, run), name);
   quick.append(
     act(__('Neue App'), 'plus', 'primary', () => ctx.newApp()),
+    Object.assign(act(__('Neue App mit KI'), 'bolt', 'ghost', () => ctx.newAiApp()), { title: __('Die App in eigenen Worten beschreiben – die KI entwirft, CUONG OS prüft') }),
     act('HTML einlesen', 'upload', 'ghost', () => ctx.importHtml()),
     act(__('Zeitstrahl'), 'timeline', 'ghost', () => ctx.openPage('timeline')),
     act(__('Mind'), 'mind', 'ghost', () => ctx.openPage('mind')),

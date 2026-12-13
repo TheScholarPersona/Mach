@@ -375,6 +375,7 @@ const api: ForgeApi = {
   planPublish: (appId) => ds().planPublish(appId),
   publish: (appId, expectedDefinitionHash, confirmedSteps) => ds().publish(appId, { expectedDefinitionHash, confirmedSteps }),
   createNewApp: (definition) => ds().installApp(definition, 'studio'),
+  createAiApp: (definition) => ds().installApp(definition, 'ai'),
   listSnapshots: () => ds().listSnapshots(),
   async downloadSnapshot(ref) {
     const bytes = await ds().getSnapshot(ref);

@@ -14,6 +14,7 @@ export * from './views.ts';
 export * from './dashboards.ts';
 export * from './automations.ts';
 export * from './handovers.ts';
+export * from './ai-draft.ts';
 
 export interface StudioContext {
   random?: RandomSource;

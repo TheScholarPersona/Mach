@@ -1024,3 +1024,10 @@ dialog.sheet:has(.handover) { width: min(900px, calc(100vw - 32px)); }
 .notice-main { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .date-trigger-row { display: flex; gap: 8px; align-items: center; }
 .date-trigger-row input { width: 6em; }
+
+/* KI-Entwurf (ADR-0078) */
+.ai-draft-paste > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 600; }
+.ai-draft-paste textarea { margin: 6px 0; }
+.ai-draft-preview h4 { margin: 10px 0 4px; }
+.ai-draft-preview ul { margin: 0 0 6px; padding-left: 1.2rem; }
+.ai-draft-preview .check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
