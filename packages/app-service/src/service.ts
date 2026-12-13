@@ -138,8 +138,8 @@ import {
 import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, sha256Bytes, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
-import { listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
-import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
+import { detachCopy, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
+import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
 export interface ServiceOptions {
@@ -275,7 +275,8 @@ export class ForgeService {
 
   /** @internal Ersetzt den Workspace (nach Wiederherstellung). */
   async reopen(storage: StoragePort): Promise<void> {
-    const reopened = await openWorkspace(storage, { keepDeviceId: this.ws.deviceId });
+    // Uhr und Zufallsquelle beibehalten (ADR-0083: sonst springt die HLC nach dem Zurückspielen auf eine andere Zeitquelle)
+    const reopened = await openWorkspace(storage, { keepDeviceId: this.ws.deviceId, clock: this.ws.clock, random: this.ws.random });
     if (!reopened.ok) throw new Error(reopened.error.message);
     this.ws = reopened.value;
     this.invalidate();
@@ -1074,7 +1075,7 @@ export class SessionService {
     if (moved) await resetOutgoing(this.ws);
     // Erstes Einrichten: ein Gerät, das noch keine Apps hat, tritt einem bestehenden Raum bei – Automationen dort lassen
     const runsAutomations = typeof input?.runsAutomations === 'boolean' ? input.runsAutomations : prev.url ? prev.runsAutomations : (await this.listApps()).length > 0;
-    await this.saveSync({ url, space, token, enabled: !!input?.enabled, runsAutomations, ...(moved || !prev.url ? { cursor: 0 } : {}), lastError: null });
+    await this.saveSync({ url, space, token, enabled: !!input?.enabled, runsAutomations, ...(moved || !prev.url ? { cursor: 0, cursorOp: '' } : {}), lastError: null });
     return ok(await this.syncSettings());
   }
 
@@ -1100,7 +1101,7 @@ export class SessionService {
               },
             }
           : {},
-        saveCursor: (cursor) => this.saveSync({ cursor }),
+        saveCursor: (cursor, cursorOp) => this.saveSync({ cursor, cursorOp: cursorOp ?? '' }),
       });
       if (!r.ok) {
         await this.saveSync({ lastError: r.error.message });
@@ -1112,6 +1113,28 @@ export class SessionService {
       await this.saveSync({ lastSyncAt: report.at, lastError: null });
       return ok(report);
     });
+  }
+
+  /**
+   * Bytes einer geprüften Datenbank für „Aus Datei öffnen …“ vorbereiten (ADR-0083): eigene Geräte-ID beim Öffnen,
+   * Synchronisation aus. Die Datei selbst bleibt unverändert.
+   */
+  async prepareDatabaseCopy(sqlite: Uint8Array): Promise<{ bytes: Uint8Array; syncDetached: boolean }> {
+    const temp = await this.svc.options.openTempStorage();
+    try {
+      await temp.restore(sqlite);
+      const syncDetached = await temp.transaction((tx) => detachCopy(tx));
+      return { bytes: await temp.snapshot(), syncDetached };
+    } finally {
+      await temp.close();
+    }
+  }
+
+  /** Fakten für den Systemzustand (ADR-0083). */
+  private async syncFacts(): Promise<SyncFacts> {
+    const s = await this.storedSync();
+    const c = await syncCounts(this.ws);
+    return { enabled: s.enabled && !!s.url, lastSyncAt: s.lastSyncAt ?? null, lastError: s.lastError ?? null, outgoing: c.outgoing, pending: c.pending, conflicts: c.conflicts };
   }
 
   /** Offene Konflikte (neueste zuerst) mit lesbaren Namen. */
@@ -1142,6 +1165,36 @@ export class SessionService {
   async resolveSyncConflict(id: string): Promise<Result<true>> {
     if (!(await resolveConflictRow(this.ws, String(id ?? '')))) return err(forgeError('sync.conflict_missing', 'Konflikt nicht gefunden oder bereits erledigt'));
     return ok(true);
+  }
+
+  /**
+   * „Diesen Wert übernehmen“ (ADR-0083): den unterlegenen Wert eines Feldkonflikts als gewöhnliche Änderung zurückschreiben –
+   * mit Journal, Rückgängig und Synchronisation zu den anderen Geräten. Danach ist der Konflikt erledigt.
+   */
+  async adoptSyncConflict(id: string): Promise<Result<{ txId: string }>> {
+    const c = (await listSyncConflicts(this.ws)).find((x) => x.id === String(id ?? ''));
+    if (!c) return err(forgeError('sync.conflict_missing', 'Konflikt nicht gefunden oder bereits erledigt'));
+    if (c.kind !== 'field' || !c.appId || !c.tableId || !c.recordId || !c.fieldId) return err(forgeError('sync.conflict_kind', 'Nur Feldkonflikte lassen sich übernehmen – Konflikte einer App-Definition im Studio lösen'));
+    let tm: TableModel;
+    try {
+      tm = requireTable(await this.svc.model(c.appId), c.tableId);
+    } catch {
+      return err(forgeError('sync.conflict_gone', 'Die App oder Tabelle gibt es nicht mehr'));
+    }
+    const fm = tm.fields.get(c.fieldId);
+    if (!fm) return err(forgeError('sync.conflict_gone', 'Das Feld gibt es nicht mehr'));
+    const cur = await this.getRecord(c.appId, c.tableId, c.recordId);
+    if (!cur) return err(forgeError('sync.conflict_gone', 'Der Eintrag ist gelöscht – erst aus dem Papierkorb wiederherstellen'));
+    let value: CanonicalValue | null = null;
+    if (c.lost !== null && c.lost !== undefined) {
+      const conv = fieldType(fm.field.type).fromJson(c.lost, fm.spec);
+      if (!conv.ok) return err(forgeError('sync.conflict_value', `Der Wert passt nicht mehr zum Feld „${fm.field.label}“: ${conv.error.message}`));
+      value = conv.value;
+    }
+    const r = await this.execute({ type: 'record.update', appId: c.appId, tableId: c.tableId, recordId: c.recordId, patch: { [c.fieldId]: value }, expectedVersion: cur.version });
+    if (!r.ok) return err(r.error);
+    await resolveConflictRow(this.ws, c.id);
+    return ok({ txId: r.txId });
   }
 
   // ================= Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076) =================
@@ -3586,6 +3639,7 @@ export class SessionService {
         trash: { count: facts.stats.trash, oldestAt: facts.stats.oldestTrashAt },
         records: facts.stats.records,
         files,
+        sync: await this.syncFacts(),
       },
       browser,
       this.ws.clock.nowMs(),

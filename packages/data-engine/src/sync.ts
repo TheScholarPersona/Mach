@@ -555,6 +555,22 @@ export async function syncCounts(ws: Workspace): Promise<SyncCounts> {
 }
 
 /** Alle eigenen Journal-Einträge erneut zum Hochladen vormerken (neuer Server oder neuer Raum). Der Server erkennt Doppeltes an der op_id. */
-export async function resetOutgoing(ws: Workspace): Promise<void> {
-  await ws.storage.transaction((tx) => tx.run(`UPDATE _forge_journal SET synced_at = NULL WHERE device_id = ? AND kind IN (${KIND_LIST})`, [ws.deviceId]));
+export async function resetOutgoing(ws: Workspace, opts: { all?: boolean } = {}): Promise<void> {
+  // all (ADR-0083): auch übernommene Operationen anderer Geräte erneut senden – nach einem Server, der Daten verloren hat
+  if (opts.all) await ws.storage.transaction((tx) => tx.run(`UPDATE _forge_journal SET synced_at = NULL WHERE kind IN (${KIND_LIST})`));
+  else await ws.storage.transaction((tx) => tx.run(`UPDATE _forge_journal SET synced_at = NULL WHERE device_id = ? AND kind IN (${KIND_LIST})`, [ws.deviceId]));
+}
+
+/**
+ * Kopie einer Datenbank, die als NEUE Datenbank geöffnet wird (z. B. „Aus Datei öffnen …“), vom Sync lösen (ADR-0083):
+ * Sie bekommt beim Öffnen eine eigene Geräte-ID (sonst schrieben zwei Datenbanken unter derselben Kennung) und die
+ * Synchronisation wird ausgeschaltet, bis sie bewusst wieder eingeschaltet wird. Einstellungen sind Metadaten (kein Journal).
+ * Liefert true, wenn die Kopie eingerichteten Sync hatte.
+ */
+export async function detachCopy(tx: SqlTx): Promise<boolean> {
+  await tx.run('UPDATE _forge_device SET is_local = 0');
+  const [r] = await tx.all<{ n: number }>("SELECT count(*) AS n FROM _forge_workspace WHERE json_extract(settings, '$.sync.url') IS NOT NULL");
+  if (!r?.n) return false;
+  await tx.run('UPDATE _forge_workspace SET settings = json_patch(settings, ?)', [JSON.stringify({ sync: { enabled: false, lastError: null } })]);
+  return true;
 }

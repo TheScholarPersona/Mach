@@ -1,10 +1,10 @@
 // Tests des Sync-Servers (ADR-0082): Protokoll nur anhängen, idempotent, Abruf ab Position, Dateien mit Hash-Prüfung, Neustart.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, appendFileSync, statSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSyncServer } from '../sync-server.mjs';
+import { createSyncServer, loadOrCreateToken, TOKEN_FILE } from '../sync-server.mjs';
 
 const TOKEN = 'sync-test-token-0123456789';
 const auth = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
@@ -103,5 +103,16 @@ describe('CUONG-OS-Sync-Server', () => {
     const third = await start(first.dataDir);
     const again = await (await fetch(`${third.base}/sync/v1/familie/pull`, { headers: auth })).json();
     expect(again.ops.map((e) => e.seq)).toEqual([1, 2]);
+  });
+
+  it('Zugangsschlüssel: aus der Umgebung, sonst dauerhaft im Datenordner (nur für den Besitzer lesbar)', async () => {
+    const d = dir();
+    expect(await loadOrCreateToken(d, { FORGE_SYNC_TOKEN: 'aus-der-umgebung-123456' })).toEqual({ token: 'aus-der-umgebung-123456', source: 'env' });
+    const first = await loadOrCreateToken(d, {});
+    expect(first.source).toBe('new');
+    expect(first.token.length).toBeGreaterThanOrEqual(32);
+    expect(readFileSync(join(d, TOKEN_FILE), 'utf8').trim()).toBe(first.token);
+    if (process.platform !== 'win32') expect(statSync(join(d, TOKEN_FILE)).mode & 0o077).toBe(0);
+    expect(await loadOrCreateToken(d, {})).toEqual({ token: first.token, source: 'file' });
   });
 });

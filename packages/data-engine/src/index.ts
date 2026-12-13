@@ -30,4 +30,4 @@ export { deleteApp, type DeletedApp } from './delete-app.ts';
 export { relationUsage } from './migration/studio-data.ts';
 
 export { readAppReferences, changeAppReference, type ReferencePoint } from './app-references.ts';
-export { SYNC_KINDS, collectOutgoing, markSynced, blobsInOp, missingBlobs, isSyncOp, applyRemoteOps, retryPending, listSyncConflicts, resolveSyncConflict, syncCounts, resetOutgoing, type SyncOp, type SyncKind, type OutgoingBatch, type ApplyHooks, type ApplySummary, type SyncConflict, type SyncCounts } from './sync.ts';
+export { SYNC_KINDS, collectOutgoing, markSynced, blobsInOp, missingBlobs, isSyncOp, applyRemoteOps, retryPending, listSyncConflicts, resolveSyncConflict, syncCounts, resetOutgoing, detachCopy, type SyncOp, type SyncKind, type OutgoingBatch, type ApplyHooks, type ApplySummary, type SyncConflict, type SyncCounts } from './sync.ts';

@@ -124,13 +124,23 @@ export async function syncPanel(api: ForgeApi, onChanged: () => Promise<void>): 
   if (conflicts.length) {
     const box = el('div', 'sync-conflicts');
     box.dataset.role = 'sync-conflicts';
-    box.append(el('h3', undefined, __('Konflikte')), el('p', 'muted', __('Wurde dasselbe Feld auf zwei Geräten geändert, gilt die spätere Änderung. Der überschriebene Wert steht hier – bei Bedarf im Eintrag von Hand zurückholen.')));
+    box.append(el('h3', undefined, __('Konflikte')), el('p', 'muted', __('Wurde dasselbe Feld auf zwei Geräten geändert, gilt die spätere Änderung. Der überschriebene Wert steht hier – „Diesen Wert übernehmen“ schreibt ihn als neue Änderung zurück (rückgängig machbar, wird an alle Geräte gesendet).')));
     const ul = el('ul', 'sync-conflict-list');
     for (const c of conflicts) {
       const li = el('li');
       li.append(
         el('span', undefined, conflictText(c)),
         el('span', 'meta', ` ${new Date(c.createdAt).toLocaleString('de-DE')} `),
+        ...(c.kind === 'field'
+          ? [
+              button(__('Diesen Wert übernehmen'), 'ghost', async () => {
+                const r = await api.adoptSyncConflict(c.id);
+                if (!r.ok) toast(r.error.message, 'bad');
+                else toast(__('Wert übernommen – wird beim nächsten Abgleich an die anderen Geräte gesendet'));
+                await onChanged();
+              }),
+            ]
+          : []),
         button(__('Erledigt'), 'ghost', async () => {
           const r = await api.resolveSyncConflict(c.id);
           if (!r.ok) toast(r.error.message, 'bad');

@@ -5,7 +5,8 @@
 // idempotent über die op_id) und Dateien nach ihrem SHA-256. Zusammenführen und Konfliktbehandlung passieren auf den Geräten.
 //
 //   node cuong-os-sync.mjs [--port 8788] [--host 127.0.0.1] [--data ./cuong-os-sync-daten]
-//   Zugangsschlüssel: Umgebungsvariable FORGE_SYNC_TOKEN, sonst zufällig erzeugt und beim Start ausgegeben.
+//   Zugangsschlüssel: Umgebungsvariable FORGE_SYNC_TOKEN, sonst aus <data>/zugangsschluessel.txt; fehlt die Datei, wird ein
+//   Schlüssel erzeugt, dort gespeichert (nur für den Besitzer lesbar) und beim Start ausgegeben. Er bleibt über Neustarts gleich.
 //   Empfehlung: nur im eigenen Netz bzw. über Tailscale erreichbar machen (tailscale serve --https=8789 8788).
 //
 // Mit Schlüssel (Kopfzeile „Authorization: Bearer <Schlüssel>“), <raum> = [a-z0-9-], z. B. „familie“:
@@ -18,7 +19,7 @@
 //   GET  /_status                             { server, version, uptimeSeconds } – ohne Daten
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { appendFile, mkdir, readFile, writeFile, rename, stat } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readFile, writeFile, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const SYNC_PROTOCOL = 1;
@@ -236,6 +237,25 @@ export function createSyncServer({ token, dataDir }) {
   });
 }
 
+export const TOKEN_FILE = 'zugangsschluessel.txt';
+
+/** Zugangsschlüssel: Umgebung, sonst Datei im Datenordner, sonst neu erzeugt und gespeichert. */
+export async function loadOrCreateToken(dataDir, env = process.env) {
+  if (env.FORGE_SYNC_TOKEN) return { token: env.FORGE_SYNC_TOKEN, source: 'env' };
+  const file = join(dataDir, TOKEN_FILE);
+  try {
+    const t = (await readFile(file, 'utf8')).trim();
+    if (t.length >= 16) return { token: t, source: 'file' };
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  await mkdir(dataDir, { recursive: true });
+  const token = randomBytes(24).toString('base64url');
+  await writeFile(file, `${token}\n`, { mode: 0o600 });
+  await chmod(file, 0o600);
+  return { token, source: 'new' };
+}
+
 // Start von der Kommandozeile
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (name, def) => {
@@ -245,11 +265,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(arg('port', '8788'));
   const host = arg('host', '127.0.0.1');
   const dataDir = arg('data', './cuong-os-sync-daten');
-  const token = process.env.FORGE_SYNC_TOKEN || randomBytes(24).toString('base64url');
+  const { token, source } = await loadOrCreateToken(dataDir);
   createSyncServer({ token, dataDir }).listen(port, host, () => {
     const shown = host === '0.0.0.0' ? 'localhost' : host;
     console.log(`CUONG-OS-Sync-Server läuft auf http://${shown}:${port} (Daten: ${dataDir})`);
-    console.log(`Zugangsschlüssel: ${token}`);
+    if (source === 'env') console.log('Zugangsschlüssel: aus FORGE_SYNC_TOKEN');
+    else console.log(`Zugangsschlüssel${source === 'new' ? ' (neu erzeugt)' : ''}: ${token}  – gespeichert in ${join(dataDir, TOKEN_FILE)}`);
     console.log('In CUONG OS unter „Daten & Sicherung → Synchronisation“ Adresse, Raum und Schlüssel eintragen.');
     console.log('Die Adresse muss unter „Netz-Freigaben“ erlaubt sein.');
   });

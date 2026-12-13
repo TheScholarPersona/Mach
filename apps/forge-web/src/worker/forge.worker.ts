@@ -192,6 +192,8 @@ const api: ForgeApi = {
     const r = addDatabase(await loadRegistry(), { id, name, now: new Date().toISOString() });
     if (!r.ok) return r;
     const loc = databaseLocations(id);
+    // Eigene Geräte-ID, Synchronisation aus (ADR-0083) – sonst schrieben zwei Datenbanken unter derselben Kennung in denselben Raum
+    const copy = await rt().prepareDatabaseCopy(v.sqlite);
     try {
       // Erst Dateien und Datenbank ablegen, dann ins Verzeichnis eintragen – ein Abbruch hinterlässt keinen halben Eintrag
       const store = new OpfsBlobStore(loc.blobs);
@@ -199,7 +201,7 @@ const api: ForgeApi = {
         const put = await store.put(bytes);
         if (put.sha256 !== sha) throw new Error(`Datei im Backup beschädigt: ${sha}`);
       }
-      await f.value.write(id, v.sqlite);
+      await f.value.write(id, copy.bytes);
       await saveRegistry(r.value);
     } catch (e) {
       try {
@@ -249,6 +251,7 @@ const api: ForgeApi = {
   syncNow: () => rt().syncNow(),
   syncConflicts: () => rt().syncConflicts(),
   resolveSyncConflict: (id) => rt().resolveSyncConflict(id),
+  adoptSyncConflict: (id) => rt().adoptSyncConflict(id),
   localAiSettings: () => rt().localAiSettings(),
   setLocalAiSettings: (s) => ds().setLocalAiSettings(s),
   localAiModels: (url) => rt().localAiModels(url),

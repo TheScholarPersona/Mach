@@ -5,7 +5,7 @@ import { unwrap } from '@forge/foundation';
 import { openWorkspace } from '@forge/data-engine';
 import type { AppDefinition } from '@forge/definition';
 import { startDraft } from '@forge/studio-core';
-import { ForgeService, assessHealth, overallHealth, type BrowserFacts, type CoreFacts } from '../src/index.ts';
+import { ForgeService, assessHealth, assessSync, overallHealth, type BrowserFacts, type CoreFacts } from '../src/index.ts';
 
 const NOW = Date.parse('2026-11-30T12:00:00.000Z');
 const core = (over: Partial<CoreFacts> = {}): CoreFacts => ({
@@ -24,6 +24,31 @@ const core = (over: Partial<CoreFacts> = {}): CoreFacts => ({
 });
 const browser = (over: Partial<BrowserFacts> = {}): BrowserFacts => ({ opfs: true, persisted: true, usage: 10e6, quota: 1e9, selfTestFailures: [], ...over });
 const status = (items: ReturnType<typeof assessHealth>, id: string) => items.find((i) => i.id === id)?.status;
+
+describe('Systemzustand: Synchronisation (ADR-0083)', () => {
+  const sync = (over: Partial<NonNullable<CoreFacts['sync']>> = {}) => ({ enabled: true, lastSyncAt: '2026-11-30T11:50:00.000Z', lastError: null, outgoing: 0, pending: 0, conflicts: 0, ...over });
+  it('ausgeschaltet → kein Punkt; frisch abgeglichen → in Ordnung', () => {
+    expect(assessHealth(core({ sync: sync({ enabled: false }) }), browser(), NOW).some((i) => i.id === 'sync')).toBe(false);
+    const ok = assessSync(sync(), NOW);
+    expect([ok.status, ok.action]).toEqual(['ok', null]);
+    expect(ok.detail).toContain('weniger als einer Stunde');
+  });
+  it('Server länger nicht erreichbar: ab einem Tag Warnung, ab sieben Tagen ernst, wartende Änderungen werden genannt', () => {
+    const w = assessSync(sync({ lastSyncAt: '2026-11-28T12:00:00.000Z', lastError: 'Sync-Server nicht erreichbar', outgoing: 3 }), NOW);
+    expect([w.status, w.action]).toEqual(['warn', 'restore_hint']);
+    expect(w.detail).toContain('vor 2 Tagen');
+    expect(w.detail).toContain('3 eigene Änderungen warten');
+    expect(assessSync(sync({ lastSyncAt: '2026-11-20T12:00:00.000Z' }), NOW).status).toBe('bad');
+    expect(assessSync(sync({ lastSyncAt: null, lastError: 'Zugangsschlüssel falsch' }), NOW).detail).toContain('Noch kein erfolgreicher Abgleich');
+  });
+  it('Konflikte und nicht anwendbare Änderungen → Warnung', () => {
+    const c = assessSync(sync({ conflicts: 2, pending: 1 }), NOW);
+    expect(c.status).toBe('warn');
+    expect(c.detail).toContain('2 offene Konflikte');
+    expect(c.detail).toContain('1 Änderung von anderen Geräten kann');
+    expect(overallHealth(assessHealth(core({ sync: sync({ conflicts: 1 }) }), browser(), NOW))).toBe('warn');
+  });
+});
 
 describe('Systemzustand: Bewertung (Stufe E4)', () => {
   it('alles in Ordnung', () => {

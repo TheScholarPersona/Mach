@@ -167,6 +167,8 @@ export interface ForgeApi {
   syncNow(): Promise<Result<SyncReport>>;
   syncConflicts(): Promise<SyncConflictView[]>;
   resolveSyncConflict(id: string): Promise<Result<true>>;
+  /** „Diesen Wert übernehmen“: unterlegenen Wert als neue Änderung zurückschreiben (ADR-0083). */
+  adoptSyncConflict(id: string): Promise<Result<{ txId: string }>>;
   /** Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076). */
   localAiSettings(): Promise<LocalAiSettings>;
   setLocalAiSettings(s: { url: string; model: string; enabled: boolean }): Promise<Result<LocalAiSettings>>;

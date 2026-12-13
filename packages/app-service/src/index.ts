@@ -1,7 +1,7 @@
 export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome, type NexusOverview, type BackupProtectionSetting, type BulkOp, type BulkResult, MAX_BULK, HANDOVER_AGENT, type HandoverReplyItem, type HandoverReplyResult, type RestApiSettings } from './service.ts';
 export { EventBus, eventsFromJournal } from './events.ts';
 export * from './types.ts';
-export { assessHealth, overallHealth, type BrowserFacts, type CoreFacts, type HealthItem, type HealthStatus, type HealthAction } from './health.ts';
+export { assessHealth, assessSync, overallHealth, SYNC_STALE_MS, type BrowserFacts, type CoreFacts, type HealthItem, type HealthStatus, type HealthAction, type SyncFacts } from './health.ts';
 export type { TimelineItem, TimelineQuery, RecordHistory, HistoryEntry, FieldChange, RecordState } from './timeline.ts';
 export type { MindGraph, MindNode, MindEdge, MindQuery } from './mind.ts';
 export { analyzeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, type HtmlAnalysis, type StateDiff } from './html-apps.ts';

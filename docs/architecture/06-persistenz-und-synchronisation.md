@@ -99,6 +99,10 @@ Abweichungen vom Zielbild oben, bis auf Weiteres [OFFEN]:
 - HTML-Apps, Vorlagen und Einstellungen bleiben lokal.
 - Keine Ende-zu-Ende-Verschlüsselung.
 
+Alltagsbetrieb (ADR-0083) [FEST]: Jedes Gerät merkt sich neben der Position die op_id an dieser Stelle. Kennt der Server sie nicht mehr
+(Datenordner zurückgespielt oder ersetzt), lädt das Gerät alles erneut hoch und holt von vorn ab. Eine als neue Datenbank geöffnete
+Kopie bekommt eine eigene Geräte-ID; die Synchronisation ist dort aus. Betrieb auf dem Mac mini: `release/sync-server-mac-mini.md`.
+
 ## 4. Kandidaten für 0.8 (früher 0.7) (Spike S5)
 
 | Kandidat | Prüffrage |

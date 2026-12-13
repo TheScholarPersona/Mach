@@ -28,6 +28,14 @@ beim Öffnen, auf Knopfdruck, auch nach Offline-Arbeit). Gleichzeitige Änderung
 steht unter „Konflikte“. HTML-Apps, Vorlagen und Einstellungen bleiben je Gerät. Die Daten liegen unverschlüsselt im Datenordner des Servers –
 nur im eigenen Netz betreiben und den Ordner mitsichern.
 
+**Synchronisation im Alltag (ADR-0083):** Für den Dauerbetrieb auf dem Mac mini `cuong-os-sync.plist` (launchd: startet beim Anmelden,
+startet nach einem Absturz neu) und die Anleitung `sync-server-mac-mini.md` (Tailscale mit https, Datenordner sichern und zurückspielen).
+Ohne `FORGE_SYNC_TOKEN` legt der Server den Schlüssel einmal in `<Datenordner>/zugangsschluessel.txt` ab; er bleibt über Neustarts gleich.
+„Systemzustand“ warnt, wenn länger als einen Tag kein Abgleich gelang, Änderungen anderer Geräte noch nicht anwendbar sind oder Konflikte offen
+sind. Bei einem Konflikt schreibt „Diesen Wert übernehmen“ den überschriebenen Wert als neue Änderung zurück (rückgängig machbar, auf allen Geräten).
+Backups lassen sich gefahrlos zurückspielen: Ein Gerät holt danach alles vom Server nach; einen zurückgesetzten Server-Datenordner erkennen die
+Geräte und laden alles erneut hoch. „Aus Datei öffnen …“ gibt der Kopie eine eigene Geräte-Kennung und schaltet die Synchronisation dort aus.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

@@ -48,7 +48,27 @@ export interface CoreFacts {
   backupProtection?: 'none' | 'passphrase' | 'key';
   /** Dateien (Stufe F1): fehlend/beschädigt trotz Verweis, aufräumbar, insgesamt. */
   files?: { missing: number; unused: number; unusedBytes: number; total: number };
+  /** Synchronisation (ADR-0082/0083); fehlt oder enabled=false → kein Punkt. */
+  sync?: SyncFacts;
 }
+
+/** Zustand der Synchronisation für den Systemzustand (ADR-0083). */
+export interface SyncFacts {
+  enabled: boolean;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  /** Eigene Änderungen, die noch nicht hochgeladen sind. */
+  outgoing: number;
+  /** Fremde Änderungen, die noch nicht angewendet werden konnten. */
+  pending: number;
+  /** Offene Konflikte. */
+  conflicts: number;
+}
+
+/** Ohne erfolgreichen Abgleich seit so langer Zeit warnt der Systemzustand (Server nicht erreichbar). */
+export const SYNC_STALE_MS = 24 * 3_600_000;
+/** … und ab dieser Dauer gilt es als ernst. */
+export const SYNC_STALE_BAD_MS = 7 * 86_400_000;
 
 const DAY = 86_400_000;
 const mb = (b: number) => `${(b / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: b < 10 * 1024 * 1024 ? 1 : 0 })} MB`;
@@ -107,6 +127,9 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
     else add({ id: 'files', title: 'Dateien', status: 'ok', detail: `${f.total} Dateien gespeichert, alle vorhanden und unversehrt.`, action: null });
   }
 
+  // Synchronisation (ADR-0083)
+  if (core.sync?.enabled) add(assessSync(core.sync, now));
+
   // Schnappschüsse
   add({ id: 'snapshots', title: 'Schnappschüsse', status: 'info', detail: core.snapshots.count ? `${core.snapshots.count} vorhanden, zuletzt vor ${days(core.snapshots.latestAt!, now)} Tagen (werden vor Veröffentlichungen und Plattform-Updates angelegt).` : 'Noch keine – sie entstehen automatisch vor Veröffentlichungen und Plattform-Updates.', action: null });
 
@@ -123,6 +146,43 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
   if (browser.selfTestFailures.length) add({ id: 'selftest', title: 'Selbsttest beim Start', status: 'bad', detail: `Fehlgeschlagen: ${browser.selfTestFailures.join(', ')}.`, action: null });
 
   return items;
+}
+
+const since = (ms: number) => {
+  const h = Math.floor(ms / 3_600_000);
+  if (h < 1) return 'weniger als einer Stunde';
+  if (h < 48) return `${h} ${h === 1 ? 'Stunde' : 'Stunden'}`;
+  return `${Math.floor(ms / DAY)} Tagen`;
+};
+
+/** Ein Punkt „Synchronisation“: schlechtester Teilbefund bestimmt die Stufe, alle Befunde stehen im Text. */
+export function assessSync(s: SyncFacts, now: number): HealthItem {
+  const parts: string[] = [];
+  let status: HealthStatus = 'ok';
+  const worse = (x: 'warn' | 'bad') => {
+    if (x === 'bad' || status === 'ok') status = x;
+  };
+  const age = s.lastSyncAt ? now - Date.parse(s.lastSyncAt) : null;
+  if (age === null) {
+    worse('warn');
+    parts.push(s.lastError ? `Noch kein erfolgreicher Abgleich. Letzter Fehler: ${s.lastError}` : 'Noch kein erfolgreicher Abgleich.');
+  } else if (age > SYNC_STALE_MS) {
+    worse(age > SYNC_STALE_BAD_MS ? 'bad' : 'warn');
+    parts.push(`Letzter erfolgreicher Abgleich vor ${since(age)}${s.lastError ? ` – Server nicht erreichbar oder Fehler: ${s.lastError}` : ''}.`);
+  } else if (s.lastError) {
+    worse('warn');
+    parts.push(`Letzter Versuch fehlgeschlagen: ${s.lastError}`);
+  } else parts.push(`Letzter Abgleich vor ${since(age)}.`);
+  if (s.outgoing && status !== 'ok') parts.push(`${s.outgoing} ${s.outgoing === 1 ? 'eigene Änderung wartet' : 'eigene Änderungen warten'} auf das Hochladen.`);
+  if (s.pending) {
+    worse('warn');
+    parts.push(`${s.pending} ${s.pending === 1 ? 'Änderung' : 'Änderungen'} von anderen Geräten ${s.pending === 1 ? 'kann' : 'können'} noch nicht angewendet werden (z. B. weil eine App-Version fehlt).`);
+  }
+  if (s.conflicts) {
+    worse('warn');
+    parts.push(`${s.conflicts} ${s.conflicts === 1 ? 'offener Konflikt' : 'offene Konflikte'} – bitte unter „Daten & Sicherung → Synchronisation“ ansehen.`);
+  }
+  return { id: 'sync', title: 'Synchronisation', status, detail: parts.join(' '), action: status === 'ok' ? null : 'restore_hint' };
 }
 
 /** Gesamturteil: schlechtester Einzelstatus (info zählt nicht). */

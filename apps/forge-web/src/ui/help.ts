@@ -32,6 +32,10 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Abgeglichen werden Apps, Einträge und Dateien – alle 30 Sekunden, beim Öffnen und auf Knopfdruck. Offline Geändertes wird nachgeholt.'),
     __('• Wird dasselbe Feld auf zwei Geräten geändert, gilt die spätere Änderung; der überschriebene Wert erscheint unter „Konflikte“. Gelöschtes bleibt gelöscht und ist im Papierkorb wiederherstellbar.'),
     __('• Zeitgesteuerte Automationen laufen nur auf dem Gerät, bei dem das Häkchen gesetzt ist. HTML-Apps, Vorlagen und Einstellungen bleiben auf dem jeweiligen Gerät. Die Daten liegen unverschlüsselt auf dem Server – nur im eigenen Netz betreiben.'),
+    __('• „Diesen Wert übernehmen“ bei einem Konflikt schreibt den überschriebenen Wert als neue Änderung zurück – rückgängig machbar und auf allen Geräten.'),
+    __('• „Systemzustand“ warnt, wenn ein Gerät länger als einen Tag nicht abgleichen konnte, Änderungen anderer Geräte noch nicht anwendbar sind oder Konflikte offen sind.'),
+    __('• Dauerbetrieb auf dem Mac mini: Anleitung „sync-server-mac-mini.md“ mit launchd-Datei; der Zugangsschlüssel bleibt dann über Neustarts gleich. Backups von Geräten und vom Datenordner des Servers lassen sich zurückspielen, ohne dass etwas doppelt kommt oder verloren geht.'),
+    __('• „Aus Datei öffnen …“ legt eine eigene Datenbank mit eigener Geräte-Kennung an; die Synchronisation ist dort zunächst aus.'),
   ]],
   [__('Einträge bearbeiten'), [
     __('• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.'),

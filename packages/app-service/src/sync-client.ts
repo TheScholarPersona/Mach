@@ -13,6 +13,7 @@ import {
   markSynced,
   missingBlobs,
   registerBlob,
+  resetOutgoing,
   type ApplyHooks,
   type ApplySummary,
   type SyncOp,
@@ -36,6 +37,8 @@ export interface SyncSettings {
 export interface StoredSync extends SyncSettings {
   token: string;
   cursor: number;
+  /** op_id der Operation an Position `cursor` – erkennt einen zurückgesetzten oder ersetzten Server (ADR-0083). */
+  cursorOp?: string;
   lastSyncAt?: string;
   lastError?: string;
 }
@@ -57,6 +60,7 @@ export function readStoredSync(raw: unknown): StoredSync {
     runsAutomations: s.runsAutomations !== false,
     token: typeof s.token === 'string' ? s.token : '',
     cursor: typeof s.cursor === 'number' && Number.isInteger(s.cursor) && s.cursor >= 0 ? s.cursor : 0,
+    ...(typeof s.cursorOp === 'string' && s.cursorOp ? { cursorOp: s.cursorOp } : {}),
     ...(typeof s.lastSyncAt === 'string' ? { lastSyncAt: s.lastSyncAt } : {}),
     ...(typeof s.lastError === 'string' ? { lastError: s.lastError } : {}),
   };
@@ -101,6 +105,11 @@ export interface SyncReport {
   blobsUp: number;
   blobsDown: number;
   at: string;
+  /**
+   * Der Server kannte weniger Operationen als dieses Gerät schon abgeholt hatte (z. B. Datenordner aus einem älteren Backup
+   * zurückgespielt, ADR-0083): alles erneut hochgeladen und von vorn abgeholt.
+   */
+  serverRecovered?: true;
 }
 
 export interface SyncDeps {
@@ -110,7 +119,9 @@ export interface SyncDeps {
   settings: StoredSync;
   hooks: ApplyHooks;
   /** Position nach jeder angewendeten Seite sichern (Abbruch mitten im Abruf verliert nichts). */
-  saveCursor: (cursor: number) => Promise<void>;
+  saveCursor: (cursor: number, cursorOp: string | null) => Promise<void>;
+  /** intern: Wiederholung nach erkanntem Serververlust (nur einmal je Durchgang). */
+  recovering?: boolean;
 }
 
 class Transport {
@@ -184,10 +195,26 @@ export async function runSync(deps: SyncDeps): Promise<Result<SyncReport & { sum
 
   // 2. Abholen und anwenden
   let cursor = settings.cursor;
+  let cursorOp: string | null = settings.cursorOp ?? null;
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const page = await t.call('GET', `/sync/v1/${space}/pull?since=${cursor}&limit=${PULL_LIMIT}`, undefined, 60_000);
+    // Erste Seite ab der letzten schon bekannten Operation: Steht dort noch dieselbe? (ADR-0083)
+    const check = round === 0 && cursor > 0;
+    const page = await t.call('GET', `/sync/v1/${space}/pull?since=${check ? cursor - 1 : cursor}&limit=${PULL_LIMIT}`, undefined, 60_000);
     if (!page.ok) return page;
     const raw = Array.isArray(page.value.ops) ? (page.value.ops as unknown[]) : [];
+    // Server kennt die zuletzt abgeholte Operation nicht mehr (Datenordner aus älterem Backup, gelöscht oder ersetzt):
+    // alles, was dieses Gerät hat, erneut hochladen (der Server erkennt Doppeltes an der op_id) und von vorn abholen.
+    const first = raw[0] as { seq?: unknown; op?: { opId?: unknown } } | undefined;
+    const lost = check && ((typeof page.value.head === 'number' && page.value.head < cursor) || first?.seq !== cursor || (!!cursorOp && first.op?.opId !== cursorOp));
+    if (lost && !deps.recovering) {
+      await resetOutgoing(ws, { all: true });
+      await deps.saveCursor(0, null);
+      const again = await runSync({ ...deps, settings: { ...settings, cursor: 0 }, recovering: true });
+      if (!again.ok) return again;
+      const r = again.value;
+      return ok({ ...r, pushed: r.pushed + report.pushed, blobsUp: r.blobsUp + report.blobsUp, serverRecovered: true });
+    }
+    if (check && typeof first?.op?.opId === 'string') cursorOp = first.op.opId; // ältere Stände ohne gemerkte Kennung
     const entries: { seq: number; op: SyncOp }[] = [];
     let last = cursor;
     for (const e of raw) {
@@ -196,6 +223,7 @@ export async function runSync(deps: SyncDeps): Promise<Result<SyncReport & { sum
       if (typeof seq !== 'number' || !Number.isInteger(seq) || seq <= last) continue;
       last = seq;
       if (isSyncOp(op)) entries.push({ seq, op });
+      cursorOp = typeof (op as { opId?: unknown })?.opId === 'string' ? (op as { opId: string }).opId : null;
     }
     // Dateien, auf die die neuen Operationen verweisen, vorher holen
     const need = await missingBlobs(ws, entries.flatMap((e) => blobsInOp(e.op)));
@@ -223,8 +251,9 @@ export async function runSync(deps: SyncDeps): Promise<Result<SyncReport & { sum
     for (const k of ['changedApps', 'definitionApps', 'deletedApps', 'txIds'] as const) for (const v of s[k]) if (!total[k].includes(v)) total[k].push(v);
     report.pulled += entries.length;
     cursor = last;
-    await deps.saveCursor(cursor);
+    await deps.saveCursor(cursor, cursorOp);
     if (!raw.length || page.value.more !== true) break;
+    if (check && raw.length === 1) break; // nur die Prüf-Operation: nichts Neues
   }
   report.applied = total.applied;
   report.pending = total.pending;

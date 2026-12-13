@@ -794,3 +794,72 @@ features:
         covers: [browser]
     dependsOn: [sicherung.datenbanken]
     comparisons: { studio-3.0: neu }
+  - id: sicherung.synchronisation-alltag
+    title: Synchronisation im Alltag
+    group: sicherung.synchronisation
+    summary: 'Macht den Abgleich alltagstauglich: Sync-Server als Dienst auf dem Mac mini (launchd, fester Schlüssel, Tailscale mit https), Warnungen im Systemzustand, „Diesen Wert übernehmen“ bei Konflikten und sicheres Zurückspielen von Backups auf Geräten und Server (ADR-0083).'
+    usage:
+      - channel: oberflaeche
+        text: '„Daten & Sicherung → Synchronisation zwischen Geräten → Konflikte“: „Diesen Wert übernehmen“ schreibt den überschriebenen Wert als neue Änderung zurück. „Systemzustand“ zeigt den Punkt „Synchronisation“.'
+      - channel: dateien
+        text: 'release/cuong-os-sync.plist (launchd) und release/sync-server-mac-mini.md; der Schlüssel liegt in <Datenordner>/zugangsschluessel.txt.'
+      - channel: api
+        text: 'adoptSyncConflict'
+    rules:
+      - text: Ein schon erledigter oder unbekannter Konflikt lässt sich nicht übernehmen.
+        code: sync.conflict_missing
+      - Der übernommene Wert ist eine gewöhnliche Änderung mit Journal und Rückgängig und gewinnt auf allen Geräten ohne neuen Konflikt.
+      - Der Systemzustand warnt ab einem Tag ohne Abgleich, bei Fehlern, nicht anwendbaren Änderungen und offenen Konflikten; ab sieben Tagen ernst.
+      - Nach dem Zurückspielen eines Geräte-Backups kommt alles vom Server nach; nichts doppelt, nichts verloren.
+      - Ein zurückgesetzter oder ersetzter Server wird erkannt; die Geräte laden alles erneut hoch und holen von vorn ab.
+      - „Aus Datei öffnen …“ gibt der Kopie eine eigene Geräte-ID und schaltet die Synchronisation dort aus.
+    technical:
+      components: [packages/app-service/src/health.ts, packages/app-service/src/sync-client.ts, packages/app-service/src/service.ts, packages/data-engine/src/sync.ts, apps/forge-web/src/ui/sync.ts, tools/forge-sync/sync-server.mjs, release/cuong-os-sync.plist]
+      api: [adoptSyncConflict]
+      routes: [settings, health]
+      notes: [ADR-0082, ADR-0083, release/sync-server-mac-mini.md]
+    acceptance:
+      - id: uebernehmen
+        kind: regel
+        code: sync.conflict_missing
+        text: Übernommener Wert kommt auf allen Geräten an, ist rückgängig machbar; ein zweites Übernehmen → sync.conflict_missing.
+      - id: systemzustand
+        kind: effekt
+        text: Punkt „Synchronisation“ mit Stufen nach Alter des letzten Abgleichs, Fehler, Zurückgestelltem und Konflikten.
+      - id: backup
+        kind: effekt
+        text: Geräte-Backup zurückspielen, Server-Datenordner zurückspielen und „Aus Datei öffnen“ verlieren und verdoppeln nichts.
+      - id: dienst
+        kind: effekt
+        text: Der Server nimmt den Schlüssel aus der Umgebung oder dauerhaft aus dem Datenordner (nur für den Besitzer lesbar).
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: '„Diesen Wert übernehmen“: der überschriebene Wert kommt als neue Änderung zurück, auf alle Geräte, rückgängig machbar (ADR-0083)'
+        covers: [uebernehmen]
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: 'Server länger nicht erreichbar: ab einem Tag Warnung, ab sieben Tagen ernst, wartende Änderungen werden genannt'
+        covers: [systemzustand]
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: 'Konflikte und nicht anwendbare Änderungen → Warnung'
+        covers: [systemzustand]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'Backup zurückspielen auf einem synchronisierten Gerät: nichts doppelt, nichts verloren, danach nichts mehr offen (ADR-0083)'
+        covers: [backup]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'Datenordner des Servers aus einem älteren Backup zurückgespielt: Geräte erkennen es, laden alles erneut hoch, nichts geht verloren (ADR-0083)'
+        covers: [backup]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'Datenbank aus Datei als neue Datenbank öffnen: eigene Geräte-ID, Synchronisation aus (ADR-0083)'
+        covers: [backup]
+      - kind: integration
+        file: tools/forge-sync/test/sync-server.test.mjs
+        test: 'Zugangsschlüssel: aus der Umgebung, sonst dauerhaft im Datenordner (nur für den Besitzer lesbar)'
+        covers: [dienst]
+    dependsOn: [sicherung.synchronisation, betrieb.systemzustand]
+    comparisons: { studio-3.0: neu }
