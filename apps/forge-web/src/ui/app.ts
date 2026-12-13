@@ -63,7 +63,7 @@ interface State {
 const PAGE = 500;
 
 /** `initial`: Einstieg von der Nexus-Startseite (Tabelle, Datensatz oder Dashboard direkt öffnen). */
-export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string; part?: string } = {}, navigate: (point: ReferencePoint) => void): Promise<void> {
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string; part?: string; create?: { title?: string } } = {}, navigate: (point: ReferencePoint) => void): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
   const now = new Date();
@@ -1167,6 +1167,11 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const rec = await api.getRecord(state.appId, initial.tableId, initial.recordId);
     if (rec) await openForm(rec);
     else toast(__('Eintrag nicht mehr vorhanden (gelöscht oder im Papierkorb)'), 'bad');
+  } else if (initial.create && initial.tableId && state.tableId === initial.tableId) {
+    // Befehlsmenü (ADR-0084): „Neu in …“ – Formular öffnen, Titel aus dem Menü vorbelegt
+    const t = def.tables.find((x) => x.id === initial.tableId)!;
+    const title = initial.create.title?.trim();
+    await openForm(null, title && ['text', 'email', 'phone', 'url'].includes(t.fields.find((f) => f.id === t.primaryFieldId)?.type ?? '') ? { [t.primaryFieldId]: title } : {});
   }
 }
 

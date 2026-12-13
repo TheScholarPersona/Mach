@@ -75,14 +75,15 @@ areas:
 
   - id: suche
     title: Suche und Start
-    summary: Nexus-Startseite, Volltextsuche über alle Apps, zuletzt bearbeitet, erste Schritte.
+    summary: Nexus-Startseite, Volltextsuche über alle Apps, Befehlsmenü mit Schnellanlage, zuletzt bearbeitet, erste Schritte.
     status: katalogisiert
     owns:
-      api: [nexus, searchAll, search, setOnboardingDismissed]
+      api: [nexus, searchAll, search, setOnboardingDismissed, commandTargets, quickCreate]
       routes: [nexus]
     groups:
       - { id: suche.nexus, title: Startseite }
       - { id: suche.volltext, title: Volltextsuche }
+      - { id: suche.befehlsmenue, title: Befehlsmenü }
 
   - id: wissen
     title: Wissen

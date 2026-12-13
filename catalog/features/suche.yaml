@@ -172,3 +172,57 @@ features:
         test: Treffer öffnet den Eintrag nicht
         covers: [alle-apps]
     comparisons: { studio-3.0: besser }
+  - id: suche.befehlsmenue
+    title: Befehlsmenü und Schnellanlage
+    group: suche.befehlsmenue
+    summary: 'Cmd/Strg+K oder die Lupe oben öffnet ein Menü, das Orte, Apps, Tabellen, Dashboards, Befehle und Einträge aus allen Apps findet – nur mit der Tastatur bedienbar, zuletzt Benutztes zuerst. „+ Titel“ legt einen Eintrag sofort an (ADR-0084).'
+    usage:
+      - channel: oberflaeche
+        text: 'Cmd+K (Mac) bzw. Strg+K, auf dem iPhone die Lupe in der Kopfzeile; ↑↓, Enter, Esc. „+ Titel“ oder „+ Tabelle: Titel“ legt an; Tab auf „Neu in …“ wählt die Tabelle.'
+      - channel: api
+        text: 'commandTargets(), quickCreate(appId, tableId, title)'
+    rules:
+      - text: Verlangt die Tabelle mehr als einen Titel (Pflichtfeld ohne Standardwert, Primärfeld kein Text), öffnet sich das Formular mit vorbelegtem Titel.
+        code: quick.needs_form
+      - Die Schnellanlage ist ein gewöhnlicher Command mit Journal und Rückgängig.
+      - Groß- und Kleinschreibung, Umlaute und ß spielen bei der Suche keine Rolle; jedes eingegebene Wort muss passen.
+      - Was zuletzt benutzt wurde, merkt sich nur dieser Browser (kein Teil der Datenbank, nicht synchronisiert).
+    technical:
+      components: [packages/app-service/src/command-menu.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/command-menu.ts, apps/forge-web/src/main.ts]
+      api: [commandTargets, quickCreate]
+      routes: [nexus]
+      notes: [ADR-0084]
+    acceptance:
+      - id: schnellanlage
+        kind: regel
+        code: quick.needs_form
+        text: Titel allein reicht → Eintrag angelegt und rückgängig machbar; Pflichtfelder → quick.needs_form.
+      - id: rangfolge
+        kind: effekt
+        text: 'Faltung von Umlauten und ß, Wortanfang vor Wortmitte, zuletzt Benutztes zuerst, „+ Ziel: Titel“ erkannt.'
+      - id: browser
+        kind: effekt
+        text: Im Browser öffnet Strg+K das Menü; Schnellanlage, Treffer aus der Volltextsuche, Formular mit vorbelegtem Titel, Orte und Esc funktionieren.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/command-menu.test.ts
+        test: 'Schnellanlage nur mit Titel, als gewöhnliche Änderung mit Rückgängig; Pflichtfelder → quick.needs_form'
+        covers: [schnellanlage]
+      - kind: unit
+        file: packages/app-service/test/command-menu.test.ts
+        test: 'Wortanfang vor Wortmitte; Suchwörter und Zusatz zählen; jedes Wort muss passen'
+        covers: [rangfolge]
+      - kind: unit
+        file: packages/app-service/test/command-menu.test.ts
+        test: 'Schnellanlage erkennen: „+ Titel“ und „+ Ziel: Titel“'
+        covers: [rangfolge]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Befehlsmenü: Schnellanlage legt keinen Eintrag an'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Befehlsmenü: Titel nicht im Formular vorbelegt'
+        covers: [browser]
+    dependsOn: [suche.volltext]
+    comparisons: { studio-3.0: neu }

@@ -20,6 +20,8 @@ export interface NexusTarget {
   tableId?: string;
   recordId?: string;
   dashboardId?: string;
+  /** Befehlsmenü (ADR-0084): Formular für einen neuen Eintrag öffnen, optional mit Titel. */
+  create?: { title?: string };
 }
 
 const HIT_START = '\u0002';

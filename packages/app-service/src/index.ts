@@ -1,4 +1,4 @@
-export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome, type NexusOverview, type BackupProtectionSetting, type BulkOp, type BulkResult, MAX_BULK, HANDOVER_AGENT, type HandoverReplyItem, type HandoverReplyResult, type RestApiSettings } from './service.ts';
+export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome, type NexusOverview, type CommandTarget, quickCreateProblem, type BackupProtectionSetting, type BulkOp, type BulkResult, MAX_BULK, HANDOVER_AGENT, type HandoverReplyItem, type HandoverReplyResult, type RestApiSettings } from './service.ts';
 export { EventBus, eventsFromJournal } from './events.ts';
 export * from './types.ts';
 export { assessHealth, assessSync, overallHealth, SYNC_STALE_MS, type BrowserFacts, type CoreFacts, type HealthItem, type HealthStatus, type HealthAction, type SyncFacts } from './health.ts';
@@ -33,3 +33,4 @@ export { type IcmContracts } from './service.ts';
 export { CITE_RESOLVE_LIMIT, type BibExportInput, type BibExportResult, type BibImportInput, type BibImportItem, type BibImportResult, type CiteHit, type CiteUsage } from './service.ts';
 export { type SyncSettingsView, type SyncConflictView } from './service.ts';
 export { normalizeSyncUrl, base64ToBytes, SPACE_PATTERN, type SyncReport, type SyncSettings } from './sync-client.ts';
+export { foldText, scoreCommand, rankCommands, rememberCommand, parseQuickCreate, rankQuickTargets, type CommandItem, type CommandGroup } from './command-menu.ts';

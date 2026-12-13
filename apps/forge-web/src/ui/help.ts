@@ -37,6 +37,10 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Dauerbetrieb auf dem Mac mini: Anleitung „sync-server-mac-mini.md“ mit launchd-Datei; der Zugangsschlüssel bleibt dann über Neustarts gleich. Backups von Geräten und vom Datenordner des Servers lassen sich zurückspielen, ohne dass etwas doppelt kommt oder verloren geht.'),
     __('• „Aus Datei öffnen …“ legt eine eigene Datenbank mit eigener Geräte-Kennung an; die Synchronisation ist dort zunächst aus.'),
   ]],
+  [__('Befehlsmenü'), [
+    __('• Cmd+K (Mac) bzw. Strg+K öffnet das Befehlsmenü, auf dem iPhone die Lupe oben: Orte, Apps, Tabellen, Befehle und Einträge aus allen Apps finden – mit ↑↓ wählen, Enter ausführen, Esc schließen.'),
+    __('• „+ Titel“ legt einen Eintrag sofort an, „+ Tabelle: Titel“ wählt die Tabelle (z. B. „+ Aufgaben: Steuer machen“). Braucht die Tabelle mehr Angaben, öffnet sich das Formular mit dem Titel.'),
+  ]],
   [__('Einträge bearbeiten'), [
     __('• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.'),
     __('• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.'),

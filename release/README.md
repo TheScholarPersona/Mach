@@ -36,6 +36,10 @@ sind. Bei einem Konflikt schreibt „Diesen Wert übernehmen“ den überschrieb
 Backups lassen sich gefahrlos zurückspielen: Ein Gerät holt danach alles vom Server nach; einen zurückgesetzten Server-Datenordner erkennen die
 Geräte und laden alles erneut hoch. „Aus Datei öffnen …“ gibt der Kopie eine eigene Geräte-Kennung und schaltet die Synchronisation dort aus.
 
+**Befehlsmenü (ADR-0084):** Cmd+K (Mac) bzw. Strg+K öffnet überall ein Menü, auf dem iPhone die Lupe oben. Es findet Orte, Apps, Tabellen,
+Dashboards, Befehle (Backup, Jetzt synchronisieren, Neue App …) und Einträge aus allen Apps; ↑↓, Enter, Esc. „+ Titel“ oder
+„+ Tabelle: Titel“ legt einen Eintrag sofort an (rückgängig machbar); braucht die Tabelle mehr, öffnet sich das Formular mit dem Titel.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

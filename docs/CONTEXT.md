@@ -22,6 +22,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Speicher, OPFS, Einzeldatei, `file://` | ADR-0011, ADR-0021, ADR-0053, [Spike S1·S3·S6](spikes/S1-S3-S6-sqlite-opfs-singlefile.md) |
 | Sicherung, Verschlüsselung | [09](architecture/09-backup-und-wiederherstellung.md), ADR-0017, ADR-0029 |
 | Synchronisation zwischen Geräten (eigener Sync-Server) | [06](architecture/06-persistenz-und-synchronisation.md), ADR-0013, ADR-0082, ADR-0083, `release/sync-server-mac-mini.md`, `packages/data-engine/src/sync.ts`, `packages/app-service/src/sync-client.ts`, `tools/forge-sync/sync-server.mjs` |
+| Befehlsmenü und Schnellanlage (Cmd/Strg+K) | ADR-0084, ADR-0025, `packages/app-service/src/command-menu.ts`, `apps/forge-web/src/ui/command-menu.ts` |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
 | Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |

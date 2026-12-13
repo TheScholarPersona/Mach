@@ -174,7 +174,8 @@ fieldset.multi { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wra
 .notice-text { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-weight: 600; }
 button.danger.solid { background: var(--bad); color: #fff; border-color: var(--bad); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.toast.has-action { pointer-events: auto; display: flex; gap: 12px; align-items: center; }
+.toast.has-action { display: flex; gap: 12px; align-items: center; }
+.toast.show.has-action { pointer-events: auto; } /* nur sichtbar klickbar – eine ausgeblendete Meldung darf nichts verdecken */
 .toast-action { background: transparent; color: inherit; border: 1px solid currentColor; min-height: 32px; padding: 4px 10px; font-weight: 700; }
 
 /* Hülle mit Seitenleiste und Kopfzeile (Stufe U1, angelehnt an Studio 3.0) */
@@ -239,7 +240,7 @@ body:has(.shell) { padding: 0; }
   .storage-state { display: none; }
   .app-topbar { flex-wrap: wrap; }
   .crumbs { flex: 1 1 auto; }
-  .top-actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+  .top-actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; flex: 0 1 auto; }
   .notices-button .label { display: none; }
   .content { padding: 16px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 }
@@ -1034,3 +1035,25 @@ dialog.sheet:has(.handover) { width: min(900px, calc(100vw - 32px)); }
 .ai-draft-preview h4 { margin: 10px 0 4px; }
 .ai-draft-preview ul { margin: 0 0 6px; padding-left: 1.2rem; }
 .ai-draft-preview .check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+
+/* Befehlsmenü (ADR-0084) */
+dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: min(12vh, 96px); align-self: start; }
+.command-box { display: flex; flex-direction: column; max-height: min(70vh, 560px); }
+.command-input { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.command-input .icon { flex: none; color: var(--muted); }
+.command-input input { flex: 1; border: 0; background: transparent; font-size: 1.05rem; padding: 6px 0; min-height: 36px; outline: none; color: var(--text); }
+.command-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+.command-item { display: flex; align-items: baseline; gap: 12px; padding: 9px 12px; border-radius: 8px; cursor: pointer; min-height: 40px; }
+.command-item.active { background: var(--accent-soft); }
+.command-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-hint { color: var(--muted); font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.command-item.g-new .command-label { color: var(--accent); }
+.command-empty { padding: 12px; }
+.command-foot { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 0.8rem; }
+.command-kbd { font: inherit; font-size: 0.75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+@media (max-width: 760px) {
+  dialog.sheet.command-menu { margin-top: max(12px, env(safe-area-inset-top)); width: calc(100vw - 24px); }
+  .command-box { max-height: 60vh; }
+  .command-open .command-open-label, .command-open .command-kbd, .command-foot { display: none; }
+  .command-input input { font-size: 16px; } /* Safari zoomt sonst beim Fokus */
+}

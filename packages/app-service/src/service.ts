@@ -804,6 +804,41 @@ export class SessionService {
     }, 'read');
   }
 
+  // ================= Befehlsmenü (ADR-0084) =================
+
+  /** Apps, Tabellen und Dashboards für das Befehlsmenü; `quick` = Schnellanlage mit nur einem Titel möglich. */
+  async commandTargets(): Promise<CommandTarget[]> {
+    const out: CommandTarget[] = [];
+    for (const a of await this.listApps()) {
+      const m = await this.svc.model(a.id);
+      const tables = m.def.tables
+        .filter((t) => !t.archived)
+        .map((t) => ({ tableId: t.id, name: t.name, quick: quickCreateProblem(t) === null }));
+      out.push({ appId: a.id, name: a.name, tables, dashboards: (m.def.dashboards ?? []).map((d) => ({ id: d.id, name: d.name })) });
+    }
+    return out;
+  }
+
+  /**
+   * Schnellanlage (ADR-0084): neuer Eintrag nur mit dem Titel im Primärfeld – als gewöhnlicher Command mit Journal und Rückgängig.
+   * Braucht die Tabelle mehr (Pflichtfeld ohne Standardwert, Primärfeld kein Text), lehnt sie mit `quick.needs_form` ab.
+   */
+  async quickCreate(appId: string, tableId: string, title: string): Promise<Result<{ recordId: string; txId: string }>> {
+    const text = String(title ?? '').trim();
+    if (!text) return err(forgeError('quick.empty', 'Bitte einen Titel eingeben'));
+    let tm: TableModel;
+    try {
+      tm = requireTable(await this.svc.model(String(appId ?? '')), String(tableId ?? ''));
+    } catch {
+      return err(forgeError('quick.not_found', 'Tabelle nicht gefunden'));
+    }
+    const problem = quickCreateProblem(tm.table);
+    if (problem) return err(forgeError('quick.needs_form', problem));
+    const r = await this.execute({ type: 'record.create', appId, tableId, values: { [tm.table.primaryFieldId]: text } as FieldValues });
+    if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
+    return ok({ recordId: r.record!.id, txId: r.txId });
+  }
+
   // ================= HTML-Apps (Stufe K1, ADR-0035) =================
 
   async listHtmlApps(): Promise<HtmlAppSummary[]> {
@@ -3771,6 +3806,25 @@ export class SessionService {
 }
 
 export type BackupProtectionSetting = { kind: 'none' } | { kind: 'passphrase' } | { kind: 'key'; recipient: string };
+
+/** Ziel im Befehlsmenü (ADR-0084). */
+export interface CommandTarget {
+  appId: string;
+  name: string;
+  tables: { tableId: string; name: string; quick: boolean }[];
+  dashboards: { id: string; name: string }[];
+}
+
+const QUICK_PRIMARY: ReadonlySet<string> = new Set(['text', 'email', 'phone', 'url']);
+
+/** Warum eine Tabelle keine Schnellanlage erlaubt (null = erlaubt). */
+export function quickCreateProblem(t: TableDef): string | null {
+  const primary = t.fields.find((f) => f.id === t.primaryFieldId);
+  if (!primary || !QUICK_PRIMARY.has(primary.type)) return 'Das Primärfeld ist kein Textfeld – bitte das Formular verwenden';
+  const missing = t.fields.filter((f) => f.id !== primary.id && !f.archived && f.required && (f.default === undefined || f.default === null));
+  if (missing.length) return `Pflichtfelder ohne Standardwert: ${missing.map((f) => f.label).join(', ')} – bitte das Formular verwenden`;
+  return null;
+}
 
 export interface NexusOverview {
   apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];

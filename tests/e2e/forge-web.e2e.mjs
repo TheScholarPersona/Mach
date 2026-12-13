@@ -1501,6 +1501,8 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('.view-tab:has-text("Kaufzeitleiste")');
   const tlBar = page.locator('.tl-row:has-text("K-AL 77") .tl-bar');
   await tlBar.waitFor();
+  // Eine noch sichtbare Meldung (mit „Rückgängig“) kann über dem Balken liegen – Ziehen mit der Maus trifft sonst sie
+  await page.waitForSelector('.toast.show', { state: 'detached', timeout: 8000 }).catch(() => {});
   const bb = await tlBar.boundingBox();
   const tw = (await page.locator('.tl-row:has-text("K-AL 77") .tl-track').boundingBox()).width;
   await page.mouse.move(bb.x + 3, bb.y + bb.height / 2);
@@ -2390,6 +2392,38 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(icmConflict && (await appears(page, 'dialog[data-role="icm-contracts"] [data-role="icm-status"]:has-text("1 geschrieben, 4 unverändert")')) && (await vaultRead('wissensintegration/CONTEXT.md'))?.startsWith('# Workflow „Wissensintegration“'), `${tag} ICM: geänderte Datei ohne Rückfrage überschrieben`);
   await page.click('dialog[data-role="icm-contracts"] button:has-text("Schließen")');
   await page.keyboard.press('Escape');
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0084: Befehlsmenü (Cmd/Strg+K, Lupe) – Orte, Einträge, Schnellanlage
+  const menuInput = 'dialog[data-role="command-menu"] input';
+  await page.keyboard.press('Control+k');
+  check(await appears(page, menuInput), `${tag} Befehlsmenü öffnet sich nicht mit Strg+K`);
+  await page.fill(menuInput, '+ halter: Kai Schnell');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item.active:has-text("„Kai Schnell“ in Halter anlegen")'), `${tag} Befehlsmenü: Schnellanlage bietet die Tabelle nicht an`);
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.toast:has-text("„Kai Schnell“ in Halter angelegt")') && !(await page.$('dialog[data-role="command-menu"]')), `${tag} Befehlsmenü: Schnellanlage legt keinen Eintrag an`);
+  await page.click('[data-role="command-open"]');
+  await page.fill(menuInput, 'kai schn');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item:has-text("Kai Schnell")'), `${tag} Befehlsmenü: Eintrag aus der Volltextsuche fehlt`);
+  await page.click('dialog[data-role="command-menu"] .command-item:has-text("Kai Schnell")');
+  check(await appears(page, 'dialog[open] h2:has-text("Halter")'), `${tag} Befehlsmenü: Treffer öffnet den Eintrag nicht`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.keyboard.press('Control+k');
+  await page.fill(menuInput, '+ fahrzeuge: HH-Q 1');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item.active:has-text("im Formular")'), `${tag} Befehlsmenü: Tabelle mit Pflichtfeldern nicht als Formular angeboten`);
+  await page.keyboard.press('Enter');
+  check(await appears(page, 'dialog[open] h2:has-text("Fahrzeug")'), `${tag} Befehlsmenü: Formular für neuen Eintrag öffnet sich nicht`);
+  const prefilled = await page.$$eval('dialog[open] input', (xs) => xs.some((x) => x.value === 'HH-Q 1'));
+  check(prefilled, `${tag} Befehlsmenü: Titel nicht im Formular vorbelegt`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.keyboard.press('Control+k');
+  await page.fill(menuInput, 'systemzu');
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.crumb.current:has-text("Systemzustand")'), `${tag} Befehlsmenü: Ort öffnet sich nicht`);
+  await page.keyboard.press('Control+k');
+  await appears(page, menuInput);
+  await page.keyboard.press('Escape');
+  check(await page.waitForSelector('dialog[data-role="command-menu"]', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Befehlsmenü: Esc schließt nicht`);
   await page.click('[data-role="nexus-link"]');
 
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen

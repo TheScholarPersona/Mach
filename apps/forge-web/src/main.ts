@@ -30,6 +30,7 @@ import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 import { __, LANGS, lang, setLang, applyLang, type Lang } from './ui/i18n.ts';
 import { announceNewNotices, noticesButton } from './ui/notices.ts';
 import { openAiDraftDialog } from './ui/ai-draft.ts';
+import { commandMenuButton, installCommandShortcut, type CommandMenuContext } from './ui/command-menu.ts';
 
 const root = document.getElementById('app')!;
 /** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
@@ -274,6 +275,63 @@ async function boot(): Promise<void> {
     return b;
   };
 
+  // Befehlsmenü (ADR-0084): Orte und Befehle der Hülle; Apps, Tabellen und Einträge liefert das Menü selbst
+  const menu = (): CommandMenuContext => ({
+    api,
+    open: (t) => {
+      for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+      void go({ kind: 'app', appId: t.appId, mode: 'data', open: t });
+    },
+    commands: [
+      { id: 'place:nexus', label: 'Nexus', group: 'place', keywords: [__('Start'), 'home', 'dashboard'], run: () => go({ kind: 'nexus' }) },
+      { id: 'place:timeline', label: __('Zeitstrahl'), group: 'place', keywords: ['timeline', __('Verlauf')], run: () => go({ kind: 'timeline' }) },
+      { id: 'place:mind', label: 'Mind', group: 'place', keywords: [__('Wissensgraph'), 'graph'], run: () => go({ kind: 'mind' }) },
+      { id: 'place:health', label: __('Systemzustand'), group: 'place', keywords: ['health', __('Status')], run: () => go({ kind: 'health' }) },
+      { id: 'place:settings', label: __('Daten & Sicherung'), group: 'place', keywords: ['backup', __('Datenbank'), 'sync', __('Synchronisation'), __('Einstellungen')], run: () => go({ kind: 'settings' }) },
+      { id: 'place:integrations', label: __('Integrationen'), group: 'place', keywords: ['api', 'mcp', __('KI'), __('Vorschläge'), __('Netz-Freigaben')], run: () => go({ kind: 'integrations' }) },
+      { id: 'place:help', label: __('Hilfe'), group: 'place', keywords: ['help', __('Anleitung')], run: () => go({ kind: 'help' }) },
+      { id: 'cmd:new-app', label: __('Neue App'), group: 'command', keywords: [__('Vorlage'), __('anlegen')], run: () => newApp() },
+      {
+        id: 'cmd:backup',
+        label: __('Backup erstellen'),
+        group: 'command',
+        keywords: [__('sichern'), __('Sicherung')],
+        run: async () => {
+          if (await runBackup(api)) await render();
+        },
+      },
+      {
+        id: 'cmd:sync',
+        label: __('Jetzt synchronisieren'),
+        group: 'command',
+        keywords: ['sync', __('abgleichen'), __('Geräte')],
+        run: async () => {
+          const r = await api.syncNow();
+          if (!r.ok) return toast(r.error.message, 'bad');
+          toast(r.value.applied ? __('{n} Änderungen von anderen Geräten übernommen', { n: r.value.applied }) : __('Synchronisiert – nichts Neues'));
+          if (r.value.applied) await render();
+        },
+      },
+      {
+        id: 'cmd:html-import',
+        label: __('HTML einlesen'),
+        group: 'command',
+        keywords: [__('HTML-App'), __('Datei')],
+        run: async () => {
+          const id = await importHtmlFile(api);
+          if (id) await go({ kind: 'html', id });
+        },
+      },
+      ...(route.kind === 'app'
+        ? (() => {
+            const r = route;
+            return [{ id: 'cmd:toggle-studio', label: r.mode === 'studio' ? __('Zu den Daten wechseln') : __('Im Studio öffnen'), group: 'command' as const, keywords: ['studio', __('Daten')], run: () => go({ kind: 'app', appId: r.appId, mode: r.mode === 'studio' ? 'data' : 'studio' }) }];
+          })()
+        : []),
+    ],
+  });
+  installCommandShortcut(menu);
+
   // Neue Hinweise aus Automationen melden (ADR-0071): beim Start nur die Zahl an der Glocke, danach ein Toast
   let refreshBell: () => Promise<void> = async () => {};
   const seenNotices = new Set<string>();
@@ -393,7 +451,7 @@ async function boot(): Promise<void> {
     // Hinweise aus Automationen (ADR-0071)
     const bell = noticesButton(api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: { appId: t.appId, tableId: t.tableId, ...(t.recordId ? { recordId: t.recordId } : {}) } }), (id) => apps.find((a) => a.id === id)?.name ?? __('App'));
     refreshBell = bell.refresh;
-    actions.append(bell.root, storage, backupBtn);
+    actions.append(commandMenuButton(menu), bell.root, storage, backupBtn);
     topbar.replaceChildren(trail, actions);
   }
 
