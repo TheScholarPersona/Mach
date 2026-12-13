@@ -1101,7 +1101,8 @@ export class SessionService {
     if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – ${who.grantHint}`));
     const { g, t } = hit;
     const writes = call.method === 'create' || call.method === 'update' || call.method === 'remove';
-    if (writes && g.mode === 'propose' && who.rest) return this.propose(g, t, call, agentName(call.agent));
+    // Vorschlag statt Ausführung: Freigabe „Vorschläge“ oder ausdrücklich verlangt (MCP, ADR-0079)
+    if (writes && who.rest && (g.mode === 'propose' || (call.propose && g.mode === 'write'))) return this.propose(g, t, call, agentName(call.agent));
     if (writes && g.mode !== 'write') return err(forgeError('bridge.read_only', `„${t.name}“ ist nur zum Lesen freigegeben`));
     if (writes && who.readOnlyReason) return err(forgeError('html.archived', who.readOnlyReason));
     const bridge = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });

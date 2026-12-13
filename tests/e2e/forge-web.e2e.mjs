@@ -1070,6 +1070,30 @@ for (const colorScheme of ['light', 'dark']) {
   check(status.status === 'approved' && !!status.resultId, `${tag} Agent sieht den Status seines Vorschlags nicht`);
   await page.click('.toast button:has-text("Rückgängig")');
   check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} freigegebener Agenten-Vorschlag nicht rückgängig`);
+  // ADR-0079: MCP über das echte Relay – Werkzeuge, Lesen, Vorschlag auch bei Schreibfreigabe, App-Entwurf prüfen
+  const mcp = async (method, params, id = 1) => (await (await relayCall('/mcp', { method: 'POST', headers: { 'x-agent': 'e2e-mcp' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) }) })).json());
+  const mcpTool = async (name, args) => {
+    const r = (await mcp('tools/call', { name, arguments: args })).result;
+    return { isError: r?.isError, text: r?.content?.[0]?.text ?? '' };
+  };
+  check((await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })).result?.serverInfo?.name === 'cuong-os', `${tag} MCP initialize fehlerhaft`);
+  check((await mcp('tools/list')).result?.tools?.length === 9, `${tag} MCP liefert die Werkzeuge nicht`);
+  const mcpTables = await mcpTool('tabellen_auflisten', {});
+  check(!mcpTables.isError && mcpTables.text.includes('"tabelle":"fahrzeuge"') && mcpTables.text.includes('"recht":"Vorschläge"'), `${tag} MCP listet die freigegebenen Tabellen nicht`);
+  const mcpList = await mcpTool('eintraege_auflisten', { tabelle: 'fahrzeuge', suche: '1234' });
+  check(mcpList.text.includes('M-AB 1234'), `${tag} MCP liefert die Einträge nicht`);
+  const mcpProp = await mcpTool('aenderung_vorschlagen', { aktion: 'anlegen', tabelle: 'fahrzeuge', werte: { kennzeichen: 'HH-MC 1', hersteller: 'MCP' }, begruendung: 'Test über MCP' });
+  const mcpPropId = mcpProp.isError ? '' : JSON.parse(mcpProp.text).vorschlag;
+  check(!!mcpPropId, `${tag} MCP-Vorschlag bei Schreibfreigabe nicht als Vorschlag angelegt: ${mcpProp.text}`);
+  check((await mcpTool('eintrag_lesen', { tabelle: 'halter_gibt_es_nicht', id: 'x' })).isError === true, `${tag} MCP meldet Fehler nicht als isError`);
+  check((await mcpTool('app_entwurf_anleitung', {})).text.includes('```json'), `${tag} MCP-Anleitung für App-Entwürfe fehlt`);
+  const mcpCheck = await mcpTool('app_entwurf_pruefen', { entwurf: { name: 'Lesezeichen', tables: [{ name: 'Lesezeichen', fields: [{ label: 'Titel', type: 'text' }, { label: 'Ampel', type: 'ampel' }] }] } });
+  check(!mcpCheck.isError && JSON.parse(mcpCheck.text).gueltig === false && mcpCheck.text.includes('ampel'), `${tag} MCP-Prüfung des App-Entwurfs fehlerhaft: ${mcpCheck.text}`);
+  await page.click('[data-role="integrations-link"]');
+  const mcpCard = `[data-role="agent-proposals"] article[data-proposal-id="${mcpPropId}"]`;
+  check(await appears(page, `${mcpCard}:has-text("Test über MCP")`), `${tag} MCP-Vorschlag fehlt im Posteingang`);
+  await page.click(`${mcpCard} [data-role="proposal-reject"]`);
+  check(await appears(page, '.toast:has-text("Vorschlag abgelehnt")'), `${tag} MCP-Vorschlag lässt sich nicht ablehnen`);
   await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);

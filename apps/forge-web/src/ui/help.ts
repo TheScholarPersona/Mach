@@ -53,6 +53,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Agenten lesen die Beschreibung unter /api/openapi.json und nennen sich mit der Kopfzeile „X-Agent“; im Verlauf steht dann „api:<name>“.'),
     __('• Vorschläge erscheinen unter „Integrationen“ mit Begründung. „Freigeben“ führt sie aus (mit Rückgängig), „Ablehnen“ verwirft sie.'),
     __('• Läuft das Relay? Im Browser seine Adresse öffnen (z. B. http://127.0.0.1:8787/): Die Statusseite zeigt, ob CUONG OS verbunden ist, und prüft den Zugangsschlüssel. /api direkt im Browser antwortet mit 401, weil die Adressleiste keinen Schlüssel mitschickt.'),
+    __('• Lokale KI mit MCP (z. B. LM Studio): Auf der Statusseite des Relays steht der Eintrag für mcp.json. Das Modell liest dann freigegebene Tabellen, schlägt Änderungen vor (immer zur Freigabe unter „Integrationen“) und prüft App-Entwürfe, die man unter „Neue App mit KI“ einfügt.'),
   ]],
   [__('Wiki in Markdown'), [
     __('• Eine Wiki-Seite ist ein einziger Markdown-Text: oben zwischen „---“ die Eigenschaften (z. B. „bereich: Projekt“), dann „# Titel“, darunter der Inhalt.'),

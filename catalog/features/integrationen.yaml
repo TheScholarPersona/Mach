@@ -600,3 +600,71 @@ features:
         covers: [browser]
     dependsOn: [integrationen.rest-api]
     comparisons: { studio-3.0: neu }
+
+  - id: integrationen.mcp
+    title: MCP für lokale KI
+    group: integrationen.agenten
+    summary: 'Das Relay bietet unter /mcp einen MCP-Server an. LM Studio und andere MCP-Programme lesen damit freigegebene Tabellen, suchen, schlagen Änderungen vor (immer zur Freigabe) und prüfen App-Entwürfe – mit demselben Schlüssel und denselben Freigaben wie die REST-API (ADR-0079).'
+    usage:
+      - channel: dateien
+        text: 'In LM Studio unter „Program → Install → Edit mcp.json“ den Eintrag von der Statusseite des Relays einfügen und <Schlüssel> ersetzen; ohne HTTP: FORGE_RELAY_TOKEN=<Schlüssel> node cuong-os-relay.mjs --mcp-stdio.'
+      - channel: api
+        text: 'POST /mcp mit JSON-RPC 2.0 (initialize, tools/list, tools/call); Werkzeuge tabellen_auflisten, tabelle_beschreiben, eintraege_suchen, eintraege_auflisten, eintrag_lesen, aenderung_vorschlagen, vorschlaege_status, app_entwurf_anleitung, app_entwurf_pruefen.'
+    rules:
+      - Gleicher Zugangsschlüssel und gleiche Freigaben je Tabelle wie die REST-API; Aufrufe mit fremder Herkunft (Origin) werden abgelehnt.
+      - Schreiben nur als Vorschlag mit Begründung, auch bei Freigabe „lesen und schreiben“; ausgeführt wird erst nach Freigabe in CUONG OS.
+      - App-Entwürfe werden nur geprüft, nicht angelegt; Fehler kommen als Werkzeugfehler zurück, damit das Modell sie beheben kann.
+    technical:
+      components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, packages/app-service/src/service.ts, packages/studio-core/src/ai-draft.ts]
+      api: [apiBridge]
+      notes: [ADR-0047, ADR-0060, ADR-0078, ADR-0079]
+    acceptance:
+      - id: protokoll
+        kind: effekt
+        text: initialize, tools/list und tools/call nach JSON-RPC 2.0; Benachrichtigungen mit 202, unbekannte Werkzeuge als Fehler −32602, Fehler der Datenbrücke als isError.
+      - id: schutz
+        kind: effekt
+        text: Ohne Schlüssel 401, fremde Herkunft 403, kein JSON −32700.
+      - id: vorschlag
+        kind: effekt
+        text: aenderung_vorschlagen legt auch bei Schreibfreigabe nur einen Vorschlag an; ohne Schreib- oder Vorschlagsrecht abgelehnt.
+      - id: entwurf
+        kind: effekt
+        text: Anleitung und Prüfung eines App-Entwurfs ohne Anlegen, mit Inhalt und Problemen.
+      - id: stdio
+        kind: effekt
+        text: Die stdio-Brücke reicht Zeilen an /mcp weiter und meldet ein nicht erreichbares Relay als Fehler.
+      - id: browser
+        kind: effekt
+        text: Über das echte Relay und die geöffnete Seite liefert MCP Tabellen und Einträge, legt einen Vorschlag an, der im Posteingang erscheint, und prüft einen App-Entwurf.
+    evidence:
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP (ADR-0079): initialize, tools/list, Werkzeuge als Aufträge an CUONG OS, Vorschlag mit propose, Fehler als isError, Benachrichtigung 202'
+        covers: [protokoll]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP (ADR-0079): ohne Schlüssel 401, fremde Herkunft 403, kein JSON -32700, GET 405'
+        covers: [schutz]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP-stdio-Brücke (ADR-0079): Zeilen an /mcp, Antworten zeilenweise; Benachrichtigungen ohne Antwort; Relay weg → -32000'
+        covers: [stdio]
+      - kind: unit
+        file: packages/app-service/test/agent-api.test.ts
+        test: 'MCP (ADR-0079): „propose“ macht auch bei Schreibfreigabe einen Vorschlag; ohne Schreibrecht abgelehnt'
+        covers: [vorschlag]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'MCP-Prüfung (ADR-0079): Anleitung enthält Format und Feldtypen; Prüfung ohne Anlegen mit Inhalt und Problemen'
+        covers: [entwurf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'MCP-Vorschlag fehlt im Posteingang'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'MCP-Anleitung für App-Entwürfe fehlt'
+        covers: [browser]
+    dependsOn: [integrationen.agenten, studio.ki-entwurf]
+    comparisons: { studio-3.0: neu }

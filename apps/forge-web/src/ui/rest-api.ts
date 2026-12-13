@@ -4,6 +4,7 @@
  * und liefert die Antwort zurück. Netzwerkregel: Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk: localhost).
  */
 import type { ForgeApi } from '../worker/protocol.ts';
+import { aiDraftGuide, checkAiDraft } from '@forge/studio-core';
 import { __ } from './i18n.ts';
 
 export interface RelayStatus {
@@ -87,7 +88,7 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
       if (ctrl.signal.aborted) return;
       continue;
     }
-    const r = await api.apiBridge(job.call);
+    const r = await runCall(api, job.call);
     const body = r.ok ? { id: job.id, ok: true, value: r.value } : { id: job.id, ok: false, error: { code: r.error.code, message: r.error.message } };
     try {
       await fetch(`${s.url}/_forge/result`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' });
@@ -99,6 +100,14 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
     }
   }
   // Ältere Verbindung: ihren letzten Auftrag hat sie oben noch erledigt
+}
+
+/** MCP-Werkzeuge für App-Entwürfe (ADR-0079) prüfen nur im Kern und berühren keine Daten; alles andere geht an den Dienst. */
+async function runCall(api: ForgeApi, call: unknown): ReturnType<ForgeApi['apiBridge']> {
+  const c = call && typeof call === 'object' ? (call as { method?: unknown; draft?: unknown }) : {};
+  if (c.method === 'draft_guide') return { ok: true, value: aiDraftGuide() };
+  if (c.method === 'draft_check') return checkAiDraft(c.draft);
+  return api.apiBridge(call);
 }
 
 export function stopRelayClient(): void {

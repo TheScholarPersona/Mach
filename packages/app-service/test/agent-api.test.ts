@@ -26,6 +26,21 @@ async function setup() {
 }
 
 describe('Agenten-API (ADR-0060)', () => {
+  it('MCP (ADR-0079): „propose“ macht auch bei Schreibfreigabe einen Vorschlag; ohne Schreibrecht abgelehnt', async () => {
+    const { designer, user, call } = await setup();
+    unwrap(await designer.setRestApiSettings({ url: 'http://localhost:8787', token: 'x'.repeat(24), enabled: true, grants: [{ appId: APP, tableId: FZ, mode: 'write' }, { appId: APP, tableId: HA, mode: 'read' }] }));
+    const r = unwrap(await call({ method: 'create', table: 'fahrzeuge', values: { kennzeichen: 'B-MC 1', hersteller: 'Tesla' }, reason: 'aus dem Chat', propose: true })) as { proposal: AgentProposal };
+    expect(r.proposal).toMatchObject({ status: 'pending', method: 'create' });
+    expect((await user.query(APP, { tableId: FZ, search: 'B-MC' })).total).toBe(0);
+    const ro = await call({ method: 'create', table: 'halter', values: { name: 'X' }, propose: true });
+    expect(!ro.ok && ro.error.code).toBe('bridge.read_only');
+    const bad = await call({ method: 'tables', propose: 'ja' });
+    expect(!bad.ok && bad.error.code).toBe('bridge.invalid');
+    // ohne „propose“ wird bei Schreibfreigabe direkt geschrieben (wie bisher)
+    unwrap(await call({ method: 'create', table: 'fahrzeuge', values: { kennzeichen: 'B-MC 2', hersteller: 'Tesla' } }));
+    expect((await user.query(APP, { tableId: FZ, search: 'B-MC' })).total).toBe(1);
+  });
+
   it('OpenAPI 3.1 beschreibt nur freigegebene Tabellen; Schreibpfade nur bei Vorschlägen oder Schreiben', async () => {
     const { call } = await setup();
     const doc = unwrap(await call({ method: 'describe' })) as { openapi: string; info: { version: string }; paths: Record<string, Record<string, unknown>>; components: { schemas: Record<string, { properties?: Record<string, unknown>; required?: string[] }> } };

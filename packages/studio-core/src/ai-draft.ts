@@ -639,26 +639,10 @@ const FORMAT_EXAMPLE = `{
   ]
 }`;
 
-export interface AiPromptInput {
-  /** Wunsch in eigenen Worten. */
-  description: string;
-  /** Studio: bestehende App, die ergänzt wird. */
-  base?: AppDefinition;
-  /** Ähnliche Vorlage als Beispiel. */
-  example?: AppDefinition;
-}
-
-/** Auftrag an die KI (für lokale KI und zum Kopieren in einen Chat). */
-export function aiDraftPrompt(input: AiPromptInput): string {
+/** Format, Regeln und Feldtypen des Rohentwurfs (Teil des Auftrags; einzeln für MCP, ADR-0079). */
+export function aiDraftGuide(): string {
   const types = FIELD_TYPE_CATALOG.map((c) => `- ${c.type}: ${AI_FIELD_TYPE_HELP[c.type] ?? c.label}`).join('\n');
-  const parts = [
-    'Du entwirfst eine Anwendung für CUONG OS. CUONG OS erzeugt Apps (Tabellen, Formulare, Ansichten, Automationen, Dashboards) aus einer JSON-Beschreibung.',
-    '',
-    input.base ? '## Gewünschte Ergänzung' : '## Auftrag',
-    input.description.trim(),
-    '',
-    '## Antwortformat',
-    'Antworte ausschließlich mit einem JSON-Objekt in diesem Format, ohne Erklärungen davor oder danach:',
+  return [
     '```json',
     FORMAT_EXAMPLE,
     '```',
@@ -676,6 +660,29 @@ export function aiDraftPrompt(input: AiPromptInput): string {
     '',
     '## Feldtypen',
     types,
+  ].join('\n');
+}
+
+export interface AiPromptInput {
+  /** Wunsch in eigenen Worten. */
+  description: string;
+  /** Studio: bestehende App, die ergänzt wird. */
+  base?: AppDefinition;
+  /** Ähnliche Vorlage als Beispiel. */
+  example?: AppDefinition;
+}
+
+/** Auftrag an die KI (für lokale KI und zum Kopieren in einen Chat). */
+export function aiDraftPrompt(input: AiPromptInput): string {
+  const parts = [
+    'Du entwirfst eine Anwendung für CUONG OS. CUONG OS erzeugt Apps (Tabellen, Formulare, Ansichten, Automationen, Dashboards) aus einer JSON-Beschreibung.',
+    '',
+    input.base ? '## Gewünschte Ergänzung' : '## Auftrag',
+    input.description.trim(),
+    '',
+    '## Antwortformat',
+    'Antworte ausschließlich mit einem JSON-Objekt in diesem Format, ohne Erklärungen davor oder danach:',
+    aiDraftGuide(),
   ];
   if (input.base) {
     parts.push(
@@ -768,4 +775,39 @@ export async function runAiDraft(input: AiDraftRunInput): Promise<AiDraftRun> {
     prompt = aiCorrectionPrompt(original, r.value, issues);
   }
   return best;
+}
+
+// ---------- Prüfung für Werkzeuge (MCP, ADR-0079) ----------
+
+export interface AiDraftCheck {
+  /** Ohne übersprungene Teile und ohne Fehler: so kann die App in CUONG OS angelegt werden. */
+  gueltig: boolean;
+  app: string;
+  inhalt: { art: AiDraftItemKind; name: string; detail?: string; hinweis?: string }[];
+  probleme: AiDraftProblem[];
+  naechsterSchritt: string;
+}
+
+/**
+ * Prüft einen Rohentwurf (Objekt oder JSON-Text), ohne etwas anzulegen. Liefert, was entstehen würde und welche Probleme
+ * zu beheben sind – damit korrigiert sich ein Sprachmodell im eigenen Gespräch selbst. Angelegt wird nur in CUONG OS.
+ */
+export function checkAiDraft(input: unknown, opts: AiDraftOptions = {}): Result<AiDraftCheck> {
+  let text: string;
+  try {
+    text = typeof input === 'string' ? input : JSON.stringify(input);
+  } catch {
+    return fail('shape', 'Entwurf lässt sich nicht lesen');
+  }
+  const built = buildFromAiText(text ?? '', opts);
+  if (!built.ok) return built;
+  const b = built.value;
+  const probleme = [...b.problems, ...b.errors];
+  return ok({
+    gueltig: !probleme.length,
+    app: b.definition.app.name,
+    inhalt: b.items.filter((i) => !i.existing).map((i) => ({ art: i.kind, name: i.name, ...(i.detail ? { detail: i.detail } : {}), ...(i.risk ? { hinweis: i.risk } : {}) })),
+    probleme,
+    naechsterSchritt: probleme.length ? 'Probleme beheben und den vollständigen Entwurf erneut prüfen.' : 'Entwurf ist gültig. In CUONG OS unter Nexus → „Neue App mit KI“ → „Antwort einer KI einfügen“ einfügen und anlegen.',
+  });
 }

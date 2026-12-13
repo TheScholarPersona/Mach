@@ -18,6 +18,8 @@ export interface BridgeCall {
   table?: string;
   id?: string;
   values?: Record<string, unknown>;
+  /** REST/MCP (ADR-0079): Schreiben auch bei Schreibfreigabe nur als Vorschlag zur Freigabe. */
+  propose?: boolean;
   /** Abfrage: Suche, Gleichheitsfilter nach Feldschlüssel, Seite. Update: erwartete Version. */
   options?: { search?: string; filter?: Record<string, unknown>; limit?: number; offset?: number; version?: number };
   /** Agenten-API (ADR-0060): Kennung des Agenten und Begründung eines Vorschlags. */
@@ -80,6 +82,10 @@ export function parseBridgeCall(input: unknown): Result<BridgeCall> {
     call.values = input.values;
   }
   if ((method === 'create' || method === 'update') && !call.values) return invalid('Werte fehlen');
+  if (input.propose !== undefined) {
+    if (typeof input.propose !== 'boolean') return invalid('propose muss true oder false sein');
+    if (input.propose) call.propose = true;
+  }
   if (input.options !== undefined) {
     if (!isPlain(input.options)) return invalid('Optionen müssen ein Objekt sein');
     const o = input.options;

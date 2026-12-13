@@ -1,7 +1,8 @@
 // Tests des REST-Relays (Stufe R2) – mit einer nachgebildeten CUONG-OS-Seite, die Aufträge abholt und beantwortet.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { createRelay } from '../relay.mjs';
+import { PassThrough } from 'node:stream';
+import { createRelay, MCP_PROTOCOLS, runStdioBridge } from '../relay.mjs';
 
 const TOKEN = 'test-token-0123456789abcdef';
 const servers = [];
@@ -100,6 +101,7 @@ describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
     expect(page.headers.get('content-type')).toContain('text/html');
     expect(html).toContain('CUONG-OS-Relay');
     expect(html).not.toContain(TOKEN);
+    expect(html).toContain('id="mcp-json"');
     const csp = page.headers.get('content-security-policy');
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("connect-src 'self'");
@@ -120,5 +122,84 @@ describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
     const denied = await (await fetch(`${base}/api`)).json();
     expect(denied.error.code).toBe('relay.unauthorized');
     expect(denied.error.hint).toContain('Authorization: Bearer');
+  });
+  it('MCP (ADR-0079): initialize, tools/list, Werkzeuge als Aufträge an CUONG OS, Vorschlag mit propose, Fehler als isError, Benachrichtigung 202', async () => {
+    const base = await start();
+    const forge = fakeForge(base, async (call) => {
+      if (call.method === 'tables') return { ok: true, value: [{ key: 'kontakte', name: 'Kontakte', mode: 'propose', fields: [{ key: 'name' }] }] };
+      if (call.method === 'create') return { ok: true, value: { proposal: { id: 'p1', status: 'pending' } } };
+      if (call.method === 'get') return { ok: false, error: { code: 'bridge.not_granted', message: 'Kein Zugriff' } };
+      if (call.method === 'draft_check') return { ok: true, value: { gueltig: true } };
+      return { ok: true, value: { echo: call } };
+    });
+    const rpc = async (body, headers = {}) => {
+      const r = await fetch(`${base}/mcp`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+      return { status: r.status, body: r.status === 202 ? null : await r.json() };
+    };
+    const init = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+    expect(init.body.result).toMatchObject({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'cuong-os' } });
+    expect(init.body.result.instructions).toContain('aenderung_vorschlagen');
+    expect((await rpc({ jsonrpc: '2.0', id: 9, method: 'initialize', params: { protocolVersion: '1999-01-01' } })).body.result.protocolVersion).toBe(MCP_PROTOCOLS[0]);
+    expect((await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202);
+    const tools = (await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).body.result.tools;
+    expect(tools.map((t) => t.name)).toEqual(['tabellen_auflisten', 'tabelle_beschreiben', 'eintraege_suchen', 'eintraege_auflisten', 'eintrag_lesen', 'aenderung_vorschlagen', 'vorschlaege_status', 'app_entwurf_anleitung', 'app_entwurf_pruefen']);
+    const call = async (name, args) => (await rpc({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: args } })).body.result;
+
+    const list = await call('tabellen_auflisten', {});
+    expect([list.isError, JSON.parse(list.content[0].text)]).toEqual([false, [{ tabelle: 'kontakte', name: 'Kontakte', recht: 'Vorschläge', felder: 1 }]]);
+    expect(JSON.parse((await call('tabelle_beschreiben', { tabelle: 'Kontakte' })).content[0].text).felder).toEqual([{ key: 'name' }]);
+    expect((await call('tabelle_beschreiben', { tabelle: 'geheim' })).isError).toBe(true);
+    expect(JSON.parse((await call('eintraege_auflisten', { tabelle: 'kontakte', suche: 'anna', filter: { ort: 'Bonn' }, limit: 500 })).content[0].text).echo).toEqual({ method: 'list', table: 'kontakte', options: { limit: 20, search: 'anna', filter: { ort: 'Bonn' } }, agent: 'mcp' });
+    const proposed = await call('aenderung_vorschlagen', { aktion: 'anlegen', tabelle: 'kontakte', werte: { name: 'Anna' }, begruendung: 'Neue Kundin' });
+    expect(JSON.parse(proposed.content[0].text)).toMatchObject({ vorschlag: 'p1', status: 'pending' });
+    expect((await call('aenderung_vorschlagen', { aktion: 'loeschen', tabelle: 'kontakte', begruendung: 'x' })).content[0].text).toBe('„id“ fehlt');
+    const denied = await call('eintrag_lesen', { tabelle: 'kontakte', id: 'r1' });
+    expect([denied.isError, denied.content[0].text]).toEqual([true, 'Kein Zugriff (bridge.not_granted)']);
+    expect(JSON.parse((await call('app_entwurf_pruefen', { entwurf: { app: 'X' } })).content[0].text)).toEqual({ gueltig: true });
+
+    expect((await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'loesche_alles' } })).body.error.code).toBe(-32602);
+    expect((await rpc({ jsonrpc: '2.0', id: 4, method: 'resources/list' })).body.error.code).toBe(-32601);
+    expect((await rpc({ id: 5 })).body.error.code).toBe(-32600);
+    const batch = await rpc([{ jsonrpc: '2.0', id: 6, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/cancelled' }]);
+    expect(batch.body).toEqual([{ jsonrpc: '2.0', id: 6, result: {} }]);
+    expect((await rpc({ jsonrpc: '2.0', id: 7, method: 'tools/list' }, { 'x-agent': 'lm-studio' })).status).toBe(200);
+    forge.stop = true;
+    const create = forge.calls.find((c) => c.method === 'create');
+    expect(create).toEqual({ method: 'create', table: 'kontakte', reason: 'Neue Kundin', propose: true, values: { name: 'Anna' }, agent: 'mcp' });
+  }, 20_000);
+
+  it('MCP (ADR-0079): ohne Schlüssel 401, fremde Herkunft 403, kein JSON -32700, GET 405', async () => {
+    const base = await start();
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    expect((await fetch(`${base}/mcp`, { method: 'POST', body })).status).toBe(401);
+    expect((await fetch(`${base}/mcp`, { method: 'POST', headers: { ...auth, origin: 'https://boese.example' }, body })).status).toBe(403);
+    expect((await fetch(`${base}/mcp`, { method: 'POST', headers: { ...auth, origin: 'http://localhost:1234' }, body })).status).toBe(200);
+    const bad = await fetch(`${base}/mcp`, { method: 'POST', headers: auth, body: '{kaputt' });
+    expect([bad.status, (await bad.json()).error.code]).toEqual([400, -32700]);
+    expect((await fetch(`${base}/mcp`, { headers: auth })).status).toBe(405);
+  });
+
+  it('MCP-stdio-Brücke (ADR-0079): Zeilen an /mcp, Antworten zeilenweise; Benachrichtigungen ohne Antwort; Relay weg → -32000', async () => {
+    const base = await start();
+    const run = async (url, token, lines) => {
+      const input = new PassThrough();
+      const output = new PassThrough();
+      const out = [];
+      output.on('data', (d) => out.push(...String(d).split('\n').filter(Boolean)));
+      const logs = [];
+      const rl = runStdioBridge(url, token, input, output, (m) => logs.push(m));
+      for (const l of lines) input.write(`${l}\n`);
+      input.end();
+      await new Promise((r) => rl.on('close', r));
+      await new Promise((r) => setTimeout(r, 300));
+      return { out: out.map((o) => JSON.parse(o)), logs };
+    };
+    const ok = await run(base, TOKEN, [JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }), JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), 'kaputt']);
+    expect(ok.out).toEqual([{ jsonrpc: '2.0', id: 1, result: {} }, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Kein gültiges JSON' } }]);
+    const wrong = await run(base, 'falsch', [JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' })]);
+    expect(wrong.out[0].error.code).toBe(-32000);
+    expect(wrong.logs.join(' ')).toContain('Zugangsschlüssel');
+    const gone = await run('http://127.0.0.1:1', TOKEN, [JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'ping' })]);
+    expect(gone.out[0]).toMatchObject({ id: 3, error: { code: -32000 } });
   });
 });

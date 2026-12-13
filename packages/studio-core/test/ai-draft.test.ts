@@ -5,9 +5,11 @@ import { parseTemplate, validateDefinition, type AppDefinition } from '@forge/de
 import {
   AI_FIELD_TYPE_HELP,
   aiCorrectionPrompt,
+  aiDraftGuide,
   aiDraftPrompt,
   buildAiDraft,
   buildFromAiText,
+  checkAiDraft,
   extractJson,
   FIELD_TYPE_CATALOG,
   newAppDefinition,
@@ -215,5 +217,18 @@ describe('KI-Entwurf: Auftrag und Korrekturschleife', () => {
     expect(aiCorrectionPrompt('AUFTRAG', 'Text {"a":1}', [{ path: 'tables[0]', message: 'kaputt' }])).toContain('- tables[0]: kaputt');
     const r = buildFromAiText('{"name":"A","tables":[{"name":"A","fields":[{"label":"T","type":"text"}]}]}', { base: newAppDefinition('Basis') });
     expect(r.ok && r.value.definition.tables.map((t) => t.name)).toEqual(['Einträge', 'A']);
+  });
+  it('MCP-Prüfung (ADR-0079): Anleitung enthält Format und Feldtypen; Prüfung ohne Anlegen mit Inhalt und Problemen', () => {
+    const guide = aiDraftGuide();
+    expect(guide).toContain('```json');
+    expect(guide).toContain('- currency:');
+    const good = checkAiDraft({ name: 'Notizen', tables: [{ name: 'Notizen', fields: [{ label: 'Titel', type: 'text' }] }] });
+    expect(good.ok && good.value).toMatchObject({ gueltig: true, app: 'Notizen' });
+    expect(good.ok && good.value.inhalt.some((i) => i.art === 'table' && i.name === 'Notizen')).toBe(true);
+    const bad = checkAiDraft('{"name":"A","tables":[{"name":"A","fields":[{"label":"T","type":"text"},{"label":"B","type":"blub"}]}]}');
+    expect(bad.ok && [bad.value.gueltig, bad.value.probleme.length]).toEqual([false, 1]);
+    expect(bad.ok && bad.value.naechsterSchritt).toContain('erneut prüfen');
+    const broken = checkAiDraft('kein json');
+    expect(broken.ok ? '' : broken.error.code).toBe('aidraft.no_json');
   });
 });

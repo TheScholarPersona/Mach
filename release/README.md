@@ -106,6 +106,12 @@ Beschreibung unter `GET /api/openapi.json`, suchen mit `GET /api/_search?q=…` 
 den Status sieht der Agent unter `GET /api/_proposals/<id>`. Beispiel:
 `curl -H "Authorization: Bearer <Schlüssel>" -H "X-Agent: mein-agent" http://127.0.0.1:8787/api/openapi.json`
 
+**MCP für lokale KI (ADR-0079):** Das Relay bietet unter `http://127.0.0.1:8787/mcp` einen MCP-Server an. In LM Studio unter
+„Program → Install → Edit mcp.json“ den Eintrag von der Statusseite des Relays übernehmen und `<Schlüssel>` ersetzen. Das Modell sieht nur
+freigegebene Tabellen, liest und sucht, schlägt Änderungen vor (immer zur Freigabe unter „Integrationen“, auch bei Schreibfreigabe) und
+prüft App-Entwürfe, die man dann unter „Neue App mit KI“ einfügt. Programme ohne HTTP: `FORGE_RELAY_TOKEN=<Schlüssel> node cuong-os-relay.mjs --mcp-stdio`.
+CUONG OS muss dabei geöffnet und mit dem Relay verbunden sein.
+
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf CUONG-OS-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in CUONG OS und ist Teil des Backups.
 Dafür muss CUONG OS über http(s) oder localhost geöffnet sein (nicht per Doppelklick/file://).
