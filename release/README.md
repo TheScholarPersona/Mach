@@ -114,6 +114,10 @@ CUONG OS muss dabei geöffnet und mit dem Relay verbunden sein. **Neue Apps übe
 „KI darf neue Apps vorschlagen“ einschalten. Die KI prüft ihren Entwurf und reicht ihn mit `app_entwurf_vorschlagen` ein; unter „Integrationen“
 zeigt der Vorschlag Tabellen, Felder und Hinweise (z. B. Webhooks), „Freigeben“ legt die App an. Dazu gibt es Ressourcen
 (`cuong-os://tabellen`, `cuong-os://tabelle/<schlüssel>`, Anleitung) und Prompts („App entwerfen“, „Daten auswerten“, „Einträge pflegen“).
+**Bestehende Apps ergänzen (ADR-0081):** Ist eine Tabelle der App freigegeben, liest die KI mit `app_struktur_lesen` ihren Aufbau und
+schlägt mit `app_ergaenzung_vorschlagen` neue Tabellen, Felder, Ansichten oder Automationen vor (Prompt „App ergänzen“). Vorhandenes wird nie
+geändert oder gelöscht; „Freigeben“ veröffentlicht die Ergänzung als neue Revision. Hat sich die App inzwischen geändert oder ist im Studio
+ein Entwurf offen, wird nicht ausgeführt.
 
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf CUONG-OS-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in CUONG OS und ist Teil des Backups.

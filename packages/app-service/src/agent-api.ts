@@ -16,7 +16,7 @@ export interface AgentProposal {
   tableId: string;
   tableName: string;
   /** „app“: neue App aus einem geprüften KI-Entwurf (ADR-0080); tableId ist dann leer, tableName der Name der App. */
-  method: 'create' | 'update' | 'remove' | 'app';
+  method: 'create' | 'update' | 'remove' | 'app' | 'extend';
   recordId?: string;
   /** Anzeigename des Eintrags zum Zeitpunkt des Vorschlags (bei Ändern/Löschen). */
   recordLabel?: string;
@@ -28,11 +28,15 @@ export interface AgentProposal {
   decidedAt?: string;
   /** Fehler beim Ausführen oder Grund der Ablehnung. */
   message?: string;
+  /** Fehlercode, wenn das Ausführen scheiterte (z. B. „proposal.app_changed“). */
+  code?: string;
   txId?: string;
   /** ID des angelegten Eintrags (bei Anlegen nach Freigabe) bzw. der App. */
   resultId?: string;
-  /** Bei „app“: die vollständige Definition, angelegt erst nach Freigabe. */
+  /** Bei „app“ und „extend“: die vollständige Definition, angelegt bzw. veröffentlicht erst nach Freigabe. */
   definition?: unknown;
+  /** Bei „extend“ (ADR-0081): aktive Revision der App beim Vorschlag – ändert sich die App, wird nicht ausgeführt. */
+  baseRevision?: number;
   /** Bei „app“: was entsteht (Tabellen, Felder, Ansichten …) mit Hinweisen auf Risiken wie Webhooks. */
   summary?: AppProposalItem[];
 }

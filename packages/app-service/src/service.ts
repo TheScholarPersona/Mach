@@ -496,12 +496,7 @@ export class SessionService {
       confirmedSteps: opts.confirmedSteps,
       expectedDefinitionHash: opts.expectedDefinitionHash,
       source: 'studio',
-      ...(this.svc.options.snapshots
-        ? {
-            storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
-              (await this.svc.options.snapshots!.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
-          }
-        : {}),
+      ...this.migrationSnapshot(),
       afterApply: (tx) => deleteDraftTx(tx, appId,d.definition),
     });
     if (!r.ok) return r;
@@ -509,6 +504,16 @@ export class SessionService {
     const txId = await this.lastTx();
     if (txId) await this.svc.emitTx(txId, this.session.origin);
     return ok({ revision: r.value.model.def.app.revision, migrationId: r.value.migrationId });
+  }
+
+  /** Schnappschuss vor einer Veröffentlichung (wenn Schnappschüsse verfügbar sind). */
+  private migrationSnapshot(): { storeSnapshot?: (bytes: Uint8Array, plan: MigrationPlan) => Promise<string> } {
+    const snaps = this.svc.options.snapshots;
+    if (!snaps) return {};
+    return {
+      storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
+        (await snaps.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
+    };
   }
 
   /** Transaktion des zuletzt geschriebenen Journal-Eintrags (nach Veröffentlichen/Installieren). */
@@ -887,6 +892,67 @@ export class SessionService {
   }
 
   /**
+   * Grundlage einer App-Ergänzung (MCP, ADR-0081): aktive Definition einer App, von der mindestens eine Tabelle für die
+   * REST-API freigegeben ist – nur bei eingeschalteter Einstellung „KI darf neue Apps vorschlagen“.
+   */
+  async aiExtensionBase(appRef: string): Promise<Result<{ appId: string; definition: AppDefinition }>> {
+    const s = await this.restApiSettings();
+    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
+    if (!s.appDrafts) return err(forgeError('proposal.app_drafts_off', 'Vorschläge für Apps sind nicht erlaubt – in CUONG OS unter „Integrationen → REST-API“ „KI darf neue Apps vorschlagen“ einschalten'));
+    const shared = new Set(s.grants.map((g) => g.appId));
+    const apps = (await this.listApps()).filter((a) => shared.has(a.id));
+    const want = String(appRef ?? '').trim().toLowerCase();
+    const app = apps.find((a) => a.id === appRef || a.key.toLowerCase() === want || a.name.toLowerCase() === want);
+    if (!app) return err(forgeError('bridge.not_granted', `App „${String(appRef ?? '').slice(0, 60)}“ ist nicht freigegeben. Ergänzt werden können Apps mit freigegebener Tabelle: ${apps.map((a) => a.name).join(', ') || 'keine'}`));
+    return ok({ appId: app.id, definition: (await this.svc.model(app.id)).def });
+  }
+
+  /**
+   * Ergänzung einer bestehenden App als Vorschlag (MCP, ADR-0081): nur sichere Schritte (Neues, nichts geändert oder
+   * gelöscht), veröffentlicht erst nach Freigabe durch einen Designer.
+   */
+  async proposeAiAppExtension(input: { appId: string; definition: unknown; agent?: string; reason?: string; summary?: unknown }): Promise<Result<{ proposal: AgentProposal }>> {
+    const base = await this.aiExtensionBase(input.appId);
+    if (!base.ok) return base;
+    const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 2000) : '';
+    if (!reason) return err(forgeError('bridge.invalid', 'Begründung fehlt'));
+    let size: number;
+    try {
+      size = JSON.stringify(input.definition ?? null).length;
+    } catch {
+      return err(forgeError('publish.invalid', 'Definition lässt sich nicht lesen'));
+    }
+    if (size > MAX_APP_PROPOSAL_CHARS) return err(forgeError('proposal.too_large', 'Die App ist zu groß für einen Vorschlag'));
+    const active = base.value.definition;
+    const def = input.definition as AppDefinition;
+    if (def?.app?.id !== active.app.id) return err(forgeError('publish.invalid', 'Der Entwurf gehört zu einer anderen App'));
+    const plan = await planMigration(this.ws, active.app.id, def);
+    if (!plan.ok) return plan;
+    const p = plan.value.plan;
+    if (p.errors.length) return err(forgeError('migration.blocked', p.errors[0]!.message));
+    if (!p.steps.length) return err(forgeError('proposal.nothing_new', 'Der Entwurf enthält nichts Neues für diese App'));
+    if (p.severity !== 'safe') return err(forgeError('proposal.not_additive', `Eine Ergänzung darf nur hinzufügen: ${p.steps.filter((x) => x.severity !== 'safe').map((x) => x.description).slice(0, 5).join('; ')}`));
+    const pending = await this.listProposals({ pendingOnly: true });
+    if (pending.length >= MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${MAX_PENDING} Vorschläge auf Freigabe`));
+    const proposal: AgentProposal = {
+      id: this.ws.uuid.next(),
+      createdAt: this.ws.nowIso(),
+      agent: agentName(input.agent),
+      appId: active.app.id,
+      tableId: '',
+      tableName: active.app.name,
+      method: 'extend',
+      definition: def,
+      baseRevision: active.app.revision,
+      summary: cleanAppSummary(input.summary),
+      reason,
+      status: 'pending',
+    };
+    await this.saveProposals([proposal, ...(await this.listProposals())]);
+    return ok({ proposal });
+  }
+
+  /**
    * Neue App als Vorschlag (MCP, ADR-0080): geprüfte Definition aus einem KI-Entwurf, angelegt erst nach Freigabe durch
    * den Menschen. Nur bei eingeschalteter REST-API und Einstellung „KI darf neue Apps vorschlagen“.
    */
@@ -1029,7 +1095,7 @@ export class SessionService {
     if (decision === 'reject') next = { ...p, status: 'rejected', decidedAt, ...(note?.trim() ? { message: note.trim().slice(0, 500) } : {}) };
     else {
       const r = await this.executeProposal(p);
-      next = r.ok ? { ...p, status: 'approved', decidedAt, ...(r.value.txId ? { txId: r.value.txId } : {}), ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message };
+      next = r.ok ? { ...p, status: 'approved', decidedAt, ...(r.value.txId ? { txId: r.value.txId } : {}), ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message, code: r.error.code };
     }
     await this.saveProposals(list.map((x) => (x.id === id ? next : x)));
     return ok(next);
@@ -1046,6 +1112,28 @@ export class SessionService {
       const txId = await this.lastTx();
       if (txId) await this.svc.emitTx(txId, this.session.origin);
       return ok({ resultId: r.value.model.def.app.id });
+    }
+    if (p.method === 'extend') {
+      // Ergänzung (ADR-0081): nur Designer, nur wenn die App seit dem Vorschlag unverändert ist und kein Studio-Entwurf offen ist
+      const deny = this.requireDesigner();
+      if (deny) return err(deny);
+      let active: AppDefinition;
+      try {
+        active = (await this.svc.model(p.appId)).def;
+      } catch {
+        return err(forgeError('proposal.app_missing', 'Die App gibt es nicht mehr'));
+      }
+      if (active.app.revision !== p.baseRevision) return err(forgeError('proposal.app_changed', 'Die App wurde seit dem Vorschlag geändert – die KI soll die Ergänzung neu vorschlagen'));
+      if (await loadDraft(this.ws, p.appId)) return err(forgeError('proposal.studio_draft', 'Für die App ist im Studio ein Entwurf offen – erst veröffentlichen oder verwerfen'));
+      const plan = await planMigration(this.ws, p.appId, p.definition);
+      if (!plan.ok) return plan;
+      if (plan.value.plan.severity !== 'safe') return err(forgeError('proposal.not_additive', 'Die Ergänzung würde Vorhandenes ändern'));
+      const r = await applyMigration(this.ws, p.appId, p.definition, { actor: `api:${p.agent}`, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'ai', ...this.migrationSnapshot() });
+      if (!r.ok) return r;
+      this.svc.invalidate(p.appId);
+      const txId = await this.lastTx();
+      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      return ok({ resultId: p.appId });
     }
     let model: AppModel;
     try {
@@ -3703,5 +3791,5 @@ export interface HandoverReplyResult {
 }
 
 function publicProposal(p: AgentProposal) {
-  return { id: p.id, status: p.status, method: p.method, ...(p.method === 'app' ? { app: p.tableName } : { table: p.tableName }), createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
+  return { id: p.id, status: p.status, method: p.method, ...(p.method === 'app' || p.method === 'extend' ? { app: p.tableName } : { table: p.tableName }), createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.code ? { code: p.code } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
 }

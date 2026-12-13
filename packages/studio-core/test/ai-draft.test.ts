@@ -8,6 +8,8 @@ import {
   aiDraftGuide,
   aiDraftPrompt,
   aiDraftProposal,
+  aiAppStructure,
+  aiExtensionProposal,
   buildAiDraft,
   buildFromAiText,
   checkAiDraft,
@@ -240,5 +242,17 @@ describe('KI-Entwurf: Auftrag und Korrekturschleife', () => {
     const bad = aiDraftProposal('{"name":"A","tables":[{"name":"A","fields":[{"label":"T","type":"text"},{"label":"B","type":"blub"}]}]}');
     expect(bad.ok ? '' : bad.error.code).toBe('aidraft.invalid');
     expect(bad.ok ? '' : bad.error.message).toContain('app_entwurf_pruefen');
+  });
+  it('Ergänzung einer bestehenden App (ADR-0081): auf der nächsten Revision, nur Neues; ohne Neues abgelehnt', () => {
+    const active = newAppDefinition('Notizen');
+    const st = aiAppStructure(active);
+    expect(st.struktur.tables[0]!.name).toBe('Einträge');
+    const r = aiExtensionProposal({ name: 'Notizen', tables: [{ name: 'Einträge', fields: [{ label: 'Status', type: 'single_select', choices: ['offen', 'erledigt'] }] }] }, active);
+    expect(r.ok && r.value.definition.app.revision).toBe(active.app.revision + 1);
+    expect(r.ok && r.value.definition.app.id).toBe(active.app.id);
+    expect(r.ok && r.value.inhalt).toEqual([expect.objectContaining({ art: 'field', name: 'Status' })]);
+    expect(r.ok && validateDefinition(r.value.definition).valid).toBe(true);
+    const none = aiExtensionProposal({ name: 'Notizen', tables: [{ name: 'Einträge', fields: [{ label: 'Titel', type: 'text' }] }] }, active);
+    expect(none.ok ? '' : none.error.code).toBe('aidraft.nothing_new');
   });
 });

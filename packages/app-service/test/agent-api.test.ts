@@ -4,7 +4,7 @@ import { createMemoryStorage } from '@forge/adapter-sqlite-wasm';
 import { unwrap } from '@forge/foundation';
 import { openWorkspace } from '@forge/data-engine';
 import type { AppDefinition } from '@forge/definition';
-import { aiDraftProposal } from '@forge/studio-core';
+import { addField, aiDraftProposal, aiExtensionProposal, startDraft } from '@forge/studio-core';
 import { agentName, ForgeService, type AgentProposal } from '../src/index.ts';
 
 // Agenten-API (ADR-0060): Freigabe je Tabelle – lesen, Vorschläge mit Freigabe, schreiben; OpenAPI, Suche, Kennung des Agenten
@@ -137,5 +137,44 @@ describe('Agenten-API (ADR-0060)', () => {
     expect(!again.ok && again.error.code).toBe('publish.app_exists');
     const mine = unwrap(await designer.apiBridge({ agent: 'LM Studio', method: 'proposal', id: p2.id })) as Record<string, unknown>;
     expect(mine).toMatchObject({ method: 'app', app: 'Lesezeichen', status: 'approved' });
+  });
+  it('App-Ergänzung als Vorschlag (ADR-0081): nur freigegebene Apps, nur Hinzufügen, veröffentlicht erst nach Freigabe, nicht bei geänderter App', async () => {
+    const { designer, user } = await setup();
+    const s = await designer.restApiSettings();
+    const off = await designer.aiExtensionBase('Fahrzeugverwaltung');
+    expect(!off.ok && off.error.code).toBe('proposal.app_drafts_off');
+    unwrap(await designer.setRestApiSettings({ ...s, appDrafts: true }));
+    const base = unwrap(await designer.aiExtensionBase('fahrzeugverwaltung'));
+    expect(base.appId).toBe(APP);
+    expect((await designer.aiExtensionBase('Gibt es nicht')).ok).toBe(false);
+    const ext = aiExtensionProposal({ name: 'x', tables: [{ name: 'Fahrzeuge', fields: [{ label: 'Farbe', type: 'text' }] }] }, base.definition);
+    if (!ext.ok) throw new Error(ext.error.message);
+    const input = { appId: APP, definition: ext.value.definition, summary: ext.value.inhalt, agent: 'LM Studio', reason: 'Farbe fehlt' };
+    // Löschen ist keine Ergänzung
+    const lossy = structuredClone(ext.value.definition);
+    lossy.tables = lossy.tables.filter((t) => t.id !== HA);
+    lossy.relations = [];
+    const bad = await designer.proposeAiAppExtension({ ...input, definition: lossy });
+    expect(bad.ok).toBe(false);
+    const { proposal } = unwrap(await designer.proposeAiAppExtension(input));
+    expect(proposal).toMatchObject({ method: 'extend', status: 'pending', appId: APP, tableName: 'Fahrzeugverwaltung', baseRevision: base.definition.app.revision });
+    expect((await designer.getDefinition(APP)).tables.find((t) => t.id === FZ)!.fields.some((f) => f.label === 'Farbe')).toBe(false);
+    const asUser = await user.decideProposal(proposal.id, 'approve');
+    expect(asUser.ok && asUser.value.status).toBe('failed');
+    const { proposal: p2 } = unwrap(await designer.proposeAiAppExtension(input));
+    const done = unwrap(await designer.decideProposal(p2.id, 'approve'));
+    expect([done.status, done.resultId]).toEqual(['approved', APP]);
+    const after = await designer.getDefinition(APP);
+    expect(after.app.revision).toBe(base.definition.app.revision + 1);
+    expect(after.tables.find((t) => t.id === FZ)!.fields.some((f) => f.label === 'Farbe')).toBe(true);
+    // Vorschlag auf alter Revision wird nicht ausgeführt
+    const seats = unwrap(aiExtensionProposal({ name: 'x', tables: [{ name: 'Fahrzeuge', fields: [{ label: 'Sitze', type: 'integer' }] }] }, after));
+    const { proposal: p3 } = unwrap(await designer.proposeAiAppExtension({ ...input, definition: seats.definition, summary: seats.inhalt }));
+    const next = unwrap(addField(startDraft(after), FZ, { label: 'Notiz', type: 'text' })).def;
+    unwrap(await designer.saveDraft(APP, next));
+    const plan = unwrap(await designer.planPublish(APP));
+    unwrap(await designer.publish(APP, { expectedDefinitionHash: plan.definitionHash, confirmedSteps: [] }));
+    const stale = unwrap(await designer.decideProposal(p3.id, 'approve'));
+    expect([stale.status, stale.code, stale.message]).toEqual(['failed', 'proposal.app_changed', 'Die App wurde seit dem Vorschlag geändert – die KI soll die Ergänzung neu vorschlagen']);
   });
 });

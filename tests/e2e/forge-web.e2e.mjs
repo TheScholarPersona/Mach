@@ -1077,7 +1077,7 @@ for (const colorScheme of ['light', 'dark']) {
     return { isError: r?.isError, text: r?.content?.[0]?.text ?? '' };
   };
   check((await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })).result?.serverInfo?.name === 'cuong-os', `${tag} MCP initialize fehlerhaft`);
-  check((await mcp('tools/list')).result?.tools?.length === 10, `${tag} MCP liefert die Werkzeuge nicht`);
+  check((await mcp('tools/list')).result?.tools?.length === 12, `${tag} MCP liefert die Werkzeuge nicht`);
   const mcpTables = await mcpTool('tabellen_auflisten', {});
   check(!mcpTables.isError && mcpTables.text.includes('"tabelle":"fahrzeuge"') && mcpTables.text.includes('"recht":"Vorschläge"'), `${tag} MCP listet die freigegebenen Tabellen nicht`);
   const mcpList = await mcpTool('eintraege_auflisten', { tabelle: 'fahrzeuge', suche: '1234' });
@@ -1116,6 +1116,27 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.toast:has-text("App „MCP Notizen“ angelegt")'), `${tag} vorgeschlagene App nicht angelegt`);
   const appStatus = await mcpTool('vorschlaege_status', { id: appPropId });
   check(appStatus.text.includes('"status":"approved"'), `${tag} Agent sieht die Freigabe der App nicht`);
+  // ADR-0081: Ergänzung einer bestehenden App – nur mit freigegebener Tabelle, veröffentlicht erst nach Freigabe
+  check((await mcpTool('app_struktur_lesen', { app: 'MCP Notizen' })).isError === true, `${tag} App-Struktur ohne freigegebene Tabelle lesbar`);
+  await page.click('[data-role="integrations-link"]');
+  await page.selectOption(`${rp} select[aria-label="API-Zugriff auf MCP Notizen · Notizen"]`, 'read');
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} Relay nach Freigabe der neuen App nicht verbunden`);
+  const struct = await mcpTool('app_struktur_lesen', { app: 'MCP Notizen' });
+  check(!struct.isError && struct.text.includes('Erledigt'), `${tag} MCP liefert die Struktur der App nicht: ${struct.text}`);
+  const extDraft = { name: 'MCP Notizen', tables: [{ name: 'Notizen', fields: [{ label: 'Priorität', type: 'single_select', choices: ['hoch', 'niedrig'] }] }] };
+  const extCheck = await mcpTool('app_entwurf_pruefen', { app: 'MCP Notizen', entwurf: extDraft });
+  check(!extCheck.isError && JSON.parse(extCheck.text).gueltig === true && !extCheck.text.includes('Erledigt'), `${tag} Prüfung der Ergänzung fehlerhaft: ${extCheck.text}`);
+  const extProp = await mcpTool('app_ergaenzung_vorschlagen', { app: 'MCP Notizen', entwurf: extDraft, begruendung: 'Priorität fehlt' });
+  const extPropId = extProp.isError ? '' : JSON.parse(extProp.text).vorschlag;
+  check(!!extPropId, `${tag} MCP-Ergänzung nicht vorgeschlagen: ${extProp.text}`);
+  check(await appears(page, '.toast:has-text("e2e-mcp schlägt eine Ergänzung der App „MCP Notizen“ vor")'), `${tag} Hinweis auf vorgeschlagene Ergänzung fehlt`);
+  await page.click('[data-role="integrations-link"]');
+  const extCard = `[data-role="agent-proposals"] article[data-proposal-id="${extPropId}"]`;
+  check(await appears(page, `${extCard}:has-text("möchte die App „MCP Notizen“ ergänzen"):has-text("Priorität")`), `${tag} Ergänzung fehlt im Posteingang oder zeigt den Inhalt nicht`);
+  await page.click(`${extCard} [data-role="proposal-approve"]`);
+  check(await appears(page, '.toast:has-text("App „MCP Notizen“ ergänzt")'), `${tag} vorgeschlagene Ergänzung nicht veröffentlicht`);
+  check((await mcpTool('tabelle_beschreiben', { tabelle: 'Notizen' })).text.includes('Priorität'), `${tag} ergänztes Feld fehlt nach der Freigabe`);
   await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);

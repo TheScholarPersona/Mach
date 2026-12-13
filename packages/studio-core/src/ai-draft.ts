@@ -14,7 +14,7 @@ import { checkDefinitionFormulas, printFormula } from '@forge/formula';
 import { addAutomation } from './automations.ts';
 import { addDashboard, addWidget, checkWidget } from './dashboards.ts';
 import { addFormulaField, FORMULA_RESULT_TYPES, type FormulaResultType } from './formula.ts';
-import { addField, addReferenceField, addTable, defaultOptions, FIELD_TYPE_CATALOG, newAppDefinition } from './index.ts';
+import { addField, addReferenceField, addTable, defaultOptions, FIELD_TYPE_CATALOG, newAppDefinition, startDraft } from './index.ts';
 import { addView, STUDIO_VIEW_TYPES } from './views.ts';
 
 // ---------- Rohformat ----------
@@ -821,6 +821,27 @@ export function aiDraftProposal(input: unknown, opts: AiDraftOptions = {}): Resu
     return fail('invalid', `Der Entwurf hat noch ${probleme.length === 1 ? 'ein Problem' : `${probleme.length} Probleme`} – zuerst mit app_entwurf_pruefen beheben: ${list}`);
   }
   return ok({ definition: built.value.definition, inhalt: draftContents(built.value) });
+}
+
+/**
+ * Ergänzung einer bestehenden App als Vorschlag (MCP, ADR-0081): Entwurf auf Basis der aktiven Definition (nächste
+ * Revision), nur Neues, nichts geändert oder gelöscht. Mit Problemen oder ohne Neues wird abgelehnt.
+ */
+export function aiExtensionProposal(input: unknown, active: AppDefinition, opts: Omit<AiDraftOptions, 'base'> = {}): Result<{ definition: AppDefinition; inhalt: AiDraftCheck['inhalt'] }> {
+  const base = startDraft(active, opts.nowIso ? { nowIso: opts.nowIso } : {});
+  const r = aiDraftProposal(input, { ...opts, base });
+  if (!r.ok) return r;
+  if (!r.value.inhalt.length) return fail('nothing_new', 'Der Entwurf enthält nichts Neues für diese App – nur neue Tabellen, Felder, Ansichten, Automationen oder Dashboards angeben');
+  return r;
+}
+
+/** Bestehende App im Rohformat (Namen statt IDs) – Grundlage für eine Ergänzung durch die KI. */
+export function aiAppStructure(active: AppDefinition): { app: string; hinweis: string; struktur: AiRawDraft } {
+  return {
+    app: active.app.name,
+    hinweis: 'Für eine Ergänzung nur Neues angeben: neue Tabellen vollständig; um einer vorhandenen Tabelle etwas hinzuzufügen, sie mit genauem Namen nennen und nur die neuen Felder, Ansichten usw. auflisten. Vorhandenes wird nie geändert oder gelöscht.',
+    struktur: toAiRawDraft(active),
+  };
 }
 
 function buildDraftInput(input: unknown, opts: AiDraftOptions): Result<AiDraftBuild> {

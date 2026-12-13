@@ -351,7 +351,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     const pending = all.filter((p) => p.status === 'pending');
     box.append(el('h3', undefined, (pending.length ? __('Vorschläge von Agenten ({n} offen)', { n: pending.length }) : __('Vorschläge von Agenten'))));
     if (!all.length) box.append(el('p', 'meta', __('Noch keine Vorschläge. Gib eine Tabelle mit „Lesen, Ändern als Vorschlag“ frei – Änderungen eines Agenten erscheinen dann hier.')));
-    const verb = { create: __('anlegen'), update: __('ändern'), remove: __('in den Papierkorb legen'), app: __('anlegen') };
+    const verb = { create: __('anlegen'), update: __('ändern'), remove: __('in den Papierkorb legen'), app: __('anlegen'), extend: __('ergänzen') };
     const artText: Record<string, string> = { table: __('Tabelle'), field: __('Feld'), relation: __('Verknüpfung'), view: __('Ansicht'), automation: __('Automation'), dashboard: __('Dashboard') };
     const summaryList = (items: NonNullable<AgentProposal['summary']>) => {
       const ul = el('ul', 'proposal-app');
@@ -373,10 +373,10 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       const card = el('article', `proposal s-${p.status}`);
       card.dataset.proposalId = p.id;
       const head = el('p', 'proposal-head');
-      head.append(el('strong', undefined, `${p.agent}`), document.createTextNode(p.method === 'app' ? __(' möchte die App „{app}“ anlegen', { app: p.tableName }) : p.recordLabel ? __(' möchte in „{table}“ „{record}“ {action}', { table: p.tableName, record: p.recordLabel, action: verb[p.method] }) : __(' möchte in „{table}“ {action}', { table: p.tableName, action: verb[p.method] })), el('span', `tag`, statusText[p.status]));
+      head.append(el('strong', undefined, `${p.agent}`), document.createTextNode(p.method === 'app' ? __(' möchte die App „{app}“ anlegen', { app: p.tableName }) : p.method === 'extend' ? __(' möchte die App „{app}“ ergänzen', { app: p.tableName }) : p.recordLabel ? __(' möchte in „{table}“ „{record}“ {action}', { table: p.tableName, record: p.recordLabel, action: verb[p.method] }) : __(' möchte in „{table}“ {action}', { table: p.tableName, action: verb[p.method] })), el('span', `tag`, statusText[p.status]));
       card.append(head, el('p', 'meta', new Date(p.createdAt).toLocaleString('de-DE')));
       if (p.reason) card.append(el('p', 'proposal-reason', __('Begründung: {text}', { text: p.reason })));
-      if (p.method === 'app') card.append(summaryList(p.summary ?? []));
+      if (p.method === 'app' || p.method === 'extend') card.append(summaryList(p.summary ?? []));
       else if (p.method !== 'remove') card.append(valuesList(p.values));
       if (p.message) card.append(el('p', 'meta', p.message));
       if (p.status === 'pending') {
@@ -385,6 +385,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
           const r = await api.decideProposal(p.id, 'approve');
           if (!r.ok) return void toast(r.error.message, 'bad');
           if (r.value.status === 'failed') toast(__('Nicht ausgeführt: {message}', { message: r.value.message ?? '' }), 'bad');
+          else if (p.method === 'extend') toast(__('App „{app}“ ergänzt', { app: p.tableName }), 'ok');
           else if (p.method === 'app') toast(__('App „{app}“ angelegt – zu finden im Nexus', { app: p.tableName }), 'ok');
           else toast(__('Vorschlag ausgeführt'), 'ok', r.value.txId ? { label: __('Rückgängig'), run: async () => { const u = await api.undo(r.value.txId!); toast(u.ok ? __('Rückgängig gemacht') : u.error.message, u.ok ? 'ok' : 'bad'); } } : undefined);
           box.replaceWith(await proposalsPanel());

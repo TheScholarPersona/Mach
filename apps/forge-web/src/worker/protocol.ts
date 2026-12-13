@@ -173,6 +173,9 @@ export interface ForgeApi {
   setRestApiSettings(s: RestApiSettings): Promise<Result<RestApiSettings>>;
   apiBridge(call: unknown): Promise<Result<unknown>>;
   /** Neue App aus einem geprüften KI-Entwurf als Vorschlag (MCP, ADR-0080). */
+  /** Ergänzung einer bestehenden App (MCP, ADR-0081): Grundlage lesen und als Vorschlag einreichen. */
+  aiExtensionBase(appRef: string): Promise<Result<{ appId: string; definition: AppDefinition }>>;
+  proposeAiAppExtension(input: { appId: string; definition: AppDefinition; agent?: string; reason?: string; summary?: { art: string; name: string; detail?: string; hinweis?: string }[] }): Promise<Result<{ proposal: AgentProposal }>>;
   proposeAiApp(input: { definition: AppDefinition; agent?: string; reason?: string; summary?: { art: string; name: string; detail?: string; hinweis?: string }[] }): Promise<Result<{ proposal: AgentProposal }>>;
   updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
   restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;

@@ -17,7 +17,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Literatur, Zitate | ADR-0073, `packages/app-service/src/bibliography.ts` |
 | AI Handover, lokale KI (LM Studio) | ADR-0062, ADR-0069, ADR-0076, `packages/app-service/src/local-ai.ts` |
 | KI-Entwurf für Apps (Rohformat, Korrekturschleife) | ADR-0018, ADR-0078, `packages/studio-core/src/ai-draft.ts`, `apps/forge-web/src/ui/ai-draft.ts` |
-| MCP für lokale KI (LM Studio), Relay, App-Vorschläge | ADR-0047, ADR-0060, ADR-0079, ADR-0080, `tools/forge-relay/relay.mjs`, `apps/forge-web/src/ui/rest-api.ts` |
+| MCP für lokale KI (LM Studio), Relay, App-Vorschläge und -Ergänzungen | ADR-0047, ADR-0060, ADR-0079, ADR-0080, ADR-0081, `tools/forge-relay/relay.mjs`, `apps/forge-web/src/ui/rest-api.ts` |
 | Vorlage ICM-Workflow, Stage-Contracts | ADR-0075, `packages/app-service/src/icm.ts`, `apps/forge-web/src/ui/icm.ts` |
 | Speicher, OPFS, Einzeldatei, `file://` | ADR-0011, ADR-0021, ADR-0053, [Spike S1·S3·S6](spikes/S1-S3-S6-sqlite-opfs-singlefile.md) |
 | Sicherung, Verschlüsselung | [09](architecture/09-backup-und-wiederherstellung.md), ADR-0017, ADR-0029 |

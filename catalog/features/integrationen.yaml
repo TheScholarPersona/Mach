@@ -724,3 +724,59 @@ features:
         covers: [browser]
     dependsOn: [integrationen.mcp]
     comparisons: { studio-3.0: neu }
+
+  - id: integrationen.mcp-app-ergaenzung
+    title: Ergänzung bestehender Apps über MCP
+    group: integrationen.agenten
+    summary: 'Die KI liest den Aufbau einer App, deren Tabelle freigegeben ist, und schlägt neue Tabellen, Felder, Ansichten, Automationen oder Dashboards vor. Vorhandenes bleibt unverändert; veröffentlicht wird erst nach Freigabe (ADR-0081).'
+    usage:
+      - channel: oberflaeche
+        text: 'Integrationen → REST-API: eine Tabelle der App freigeben und „KI darf neue Apps vorschlagen“ einschalten; Ergänzung unter „Vorschläge von Agenten“ prüfen und freigeben.'
+      - channel: api
+        text: 'MCP: app_struktur_lesen, app_entwurf_pruefen mit „app“, app_ergaenzung_vorschlagen; Ressource cuong-os://app/{app}/struktur; Prompt app_ergaenzen.'
+    rules:
+      - text: Ändert sich die App vor der Freigabe, wird die Ergänzung nicht ausgeführt.
+        code: proposal.app_changed
+      - Nur Apps mit freigegebener Tabelle; nur sichere Schritte (Hinzufügen), nichts wird geändert oder gelöscht.
+      - Veröffentlicht wird nur durch einen Designer und nicht, solange im Studio ein Entwurf der App offen ist.
+    technical:
+      components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, apps/forge-web/src/ui/integrations.ts, packages/app-service/src/service.ts, packages/studio-core/src/ai-draft.ts]
+      api: [aiExtensionBase, proposeAiAppExtension, decideProposal]
+      notes: [ADR-0078, ADR-0080, ADR-0081]
+    acceptance:
+      - id: dienst
+        kind: regel
+        code: proposal.app_changed
+        text: Nur freigegebene Apps, nur Hinzufügen; veröffentlicht nach Freigabe durch einen Designer; bei geänderter App nicht ausgeführt.
+      - id: kern
+        kind: effekt
+        text: Ergänzung auf der nächsten Revision mit nur neuen Teilen; ohne Neues abgelehnt.
+      - id: relay
+        kind: effekt
+        text: Struktur lesen, Prüfen als Ergänzung, Vorschlag, Ressource und Prompt im Relay.
+      - id: browser
+        kind: effekt
+        text: Über das echte Relay erscheint die Ergänzung mit Inhalt im Posteingang und ist nach Freigabe veröffentlicht.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/agent-api.test.ts
+        test: 'App-Ergänzung als Vorschlag (ADR-0081): nur freigegebene Apps, nur Hinzufügen, veröffentlicht erst nach Freigabe, nicht bei geänderter App'
+        covers: [dienst]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'Ergänzung einer bestehenden App (ADR-0081): auf der nächsten Revision, nur Neues; ohne Neues abgelehnt'
+        covers: [kern]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP: Ergänzung einer bestehenden App (ADR-0081): Struktur lesen, als Ergänzung prüfen und vorschlagen; Prompt und Ressource'
+        covers: [relay]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'vorgeschlagene Ergänzung nicht veröffentlicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'ergänztes Feld fehlt nach der Freigabe'
+        covers: [browser]
+    dependsOn: [integrationen.mcp-app-vorschlag]
+    comparisons: { studio-3.0: neu }
