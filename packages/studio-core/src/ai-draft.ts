@@ -793,21 +793,46 @@ export interface AiDraftCheck {
  * zu beheben sind – damit korrigiert sich ein Sprachmodell im eigenen Gespräch selbst. Angelegt wird nur in CUONG OS.
  */
 export function checkAiDraft(input: unknown, opts: AiDraftOptions = {}): Result<AiDraftCheck> {
-  let text: string;
-  try {
-    text = typeof input === 'string' ? input : JSON.stringify(input);
-  } catch {
-    return fail('shape', 'Entwurf lässt sich nicht lesen');
-  }
-  const built = buildFromAiText(text ?? '', opts);
+  const built = buildDraftInput(input, opts);
   if (!built.ok) return built;
   const b = built.value;
   const probleme = [...b.problems, ...b.errors];
   return ok({
     gueltig: !probleme.length,
     app: b.definition.app.name,
-    inhalt: b.items.filter((i) => !i.existing).map((i) => ({ art: i.kind, name: i.name, ...(i.detail ? { detail: i.detail } : {}), ...(i.risk ? { hinweis: i.risk } : {}) })),
+    inhalt: draftContents(b),
     probleme,
-    naechsterSchritt: probleme.length ? 'Probleme beheben und den vollständigen Entwurf erneut prüfen.' : 'Entwurf ist gültig. In CUONG OS unter Nexus → „Neue App mit KI“ → „Antwort einer KI einfügen“ einfügen und anlegen.',
+    naechsterSchritt: probleme.length
+      ? 'Probleme beheben und den vollständigen Entwurf erneut prüfen.'
+      : 'Entwurf ist gültig. Mit app_entwurf_vorschlagen als Vorschlag an CUONG OS senden (der Mensch gibt ihn frei) oder in CUONG OS unter Nexus → „Neue App mit KI“ → „Antwort einer KI einfügen“ einfügen.',
   });
+}
+
+/**
+ * Gültigen Rohentwurf für einen Vorschlag vorbereiten (MCP, ADR-0080): fertige Definition und Inhaltsübersicht für die
+ * Freigabe. Ein Entwurf mit Problemen wird abgelehnt (`aidraft.invalid`) – vorgeschlagen wird nur, was vollständig passt.
+ */
+export function aiDraftProposal(input: unknown, opts: AiDraftOptions = {}): Result<{ definition: AppDefinition; inhalt: AiDraftCheck['inhalt'] }> {
+  const built = buildDraftInput(input, opts);
+  if (!built.ok) return built;
+  const probleme = [...built.value.problems, ...built.value.errors];
+  if (probleme.length) {
+    const list = probleme.slice(0, 10).map((p) => (p.path ? `${p.path}: ${p.message}` : p.message)).join('; ');
+    return fail('invalid', `Der Entwurf hat noch ${probleme.length === 1 ? 'ein Problem' : `${probleme.length} Probleme`} – zuerst mit app_entwurf_pruefen beheben: ${list}`);
+  }
+  return ok({ definition: built.value.definition, inhalt: draftContents(built.value) });
+}
+
+function buildDraftInput(input: unknown, opts: AiDraftOptions): Result<AiDraftBuild> {
+  let text: string | undefined;
+  try {
+    text = typeof input === 'string' ? input : JSON.stringify(input);
+  } catch {
+    return fail('shape', 'Entwurf lässt sich nicht lesen');
+  }
+  return buildFromAiText(text ?? '', opts);
+}
+
+function draftContents(b: AiDraftBuild): AiDraftCheck['inhalt'] {
+  return b.items.filter((i) => !i.existing).map((i) => ({ art: i.kind, name: i.name, ...(i.detail ? { detail: i.detail } : {}), ...(i.risk ? { hinweis: i.risk } : {}) }));
 }

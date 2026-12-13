@@ -4,6 +4,7 @@ import { createMemoryStorage } from '@forge/adapter-sqlite-wasm';
 import { unwrap } from '@forge/foundation';
 import { openWorkspace } from '@forge/data-engine';
 import type { AppDefinition } from '@forge/definition';
+import { aiDraftProposal } from '@forge/studio-core';
 import { agentName, ForgeService, type AgentProposal } from '../src/index.ts';
 
 // Agenten-API (ADR-0060): Freigabe je Tabelle – lesen, Vorschläge mit Freigabe, schreiben; OpenAPI, Suche, Kennung des Agenten
@@ -106,5 +107,35 @@ describe('Agenten-API (ADR-0060)', () => {
 
   it('Kennung des Agenten wird bereinigt', () => {
     expect([agentName('Mein Agent!'), agentName(''), agentName(undefined), agentName('a'.repeat(60)).length]).toEqual(['mein-agent', 'relay', 'relay', 40]);
+  });
+  it('App-Entwurf als Vorschlag (ADR-0080): nur mit Einstellung, geprüft, angelegt erst nach Freigabe durch den Designer', async () => {
+    const { designer, user } = await setup();
+    const draft = aiDraftProposal({ name: 'Lesezeichen', tables: [{ name: 'Lesezeichen', fields: [{ label: 'Titel', type: 'text' }, { label: 'Adresse', type: 'url' }] }] });
+    if (!draft.ok) throw new Error(draft.error.message);
+    const input = { definition: draft.value.definition, summary: draft.value.inhalt, agent: 'LM Studio', reason: 'Für die Recherche' };
+    const off = await designer.proposeAiApp(input);
+    expect(!off.ok && off.error.code).toBe('proposal.app_drafts_off');
+    const s = await designer.restApiSettings();
+    unwrap(await designer.setRestApiSettings({ ...s, appDrafts: true }));
+    expect((await designer.restApiSettings()).appDrafts).toBe(true);
+    expect((await designer.proposeAiApp({ ...input, reason: ' ' })).ok).toBe(false);
+    const broken = await designer.proposeAiApp({ ...input, definition: { formatVersion: 1 } });
+    expect(!broken.ok && broken.error.code).toBe('publish.invalid');
+    const { proposal } = unwrap(await designer.proposeAiApp(input));
+    expect(proposal).toMatchObject({ method: 'app', status: 'pending', agent: 'lm-studio', tableName: 'Lesezeichen', reason: 'Für die Recherche' });
+    expect(proposal.summary!.some((i) => i.art === 'table' && i.name === 'Lesezeichen')).toBe(true);
+    expect((await designer.listApps()).some((a) => a.name === 'Lesezeichen')).toBe(false);
+    const dup = await designer.proposeAiApp(input);
+    expect(dup.ok).toBe(true); // noch nicht angelegt – zwei offene Vorschläge sind erlaubt, der zweite scheitert bei der Freigabe
+    const denied = await user.decideProposal(proposal.id, 'approve');
+    expect(denied.ok && denied.value.status).toBe('failed'); // nur Designer legen Apps an
+    const { proposal: p2 } = unwrap(await designer.proposeAiApp(input)) as { proposal: AgentProposal };
+    const done = unwrap(await designer.decideProposal(p2.id, 'approve'));
+    expect([done.status, !!done.resultId, done.txId]).toEqual(['approved', true, undefined]);
+    expect((await designer.listApps()).some((a) => a.name === 'Lesezeichen')).toBe(true);
+    const again = await designer.proposeAiApp(input);
+    expect(!again.ok && again.error.code).toBe('publish.app_exists');
+    const mine = unwrap(await designer.apiBridge({ agent: 'LM Studio', method: 'proposal', id: p2.id })) as Record<string, unknown>;
+    expect(mine).toMatchObject({ method: 'app', app: 'Lesezeichen', status: 'approved' });
   });
 });

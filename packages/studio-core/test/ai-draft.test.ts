@@ -7,6 +7,7 @@ import {
   aiCorrectionPrompt,
   aiDraftGuide,
   aiDraftPrompt,
+  aiDraftProposal,
   buildAiDraft,
   buildFromAiText,
   checkAiDraft,
@@ -230,5 +231,14 @@ describe('KI-Entwurf: Auftrag und Korrekturschleife', () => {
     expect(bad.ok && bad.value.naechsterSchritt).toContain('erneut prüfen');
     const broken = checkAiDraft('kein json');
     expect(broken.ok ? '' : broken.error.code).toBe('aidraft.no_json');
+  });
+  it('Vorschlag aus einem Entwurf (ADR-0080): nur ohne Probleme, mit fertiger Definition und Übersicht', () => {
+    const okDraft = aiDraftProposal({ name: 'Lesezeichen', tables: [{ name: 'Lesezeichen', fields: [{ label: 'Titel', type: 'text' }] }] }, { takenKeys: new Set(['lesezeichen']) });
+    expect(okDraft.ok && validateDefinition(okDraft.value.definition).valid).toBe(true);
+    expect(okDraft.ok && okDraft.value.definition.app.key).not.toBe('lesezeichen');
+    expect(okDraft.ok && okDraft.value.inhalt[0]).toMatchObject({ art: 'table', name: 'Lesezeichen' });
+    const bad = aiDraftProposal('{"name":"A","tables":[{"name":"A","fields":[{"label":"T","type":"text"},{"label":"B","type":"blub"}]}]}');
+    expect(bad.ok ? '' : bad.error.code).toBe('aidraft.invalid');
+    expect(bad.ok ? '' : bad.error.message).toContain('app_entwurf_pruefen');
   });
 });

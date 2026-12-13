@@ -110,7 +110,10 @@ den Status sieht der Agent unter `GET /api/_proposals/<id>`. Beispiel:
 „Program → Install → Edit mcp.json“ den Eintrag von der Statusseite des Relays übernehmen und `<Schlüssel>` ersetzen. Das Modell sieht nur
 freigegebene Tabellen, liest und sucht, schlägt Änderungen vor (immer zur Freigabe unter „Integrationen“, auch bei Schreibfreigabe) und
 prüft App-Entwürfe, die man dann unter „Neue App mit KI“ einfügt. Programme ohne HTTP: `FORGE_RELAY_TOKEN=<Schlüssel> node cuong-os-relay.mjs --mcp-stdio`.
-CUONG OS muss dabei geöffnet und mit dem Relay verbunden sein.
+CUONG OS muss dabei geöffnet und mit dem Relay verbunden sein. **Neue Apps über MCP (ADR-0080):** unter „Integrationen → REST-API“
+„KI darf neue Apps vorschlagen“ einschalten. Die KI prüft ihren Entwurf und reicht ihn mit `app_entwurf_vorschlagen` ein; unter „Integrationen“
+zeigt der Vorschlag Tabellen, Felder und Hinweise (z. B. Webhooks), „Freigeben“ legt die App an. Dazu gibt es Ressourcen
+(`cuong-os://tabellen`, `cuong-os://tabelle/<schlüssel>`, Anleitung) und Prompts („App entwerfen“, „Daten auswerten“, „Einträge pflegen“).
 
 **HTML-Apps:** In der Seitenleiste „HTML einlesen“ nimmt eigene interaktive HTML-Dateien auf. Sie laufen isoliert (kein Zugriff
 auf CUONG-OS-Daten, kein Internet); ihr gespeicherter Zustand (localStorage) liegt in CUONG OS und ist Teil des Backups.

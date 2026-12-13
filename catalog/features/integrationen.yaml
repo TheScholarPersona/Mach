@@ -668,3 +668,59 @@ features:
         covers: [browser]
     dependsOn: [integrationen.agenten, studio.ki-entwurf]
     comparisons: { studio-3.0: neu }
+
+  - id: integrationen.mcp-app-vorschlag
+    title: MCP-Ressourcen, -Prompts und neue Apps als Vorschlag
+    group: integrationen.agenten
+    summary: 'Über MCP liest die KI Tabellen und Anleitung auch als Ressourcen (cuong-os://…), nutzt fertige Prompts und reicht einen geprüften App-Entwurf als Vorschlag ein. Die App entsteht erst, wenn der Mensch unter „Integrationen“ freigibt; ab Werk ausgeschaltet (ADR-0080).'
+    usage:
+      - channel: oberflaeche
+        text: 'Integrationen → REST-API → „KI darf neue Apps vorschlagen“ einschalten; Vorschlag unter „Vorschläge von Agenten“ mit Übersicht prüfen und freigeben.'
+      - channel: api
+        text: 'MCP: resources/list, resources/templates/list, resources/read (cuong-os://tabellen, cuong-os://tabelle/<schlüssel>, cuong-os://anleitung/app-entwurf), prompts/list, prompts/get (app_entwerfen, daten_auswerten, eintraege_pflegen), Werkzeug app_entwurf_vorschlagen.'
+    rules:
+      - text: Ohne die Einstellung „KI darf neue Apps vorschlagen“ werden App-Vorschläge abgelehnt.
+        code: proposal.app_drafts_off
+      - Nur ein Entwurf ohne Probleme wird vorgeschlagen; Definition, Größe, Begründung und freier Schlüssel werden geprüft.
+      - Angelegt wird erst nach Freigabe durch einen Designer, mit Akteur „api:<agent>“; Ressourcen und Prompts geben keine neuen Rechte.
+    technical:
+      components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, apps/forge-web/src/ui/integrations.ts, packages/app-service/src/service.ts, packages/app-service/src/agent-api.ts, packages/studio-core/src/ai-draft.ts]
+      api: [proposeAiApp, decideProposal]
+      notes: [ADR-0079, ADR-0080]
+    acceptance:
+      - id: aus
+        kind: regel
+        code: proposal.app_drafts_off
+        text: Ausgeschaltet lehnt der Dienst App-Vorschläge ab; eingeschaltet wird die Definition geprüft, als Vorschlag gespeichert und erst nach Freigabe durch einen Designer angelegt.
+      - id: entwurf
+        kind: effekt
+        text: Ein Entwurf mit Problemen wird abgelehnt; ein gültiger ergibt Definition und Übersicht mit freiem App-Schlüssel.
+      - id: relay
+        kind: effekt
+        text: Ressourcen, Vorlagen und Prompts im Relay; App-Vorschlag als Werkzeug mit Fehlern als isError.
+      - id: browser
+        kind: effekt
+        text: Über das echte Relay erscheint der App-Vorschlag mit Inhalt im Posteingang und legt die App nach Freigabe an.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/agent-api.test.ts
+        test: 'App-Entwurf als Vorschlag (ADR-0080): nur mit Einstellung, geprüft, angelegt erst nach Freigabe durch den Designer'
+        covers: [aus]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'Vorschlag aus einem Entwurf (ADR-0080): nur ohne Probleme, mit fertiger Definition und Übersicht'
+        covers: [entwurf]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP-Ressourcen und -Prompts (ADR-0080): Liste mit Tabellen, Lesen über die Datenbrücke, Vorlagen; Prompts mit Pflichtargumenten; App-Entwurf als Vorschlag'
+        covers: [relay]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'vorgeschlagene App nicht angelegt'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Hinweis auf vorgeschlagene App fehlt'
+        covers: [browser]
+    dependsOn: [integrationen.mcp]
+    comparisons: { studio-3.0: neu }

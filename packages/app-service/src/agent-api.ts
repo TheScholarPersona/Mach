@@ -15,7 +15,8 @@ export interface AgentProposal {
   appId: string;
   tableId: string;
   tableName: string;
-  method: 'create' | 'update' | 'remove';
+  /** „app“: neue App aus einem geprüften KI-Entwurf (ADR-0080); tableId ist dann leer, tableName der Name der App. */
+  method: 'create' | 'update' | 'remove' | 'app';
   recordId?: string;
   /** Anzeigename des Eintrags zum Zeitpunkt des Vorschlags (bei Ändern/Löschen). */
   recordLabel?: string;
@@ -28,8 +29,40 @@ export interface AgentProposal {
   /** Fehler beim Ausführen oder Grund der Ablehnung. */
   message?: string;
   txId?: string;
-  /** ID des angelegten Eintrags (bei Anlegen nach Freigabe). */
+  /** ID des angelegten Eintrags (bei Anlegen nach Freigabe) bzw. der App. */
   resultId?: string;
+  /** Bei „app“: die vollständige Definition, angelegt erst nach Freigabe. */
+  definition?: unknown;
+  /** Bei „app“: was entsteht (Tabellen, Felder, Ansichten …) mit Hinweisen auf Risiken wie Webhooks. */
+  summary?: AppProposalItem[];
+}
+
+export interface AppProposalItem {
+  art: string;
+  name: string;
+  detail?: string;
+  hinweis?: string;
+}
+
+/** Höchstgröße einer vorgeschlagenen App-Definition (Zeichen im JSON). */
+export const MAX_APP_PROPOSAL_CHARS = 1_000_000;
+
+/** Übersicht eines App-Vorschlags säubern: fremde Eingabe, nur Text, begrenzte Länge. */
+export function cleanAppSummary(raw: unknown): AppProposalItem[] {
+  if (!Array.isArray(raw)) return [];
+  const txt = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+  const out: AppProposalItem[] = [];
+  for (const x of raw.slice(0, 300)) {
+    if (!x || typeof x !== 'object') continue;
+    const o = x as Record<string, unknown>;
+    const art = txt(o.art, 20);
+    const name = txt(o.name, 200);
+    if (!art || !name) continue;
+    const detail = txt(o.detail, 300);
+    const hinweis = txt(o.hinweis, 300);
+    out.push({ art, name, ...(detail ? { detail } : {}), ...(hinweis ? { hinweis } : {}) });
+  }
+  return out;
 }
 
 /** So viele erledigte Vorschläge bleiben gespeichert; offene werden nie verworfen. */

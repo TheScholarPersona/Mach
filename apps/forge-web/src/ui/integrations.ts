@@ -5,6 +5,7 @@
 import { NETWORK_ALLOW_KEY, type Connection } from '@forge/app-service';
 import type { AppDefinition } from '@forge/definition';
 import type { ForgeApi, ImportSummary } from '../worker/protocol.ts';
+import type { AgentProposal } from '@forge/app-service';
 import { button, confirmBox, el, toast } from './dom.ts';
 import { onRelayStatus, relayStatus, restartRelayClient, type RelayStatus } from './rest-api.ts';
 import { __ } from './i18n.ts';
@@ -304,6 +305,11 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     };
     const on = el('label', 'check');
     on.append(enabled, el('span', 'field-label', __('Eingeschaltet (mit dem Relay verbinden)')));
+    // ADR-0080: neue Apps als Vorschlag (über MCP) – ab Werk aus
+    const appDrafts = Object.assign(el('input'), { type: 'checkbox', checked: s.appDrafts === true });
+    appDrafts.setAttribute('aria-label', __('KI darf neue Apps vorschlagen'));
+    const drafts = el('label', 'check');
+    drafts.append(appDrafts, el('span', 'field-label', __('KI darf neue Apps vorschlagen (über MCP; angelegt erst nach deiner Freigabe)')));
     const grid = el('div', 'form-grid');
     grid.append(labeled(__('Adresse des Relays'), url), labeled(__('Zugangsschlüssel'), token));
     // Freigaben je Tabelle (wie „Datenzugriff“ bei HTML-Apps)
@@ -326,10 +332,10 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     const save = el('button', 'primary', __('Speichern'));
     save.type = 'submit';
     save.dataset.role = 'rest-api-save';
-    form.append(grid, on, grants, save);
+    form.append(grid, on, drafts, grants, save);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const r = await api.setRestApiSettings({ url: url.value.trim(), token: token.value.trim(), enabled: enabled.checked, grants: sels.filter((x) => x.sel.value).map((x) => ({ appId: x.appId, tableId: x.tableId, mode: x.sel.value as 'read' | 'propose' | 'write' })) });
+      const r = await api.setRestApiSettings({ url: url.value.trim(), token: token.value.trim(), enabled: enabled.checked, appDrafts: appDrafts.checked, grants: sels.filter((x) => x.sel.value).map((x) => ({ appId: x.appId, tableId: x.tableId, mode: x.sel.value as 'read' | 'propose' | 'write' })) });
       if (!r.ok) return void toast(r.error.message, 'bad');
       toast(r.value.enabled ? __('REST-API gespeichert – verbinde mit dem Relay') : 'REST-API ausgeschaltet');
       void restartRelayClient(api);
@@ -345,7 +351,18 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
     const pending = all.filter((p) => p.status === 'pending');
     box.append(el('h3', undefined, (pending.length ? __('Vorschläge von Agenten ({n} offen)', { n: pending.length }) : __('Vorschläge von Agenten'))));
     if (!all.length) box.append(el('p', 'meta', __('Noch keine Vorschläge. Gib eine Tabelle mit „Lesen, Ändern als Vorschlag“ frei – Änderungen eines Agenten erscheinen dann hier.')));
-    const verb = { create: __('anlegen'), update: __('ändern'), remove: __('in den Papierkorb legen') };
+    const verb = { create: __('anlegen'), update: __('ändern'), remove: __('in den Papierkorb legen'), app: __('anlegen') };
+    const artText: Record<string, string> = { table: __('Tabelle'), field: __('Feld'), relation: __('Verknüpfung'), view: __('Ansicht'), automation: __('Automation'), dashboard: __('Dashboard') };
+    const summaryList = (items: NonNullable<AgentProposal['summary']>) => {
+      const ul = el('ul', 'proposal-app');
+      for (const i of items.slice(0, 200)) {
+        const li = el('li', i.hinweis ? 'risk' : undefined);
+        li.append(el('span', 'tag', artText[i.art] ?? i.art), document.createTextNode(` ${i.name}${i.detail ? ` – ${i.detail}` : ''}`));
+        if (i.hinweis) li.append(el('strong', 'proposal-risk', ` ${i.hinweis}`));
+        ul.append(li);
+      }
+      return ul;
+    };
     const statusText = { pending: __('offen'), approved: __('freigegeben'), rejected: __('abgelehnt'), failed: __('fehlgeschlagen') };
     const valuesList = (v: Record<string, unknown> | undefined) => {
       const dl = el('dl', 'proposal-values');
@@ -356,10 +373,11 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
       const card = el('article', `proposal s-${p.status}`);
       card.dataset.proposalId = p.id;
       const head = el('p', 'proposal-head');
-      head.append(el('strong', undefined, `${p.agent}`), document.createTextNode(p.recordLabel ? __(' möchte in „{table}“ „{record}“ {action}', { table: p.tableName, record: p.recordLabel, action: verb[p.method] }) : __(' möchte in „{table}“ {action}', { table: p.tableName, action: verb[p.method] })), el('span', `tag`, statusText[p.status]));
+      head.append(el('strong', undefined, `${p.agent}`), document.createTextNode(p.method === 'app' ? __(' möchte die App „{app}“ anlegen', { app: p.tableName }) : p.recordLabel ? __(' möchte in „{table}“ „{record}“ {action}', { table: p.tableName, record: p.recordLabel, action: verb[p.method] }) : __(' möchte in „{table}“ {action}', { table: p.tableName, action: verb[p.method] })), el('span', `tag`, statusText[p.status]));
       card.append(head, el('p', 'meta', new Date(p.createdAt).toLocaleString('de-DE')));
       if (p.reason) card.append(el('p', 'proposal-reason', __('Begründung: {text}', { text: p.reason })));
-      if (p.method !== 'remove') card.append(valuesList(p.values));
+      if (p.method === 'app') card.append(summaryList(p.summary ?? []));
+      else if (p.method !== 'remove') card.append(valuesList(p.values));
       if (p.message) card.append(el('p', 'meta', p.message));
       if (p.status === 'pending') {
         const row = el('div', 'row-actions');
@@ -367,6 +385,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
           const r = await api.decideProposal(p.id, 'approve');
           if (!r.ok) return void toast(r.error.message, 'bad');
           if (r.value.status === 'failed') toast(__('Nicht ausgeführt: {message}', { message: r.value.message ?? '' }), 'bad');
+          else if (p.method === 'app') toast(__('App „{app}“ angelegt – zu finden im Nexus', { app: p.tableName }), 'ok');
           else toast(__('Vorschlag ausgeführt'), 'ok', r.value.txId ? { label: __('Rückgängig'), run: async () => { const u = await api.undo(r.value.txId!); toast(u.ok ? __('Rückgängig gemacht') : u.error.message, u.ok ? 'ok' : 'bad'); } } : undefined);
           box.replaceWith(await proposalsPanel());
         });

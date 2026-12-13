@@ -1077,7 +1077,7 @@ for (const colorScheme of ['light', 'dark']) {
     return { isError: r?.isError, text: r?.content?.[0]?.text ?? '' };
   };
   check((await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })).result?.serverInfo?.name === 'cuong-os', `${tag} MCP initialize fehlerhaft`);
-  check((await mcp('tools/list')).result?.tools?.length === 9, `${tag} MCP liefert die Werkzeuge nicht`);
+  check((await mcp('tools/list')).result?.tools?.length === 10, `${tag} MCP liefert die Werkzeuge nicht`);
   const mcpTables = await mcpTool('tabellen_auflisten', {});
   check(!mcpTables.isError && mcpTables.text.includes('"tabelle":"fahrzeuge"') && mcpTables.text.includes('"recht":"Vorschläge"'), `${tag} MCP listet die freigegebenen Tabellen nicht`);
   const mcpList = await mcpTool('eintraege_auflisten', { tabelle: 'fahrzeuge', suche: '1234' });
@@ -1094,6 +1094,28 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, `${mcpCard}:has-text("Test über MCP")`), `${tag} MCP-Vorschlag fehlt im Posteingang`);
   await page.click(`${mcpCard} [data-role="proposal-reject"]`);
   check(await appears(page, '.toast:has-text("Vorschlag abgelehnt")'), `${tag} MCP-Vorschlag lässt sich nicht ablehnen`);
+  // ADR-0080: Ressourcen, Prompts, neue App als Vorschlag – erst nach Einschalten erlaubt, angelegt erst nach Freigabe
+  const mcpRes = (await mcp('resources/read', { uri: 'cuong-os://tabelle/fahrzeuge' })).result?.contents?.[0]?.text ?? '';
+  check(mcpRes.includes('kennzeichen'), `${tag} MCP-Ressource der Tabelle fehlt`);
+  const mcpPrompt = (await mcp('prompts/get', { name: 'app_entwerfen', arguments: { beschreibung: 'Notizen' } })).result?.messages?.[0]?.content?.text ?? '';
+  check(mcpPrompt.includes('app_entwurf_vorschlagen') && mcpPrompt.includes('```json'), `${tag} MCP-Prompt „app_entwerfen“ fehlt`);
+  const appDraft = { name: 'MCP Notizen', tables: [{ name: 'Notizen', fields: [{ label: 'Titel', type: 'text' }, { label: 'Erledigt', type: 'boolean' }] }] };
+  const appOff = await mcpTool('app_entwurf_vorschlagen', { entwurf: appDraft, begruendung: 'Notizen aus dem Chat' });
+  check(appOff.isError && appOff.text.includes('proposal.app_drafts_off'), `${tag} MCP-App-Vorschlag ohne Erlaubnis nicht abgelehnt: ${appOff.text}`);
+  await page.check(`${rp} input[aria-label="KI darf neue Apps vorschlagen"]`);
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} Relay nach Erlauben von App-Vorschlägen nicht verbunden`);
+  const appProp = await mcpTool('app_entwurf_vorschlagen', { entwurf: appDraft, begruendung: 'Notizen aus dem Chat' });
+  const appPropId = appProp.isError ? '' : JSON.parse(appProp.text).vorschlag;
+  check(!!appPropId, `${tag} MCP-App-Vorschlag nicht angelegt: ${appProp.text}`);
+  check(await appears(page, '.toast:has-text("e2e-mcp schlägt die neue App „MCP Notizen“ vor")'), `${tag} Hinweis auf vorgeschlagene App fehlt`);
+  await page.click('[data-role="integrations-link"]');
+  const appCard = `[data-role="agent-proposals"] article[data-proposal-id="${appPropId}"]`;
+  check(await appears(page, `${appCard}:has-text("möchte die App „MCP Notizen“ anlegen"):has-text("Erledigt")`), `${tag} App-Vorschlag fehlt im Posteingang oder zeigt den Inhalt nicht`);
+  await page.click(`${appCard} [data-role="proposal-approve"]`);
+  check(await appears(page, '.toast:has-text("App „MCP Notizen“ angelegt")'), `${tag} vorgeschlagene App nicht angelegt`);
+  const appStatus = await mcpTool('vorschlaege_status', { id: appPropId });
+  check(appStatus.text.includes('"status":"approved"'), `${tag} Agent sieht die Freigabe der App nicht`);
   await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);

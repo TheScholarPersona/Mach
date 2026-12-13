@@ -4,7 +4,7 @@
  * und liefert die Antwort zurück. Netzwerkregel: Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk: localhost).
  */
 import type { ForgeApi } from '../worker/protocol.ts';
-import { aiDraftGuide, checkAiDraft } from '@forge/studio-core';
+import { aiDraftGuide, aiDraftProposal, checkAiDraft } from '@forge/studio-core';
 import { __ } from './i18n.ts';
 
 export interface RelayStatus {
@@ -107,6 +107,13 @@ async function runCall(api: ForgeApi, call: unknown): ReturnType<ForgeApi['apiBr
   const c = call && typeof call === 'object' ? (call as { method?: unknown; draft?: unknown }) : {};
   if (c.method === 'draft_guide') return { ok: true, value: aiDraftGuide() };
   if (c.method === 'draft_check') return checkAiDraft(c.draft);
+  if (c.method === 'draft_propose') {
+    const takenKeys = new Set((await api.listApps()).map((a) => a.key));
+    const built = aiDraftProposal(c.draft, { takenKeys, nowIso: () => new Date().toISOString() });
+    if (!built.ok) return built;
+    const extra = call as { agent?: unknown; reason?: unknown };
+    return api.proposeAiApp({ definition: built.value.definition, summary: built.value.inhalt, ...(typeof extra.agent === 'string' ? { agent: extra.agent } : {}), ...(typeof extra.reason === 'string' ? { reason: extra.reason } : {}) });
+  }
   return api.apiBridge(call);
 }
 

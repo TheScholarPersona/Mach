@@ -33,6 +33,8 @@ export interface RestApiSettings {
   token: string;
   enabled: boolean;
   grants: HtmlGrant[];
+  /** KI-Agenten dürfen neue Apps als Vorschlag einreichen (MCP, ADR-0080). */
+  appDrafts?: boolean;
 }
 
 /** Ergebnis von Vorschau bzw. Ausführung eines Imports (JSON und CSV). */
@@ -170,6 +172,8 @@ export interface ForgeApi {
   deleteApp(appId: string, opts: { confirmName: string }): Promise<Result<{ appId: string; key: string; name: string; tables: number; records: number; snapshot: string | null }>>;
   setRestApiSettings(s: RestApiSettings): Promise<Result<RestApiSettings>>;
   apiBridge(call: unknown): Promise<Result<unknown>>;
+  /** Neue App aus einem geprüften KI-Entwurf als Vorschlag (MCP, ADR-0080). */
+  proposeAiApp(input: { definition: AppDefinition; agent?: string; reason?: string; summary?: { art: string; name: string; detail?: string; hinweis?: string }[] }): Promise<Result<{ proposal: AgentProposal }>>;
   updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
   restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;
   htmlVersions(id: string): Promise<HtmlVersionInfo[]>;

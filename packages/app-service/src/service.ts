@@ -29,7 +29,7 @@ import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normal
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { addDays, AUTOMATION_ORIGINS, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
-import { agentName, buildOpenApi, KEEP_DECIDED, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
+import { agentName, buildOpenApi, cleanAppSummary, KEEP_DECIDED, MAX_APP_PROPOSAL_CHARS, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
 import {
   addHtmlVersion,
@@ -847,14 +847,14 @@ export class SessionService {
   // ================= Eigene REST-API über das lokale Relay (Stufe R2, ADR-0047) =================
 
   /** Einstellungen der REST-API: Relay-Adresse, Zugangsschlüssel, verbunden ja/nein, Freigaben je Tabelle. */
-  async restApiSettings(): Promise<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }> {
-    const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown } | undefined;
+  async restApiSettings(): Promise<RestApiSettings> {
+    const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown; appDrafts?: unknown } | undefined;
     const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write' || g.mode === 'propose')) : [];
-    return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants };
+    return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants, ...(s?.appDrafts === true ? { appDrafts: true } : {}) };
   }
 
   /** Einstellungen der REST-API speichern (nur Designer): Adresse muss freigegeben sein, Schlüssel mindestens 16 Zeichen. */
-  async setRestApiSettings(input: { url: string; token: string; enabled: boolean; grants: HtmlGrant[] }): Promise<Result<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }>> {
+  async setRestApiSettings(input: { url: string; token: string; enabled: boolean; grants: HtmlGrant[]; appDrafts?: boolean }): Promise<Result<RestApiSettings>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
     let url: string;
@@ -873,7 +873,7 @@ export class SessionService {
       if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
       grants.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
     }
-    const value = { url, token, enabled: !!input.enabled, grants };
+    const value = { url, token, enabled: !!input.enabled, grants, ...(input.appDrafts === true ? { appDrafts: true } : {}) };
     await updateWorkspaceSettings(this.ws, { restApi: value });
     return ok(value);
   }
@@ -884,6 +884,47 @@ export class SessionService {
     if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
     const agent = agentName((input as { agent?: unknown } | null)?.agent);
     return this.bridgeCall(input, s.grants, { actor: `api:${agent}`, readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben', rest: true });
+  }
+
+  /**
+   * Neue App als Vorschlag (MCP, ADR-0080): geprüfte Definition aus einem KI-Entwurf, angelegt erst nach Freigabe durch
+   * den Menschen. Nur bei eingeschalteter REST-API und Einstellung „KI darf neue Apps vorschlagen“.
+   */
+  async proposeAiApp(input: { definition: unknown; agent?: string; reason?: string; summary?: unknown }): Promise<Result<{ proposal: AgentProposal }>> {
+    const s = await this.restApiSettings();
+    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
+    if (!s.appDrafts) return err(forgeError('proposal.app_drafts_off', 'Neue Apps als Vorschlag sind nicht erlaubt – in CUONG OS unter „Integrationen → REST-API“ „KI darf neue Apps vorschlagen“ einschalten'));
+    const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 2000) : '';
+    if (!reason) return err(forgeError('bridge.invalid', 'Begründung fehlt'));
+    let size: number;
+    try {
+      size = JSON.stringify(input.definition ?? null).length;
+    } catch {
+      return err(forgeError('publish.invalid', 'Definition lässt sich nicht lesen'));
+    }
+    if (size > MAX_APP_PROPOSAL_CHARS) return err(forgeError('proposal.too_large', 'Die App ist zu groß für einen Vorschlag'));
+    const report = validateDefinition(input.definition);
+    if (!report.valid) return err(forgeError('publish.invalid', `Definition ungültig: ${report.issues.find((i) => i.severity === 'error')?.message ?? 'unbekannt'}`));
+    const def = input.definition as AppDefinition;
+    const taken = (await this.listApps()).find((a) => a.id === def.app.id || a.key === def.app.key);
+    if (taken) return err(forgeError('publish.app_exists', `Es gibt schon eine App mit diesem Schlüssel („${taken.name}“)`));
+    const pending = await this.listProposals({ pendingOnly: true });
+    if (pending.length >= MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${MAX_PENDING} Vorschläge auf Freigabe`));
+    const proposal: AgentProposal = {
+      id: this.ws.uuid.next(),
+      createdAt: this.ws.nowIso(),
+      agent: agentName(input.agent),
+      appId: def.app.id,
+      tableId: '',
+      tableName: def.app.name,
+      method: 'app',
+      definition: def,
+      summary: cleanAppSummary(input.summary),
+      reason,
+      status: 'pending',
+    };
+    await this.saveProposals([proposal, ...(await this.listProposals())]);
+    return ok({ proposal });
   }
 
   // ================= Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076) =================
@@ -988,13 +1029,24 @@ export class SessionService {
     if (decision === 'reject') next = { ...p, status: 'rejected', decidedAt, ...(note?.trim() ? { message: note.trim().slice(0, 500) } : {}) };
     else {
       const r = await this.executeProposal(p);
-      next = r.ok ? { ...p, status: 'approved', decidedAt, txId: r.value.txId, ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message };
+      next = r.ok ? { ...p, status: 'approved', decidedAt, ...(r.value.txId ? { txId: r.value.txId } : {}), ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message };
     }
     await this.saveProposals(list.map((x) => (x.id === id ? next : x)));
     return ok(next);
   }
 
-  private async executeProposal(p: AgentProposal): Promise<Result<{ txId: string; resultId?: string }>> {
+  private async executeProposal(p: AgentProposal): Promise<Result<{ txId?: string; resultId?: string }>> {
+    if (p.method === 'app') {
+      // Neue App (ADR-0080): nur Designer, als Akteur der Agent; kein Rückgängig – die App lässt sich wieder löschen
+      const deny = this.requireDesigner();
+      if (deny) return err(deny);
+      const r = await createApp(this.ws, p.definition, { actor: `api:${p.agent}`, source: 'ai' });
+      if (!r.ok) return r;
+      this.svc.invalidate(r.value.model.def.app.id);
+      const txId = await this.lastTx();
+      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      return ok({ resultId: r.value.model.def.app.id });
+    }
     let model: AppModel;
     try {
       model = await this.svc.model(p.appId);
@@ -3635,6 +3687,15 @@ export interface HandoverReplyItem {
   txId?: string;
 }
 
+export interface RestApiSettings {
+  url: string;
+  token: string;
+  enabled: boolean;
+  grants: HtmlGrant[];
+  /** KI-Agenten dürfen neue Apps als Vorschlag einreichen (MCP, ADR-0080); fehlt = aus. */
+  appDrafts?: boolean;
+}
+
 export interface HandoverReplyResult {
   items: HandoverReplyItem[];
   /** Probleme der Antwort als Ganzes oder einzelner Positionen, die keine Änderung ergaben. */
@@ -3642,5 +3703,5 @@ export interface HandoverReplyResult {
 }
 
 function publicProposal(p: AgentProposal) {
-  return { id: p.id, status: p.status, method: p.method, table: p.tableName, createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
+  return { id: p.id, status: p.status, method: p.method, ...(p.method === 'app' ? { app: p.tableName } : { table: p.tableName }), createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
 }

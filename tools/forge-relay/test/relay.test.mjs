@@ -142,7 +142,7 @@ describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
     expect((await rpc({ jsonrpc: '2.0', id: 9, method: 'initialize', params: { protocolVersion: '1999-01-01' } })).body.result.protocolVersion).toBe(MCP_PROTOCOLS[0]);
     expect((await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202);
     const tools = (await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).body.result.tools;
-    expect(tools.map((t) => t.name)).toEqual(['tabellen_auflisten', 'tabelle_beschreiben', 'eintraege_suchen', 'eintraege_auflisten', 'eintrag_lesen', 'aenderung_vorschlagen', 'vorschlaege_status', 'app_entwurf_anleitung', 'app_entwurf_pruefen']);
+    expect(tools.map((t) => t.name)).toEqual(['tabellen_auflisten', 'tabelle_beschreiben', 'eintraege_suchen', 'eintraege_auflisten', 'eintrag_lesen', 'aenderung_vorschlagen', 'vorschlaege_status', 'app_entwurf_anleitung', 'app_entwurf_vorschlagen', 'app_entwurf_pruefen']);
     const call = async (name, args) => (await rpc({ jsonrpc: '2.0', id: name, method: 'tools/call', params: { name, arguments: args } })).body.result;
 
     const list = await call('tabellen_auflisten', {});
@@ -158,7 +158,7 @@ describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
     expect(JSON.parse((await call('app_entwurf_pruefen', { entwurf: { app: 'X' } })).content[0].text)).toEqual({ gueltig: true });
 
     expect((await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'loesche_alles' } })).body.error.code).toBe(-32602);
-    expect((await rpc({ jsonrpc: '2.0', id: 4, method: 'resources/list' })).body.error.code).toBe(-32601);
+    expect((await rpc({ jsonrpc: '2.0', id: 4, method: 'logging/setLevel' })).body.error.code).toBe(-32601);
     expect((await rpc({ id: 5 })).body.error.code).toBe(-32600);
     const batch = await rpc([{ jsonrpc: '2.0', id: 6, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/cancelled' }]);
     expect(batch.body).toEqual([{ jsonrpc: '2.0', id: 6, result: {} }]);
@@ -202,4 +202,42 @@ describe('CUONG-OS-REST-Relay (Stufe R2)', () => {
     const gone = await run('http://127.0.0.1:1', TOKEN, [JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'ping' })]);
     expect(gone.out[0]).toMatchObject({ id: 3, error: { code: -32000 } });
   });
+  it('MCP-Ressourcen und -Prompts (ADR-0080): Liste mit Tabellen, Lesen über die Datenbrücke, Vorlagen; Prompts mit Pflichtargumenten; App-Entwurf als Vorschlag', async () => {
+    const base = await start();
+    const forge = fakeForge(base, async (call) => {
+      if (call.method === 'tables') return { ok: true, value: [{ key: 'kontakte', name: 'Kontakte', mode: 'read', fields: [{ key: 'name' }] }] };
+      if (call.method === 'draft_guide') return { ok: true, value: '## Format\n```json\n{}\n```' };
+      if (call.method === 'get') return call.id === 'r1' ? { ok: true, value: { id: 'r1', values: { name: 'Anna' } } } : { ok: true, value: null };
+      if (call.method === 'draft_propose') return call.draft.name === 'Kaputt' ? { ok: false, error: { code: 'aidraft.invalid', message: 'Der Entwurf hat noch ein Problem' } } : { ok: true, value: { proposal: { id: 'p9', status: 'pending', tableName: 'Lesezeichen' } } };
+      return { ok: true, value: { echo: call } };
+    });
+    const rpc = async (method, params) => (await (await fetch(`${base}/mcp`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json());
+    const init = await rpc('initialize', { protocolVersion: '2025-06-18' });
+    expect(Object.keys(init.result.capabilities)).toEqual(['tools', 'resources', 'prompts']);
+    const res = (await rpc('resources/list')).result.resources;
+    expect(res.map((r) => r.uri)).toEqual(['cuong-os://tabellen', 'cuong-os://anleitung/app-entwurf', 'cuong-os://tabelle/kontakte']);
+    expect((await rpc('resources/templates/list')).result.resourceTemplates.map((t) => t.uriTemplate)).toContain('cuong-os://tabelle/{tabelle}/eintrag/{id}');
+    const guide = (await rpc('resources/read', { uri: 'cuong-os://anleitung/app-entwurf' })).result.contents[0];
+    expect([guide.mimeType, guide.text]).toEqual(['text/markdown', '## Format\n```json\n{}\n```']);
+    expect(JSON.parse((await rpc('resources/read', { uri: 'cuong-os://tabelle/kontakte' })).result.contents[0].text).felder).toEqual([{ key: 'name' }]);
+    expect(JSON.parse((await rpc('resources/read', { uri: 'cuong-os://tabelle/kontakte/eintrag/r1' })).result.contents[0].text).values).toEqual({ name: 'Anna' });
+    expect(JSON.parse((await rpc('resources/read', { uri: 'cuong-os://tabelle/kontakte/eintraege' })).result.contents[0].text).echo.options).toEqual({ limit: 50 });
+    expect((await rpc('resources/read', { uri: 'cuong-os://tabelle/kontakte/eintrag/r9' })).error).toEqual({ code: -32002, message: 'Eintrag nicht gefunden' });
+    expect((await rpc('resources/read', { uri: 'https://boese.example/' })).error.code).toBe(-32002);
+    expect((await rpc('prompts/list')).result.prompts.map((p) => p.name)).toEqual(['app_entwerfen', 'daten_auswerten', 'eintraege_pflegen']);
+    const p1 = (await rpc('prompts/get', { name: 'app_entwerfen', arguments: { beschreibung: 'Lesezeichen sammeln' } })).result;
+    expect(p1.messages[0].role).toBe('user');
+    expect(p1.messages[0].content.text).toContain('Lesezeichen sammeln');
+    expect(p1.messages[0].content.text).toContain('## Format');
+    expect((await rpc('prompts/get', { name: 'daten_auswerten', arguments: { tabelle: 'kontakte', frage: 'Wie viele?' } })).result.messages[0].content.text).toContain('eintraege_auflisten');
+    expect((await rpc('prompts/get', { name: 'daten_auswerten', arguments: { tabelle: 'kontakte' } })).error).toEqual({ code: -32602, message: 'Argument „frage“ fehlt' });
+    expect((await rpc('prompts/get', { name: 'gibt_es_nicht' })).error.code).toBe(-32602);
+    const prop = (await rpc('tools/call', { name: 'app_entwurf_vorschlagen', arguments: { entwurf: { name: 'Lesezeichen' }, begruendung: 'Für die Recherche' } })).result;
+    expect(JSON.parse(prop.content[0].text)).toMatchObject({ vorschlag: 'p9', status: 'pending', app: 'Lesezeichen' });
+    const bad = (await rpc('tools/call', { name: 'app_entwurf_vorschlagen', arguments: { entwurf: { name: 'Kaputt' }, begruendung: 'x' } })).result;
+    expect([bad.isError, bad.content[0].text]).toEqual([true, 'Der Entwurf hat noch ein Problem (aidraft.invalid)']);
+    expect((await rpc('tools/call', { name: 'app_entwurf_vorschlagen', arguments: { entwurf: { name: 'X' } } })).result.content[0].text).toBe('„begruendung“ fehlt');
+    forge.stop = true;
+    expect(forge.calls.find((c) => c.method === 'draft_propose')).toEqual({ method: 'draft_propose', draft: { name: 'Lesezeichen' }, reason: 'Für die Recherche', agent: 'mcp' });
+  }, 20_000);
 });

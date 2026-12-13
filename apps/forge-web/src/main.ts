@@ -509,7 +509,7 @@ async function boot(): Promise<void> {
   void restartRelayClient(api);
   // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
   onProposal((p) => {
-    toast(__('{agent} schlägt eine Änderung in „{table}“ vor', { agent: p.agent, table: p.tableName }), 'ok', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) });
+    toast(p.method === 'app' ? __('{agent} schlägt die neue App „{app}“ vor', { agent: p.agent, app: p.tableName }) : __('{agent} schlägt eine Änderung in „{table}“ vor', { agent: p.agent, table: p.tableName }), 'ok', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) });
     void (route.kind === 'integrations' ? render() : renderSidebar());
   });
   await render();
