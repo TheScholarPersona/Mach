@@ -35,6 +35,7 @@ Jede wesentliche Aussage ist einer von vier Kategorien zugeordnet. Diese Untersc
 | 11 | [MVP und Implementierungsreihenfolge](architecture/11-mvp-und-implementierungsreihenfolge.md) | 14, 15 |
 | 12 | [Risiken, technische Schulden, Irreversibilität](architecture/12-risiken-und-irreversibilitaet.md) | 16, Irreversibilität |
 | 13 | [Roadmap Datenbank](architecture/13-roadmap-datenbank.md) | Weiterentwicklung von Datenmodell, Abfragen, Pflege, CLI und Sync |
+| –  | [Entwicklungsroadmap 2027](roadmap-2027.md) | Planungsvorschlag 0.7–2.0; Versionsfolge [OFFEN] bis ein ADR ADR-0056 ersetzt |
 | –  | [Einstieg und Routing (ICM)](CONTEXT.md) | Arbeitsabläufe für Menschen und Agenten (ADR-0074) |
 | –  | [Workflow „Funktionsschritt“](workflows/funktionsschritt/CONTEXT.md), [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md) und [Feedback-Protokoll](feedback/README.md) | Stage-Contracts, wiederkehrende Fehler |
 | –  | [Architecture Decision Records](adr/README.md) | 2 |
