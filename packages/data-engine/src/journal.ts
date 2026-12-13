@@ -44,6 +44,18 @@ export interface WriteContext {
   readonly txId: string;
   /** Idempotenzschlüssel des auslösenden Commands; wird am ERSTEN Journal-Eintrag der Transaktion vermerkt. */
   clientOpId?: string;
+  /**
+   * Herkunft eines übernommenen Eintrags von einem anderen Gerät (Synchronisation, ADR-0082): der NÄCHSTE Journal-Eintrag
+   * behält op_id, HLC und Gerät des Originals und gilt als bereits synchronisiert (wird nicht erneut hochgeladen).
+   */
+  remote?: RemoteOrigin;
+}
+
+export interface RemoteOrigin {
+  opId: string;
+  hlc: string;
+  deviceId: string;
+  syncedAt: string;
 }
 
 export function newTxId(ws: Workspace): string {
@@ -52,12 +64,15 @@ export function newTxId(ws: Workspace): string {
 
 /** Schreibt einen Eintrag und liefert dessen HLC (der auch an der geänderten Zeile vermerkt wird). */
 export async function writeJournal(tx: SqlTx, ctx: WriteContext, entry: JournalWrite, hlc = ctx.ws.hlc.now()): Promise<{ hlc: string; opId: string }> {
-  const opId = ctx.ws.uuid.next();
+  const remote = ctx.remote;
+  ctx.remote = undefined;
+  const opId = remote?.opId ?? ctx.ws.uuid.next();
+  if (remote) hlc = remote.hlc;
   const clientOpId = ctx.clientOpId ?? null;
   ctx.clientOpId = undefined;
   await tx.run(
-    'INSERT INTO _forge_journal (op_id, hlc, device_id, actor, tx_id, kind, app_id, table_id, record_id, payload, client_op_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [opId, hlc, ctx.ws.deviceId, ctx.actor, ctx.txId, entry.kind, entry.appId ?? null, entry.tableId ?? null, entry.recordId ?? null, JSON.stringify(entry.payload), clientOpId],
+    'INSERT INTO _forge_journal (op_id, hlc, device_id, actor, tx_id, kind, app_id, table_id, record_id, payload, client_op_id, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [opId, hlc, remote?.deviceId ?? ctx.ws.deviceId, ctx.actor, ctx.txId, entry.kind, entry.appId ?? null, entry.tableId ?? null, entry.recordId ?? null, JSON.stringify(entry.payload), clientOpId, remote?.syncedAt ?? null],
   );
   return { hlc, opId };
 }

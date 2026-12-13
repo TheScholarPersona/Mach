@@ -31,3 +31,5 @@ export { compareEntries, detectBibFormat, duplicateKeys, formatApa, isCiteKey, l
 export { icmContractFiles, icmProblems, icmSlug, isIcmApp, stageFolder, type IcmFile, type IcmStage, type IcmWorkflow } from './icm.ts';
 export { type IcmContracts } from './service.ts';
 export { CITE_RESOLVE_LIMIT, type BibExportInput, type BibExportResult, type BibImportInput, type BibImportItem, type BibImportResult, type CiteHit, type CiteUsage } from './service.ts';
+export { type SyncSettingsView, type SyncConflictView } from './service.ts';
+export { normalizeSyncUrl, base64ToBytes, SPACE_PATTERN, type SyncReport, type SyncSettings } from './sync-client.ts';

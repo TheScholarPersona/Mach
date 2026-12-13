@@ -88,6 +88,17 @@ Definitionen sind gefährlicher als Daten, weil sie das Schema verändern. Desha
 
 Binärdateien werden **nicht** über das Journal übertragen, sondern separat und inhaltsadressiert (SHA-256): Ein Gerät fragt fehlende Hashes ab und lädt sie nach. Gleiche Dateien werden nie doppelt übertragen; Übertragungen sind beliebig wiederholbar.
 
+### 3.1 Umsetzung (ADR-0082) [FEST]
+
+Das Zielbild ist umgesetzt: eigener Sync-Server `tools/forge-sync/sync-server.mjs` (Protokoll je Raum, nur anhängen, Dateien
+nach SHA-256), Zusammenführen auf dem Gerät in `packages/data-engine/src/sync.ts`, Ablauf in `packages/app-service/src/sync-client.ts`.
+Abweichungen vom Zielbild oben, bis auf Weiteres [OFFEN]:
+- n:m-Felder werden als ganzes Feld nach LWW behandelt, nicht als Menge.
+- Eindeutigkeitskonflikte werden zurückgestellt statt „beide behalten“.
+- Umbauten von Beziehungen in der Definition werden nicht übertragen.
+- HTML-Apps, Vorlagen und Einstellungen bleiben lokal.
+- Keine Ende-zu-Ende-Verschlüsselung.
+
 ## 4. Kandidaten für 0.8 (früher 0.7) (Spike S5)
 
 | Kandidat | Prüffrage |

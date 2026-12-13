@@ -19,6 +19,15 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 **dieser Adresse**. Unter „Backup-Verschlüsselung“ lassen sich Backups mit **Passwort** oder **Schlüssel** verschlüsseln
 (Format age, `.forgebackup.age`). Passwort bzw. Schlüssel sicher aufbewahren – ohne sie ist ein Backup nicht lesbar.
 
+**Synchronisation zwischen Geräten (ADR-0082):** `node cuong-os-sync.mjs` auf einem Rechner im eigenen Netz starten (Node 18 oder neuer,
+z. B. Mac mini; Optionen `--port 8788`, `--data <Ordner>`; Schlüssel aus `FORGE_SYNC_TOKEN` oder beim Start ausgegeben). Über Tailscale
+erreichbar machen, z. B. mit `tailscale serve --bg --https=8789 8788`. In CUONG OS die Adresse unter „Integrationen → Netz-Freigaben“
+erlauben und unter „Daten & Sicherung → Synchronisation zwischen Geräten“ Adresse, Raum (z. B. `familie`) und Schlüssel eintragen.
+Weitere Geräte am besten mit einer neuen, leeren Datenbank beitreten lassen. Abgeglichen werden Apps, Einträge und Dateien (alle 30 s,
+beim Öffnen, auf Knopfdruck, auch nach Offline-Arbeit). Gleichzeitige Änderungen am selben Feld: die spätere gilt, der überschriebene Wert
+steht unter „Konflikte“. HTML-Apps, Vorlagen und Einstellungen bleiben je Gerät. Die Daten liegen unverschlüsselt im Datenordner des Servers –
+nur im eigenen Netz betreiben und den Ordner mitsichern.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

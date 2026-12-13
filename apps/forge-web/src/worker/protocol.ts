@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -161,6 +161,12 @@ export interface ForgeApi {
   deleteConnection(id: string): Promise<Result<true>>;
   probeConnection(c: unknown): Promise<Result<{ status: number; listPaths: string[]; fields: string[]; count: number }>>;
   runConnection(id: string, opts?: { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary & { fetched: number }>>;
+  /** Synchronisation zwischen Geräten über einen eigenen Sync-Server (ADR-0082). */
+  syncSettings(): Promise<SyncSettingsView>;
+  setSyncSettings(s: { url: string; space: string; token?: string; enabled: boolean; runsAutomations?: boolean }): Promise<Result<SyncSettingsView>>;
+  syncNow(): Promise<Result<SyncReport>>;
+  syncConflicts(): Promise<SyncConflictView[]>;
+  resolveSyncConflict(id: string): Promise<Result<true>>;
   /** Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076). */
   localAiSettings(): Promise<LocalAiSettings>;
   setLocalAiSettings(s: { url: string; model: string; enabled: boolean }): Promise<Result<LocalAiSettings>>;

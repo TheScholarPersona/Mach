@@ -6,6 +6,7 @@ export { createTableStatements, createLinkTableStatements, createViewStatements,
 export { createApp, loadActiveApp, rebuildViews, type PublishedApp, type RevisionSource } from './publish.ts';
 export { createRecord, updateRecord, deleteRecord, restoreRecord, purgeRecord, getRecord, type RecordData, type FieldValues } from './records.ts';
 export { compileQuery, compileAliveWhere, runQuery, MAX_LIMIT, type QuerySpec, type QueryResult, type CompiledQuery } from './query.ts';
+export { type RemoteOrigin } from './journal.ts';
 export { writeJournal, journalOfTx, journalByClientOpId, isUndone, recentTransactions, journalCount, type JournalKind, type WriteContext, type StoredJournalEntry } from './journal.ts';
 export { inWriteTransaction, ForgeFailure, fail } from './write.ts';
 export { tableName, columnName, linkTableName, viewName, shadowColumnName, q } from './sql.ts';
@@ -29,3 +30,4 @@ export { deleteApp, type DeletedApp } from './delete-app.ts';
 export { relationUsage } from './migration/studio-data.ts';
 
 export { readAppReferences, changeAppReference, type ReferencePoint } from './app-references.ts';
+export { SYNC_KINDS, collectOutgoing, markSynced, blobsInOp, missingBlobs, isSyncOp, applyRemoteOps, retryPending, listSyncConflicts, resolveSyncConflict, syncCounts, resetOutgoing, type SyncOp, type SyncKind, type OutgoingBatch, type ApplyHooks, type ApplySummary, type SyncConflict, type SyncCounts } from './sync.ts';

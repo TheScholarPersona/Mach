@@ -137,6 +137,8 @@ import {
 } from '@forge/data-engine';
 import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, sha256Bytes, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
+import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
+import { listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
@@ -158,6 +160,25 @@ export interface AppSummary {
   name: string;
   revision: number;
   hasDraft: boolean;
+}
+
+export interface SyncSettingsView {
+  url: string;
+  space: string;
+  enabled: boolean;
+  runsAutomations: boolean;
+  hasToken: boolean;
+  deviceId: string;
+  cursor: number;
+  lastSyncAt?: string;
+  lastError?: string;
+  counts: SyncCounts;
+}
+
+export interface SyncConflictView extends SyncConflict {
+  appName: string | null;
+  tableName: string | null;
+  fieldLabel: string | null;
 }
 
 export interface IntegrityReport {
@@ -223,6 +244,18 @@ export class ForgeService {
       const engine = this.session({ actor: 'automation:engine', role: 'user', origin: 'automation' });
       this.autoQueue = this.autoQueue.then(() => engine.handleAutomationTx(entries)).catch(() => {});
     }
+  }
+
+  private syncing: Promise<Result<SyncReport>> | null = null;
+
+  /** @internal Höchstens ein Sync-Durchgang zugleich; ein zweiter Aufruf erhält den laufenden. */
+  exclusiveSync(fn: () => Promise<Result<SyncReport>>): Promise<Result<SyncReport>> {
+    if (this.syncing) return this.syncing;
+    const run = fn().finally(() => {
+      this.syncing = null;
+    });
+    this.syncing = run;
+    return run;
   }
 
   /** @internal Wartet auf die Warteschlange der Automationen. */
@@ -993,6 +1026,124 @@ export class SessionService {
     return ok({ proposal });
   }
 
+  // ================= Synchronisation zwischen Geräten (ADR-0013, ADR-0082) =================
+
+  private async storedSync(): Promise<StoredSync> {
+    return readStoredSync((await getWorkspaceSettings(this.ws)).sync);
+  }
+
+  private async saveSync(patch: Omit<Partial<StoredSync>, 'lastError'> & { lastError?: string | null }): Promise<void> {
+    await updateWorkspaceSettings(this.ws, { sync: patch });
+  }
+
+  /** Einstellungen und Zustand der Synchronisation (der Schlüssel selbst wird nicht herausgegeben). */
+  async syncSettings(): Promise<SyncSettingsView> {
+    const s = await this.storedSync();
+    return {
+      url: s.url,
+      space: s.space,
+      enabled: s.enabled,
+      runsAutomations: s.runsAutomations,
+      hasToken: !!s.token,
+      deviceId: this.ws.deviceId,
+      cursor: s.cursor,
+      ...(s.lastSyncAt ? { lastSyncAt: s.lastSyncAt } : {}),
+      ...(s.lastError ? { lastError: s.lastError } : {}),
+      counts: await syncCounts(this.ws),
+    };
+  }
+
+  /**
+   * Einstellungen speichern (nur Designer). Die Adresse muss unter den Netz-Freigaben stehen. Neue Adresse oder neuer Raum:
+   * von vorn abrufen und alle eigenen Änderungen erneut hochladen (der Server erkennt Doppeltes).
+   */
+  async setSyncSettings(input: { url: string; space: string; token?: string; enabled: boolean; runsAutomations?: boolean }): Promise<Result<SyncSettingsView>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const url = normalizeSyncUrl(String(input?.url ?? ''));
+    if (!url) return err(forgeError('sync.url', 'Adresse des Sync-Servers ungültig (z. B. http://localhost:8788)'));
+    const space = String(input?.space ?? '').trim().toLowerCase();
+    if (!SPACE_PATTERN.test(space)) return err(forgeError('sync.space', 'Raum: nur Kleinbuchstaben a–z, Ziffern und Bindestrich (z. B. „familie“)'));
+    if (!isAllowed(url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `Die Adresse ist nicht freigegeben – unter „Netz-Freigaben“ ${url} hinzufügen`));
+    const prev = await this.storedSync();
+    const given = String(input?.token ?? '').trim();
+    if (given && given.length < 16) return err(forgeError('sync.token', 'Der Zugangsschlüssel ist zu kurz (der Server gibt ihn beim Start aus)'));
+    const token = given || prev.token;
+    if (input?.enabled && !token) return err(forgeError('sync.token', 'Zugangsschlüssel fehlt'));
+    const moved = !!prev.url && (prev.url !== url || prev.space !== space);
+    if (moved) await resetOutgoing(this.ws);
+    // Erstes Einrichten: ein Gerät, das noch keine Apps hat, tritt einem bestehenden Raum bei – Automationen dort lassen
+    const runsAutomations = typeof input?.runsAutomations === 'boolean' ? input.runsAutomations : prev.url ? prev.runsAutomations : (await this.listApps()).length > 0;
+    await this.saveSync({ url, space, token, enabled: !!input?.enabled, runsAutomations, ...(moved || !prev.url ? { cursor: 0 } : {}), lastError: null });
+    return ok(await this.syncSettings());
+  }
+
+  /** Ein Durchgang: eigene Änderungen hochladen, neue abholen und anwenden. Übernommene Änderungen lösen keine Automationen aus. */
+  async syncNow(): Promise<Result<SyncReport>> {
+    const s = await this.storedSync();
+    if (!s.enabled || !s.url || !s.token || !s.space) return err(forgeError('sync.off', 'Synchronisation ist nicht eingerichtet oder ausgeschaltet'));
+    const http = this.svc.options.http;
+    if (!http) return err(forgeError('connection.unavailable', 'Netzzugriffe sind in dieser Umgebung nicht verfügbar'));
+    if (!isAllowed(s.url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `${s.url} ist nicht freigegeben – unter „Netz-Freigaben“ hinzufügen`));
+    return this.svc.exclusiveSync(async () => {
+      const snaps = this.svc.options.snapshots;
+      const r = await runSync({
+        ws: this.ws,
+        http,
+        ...(this.svc.options.blobs ? { blobs: this.svc.options.blobs } : {}),
+        settings: s,
+        hooks: snaps
+          ? {
+              storeSnapshot: async (bytes, plan) => (await snaps.put(bytes, { reason: `Vor Übernahme von Revision ${plan.toRevision} (Synchronisation)`, createdAt: this.ws.nowIso() })).ref,
+              beforeAppDelete: async () => {
+                await snaps.put(await this.ws.storage.snapshot(), { reason: 'Vor dem Löschen einer App (Synchronisation)', createdAt: this.ws.nowIso() });
+              },
+            }
+          : {},
+        saveCursor: (cursor) => this.saveSync({ cursor }),
+      });
+      if (!r.ok) {
+        await this.saveSync({ lastError: r.error.message });
+        return r;
+      }
+      const { summary, ...report } = r.value;
+      for (const appId of [...summary.definitionApps, ...summary.deletedApps]) this.svc.invalidate(appId);
+      for (const txId of summary.txIds) await this.svc.emitTx(txId, 'sync');
+      await this.saveSync({ lastSyncAt: report.at, lastError: null });
+      return ok(report);
+    });
+  }
+
+  /** Offene Konflikte (neueste zuerst) mit lesbaren Namen. */
+  async syncConflicts(): Promise<SyncConflictView[]> {
+    const rows = await listSyncConflicts(this.ws);
+    const out: SyncConflictView[] = [];
+    for (const c of rows) {
+      let appName: string | null = null;
+      let tableName: string | null = null;
+      let fieldLabel: string | null = null;
+      if (c.appId) {
+        try {
+          const m = await this.svc.model(c.appId);
+          appName = m.def.app.name;
+          const tm = c.tableId ? m.tables.get(c.tableId) : undefined;
+          tableName = tm?.table.name ?? null;
+          fieldLabel = (c.fieldId && tm?.fields.get(c.fieldId)?.field.label) || null;
+        } catch {
+          /* App (noch) nicht vorhanden */
+        }
+      }
+      out.push({ ...c, appName, tableName, fieldLabel });
+    }
+    return out;
+  }
+
+  /** Konflikt als erledigt markieren (ändert keine Daten). */
+  async resolveSyncConflict(id: string): Promise<Result<true>> {
+    if (!(await resolveConflictRow(this.ws, String(id ?? '')))) return err(forgeError('sync.conflict_missing', 'Konflikt nicht gefunden oder bereits erledigt'));
+    return ok(true);
+  }
+
   // ================= Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076) =================
 
   /** Einstellungen der lokalen KI (LM Studio, Ollama …): Adresse, Modell, eingeschaltet. */
@@ -1758,6 +1909,9 @@ export class SessionService {
 
   /** Fällige zeitgesteuerte Automationen aller Apps ausführen (die Laufzeit ruft das regelmäßig auf, z. B. jede Minute). */
   async runDueAutomations(): Promise<AutomationRun[]> {
+    // Mit Synchronisation laufen zeitgesteuerte Automationen nur auf dem dafür bestimmten Gerät (sonst doppelt, ADR-0082)
+    const sync = await this.storedSync();
+    if (sync.enabled && !sync.runsAutomations) return [];
     const now = this.ws.clock.nowMs();
     const s = await getWorkspaceSettings(this.ws);
     const last = (s.automationLastRun && typeof s.automationLastRun === 'object' ? s.automationLastRun : {}) as Record<string, string>;

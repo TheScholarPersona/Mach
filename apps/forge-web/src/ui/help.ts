@@ -26,6 +26,13 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Löschen entfernt eine Datenbank endgültig aus dem Browser; vorher am besten als Datei speichern.'),
     __('• Per Doppelklick geöffnet oder im privaten Fenster gibt es keinen dauerhaften Speicher: Dann gibt es nur eine Datenbank, und auch ihr Name gilt nur bis zum Schließen. Für dauerhaftes Speichern CUONG OS über eine Adresse (http/https) öffnen.'),
   ]],
+  [__('Synchronisation zwischen Geräten'), [
+    __('• Mit einem eigenen Sync-Server lassen sich Mac und iPhone (oder mehrere Rechner) abgleichen: auf einem Rechner im eigenen Netz „node cuong-os-sync.mjs“ starten, z. B. auf einem Mac mini, über Tailscale erreichbar mit „tailscale serve“.'),
+    __('• Unter „Daten & Sicherung → Synchronisation zwischen Geräten“ Adresse, Raum (z. B. „familie“) und den beim Start ausgegebenen Zugangsschlüssel eintragen; die Adresse vorher unter „Netz-Freigaben“ erlauben. Auf weiteren Geräten am besten eine neue, leere Datenbank verwenden.'),
+    __('• Abgeglichen werden Apps, Einträge und Dateien – alle 30 Sekunden, beim Öffnen und auf Knopfdruck. Offline Geändertes wird nachgeholt.'),
+    __('• Wird dasselbe Feld auf zwei Geräten geändert, gilt die spätere Änderung; der überschriebene Wert erscheint unter „Konflikte“. Gelöschtes bleibt gelöscht und ist im Papierkorb wiederherstellbar.'),
+    __('• Zeitgesteuerte Automationen laufen nur auf dem Gerät, bei dem das Häkchen gesetzt ist. HTML-Apps, Vorlagen und Einstellungen bleiben auf dem jeweiligen Gerät. Die Daten liegen unverschlüsselt auf dem Server – nur im eigenen Netz betreiben.'),
+  ]],
   [__('Einträge bearbeiten'), [
     __('• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.'),
     __('• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.'),

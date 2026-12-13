@@ -24,6 +24,7 @@ import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from 
 import { renderHelpPage } from './ui/help.ts';
 import { databasesPanel, pickVerifiedBackup } from './ui/databases.ts';
 import { onProposal, restartRelayClient } from './ui/rest-api.ts';
+import { restartSyncLoop, syncPanel } from './ui/sync.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 import { __, LANGS, lang, setLang, applyLang, type Lang } from './ui/i18n.ts';
@@ -489,7 +490,7 @@ async function boot(): Promise<void> {
         await render();
       };
       const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
-      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, render), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;
@@ -507,6 +508,15 @@ async function boot(): Promise<void> {
   if (mirrorNetworkAllow(allow) && (allow.length !== active.length || allow.some((o) => !active.includes(o)))) toast(__('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen'));
   // Eigene REST-API (Stufe R2): mit dem lokalen Relay verbinden, falls eingeschaltet
   void restartRelayClient(api);
+  // Synchronisation zwischen Geräten (ADR-0082): regelmäßig im Hintergrund; übernommene Änderungen erst auf Wunsch anzeigen
+  restartSyncLoop(
+    api,
+    (n) => {
+      void renderSidebar();
+      toast(__('{n} Änderungen von anderen Geräten übernommen', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
+    },
+    () => toast(__('Synchronisation: neuer Konflikt'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'settings' }) }),
+  );
   // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
   onProposal((p) => {
     toast(p.method === 'app' ? __('{agent} schlägt die neue App „{app}“ vor', { agent: p.agent, app: p.tableName }) : p.method === 'extend' ? __('{agent} schlägt eine Ergänzung der App „{app}“ vor', { agent: p.agent, app: p.tableName }) : __('{agent} schlägt eine Änderung in „{table}“ vor', { agent: p.agent, table: p.tableName }), 'ok', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) });

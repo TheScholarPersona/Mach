@@ -8,6 +8,7 @@ import { studioDataFixture } from './setup/studio-data.mjs';
 import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
 import { createRelay } from '../../tools/forge-relay/relay.mjs';
+import { createSyncServer } from '../../tools/forge-sync/sync-server.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -2417,6 +2418,76 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(a11yOk('target'), `${tag} Barrierefreiheit: Bedienelement kleiner als 24 × 24 px`);
   console.log(`${tag} durchlaufen`);
   await ctx.close();
+}
+// ADR-0082: Synchronisation zwischen zwei Geräten (zwei getrennte Browser-Kontexte) über den echten Sync-Server
+{
+  const SYNC_TOKEN = 'e2e-sync-token-0123456789';
+  const syncServer = createSyncServer({ token: SYNC_TOKEN, dataDir: mkdtempSync(join(tmpdir(), 'forge-e2e-sync-')) }).listen(0, '127.0.0.1');
+  await new Promise((r) => syncServer.once('listening', r));
+  const SYNC_URL = `http://127.0.0.1:${syncServer.address().port}`;
+  const tag = '[sync]';
+  const syncErrors = [];
+  const device = async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p = await c.newPage();
+    p.on('pageerror', (e) => syncErrors.push(String(e)));
+    p.on('console', (m) => m.type() === 'error' && syncErrors.push(m.text()));
+    await p.goto(url);
+    await p.waitForSelector('body[data-ready="true"]');
+    return { c, p };
+  };
+  const setup = async (p) => {
+    await p.click('[data-role="settings-link"]');
+    const sp = '[data-role="sync-panel"]';
+    await p.fill(`${sp} input[aria-label="Adresse des Sync-Servers"]`, SYNC_URL);
+    await p.fill(`${sp} input[aria-label="Raum"]`, 'familie');
+    await p.fill(`${sp} input[aria-label="Zugangsschlüssel"]`, SYNC_TOKEN);
+    await p.check(`${sp} input[aria-label="Synchronisation eingeschaltet"]`);
+    await p.click(`${sp} [data-role="sync-save"]`);
+    await p.waitForSelector('.toast:has-text("Synchronisation gespeichert")');
+  };
+  const syncNow = async (p) => {
+    await p.click('[data-role="settings-link"]');
+    await p.click('[data-role="sync-panel"] [data-role="sync-now"]');
+    await p.waitForSelector('.toast:has-text("Synchronisiert")');
+  };
+  const a = await device();
+  await a.p.click('[data-role="new-app"]');
+  const [picker] = await Promise.all([a.p.waitForEvent('filechooser'), a.p.click('[data-role="template-file"]')]);
+  await picker.setFiles({ name: 'fahrzeuge.forgetemplate.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'forge.template', formatVersion: 1, template: { name: 'Fahrzeugverwaltung', createdAt: '2026-12-06T00:00:00.000Z' }, definition: fahrzeugverwaltungTemplate() })) });
+  await a.p.waitForSelector('.tabs button:has-text("Fahrzeuge")');
+  await a.p.click('.toolbar button:has-text("+ Neu")');
+  await a.p.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-SY 1');
+  await a.p.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Synchron');
+  await a.p.click('dialog button[type="submit"]');
+  await a.p.waitForSelector('dialog', { state: 'hidden' });
+  await setup(a.p);
+  await syncNow(a.p);
+  check(await appears(a.p, '[data-role="sync-status"]:has-text("Noch hochzuladen: 0")'), `${tag} Gerät A: Änderungen nicht hochgeladen`);
+
+  // Gerät B: neue, leere Datenbank tritt dem Raum bei – App und Eintrag kommen an, zeitgesteuerte Automationen bleiben aus
+  const b = await device();
+  await setup(b.p);
+  check(!(await b.p.isChecked('[data-role="sync-panel"] input[aria-label="Zeitgesteuerte Automationen auf diesem Gerät ausführen"]')), `${tag} Gerät B: zeitgesteuerte Automationen beim Beitreten nicht ausgeschaltet`);
+  await syncNow(b.p);
+  check(await appears(b.p, '[data-role="app-link"]:has-text("Fahrzeugverwaltung")'), `${tag} Gerät B: App nicht übernommen`);
+  await b.p.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  check(await appears(b.p, '.grid tbody tr:has-text("HH-SY 1")'), `${tag} Gerät B: Eintrag nicht übernommen`);
+
+  // Änderung auf B kommt auf A an
+  await b.p.click('.grid tbody tr:has-text("HH-SY 1")');
+  await b.p.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Von Gerät B');
+  await b.p.click('dialog button[type="submit"]');
+  await b.p.waitForSelector('dialog', { state: 'hidden' });
+  await syncNow(b.p);
+  await syncNow(a.p);
+  await a.p.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  check(await appears(a.p, '.grid tbody tr:has-text("Von Gerät B")'), `${tag} Gerät A: Änderung von Gerät B nicht übernommen`);
+  if (syncErrors.length) console.error(`${tag} Fehler: ${syncErrors.join(' | ')}`);
+  check(!syncErrors.length, `${tag} Konsolen- oder Seitenfehler`);
+  await a.c.close();
+  await b.c.close();
+  syncServer.close();
 }
 // ADR-0061: ohne dauerhaften Speicher (per Doppelklick geöffnet, file://) lässt sich die Datenbank trotzdem umbenennen – mit Hinweis
 {
