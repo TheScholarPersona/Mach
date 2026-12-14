@@ -225,6 +225,8 @@ export interface ForgeApi {
   /** Befehlsmenü (ADR-0084): Apps, Tabellen, Dashboards; Schnellanlage nur mit Titel. */
   commandTargets(): Promise<CommandTarget[]>;
   quickCreate(appId: string, tableId: string, title: string): Promise<Result<{ recordId: string; txId: string }>>;
+  /** Direktbearbeitung in der Tabelle (ADR-0086): ein Feld als record.update mit erwarteter Version. */
+  updateCell(appId: string, tableId: string, recordId: string, fieldId: string, value: unknown, expectedVersion: number): Promise<CommandResult>;
   /** Nexus persönlich (ADR-0085): Favoriten, Fälliges, Kartenanordnung – pro Gerät, nicht synchronisiert. */
   nexusSettings(): Promise<NexusSettings>;
   updateNexusSettings(patch: Partial<NexusSettings>): Promise<Result<NexusSettings>>;

@@ -286,6 +286,7 @@ const api: ForgeApi = {
   nexus: (limit) => rt().nexus(limit),
   commandTargets: () => rt().commandTargets(),
   quickCreate: (appId, tableId, title) => settled(rt().quickCreate(appId, tableId, title)),
+  updateCell: (appId, tableId, recordId, fieldId, value, expectedVersion) => settled(rt().updateCell(appId, tableId, recordId, fieldId, value, expectedVersion)),
   nexusSettings: () => rt().nexusSettings(),
   updateNexusSettings: (patch) => rt().updateNexusSettings(patch),
   toggleFavorite: (f) => rt().toggleFavorite(f),

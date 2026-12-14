@@ -2467,6 +2467,36 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, '[data-card="recent"]'), `${tag} Nexus persönlich: Karte lässt sich nicht wieder einblenden`);
   await toastGone();
 
+  // ADR-0086: Direktbearbeitung in der Tabelle – Zelle ändern, Rückgängig, Esc, neue Zeile
+  await page.click('[data-role="app-link"]:has-text("Project Leadership OS")');
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.click('.view-tab:has-text("Offene Aufgaben")');
+  await page.click('[data-role="inline-edit"]');
+  check(await appears(page, '[data-role="inline-edit"][aria-pressed="true"]') && await appears(page, '.grid td.editable:has-text("E2E heute fällig")'), `${tag} Direktbearbeitung: Modus lässt sich nicht einschalten`);
+  await page.click('.grid td.editable:has-text("E2E heute fällig")');
+  check(!(await page.$('dialog[open]')), `${tag} Direktbearbeitung: Klick auf eine Zelle öffnet das Formular`);
+  await page.fill('.grid td.editing input', 'E2E direkt geändert');
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.toast:has-text("„Titel“ gespeichert")') && await appears(page, '.grid td.editable:text-is("E2E direkt geändert")'), `${tag} Direktbearbeitung: Zelle wird nicht gespeichert`);
+  await page.keyboard.press('Escape');
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '.grid td.editable:text-is("E2E heute fällig")'), `${tag} Direktbearbeitung: Rückgängig stellt die Zelle nicht wieder her`);
+  await toastGone();
+  await page.click('.grid td.editable:text-is("E2E heute fällig")');
+  await page.fill('.grid td.editing input', 'verworfen');
+  await page.keyboard.press('Escape');
+  check(await appears(page, '.grid td.editable:text-is("E2E heute fällig")') && !(await page.$('.grid td.editing')), `${tag} Direktbearbeitung: Esc verwirft die Eingabe nicht`);
+  await page.fill('[data-role="inline-new"]', 'E2E neue Zeile');
+  await page.press('[data-role="inline-new"]', 'Enter');
+  check(await appears(page, '.toast:has-text("„E2E neue Zeile“ angelegt")') && await appears(page, '.grid td.editable:text-is("E2E neue Zeile")'), `${tag} Direktbearbeitung: neue Zeile wird nicht angelegt`);
+  await page.click('.grid tr:has-text("E2E neue Zeile") [data-role="row-open"]');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Direktbearbeitung: Zeile lässt sich nicht im Formular öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="inline-edit"]');
+  check(await appears(page, '[data-role="inline-edit"][aria-pressed="false"]') && !(await page.$('.grid td.editable')), `${tag} Direktbearbeitung: Modus lässt sich nicht ausschalten`);
+  await toastGone();
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

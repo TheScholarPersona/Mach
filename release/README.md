@@ -45,6 +45,10 @@ Favoriten stehen auf der Startseite und zuerst im Befehlsmenü. „Startseite an
 nächste 7 Tage aus allen Apps, direkt abhakbar mit Rückgängig) und welche Karten in welcher Reihenfolge erscheinen. Ungelesene
 Hinweise aus Automationen zeigt eine eigene Karte. Diese Einstellungen gelten pro Gerät, sind im Backup enthalten und werden nicht synchronisiert.
 
+**Direkt bearbeiten (ADR-0086):** In der Tabellenansicht schaltet „Direkt bearbeiten“ die Zellen frei: Klick, Enter oder F2 öffnet
+die Zelle, Enter speichert und geht eine Zeile tiefer, Tab springt weiter, Esc verwirft; Ja/Nein schaltet per Klick um. Jede Änderung ist
+rückgängig zu machen. Langtext, Verknüpfungen und Dateien bleiben im Formular (↗ am Zeilenende). Am Ende legt eine Eingabezeile neue Einträge an.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

@@ -48,6 +48,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   [__('Einträge bearbeiten'), [
     __('• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.'),
+    __('• „Direkt bearbeiten“ ändert Zellen in der Tabelle: Klick oder Enter öffnet die Zelle, Enter speichert, Tab springt weiter, Esc verwirft. Langtext, Verknüpfungen und Dateien bleiben im Formular (↗ am Zeilenende).'),
     __('• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.'),
     __('• Löschen verschiebt in den Papierkorb; dort lässt sich ein Eintrag wiederherstellen.'),
     __('• Mehrere Einträge gemeinsam ändern: links in der Liste markieren, dann „Bearbeiten …“ – ein Feld setzen oder leeren, in den Papierkorb legen; im Papierkorb gemeinsam wiederherstellen. Vorher zeigt CUONG OS, was sich ändert.'),

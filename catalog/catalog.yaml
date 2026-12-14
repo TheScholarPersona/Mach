@@ -56,8 +56,10 @@ areas:
 
   - id: ansichten
     title: Ansichten und Formulare
-    summary: Gespeicherte Ansichten (Tabelle, Kanban, Kalender, Galerie, Zeitleiste) mit Filtern und der Formulardesigner.
+    summary: Gespeicherte Ansichten (Tabelle, Kanban, Kalender, Galerie, Zeitleiste) mit Filtern, Direktbearbeitung in der Tabelle und der Formulardesigner.
     status: katalogisiert
+    owns:
+      api: [updateCell]
     groups:
       - { id: ansichten.typen, title: Ansichtsarten }
       - { id: ansichten.filter, title: Filter und Sortierung }

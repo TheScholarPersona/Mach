@@ -139,6 +139,7 @@ import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKU
 import { EventBus, eventsFromJournal } from './events.ts';
 import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
 import { detachCopy, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
+import { inlineEditProblem } from './cell-edit.ts';
 import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -838,6 +839,21 @@ export class SessionService {
     const r = await this.execute({ type: 'record.create', appId, tableId, values: { [tm.table.primaryFieldId]: text } as FieldValues });
     if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
     return ok({ recordId: r.record!.id, txId: r.txId });
+  }
+
+  // ================= Direktbearbeitung (ADR-0086) =================
+
+  /**
+   * Ein Feld eines Eintrags direkt in der Tabelle ändern: gewöhnliches `record.update` mit erwarteter Version
+   * (Journal, Rückgängig, Synchronisation). Nur einzeilige Feldarten (`cell.not_editable` sonst).
+   */
+  async updateCell(appId: string, tableId: string, recordId: string, fieldId: string, value: unknown, expectedVersion: number): Promise<CommandResult> {
+    const t = await this.tableDef(appId, tableId);
+    if (!t) return { ok: false, error: forgeError('cell.not_found', 'Tabelle nicht gefunden') };
+    const def = (await this.svc.model(appId)).def;
+    const problem = inlineEditProblem(t.fields.find((f) => f.id === fieldId), def);
+    if (problem) return { ok: false, error: forgeError('cell.not_editable', problem) };
+    return this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [fieldId]: value } as FieldValues, expectedVersion });
   }
 
   // ================= Nexus persönlich (ADR-0085) =================

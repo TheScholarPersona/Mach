@@ -27,7 +27,7 @@ import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
-import { documentLayout, noteLayout } from '@forge/app-service';
+import { documentLayout, inlineEditProblem, nextCell, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
 import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
 import { __ } from './i18n.ts';
@@ -141,6 +141,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   });
   trashBtn.setAttribute('aria-pressed', 'false');
   const newBtn = button(__('+ Neu'), 'primary', () => openForm(null));
+  // Direktbearbeitung (ADR-0086): Zellen statt Formular; gemerkt je Gerät im Browser
+  const INLINE_KEY = 'cuong-os.inline-edit';
+  let inlineEdit = false;
+  try { inlineEdit = localStorage.getItem(INLINE_KEY) === '1'; } catch { /* ohne Speicher: aus */ }
+  const inlineBtn = withIcon(button(__('Direkt bearbeiten'), 'ghost', async () => {
+    inlineEdit = !inlineEdit;
+    try { localStorage.setItem(INLINE_KEY, inlineEdit ? '1' : '0'); } catch { /* privater Modus */ }
+    inlineBtn.setAttribute('aria-pressed', String(inlineEdit));
+    inlineBtn.classList.toggle('active', inlineEdit);
+    renderList();
+  }, __('Zellen direkt in der Tabelle bearbeiten statt im Formular')), 'edit');
+  inlineBtn.dataset.role = 'inline-edit';
+  inlineBtn.setAttribute('aria-pressed', String(inlineEdit));
+  inlineBtn.classList.toggle('active', inlineEdit);
   const csvBtn = button('CSV', 'ghost', async () => {
     const r = await deliver(await api.exportCsv(state.appId, state.tableId));
     if (r !== 'cancelled') toast('CSV exportiert');
@@ -256,7 +270,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
   const relatedButton = button(__('Verknüpfte Spalten'), 'ghost', chooseRelated);
-  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, bibImportBtn, bibExportBtn, folderBtn, handoverBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, relatedButton, bulkBtn, inlineBtn, csvBtn, exportBtn, importBtn, bibImportBtn, bibExportBtn, folderBtn, handoverBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -592,6 +606,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     relatedButton.hidden = !choices.length;
     const related = choices.filter(c => relatedSelection().has(c.key));
     newBtn.disabled = state.scope === 'trash';
+    inlineBtn.hidden = r.kind !== 'table' || state.scope === 'trash';
+    const inline = inlineEdit && r.kind === 'table' && state.scope === 'alive';
     listWrap.className = `list-wrap view-${r.kind}`;
     if (r.kind !== 'table') {
       const primary = t.fields.find((f) => f.id === t.primaryFieldId)!;
@@ -684,6 +700,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     }
     for (const c of related) hr.append(el('th', undefined, c.label));
     if (state.scope === 'trash') hr.append(el('th'));
+    if (inline) hr.append(el('th', 'sel', ''));
     thead.append(hr);
     const tbody = el('tbody');
     for (const r of state.records) {
@@ -722,6 +739,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         }
         if (isNumeric(f)) td.classList.add('num');
         if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
+        if (inline && !inlineEditProblem(f, def)) makeEditable(td, r, f, cols);
         const fe = r.formulaErrors?.[f.id];
         if (fe) {
           td.textContent = fe.code;
@@ -748,6 +766,13 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           }),
         );
         tr.append(td);
+      } else if (inline) {
+        const td = el('td', 'actions');
+        const ob = button('↗', 'ghost small', () => openForm(r), __('Im Formular öffnen'));
+        ob.dataset.role = 'row-open';
+        td.append(ob);
+        tr.append(td);
+        tr.tabIndex = -1;
       } else {
         const open = () => openForm(r);
         tr.addEventListener('click', (e) => {
@@ -764,7 +789,135 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       tbody.append(tr);
     }
     tbl.append(thead, tbody);
-    listWrap.replaceChildren(...[tbl, moreNode()].filter((x): x is HTMLElement => !!x));
+    listWrap.replaceChildren(...[tbl, inline ? newRowNode(t) : null, moreNode()].filter((x): x is HTMLElement => !!x));
+  }
+
+  /** Zelle bearbeitbar machen (ADR-0086): Klick, Enter oder F2 öffnet den Editor in der Zelle; Ja/Nein schaltet direkt um. */
+  function makeEditable(td: HTMLTableCellElement, rec: RecordData, f: FieldDef, cols: FieldDef[]): void {
+    td.classList.add('editable');
+    td.tabIndex = 0;
+    td.dataset.recordId = rec.id;
+    td.dataset.fieldId = f.id;
+    td.title = __('{field} bearbeiten', { field: f.label });
+    const start = () => (f.type === 'boolean' ? void saveCell(rec, f, !(rec.values[f.id] === true), null) : editCell(td, rec, f, cols));
+    td.addEventListener('click', () => {
+      if (!td.classList.contains('editing')) start();
+    });
+    td.addEventListener('keydown', (e) => {
+      if (e.target !== td) return;
+      if (e.key === 'Enter' || e.key === 'F2' || (e.key === ' ' && f.type === 'boolean')) {
+        e.preventDefault();
+        start();
+      }
+    });
+  }
+
+  /** Nach dem Neuzeichnen die Zelle wieder fokussieren (und optional bearbeiten). */
+  function focusCell(recordId: string, fieldId: string, edit: boolean): void {
+    const td = listWrap.querySelector<HTMLTableCellElement>(`td.editable[data-record-id="${CSS.escape(recordId)}"][data-field-id="${CSS.escape(fieldId)}"]`);
+    if (!td) return;
+    td.focus();
+    if (edit && td.dataset.fieldId) {
+      const f = table().fields.find((x) => x.id === fieldId);
+      if (f && f.type !== 'boolean') td.click();
+    }
+  }
+
+  function editCell(td: HTMLTableCellElement, rec: RecordData, f: FieldDef, cols: FieldDef[]): void {
+    const editor = createEditor(f, (rec.values[f.id] ?? null) as CanonicalValue | null);
+    editor.root.classList.add('cell-editor');
+    td.classList.add('editing');
+    td.replaceChildren(editor.root);
+    const input = editor.root.querySelector<HTMLElement>('input, select');
+    input?.focus();
+    if (input instanceof HTMLInputElement && input.type === 'text') input.select();
+    let done = false;
+    const editable = cols.map((c, i) => (inlineEditProblem(c, def) ? -1 : i)).filter((i) => i >= 0);
+    const finish = async (move: 'down' | 'next' | 'prev' | null) => {
+      if (done) return;
+      const v = editor.read();
+      if (!v.ok) return editor.setError(v.error.message);
+      done = true;
+      const row = state.records.findIndex((x) => x.id === rec.id);
+      let target: { recordId: string; fieldId: string } | null = null;
+      if (move === 'down' && state.records[row + 1]) target = { recordId: state.records[row + 1]!.id, fieldId: f.id };
+      if (move === 'next' || move === 'prev') {
+        const n = nextCell(state.records.length, editable, row, cols.indexOf(f), move === 'next' ? 1 : -1);
+        if (n) target = { recordId: state.records[n.row]!.id, fieldId: cols[n.col]!.id };
+      }
+      const same = JSON.stringify(v.value ?? null) === JSON.stringify(rec.values[f.id] ?? null);
+      if (!same && !(await saveCell(rec, f, v.value, editor))) {
+        done = false;
+        return;
+      }
+      if (same) renderList();
+      if (target) focusCell(target.recordId, target.fieldId, true);
+      else focusCell(rec.id, f.id, false);
+    };
+    editor.root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        done = true;
+        renderList();
+        focusCell(rec.id, f.id, false);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        void finish('down');
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        void finish(e.shiftKey ? 'prev' : 'next');
+      }
+    });
+    editor.root.addEventListener('focusout', (e) => {
+      if (!(e.relatedTarget instanceof Node && editor.root.contains(e.relatedTarget))) void finish(null);
+    });
+  }
+
+  /** Speichert eine Zelle; bei Fehler bleibt der Editor offen. Gibt zurück, ob gespeichert wurde. */
+  async function saveCell(rec: RecordData, f: FieldDef, value: unknown, editor: Editor | null): Promise<boolean> {
+    const res = await api.updateCell(state.appId, state.tableId, rec.id, f.id, value, rec.version);
+    if (!res.ok) {
+      const msg = res.fieldIssues?.find((i) => i.fieldId === f.id)?.message ?? res.error.message;
+      if (res.error.code === 'record.version_conflict') {
+        toast(__('Der Eintrag wurde inzwischen geändert – bitte erneut versuchen'), 'bad');
+        await refresh();
+        return true;
+      }
+      if (editor) editor.setError(msg);
+      else toast(msg, 'bad');
+      return false;
+    }
+    const i = state.records.findIndex((x) => x.id === rec.id);
+    if (i >= 0 && res.record) state.records[i] = res.record;
+    renderList();
+    toast(__('„{field}“ gespeichert', { field: f.label }), 'ok', undoAction(res.txId));
+    return true;
+  }
+
+  /** Neue Zeile am Ende (ADR-0086): Titel eingeben, Enter legt an; braucht die Tabelle mehr, öffnet sich das Formular. */
+  function newRowNode(t: TableDef): HTMLElement {
+    const wrap = el('div', 'inline-new');
+    const input = el('input');
+    input.type = 'text';
+    input.dataset.role = 'inline-new';
+    input.placeholder = __('+ Neuer Eintrag – Titel eingeben, Enter');
+    input.setAttribute('aria-label', __('Neuer Eintrag in {table}', { table: t.name }));
+    input.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' || !input.value.trim()) return;
+      e.preventDefault();
+      const title = input.value.trim();
+      const r = await api.quickCreate(state.appId, t.id, title);
+      if (!r.ok) {
+        if (r.error.code === 'quick.needs_form') return void openForm(null, { [t.primaryFieldId]: title } as Record<string, CanonicalValue | null>);
+        return void toast(r.error.message, 'bad');
+      }
+      toast(__('„{title}“ angelegt', { title }), 'ok', undoAction(r.value.txId));
+      await refresh();
+      listWrap.querySelector<HTMLInputElement>('[data-role="inline-new"]')?.focus();
+    });
+    wrap.append(input);
+    return wrap;
   }
 
   function emptyNode(t: TableDef): HTMLElement {
