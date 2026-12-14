@@ -40,6 +40,11 @@ Geräte und laden alles erneut hoch. „Aus Datei öffnen …“ gibt der Kopie 
 Dashboards, Befehle (Backup, Jetzt synchronisieren, Neue App …) und Einträge aus allen Apps; ↑↓, Enter, Esc. „+ Titel“ oder
 „+ Tabelle: Titel“ legt einen Eintrag sofort an (rückgängig machbar); braucht die Tabelle mehr, öffnet sich das Formular mit dem Titel.
 
+**Nexus persönlich (ADR-0085):** Der Stern neben dem App-Namen merkt Tabelle oder Dashboard, der Stern im Formular einen Eintrag;
+Favoriten stehen auf der Startseite und zuerst im Befehlsmenü. „Startseite anpassen“ wählt Tabellen für „Fällig“ (Überfälliges, heute,
+nächste 7 Tage aus allen Apps, direkt abhakbar mit Rückgängig) und welche Karten in welcher Reihenfolge erscheinen. Ungelesene
+Hinweise aus Automationen zeigt eine eigene Karte. Diese Einstellungen gelten pro Gerät, sind im Backup enthalten und werden nicht synchronisiert.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

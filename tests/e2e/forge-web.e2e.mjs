@@ -2426,6 +2426,47 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await page.waitForSelector('dialog[data-role="command-menu"]', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Befehlsmenü: Esc schließt nicht`);
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0085: Nexus persönlich – Favoriten, Fällig mit Abhaken und Rückgängig, Karten anpassen
+  const toastGone = () => page.waitForSelector('.toast.show', { state: 'detached', timeout: 6000 }).catch(() => {});
+  await page.click('[data-role="app-link"]:has-text("Project Leadership OS")');
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.click('.title-row [data-role="favorite-toggle"]');
+  check(await appears(page, '.toast:has-text("Als Favorit gemerkt")') && await appears(page, '.title-row [data-role="favorite-toggle"][aria-pressed="true"]'), `${tag} Nexus persönlich: Tabelle lässt sich nicht als Favorit merken`);
+  const dueToday = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'E2E heute fällig');
+  await page.fill('dialog >> label:has-text("Fällig am") >> xpath=following-sibling::input', dueToday);
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("E2E heute fällig")');
+  await page.click('.grid tbody tr:has-text("E2E heute fällig")');
+  await page.click('dialog [data-role="favorite-toggle"]');
+  check(await appears(page, 'dialog [data-role="favorite-toggle"][aria-pressed="true"]'), `${tag} Nexus persönlich: Eintrag lässt sich nicht als Favorit merken`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="nexus-link"]');
+  check(await appears(page, '[data-card="favorites"] [data-role="favorite"]:has-text("E2E heute fällig")') && await appears(page, '[data-card="favorites"] [data-role="favorite"]:has-text("Tabelle · Project Leadership OS")'), `${tag} Nexus persönlich: Favoriten fehlen auf der Startseite`);
+  check(await appears(page, '[data-card="due"]:has-text("Wählen Sie unter „Anpassen“")'), `${tag} Nexus persönlich: Fällig ohne Hinweis zur Einrichtung`);
+  await page.click('[data-role="nexus-customize"]');
+  await page.check('dialog .customize-due:has-text("Aufgaben · Project Leadership OS") [data-role="due-source"]');
+  await page.uncheck('dialog .customize-card[data-card="recent"] input[type="checkbox"]');
+  await page.click('dialog [data-role="nexus-customize-save"]');
+  check(await appears(page, '[data-card="due"] .due-today [data-role="due-item"]:has-text("E2E heute fällig")'), `${tag} Nexus persönlich: heute fälliger Eintrag fehlt unter „Fällig“`);
+  check(!(await page.$('[data-card="recent"]')), `${tag} Nexus persönlich: ausgeblendete Karte noch sichtbar`);
+  await toastGone();
+  await page.click('[data-card="due"] [data-role="due-item"]:has-text("E2E heute fällig") [data-role="due-complete"]');
+  check(await appears(page, '.toast:has-text("„E2E heute fällig“ erledigt")') && await page.waitForSelector('[data-card="due"] [data-role="due-item"]:has-text("E2E heute fällig")', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Nexus persönlich: Abhaken entfernt den Eintrag nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-card="due"] [data-role="due-item"]:has-text("E2E heute fällig")'), `${tag} Nexus persönlich: Rückgängig bringt den Eintrag nicht zurück`);
+  await page.keyboard.press('Control+k');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item.g-favorite >> nth=0'), `${tag} Nexus persönlich: Favoriten fehlen im Befehlsmenü`);
+  check((await page.$eval('dialog[data-role="command-menu"] .command-item', (x) => x.classList.contains('g-favorite'))), `${tag} Nexus persönlich: Favoriten stehen im Befehlsmenü nicht vorn`);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[data-role="command-menu"]', { state: 'detached', timeout: 3000 }).catch(() => {});
+  await page.click('[data-role="nexus-customize"]');
+  await page.check('dialog .customize-card[data-card="recent"] input[type="checkbox"]');
+  await page.click('dialog [data-role="nexus-customize-save"]');
+  check(await appears(page, '[data-card="recent"]'), `${tag} Nexus persönlich: Karte lässt sich nicht wieder einblenden`);
+  await toastGone();
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

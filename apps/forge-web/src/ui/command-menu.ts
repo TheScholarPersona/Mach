@@ -3,12 +3,13 @@
  * Einträge (Volltextsuche über alle Apps); „+ Titel“ legt einen Eintrag schnell an. Rangfolge und Erkennung sind rein und
  * liegen in @forge/app-service (command-menu.ts). Texte nur über textContent.
  */
-import { parseQuickCreate, rankCommands, rankQuickTargets, rememberCommand, type CommandItem, type CommandTarget } from '@forge/app-service';
+import { parseQuickCreate, rankCommands, rankQuickTargets, rememberCommand, type CommandItem, type CommandTarget, type FavoriteView } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { __ } from './i18n.ts';
 import { icon } from './icons.ts';
 import type { NexusTarget } from './nexus.ts';
+import { favoriteTarget } from './favorites.ts';
 
 /** Ort oder Befehl, den die Hülle beisteuert. */
 export interface MenuCommand {
@@ -55,8 +56,10 @@ export async function openCommandMenu(ctx: CommandMenuContext, initialText = '')
     openNow.close();
     return;
   }
-  const targets: CommandTarget[] = await ctx.api.commandTargets();
+  const [targets, favorites]: [CommandTarget[], FavoriteView[]] = await Promise.all([ctx.api.commandTargets(), ctx.api.favorites()]);
   const entries: Entry[] = ctx.commands.map((c) => ({ id: c.id, label: c.label, group: c.group, ...(c.keywords ? { keywords: c.keywords } : {}), run: c.run }));
+  // Favoriten (ADR-0085) zuerst
+  entries.unshift(...favorites.map((f): Entry => ({ id: `fav:${f.key}`, label: f.label, group: 'favorite', hint: `★ ${f.detail}`, keywords: [__('Favorit')], run: () => ctx.open(favoriteTarget(f)) })));
   const newTable = new Map<string, string>();
   const quickTargets: { id: string; label: string; hint: string; appId: string; tableId: string; quick: boolean }[] = [];
   for (const a of targets) {

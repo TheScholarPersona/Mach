@@ -226,3 +226,76 @@ features:
         covers: [browser]
     dependsOn: [suche.volltext]
     comparisons: { studio-3.0: neu }
+  - id: suche.nexus-persoenlich
+    title: Nexus persönlich – Favoriten, Fälliges, Hinweise
+    group: suche.persoenlich
+    summary: 'Stern an Eintrag, Tabelle und Dashboard; Favoriten stehen auf der Startseite und zuerst im Befehlsmenü. „Fällig“ zeigt Überfälliges, Heutiges und die nächsten 7 Tage aus gewählten Tabellen aller Apps und hakt direkt ab. Ungelesene Hinweise aus Automationen erscheinen als Karte; Karten lassen sich ein- und ausblenden und ordnen (ADR-0085).'
+    usage:
+      - channel: oberflaeche
+        text: 'Stern neben dem App-Namen (Tabelle oder Dashboard) bzw. im Formular (Eintrag). Auf Nexus „Startseite anpassen“: Karten wählen und ordnen, Tabellen für „Fällig“ mit Datums- und Erledigt-Feld wählen. Haken in „Fällig“ erledigt, „Rückgängig“ im Hinweis nimmt es zurück.'
+      - channel: api
+        text: 'nexusSettings(), updateNexusSettings(patch), toggleFavorite(fav), favorites(), dueCandidates(), dueItems(days), completeDue(appId, tableId, recordId)'
+    rules:
+      - text: Fällig braucht ein Datums- oder Zeitpunktfeld der gewählten Tabelle.
+        code: nexus.due_field
+      - text: Als Erledigt taugt ein Ja/Nein-Feld oder eine Auswahl mit „erledigt“, „fertig“, „done“ o. Ä.
+        code: nexus.done_field
+      - text: Abhaken geht nur mit gewähltem Erledigt-Feld.
+        code: nexus.no_done_field
+      - Abhaken ist ein gewöhnlicher Command mit Journal, Rückgängig und Synchronisation.
+      - Zeitpunkte zählen nach dem lokalen Kalendertag dieses Geräts.
+      - Favoriten, Fällig-Tabellen und Karten gelten pro Gerät; sie sind im Backup enthalten, werden aber nicht synchronisiert.
+    technical:
+      components: [packages/app-service/src/nexus-personal.ts, packages/app-service/src/service.ts, packages/app-service/src/command-menu.ts, apps/forge-web/src/ui/nexus.ts, apps/forge-web/src/ui/nexus-customize.ts, apps/forge-web/src/ui/favorites.ts, apps/forge-web/src/ui/app.ts]
+      api: [nexusSettings, updateNexusSettings, toggleFavorite, favorites, dueCandidates, dueItems, completeDue]
+      routes: [nexus]
+      notes: [ADR-0085]
+    acceptance:
+      - id: datumsfeld
+        kind: regel
+        code: nexus.due_field
+        text: Eine Fällig-Quelle ohne Datumsfeld wird mit nexus.due_field abgelehnt.
+      - id: erledigtfeld
+        kind: regel
+        code: nexus.done_field
+        text: Ein Erledigt-Feld, das weder Ja/Nein noch Auswahl mit „erledigt“ ist, wird mit nexus.done_field abgelehnt.
+      - id: ohne-erledigt
+        kind: regel
+        code: nexus.no_done_field
+        text: Abhaken ohne gewähltes Erledigt-Feld wird mit nexus.no_done_field abgelehnt.
+      - id: tage
+        kind: effekt
+        text: 'Überfällig, heute, bald bis einschließlich heute + 7; Monats-, Jahres- und Sommerzeitwechsel; Zeitpunkte nach lokalem Tag; Erledigtes fehlt.'
+      - id: abhaken
+        kind: effekt
+        text: Abhaken entfernt den Eintrag aus „Fällig“, Rückgängig bringt ihn zurück.
+      - id: browser
+        kind: effekt
+        text: Im Browser lassen sich Tabelle und Eintrag als Favorit merken, erscheinen auf Nexus und zuerst im Befehlsmenü; Fällig einrichten, abhaken, rückgängig, Karte aus- und einblenden funktionieren.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/nexus-personal.test.ts
+        test: 'Vorschlag und Prüfung einer Quelle; Regel nexus.due_field'
+        covers: [datumsfeld, erledigtfeld]
+      - kind: unit
+        file: packages/app-service/test/nexus-personal.test.ts
+        test: 'Tagesgrenzen: überfällig, heute, bald bis einschließlich heute + n; Monats- und Jahreswechsel'
+        covers: [tage]
+      - kind: unit
+        file: packages/app-service/test/nexus-personal.test.ts
+        test: 'Zeitzone: Zeitpunkte zählen nach dem lokalen Kalendertag des Geräts'
+        covers: [tage]
+      - kind: integration
+        file: packages/app-service/test/nexus-personal.test.ts
+        test: 'Quelle wählen, Fälliges über die Tage verteilt, Erledigtes und Fernes fehlt; Abhaken mit Rückgängig'
+        covers: [abhaken, tage, ohne-erledigt]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Nexus persönlich: Rückgängig bringt den Eintrag nicht zurück'
+        covers: [browser, abhaken]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Nexus persönlich: Favoriten stehen im Befehlsmenü nicht vorn'
+        covers: [browser]
+    dependsOn: [suche.befehlsmenue]
+    comparisons: { studio-3.0: neu }

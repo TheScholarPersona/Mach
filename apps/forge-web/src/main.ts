@@ -490,6 +490,7 @@ async function boot(): Promise<void> {
         },
         openPage: (kind) => void go({ kind }),
         refresh: render,
+        noticesChanged: async () => void (await refreshBell?.()),
       });
       return;
     }

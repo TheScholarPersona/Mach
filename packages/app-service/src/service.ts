@@ -139,6 +139,7 @@ import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKU
 import { EventBus, eventsFromJournal } from './events.ts';
 import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
 import { detachCopy, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
+import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
@@ -837,6 +838,156 @@ export class SessionService {
     const r = await this.execute({ type: 'record.create', appId, tableId, values: { [tm.table.primaryFieldId]: text } as FieldValues });
     if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
     return ok({ recordId: r.record!.id, txId: r.txId });
+  }
+
+  // ================= Nexus persönlich (ADR-0085) =================
+
+  /** Favoriten, Fällig-Quellen und Kartenanordnung – Workspace-Einstellung `nexus` (pro Gerät, nicht synchronisiert). */
+  async nexusSettings(): Promise<NexusSettings> {
+    return readNexusSettings((await getWorkspaceSettings(this.ws)).nexus);
+  }
+
+  /** Ersetzt die übergebenen Teile; Fällig-Quellen werden gegen die Tabellen geprüft (`nexus.due_field`, `nexus.done_field`, `nexus.due_table`). */
+  async updateNexusSettings(patch: Partial<NexusSettings>): Promise<Result<NexusSettings>> {
+    const cur = await this.nexusSettings();
+    const next = readNexusSettings({ ...cur, ...(patch ?? {}) });
+    for (const s of next.due) {
+      const t = await this.tableDef(s.appId, s.tableId);
+      const problem = dueSourceProblem(s, t);
+      if (problem) return err(forgeError(problem.code, problem.message));
+    }
+    await updateWorkspaceSettings(this.ws, { nexus: next });
+    return ok(next);
+  }
+
+  private async tableDef(appId: string, tableId: string): Promise<TableDef | undefined> {
+    try {
+      return (await this.svc.model(String(appId ?? ''))).def.tables.find((t) => t.id === tableId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Favorit umschalten (Eintrag, Tabelle, Dashboard). */
+  async toggleFavorite(f: NexusFavorite): Promise<Result<{ favorite: boolean }>> {
+    const fav = normalizeFavorite(f);
+    if (!fav) return err(forgeError('nexus.favorite', 'Ungültiger Favorit'));
+    const cur = await this.nexusSettings();
+    const r = toggleFavoriteIn(cur.favorites, fav);
+    await updateWorkspaceSettings(this.ws, { nexus: { ...cur, favorites: r.list } });
+    return ok({ favorite: r.favorite });
+  }
+
+  /** Favoriten mit Bezeichnung; gelöschte oder unbekannte Ziele fallen aus der Anzeige (bleiben gespeichert, bis man sie entfernt). */
+  async favorites(): Promise<FavoriteView[]> {
+    const { favorites } = await this.nexusSettings();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const out: FavoriteView[] = [];
+    for (const f of favorites) {
+      const appName = apps.get(f.appId);
+      if (appName === undefined) continue;
+      const model = await this.svc.model(f.appId);
+      const key = favoriteKey(f);
+      if (f.kind === 'dashboard') {
+        const d = (model.def.dashboards ?? []).find((x) => x.id === f.dashboardId);
+        if (d) out.push({ ...f, key, label: d.name, appName, detail: appName });
+        continue;
+      }
+      const tm = model.tables.get(f.tableId!);
+      if (!tm || tm.table.archived) continue;
+      if (f.kind === 'table') {
+        out.push({ ...f, key, label: tm.table.name, appName, detail: appName });
+        continue;
+      }
+      const label = await this.ws.storage.transaction(async (tx) => {
+        const r = await getRecord(tx, tm, f.recordId!);
+        return r ? (await recordLabels(tx, tm, [r.id]))[r.id] || '(ohne Namen)' : null;
+      }, 'read');
+      if (label !== null) out.push({ ...f, key, label, appName, detail: `${appName} · ${tm.table.name}` });
+    }
+    return out;
+  }
+
+  /** Tabellen mit Datumsfeldern als Kandidaten für „Fällig“, mit Vorschlag für Datums- und Erledigt-Feld. */
+  async dueCandidates(): Promise<DueCandidate[]> {
+    const out: DueCandidate[] = [];
+    for (const a of await this.listApps()) {
+      const def = (await this.svc.model(a.id)).def;
+      const tables: DueCandidate['tables'] = [];
+      for (const t of def.tables) {
+        const suggestion = suggestDueSource(a.id, t);
+        if (!suggestion) continue;
+        tables.push({
+          tableId: t.id,
+          name: t.name,
+          dateFields: t.fields.filter(isDateField).map((f) => ({ id: f.id, label: f.label })),
+          doneFields: t.fields.filter((f) => doneValue(f) !== null).map((f) => ({ id: f.id, label: f.label })),
+          suggestion,
+        });
+      }
+      if (tables.length) out.push({ appId: a.id, name: a.name, tables });
+    }
+    return out;
+  }
+
+  /**
+   * Fälliges über alle gewählten Tabellen: überfällig, heute und die nächsten `days` Tage, ohne erledigte Einträge.
+   * Zeitpunkte zählen nach dem lokalen Kalendertag dieses Geräts.
+   */
+  async dueItems(days = DUE_DAYS_DEFAULT): Promise<DueOverview> {
+    const span = Math.min(DUE_DAYS_MAX, Math.max(0, Math.floor(Number(days) || 0)));
+    const today = this.today();
+    const { due } = await this.nexusSettings();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const items: DueItem[] = [];
+    let truncated = false;
+    for (const s of due) {
+      const appName = apps.get(s.appId);
+      if (appName === undefined) continue;
+      const model = await this.svc.model(s.appId);
+      const tm = model.tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table)) continue;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const type = dateField.type as 'date' | 'datetime';
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      const args: Filter[] = [
+        { op: 'is_not_empty', field: dateField.id },
+        { op: 'lt', field: dateField.id, value: dueUpperBound(today, span, type) },
+      ];
+      if (doneField) {
+        const values = doneValues(doneField);
+        if (doneField.type === 'boolean') args.push({ op: 'neq', field: doneField.id, value: true });
+        else if (values.length) args.push({ op: 'nin', field: doneField.id, value: values });
+      }
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, where: { op: 'and', args }, orderBy: [{ fieldId: dateField.id, dir: 'asc' }], limit: DUE_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+        for (const r of q.records) {
+          if (isDone(doneField, r.values[doneField?.id ?? ''])) continue;
+          const day = dayOf(r.values[dateField.id], type);
+          const bucket = dueBucket(day, today, span);
+          if (!bucket || !day) continue;
+          items.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, bucket, canComplete: !!doneField });
+        }
+      }, 'read');
+    }
+    items.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.label.localeCompare(b.label, 'de')));
+    return { today, days: span, sources: due.length, items: items.slice(0, DUE_LIMIT), truncated: truncated || items.length > DUE_LIMIT };
+  }
+
+  /** Fälligen Eintrag abhaken: setzt das Erledigt-Feld als gewöhnlichen Command (Journal, Rückgängig, Sync). */
+  async completeDue(appId: string, tableId: string, recordId: string): Promise<Result<{ txId: string }>> {
+    const source = (await this.nexusSettings()).due.find((s) => s.appId === appId && s.tableId === tableId);
+    const t = source?.doneFieldId ? await this.tableDef(appId, tableId) : undefined;
+    const field = t?.fields.find((f) => f.id === source?.doneFieldId);
+    const value = field ? doneValue(field) : null;
+    if (!source || !field || value === null) return err(forgeError('nexus.no_done_field', 'Für diese Tabelle ist kein Erledigt-Feld gewählt'));
+    const cur = await this.getRecord(appId, tableId, recordId);
+    if (!cur) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+    const r = await this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [field.id]: value } as FieldValues, expectedVersion: cur.version });
+    if (!r.ok) return err(r.error);
+    return ok({ txId: r.txId });
   }
 
   // ================= HTML-Apps (Stufe K1, ADR-0035) =================
@@ -3806,6 +3957,46 @@ export class SessionService {
 }
 
 export type BackupProtectionSetting = { kind: 'none' } | { kind: 'passphrase' } | { kind: 'key'; recipient: string };
+
+const DUE_PER_SOURCE = 100;
+const DUE_LIMIT = 200;
+
+/** Favorit mit Anzeige (ADR-0085). */
+export interface FavoriteView extends NexusFavorite {
+  key: string;
+  label: string;
+  appName: string;
+  detail: string;
+}
+
+/** Ein fälliger Eintrag (ADR-0085). */
+export interface DueItem {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  /** Kalendertag yyyy-mm-dd (bei Zeitpunkten lokal). */
+  day: string;
+  bucket: DueBucket;
+  canComplete: boolean;
+}
+
+export interface DueOverview {
+  today: string;
+  days: number;
+  sources: number;
+  items: DueItem[];
+  truncated: boolean;
+}
+
+/** Tabelle mit Datumsfeldern als Kandidat für „Fällig“. */
+export interface DueCandidate {
+  appId: string;
+  name: string;
+  tables: { tableId: string; name: string; dateFields: { id: string; label: string }[]; doneFields: { id: string; label: string }[]; suggestion: DueSource }[];
+}
 
 /** Ziel im Befehlsmenü (ADR-0084). */
 export interface CommandTarget {

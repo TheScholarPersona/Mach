@@ -539,6 +539,33 @@ input.invalid { border-color: var(--bad); }
 .recent-title { font-weight: 600; overflow-wrap: anywhere; }
 .nexus-cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .nexus-cols { grid-template-columns: 1fr; } }
+/* Nexus persönlich (ADR-0085) */
+.nexus-main { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.card-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.card-head h2 { margin: 0; }
+.nexus-card > .card-head + * { margin-top: 10px; }
+.fav-item, .due-item { display: flex; gap: 6px; align-items: stretch; }
+.fav-item .recent, .due-item .recent { flex: 1 1 auto; min-width: 0; }
+.fav-remove { flex: none; min-width: 44px; }
+.due-group h3 { font-size: 0.86rem; margin: 12px 0 6px; color: var(--muted); }
+.due-group:first-child h3 { margin-top: 0; }
+.due-overdue h3 { color: var(--bad, #b42318); }
+.due-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.due-tick { flex: none; min-width: 44px; display: grid; place-items: center; }
+.due-tick svg { width: 18px; height: 18px; opacity: 0.35; }
+.due-tick:hover svg, .due-tick:focus-visible svg { opacity: 1; }
+.fav-toggle svg { width: 18px; height: 18px; }
+.fav-toggle.on svg { fill: currentColor; color: var(--accent); }
+.title-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.title-row .fav-toggle { flex: none; }
+.form-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.form-head h2 { margin: 0; }
+.customize-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.customize-card { display: flex; gap: 6px; align-items: center; }
+.customize-card .check { flex: 1 1 auto; }
+.customize-due { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.customize-due-fields { display: flex; gap: 6px; flex-wrap: wrap; }
+.customize-due-fields select { flex: 1 1 140px; min-width: 0; }
 .nexus-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px; display: grid; gap: 12px; }
 .nexus-card h2 { margin: 0; font-size: 1.05rem; }
 .app-card { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 10px; }

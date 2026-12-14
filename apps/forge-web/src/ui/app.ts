@@ -31,6 +31,7 @@ import { documentLayout, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
 import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
 import { __ } from './i18n.ts';
+import { favoriteButton, favoriteKeys } from './favorites.ts';
 
 /** Bis zu so vielen Eigenschaften öffnet eine Tabelle mit Markdown-Inhalt als Dokument (ADR-0063). */
 const DOC_DEFAULT_PROPS = 3;
@@ -107,7 +108,16 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   // Kopf der App (Stufe U1): Name als Seitentitel; Speicherstatus steht in der globalen Kopfzeile
   const header = el('header', 'topbar');
   const title = el('div', 'title');
-  title.append(el('span', 'eyebrow', __('App')), el('h1', 'app-name', def.app.name));
+  const nameRow = el('div', 'title-row');
+  nameRow.append(el('h1', 'app-name', def.app.name));
+  title.append(el('span', 'eyebrow', __('App')), nameRow);
+  // Favoriten (ADR-0085): Stern für den aktuellen Reiter (Tabelle oder Dashboard)
+  const favKeys = await favoriteKeys(api);
+  const favHead = favoriteButton(api, favKeys, () => {
+    const d = (def.dashboards ?? []).find((x) => x.id === state.dashboardId);
+    return d ? d.name : (def.tables.find((t) => t.id === state.tableId)?.name ?? '');
+  });
+  nameRow.append(favHead.root);
   const pills = el('div', 'pills');
   pills.append(...headerExtras);
   header.append(title, pills);
@@ -416,6 +426,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   async function refresh(): Promise<void> {
+    const favDash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
+    favHead.set(state.dashboardId === LIFEOS ? null : favDash ? { kind: 'dashboard', appId: state.appId, dashboardId: favDash.id } : state.scope === 'trash' ? null : { kind: 'table', appId: state.appId, tableId: state.tableId });
     void updateFolderBtn();
     updateLiteratureBtns();
     if (state.dashboardId === LIFEOS) {
@@ -1154,7 +1166,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         }
       }
     });
-    form.append(h, body, meta, formError, actions);
+    // Favorit (ADR-0085): nur für gespeicherte Einträge
+    const formHead = el('div', 'form-head');
+    formHead.append(h);
+    if (record) {
+      const fav = favoriteButton(api, favKeys, () => String(record.values[t.primaryFieldId] ?? '') || t.name);
+      fav.set({ kind: 'record', appId: state.appId, tableId: t.id, recordId: record.id });
+      formHead.append(fav.root);
+    }
+    form.append(formHead, body, meta, formError, actions);
     dialog.replaceChildren(form);
     dialog.showModal();
     (body.querySelector('input, select, textarea') as HTMLElement | null)?.focus();

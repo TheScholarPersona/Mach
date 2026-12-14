@@ -41,6 +41,11 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Cmd+K (Mac) bzw. Strg+K öffnet das Befehlsmenü, auf dem iPhone die Lupe oben: Orte, Apps, Tabellen, Befehle und Einträge aus allen Apps finden – mit ↑↓ wählen, Enter ausführen, Esc schließen.'),
     __('• „+ Titel“ legt einen Eintrag sofort an, „+ Tabelle: Titel“ wählt die Tabelle (z. B. „+ Aufgaben: Steuer machen“). Braucht die Tabelle mehr Angaben, öffnet sich das Formular mit dem Titel.'),
   ]],
+  [__('Startseite: Favoriten und Fälliges'), [
+    __('• Der Stern neben dem App-Namen merkt die Tabelle oder das Dashboard, der Stern im Formular den Eintrag. Favoriten stehen auf der Startseite und zuerst im Befehlsmenü.'),
+    __('• „Startseite anpassen“ wählt die Tabellen für „Fällig“ (Datumsfeld, optional Erledigt-Feld) und welche Karten in welcher Reihenfolge erscheinen. Der Haken erledigt einen Eintrag, „Rückgängig“ im Hinweis nimmt es zurück.'),
+    __('• Diese Einstellungen gelten nur auf diesem Gerät; sie sind im Backup enthalten, werden aber nicht synchronisiert.'),
+  ]],
   [__('Einträge bearbeiten'), [
     __('• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.'),
     __('• Zahlen und Beträge wie gewohnt eingeben, z. B. „1.234,56 €“. Gespeichert wird exakt, ohne Rundungsfehler.'),

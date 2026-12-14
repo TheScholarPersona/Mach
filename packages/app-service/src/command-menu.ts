@@ -4,7 +4,7 @@
  * Getestet in test/command-menu.test.ts.
  */
 
-export type CommandGroup = 'command' | 'place' | 'app' | 'table' | 'dashboard' | 'new';
+export type CommandGroup = 'favorite' | 'command' | 'place' | 'app' | 'table' | 'dashboard' | 'new';
 
 export interface CommandItem {
   /** Stabile Kennung (für „zuletzt benutzt“), z. B. `place:settings` oder `table:<appId>:<tableId>`. */
@@ -51,11 +51,12 @@ export function scoreCommand(query: string, item: CommandItem): number | null {
   return score - label.length / 200;
 }
 
-const GROUP_ORDER: Record<CommandGroup, number> = { place: 0, app: 1, table: 2, dashboard: 3, command: 4, new: 5 };
+const GROUP_ORDER: Record<CommandGroup, number> = { favorite: -1, place: 0, app: 1, table: 2, dashboard: 3, command: 4, new: 5 };
 
 /**
  * Ordnet die Einträge: ohne Eingabe zuerst die zuletzt benutzten (neueste zuerst), dann in der gegebenen Reihenfolge;
  * mit Eingabe nach Wertung, bei Gleichstand zuletzt Benutztes und dann die Gruppe.
+ * Favoriten (ADR-0085) stehen ohne Eingabe ganz vorn und erhalten mit Eingabe einen Vorsprung.
  */
 export function rankCommands(items: readonly CommandItem[], query: string, recent: readonly string[] = [], limit = 50): CommandItem[] {
   const recentRank = new Map(recent.map((id, i) => [id, i] as const));
@@ -64,14 +65,16 @@ export function rankCommands(items: readonly CommandItem[], query: string, recen
     return r === undefined ? 0 : 1.5 - Math.min(r, 10) * 0.1;
   };
   if (!query.trim()) {
-    const used = items.filter((i) => recentRank.has(i.id)).sort((a, b) => recentRank.get(a.id)! - recentRank.get(b.id)!);
-    const rest = items.filter((i) => !recentRank.has(i.id));
-    return [...used, ...rest].slice(0, limit);
+    const favs = items.filter((i) => i.group === 'favorite');
+    const others = items.filter((i) => i.group !== 'favorite');
+    const used = others.filter((i) => recentRank.has(i.id)).sort((a, b) => recentRank.get(a.id)! - recentRank.get(b.id)!);
+    const rest = others.filter((i) => !recentRank.has(i.id));
+    return [...favs, ...used, ...rest].slice(0, limit);
   }
   const scored: { item: CommandItem; score: number; pos: number }[] = [];
   items.forEach((item, pos) => {
     const s = scoreCommand(query, item);
-    if (s !== null) scored.push({ item, score: s + bonus(item.id), pos });
+    if (s !== null) scored.push({ item, score: s + bonus(item.id) + (item.group === 'favorite' ? 1 : 0), pos });
   });
   scored.sort((a, b) => b.score - a.score || GROUP_ORDER[a.item.group] - GROUP_ORDER[b.item.group] || a.pos - b.pos);
   return scored.slice(0, limit).map((s) => s.item);

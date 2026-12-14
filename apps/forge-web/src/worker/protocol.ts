@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome } from '@forge/app-service';
+import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -225,6 +225,14 @@ export interface ForgeApi {
   /** Befehlsmenü (ADR-0084): Apps, Tabellen, Dashboards; Schnellanlage nur mit Titel. */
   commandTargets(): Promise<CommandTarget[]>;
   quickCreate(appId: string, tableId: string, title: string): Promise<Result<{ recordId: string; txId: string }>>;
+  /** Nexus persönlich (ADR-0085): Favoriten, Fälliges, Kartenanordnung – pro Gerät, nicht synchronisiert. */
+  nexusSettings(): Promise<NexusSettings>;
+  updateNexusSettings(patch: Partial<NexusSettings>): Promise<Result<NexusSettings>>;
+  toggleFavorite(f: NexusFavorite): Promise<Result<{ favorite: boolean }>>;
+  favorites(): Promise<FavoriteView[]>;
+  dueCandidates(): Promise<DueCandidate[]>;
+  dueItems(days?: number): Promise<DueOverview>;
+  completeDue(appId: string, tableId: string, recordId: string): Promise<Result<{ txId: string }>>;
   searchAll(text: string, limitPerTable?: number): Promise<(SearchHit & { appId: string })[]>;
   /** Stufe E1: app-weite Volltextsuche (Treffer mit Auszug). */
   search(appId: string, text: string, limitPerTable?: number): Promise<SearchHit[]>;
