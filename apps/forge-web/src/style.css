@@ -1096,3 +1096,12 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
   .command-open .command-open-label, .command-open .command-kbd, .command-foot { display: none; }
   .command-input input { font-size: 16px; } /* Safari zoomt sonst beim Fokus */
 }
+
+/* Aufgaben zentral (ADR-0088) */
+.tasks-add { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }
+.tasks-add input[type="text"] { flex: 1 1 220px; min-width: 0; }
+.tasks-add select, .tasks-add input[type="date"] { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.tasks-add button svg { width: 16px; height: 16px; }
+.tasks-body { display: grid; gap: 4px; }
+.tasks-group h2 { font-size: 0.95rem; margin: 14px 0 6px; color: var(--muted); }
+.tasks-group.due-overdue h2 { color: var(--bad, #b42318); }

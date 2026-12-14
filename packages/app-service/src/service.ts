@@ -141,6 +141,7 @@ import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSy
 import { detachCopy, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
 import { inlineEditProblem } from './cell-edit.ts';
 import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
+import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
@@ -1004,6 +1005,64 @@ export class SessionService {
     const r = await this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [field.id]: value } as FieldValues, expectedVersion: cur.version });
     if (!r.ok) return err(r.error);
     return ok({ txId: r.txId });
+  }
+
+  // ================= Aufgaben zentral (ADR-0088) =================
+
+  /** Alle offenen Einträge der Aufgabenquellen (auch später und ohne Datum), nach Tag sortiert. */
+  async tasks(): Promise<TaskOverview> {
+    const today = this.today();
+    const { due } = await this.nexusSettings();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const items: TaskItem[] = [];
+    const sources: TaskSourceView[] = [];
+    let truncated = false;
+    for (const s of due) {
+      const appName = apps.get(s.appId);
+      if (appName === undefined) continue;
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table)) continue;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const type = dateField.type as 'date' | 'datetime';
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      sources.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, quick: quickCreateProblem(tm.table) === null, dateType: type });
+      const args: Filter[] = [];
+      if (doneField) {
+        const values = doneValues(doneField);
+        if (doneField.type === 'boolean') args.push({ op: 'neq', field: doneField.id, value: true });
+        else if (values.length) args.push({ op: 'nin', field: doneField.id, value: values });
+      }
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, ...(args.length ? { where: { op: 'and', args } } : {}), orderBy: [{ fieldId: dateField.id, dir: 'asc' }], limit: TASKS_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+        for (const r of q.records) {
+          if (isDone(doneField, r.values[doneField?.id ?? ''])) continue;
+          const day = dayOf(r.values[dateField.id], type);
+          items.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, bucket: taskBucket(day, today), canComplete: !!doneField });
+        }
+      }, 'read');
+    }
+    // Mit Datum zuerst (aufsteigend), dann ohne Datum; gleicher Tag nach Titel
+    items.sort((a, b) => (a.day === b.day ? a.label.localeCompare(b.label, 'de') : a.day === null ? 1 : b.day === null ? -1 : a.day < b.day ? -1 : 1));
+    return { today, sources, items: items.slice(0, TASKS_LIMIT), truncated: truncated || items.length > TASKS_LIMIT };
+  }
+
+  /** Neue Aufgabe in einer Aufgabenquelle: Titel ins Primärfeld, optional Datum (ein `record.create`). */
+  async addTask(appId: string, tableId: string, title: string, day: string | null): Promise<Result<{ recordId: string; txId: string }>> {
+    const text = String(title ?? '').trim();
+    if (!text) return err(forgeError('quick.empty', 'Bitte einen Titel eingeben'));
+    const source = (await this.nexusSettings()).due.find((s) => s.appId === appId && s.tableId === tableId);
+    const t = source ? await this.tableDef(appId, tableId) : undefined;
+    if (!source || !t || dueSourceProblem(source, t)) return err(forgeError('tasks.no_source', 'Diese Tabelle ist keine Aufgabenquelle – bitte unter „Startseite anpassen“ wählen'));
+    const problem = quickCreateProblem(t);
+    if (problem) return err(forgeError('quick.needs_form', problem));
+    const dateField = t.fields.find((f) => f.id === source.dateFieldId)!;
+    const date = taskDateValue(day, dateField.type as 'date' | 'datetime');
+    if (day && date === null) return err(forgeError('tasks.date', `Ungültiges Datum: „${day}“`));
+    const r = await this.execute({ type: 'record.create', appId, tableId, values: { [t.primaryFieldId]: text, ...(date ? { [dateField.id]: date } : {}) } as FieldValues });
+    if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
+    return ok({ recordId: r.record!.id, txId: r.txId });
   }
 
   // ================= HTML-Apps (Stufe K1, ADR-0035) =================
@@ -4004,6 +4063,37 @@ export interface DueOverview {
   days: number;
   sources: number;
   items: DueItem[];
+  truncated: boolean;
+}
+
+/** Offene Aufgabe aus einer Aufgabenquelle (ADR-0088). */
+export interface TaskItem {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  /** Kalendertag yyyy-mm-dd oder null (ohne Datum). */
+  day: string | null;
+  bucket: TaskBucket;
+  canComplete: boolean;
+}
+
+export interface TaskSourceView {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  /** „+ Aufgabe“ möglich (Schnellanlage erlaubt). */
+  quick: boolean;
+  dateType: 'date' | 'datetime';
+}
+
+export interface TaskOverview {
+  today: string;
+  sources: TaskSourceView[];
+  items: TaskItem[];
   truncated: boolean;
 }
 

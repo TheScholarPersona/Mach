@@ -299,3 +299,77 @@ features:
         covers: [browser]
     dependsOn: [suche.befehlsmenue]
     comparisons: { studio-3.0: neu }
+
+  - id: suche.aufgaben
+    title: Aufgaben zentral
+    group: suche.aufgaben
+    summary: 'Seite „Aufgaben“ mit allen offenen Einträgen der Aufgabenquellen aus allen Apps – überfällig, heute, nächste 7 Tage, später und ohne Datum. Abhaken mit Rückgängig, „+ Aufgabe“ mit optionalem Datum, Filter nach App. Aufgabenquellen sind die Tabellen aus „Fällig“ (ADR-0088).'
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste „Aufgaben“, „Alle Aufgaben“ in der Karte „Fällig“ oder „Aufgaben“ im Befehlsmenü. Oben „Neue Aufgabe …“, Datum optional, Enter legt an; der Haken erledigt.'
+      - channel: api
+        text: 'tasks(), addTask(appId, tableId, title, day)'
+    rules:
+      - text: Neue Aufgaben entstehen nur in einer Aufgabenquelle.
+        code: tasks.no_source
+      - text: Ein ungültiges Datum wird abgelehnt.
+        code: tasks.date
+      - text: Ein leerer Titel wird abgelehnt.
+        code: quick.empty
+      - Braucht die Tabelle mehr als einen Titel, bleibt das Formular der Weg (quick.needs_form).
+      - Zeitpunkte zählen nach dem lokalen Kalendertag; neue Aufgaben mit Zeitpunkt erhalten 9 Uhr Ortszeit.
+      - Der App-Filter merkt sich nur dieser Browser.
+    dependsOn: [suche.nexus-persoenlich]
+    technical:
+      components: [packages/app-service/src/tasks.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/tasks.ts, apps/forge-web/src/main.ts]
+      api: [tasks, addTask]
+      routes: [tasks]
+      notes: [ADR-0088]
+    acceptance:
+      - id: gruppen
+        kind: effekt
+        text: Offene Einträge erscheinen nach Überfällig, Heute, Nächste 7 Tage, Später und Ohne Datum; Erledigtes fehlt.
+      - id: quelle
+        kind: regel
+        code: tasks.no_source
+        text: '„+ Aufgabe“ in einer Tabelle, die keine Aufgabenquelle ist, wird mit tasks.no_source abgelehnt.'
+      - id: datum
+        kind: regel
+        code: tasks.date
+        text: Ein ungültiges Datum wird mit tasks.date abgelehnt.
+      - id: leer
+        kind: regel
+        code: quick.empty
+        text: Ein leerer Titel wird mit quick.empty abgelehnt.
+      - id: zeitzone
+        kind: effekt
+        text: Neue Aufgaben mit Zeitpunkt erhalten 9 Uhr Ortszeit; Monats- und Jahreswechsel werden richtig eingeteilt.
+      - id: browser
+        kind: effekt
+        text: Im Browser zeigt die Seite Heutiges und Einträge ohne Datum, legt eine Aufgabe mit Datum an, hakt ab und nimmt es zurück.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/tasks.test.ts
+        test: 'alle offenen Aufgaben nach Gruppen; Erledigtes fehlt; Abhaken mit Rückgängig'
+        covers: [gruppen]
+      - kind: integration
+        file: packages/app-service/test/tasks.test.ts
+        test: '„+ Aufgabe“: mit und ohne Datum; nur in Aufgabenquellen (tasks.no_source); ungültiges Datum (tasks.date)'
+        covers: [quelle, datum, leer]
+      - kind: unit
+        file: packages/app-service/test/tasks.test.ts
+        test: 'überfällig, heute, Woche (bis heute + 7), später, ohne Datum; Jahreswechsel'
+        covers: [gruppen, zeitzone]
+      - kind: unit
+        file: packages/app-service/test/tasks.test.ts
+        test: 'Datum für neue Aufgaben: Datum unverändert, Zeitpunkt um 9 Uhr Ortszeit, Ungültiges leer'
+        covers: [zeitzone]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Aufgaben: heute fälliger Eintrag fehlt'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Aufgaben: Rückgängig bringt die Aufgabe nicht zurück'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }

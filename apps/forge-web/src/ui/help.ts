@@ -45,6 +45,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Der Stern neben dem App-Namen merkt die Tabelle oder das Dashboard, der Stern im Formular den Eintrag. Favoriten stehen auf der Startseite und zuerst im Befehlsmenü.'),
     __('• „Startseite anpassen“ wählt die Tabellen für „Fällig“ (Datumsfeld, optional Erledigt-Feld) und welche Karten in welcher Reihenfolge erscheinen. Der Haken erledigt einen Eintrag, „Rückgängig“ im Hinweis nimmt es zurück.'),
     __('• Diese Einstellungen gelten nur auf diesem Gerät; sie sind im Backup enthalten, werden aber nicht synchronisiert.'),
+    __('• „Aufgaben“ in der Seitenleiste zeigt alle offenen Einträge dieser Tabellen aus allen Apps – auch später und ohne Datum. „Neue Aufgabe …“ legt mit optionalem Datum an, der Haken erledigt.'),
   ]],
   [__('Einträge bearbeiten'), [
     __('• „+ Neu“ legt einen Eintrag an; ein Klick auf eine Zeile öffnet ihn. Pflichtfelder sind markiert.'),

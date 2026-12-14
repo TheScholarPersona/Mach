@@ -54,6 +54,10 @@ Anzahl ausgefüllt, Summe, Minimum, Maximum, Anzahl „Ja“, „alle Ja“ und 
 Tabelle oder über mehrere Einträge (n:m). Der Wert wird beim Anzeigen in der Datenbank berechnet, steht mit Σ im Formular, lässt sich
 in der Tabelle sortieren und in Ansichten filtern. Einträge im Papierkorb zählen nicht.
 
+**Aufgaben (ADR-0088):** Die Seite „Aufgaben“ in der Seitenleiste (oder „Alle Aufgaben“ in der Karte „Fällig“) zeigt alle offenen
+Einträge der unter „Startseite anpassen“ gewählten Tabellen aus allen Apps: überfällig, heute, nächste 7 Tage, später und ohne Datum.
+„Neue Aufgabe …“ legt mit optionalem Datum an, der Haken erledigt (mit Rückgängig), bei mehreren Apps filtert eine Auswahl.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

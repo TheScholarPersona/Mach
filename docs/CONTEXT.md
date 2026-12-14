@@ -26,6 +26,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Nexus persönlich (Favoriten, Fällig, Hinweise, Karten) | ADR-0085, `packages/app-service/src/nexus-personal.ts`, `apps/forge-web/src/ui/nexus.ts`, `apps/forge-web/src/ui/nexus-customize.ts`, `apps/forge-web/src/ui/favorites.ts` |
 | Direktbearbeitung in der Tabelle | ADR-0086, `packages/app-service/src/cell-edit.ts`, `apps/forge-web/src/ui/app.ts` |
 | Zusammenfassungen (Rollups) | ADR-0087, `packages/definition/src/rollups.ts`, `packages/data-engine/src/rollups.ts`, `packages/studio-core/src/rollup.ts` |
+| Aufgaben zentral | ADR-0088, `packages/app-service/src/tasks.ts`, `apps/forge-web/src/ui/tasks.ts` |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
 | Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |

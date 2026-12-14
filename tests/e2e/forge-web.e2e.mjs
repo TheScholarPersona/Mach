@@ -2512,6 +2512,27 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await toastGone();
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0088: Aufgaben zentral – Gruppen, ohne Datum, „+ Aufgabe“ mit Datum, Abhaken mit Rückgängig
+  await page.click('[data-card="due"] [data-role="due-all-tasks"]');
+  check(await appears(page, '[data-role="tasks-page"] [data-bucket="today"] [data-role="task-item"]:has-text("E2E heute fällig")'), `${tag} Aufgaben: heute fälliger Eintrag fehlt`);
+  check(await appears(page, '[data-role="tasks-page"] [data-bucket="none"] [data-role="task-item"]:has-text("E2E neue Zeile")'), `${tag} Aufgaben: Eintrag ohne Datum fehlt`);
+  check(await appears(page, '[data-role="tasks-link"].active'), `${tag} Aufgaben: Seitenleiste markiert die Seite nicht`);
+  const later = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 30); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.fill('[data-role="task-title"]', 'E2E Aufgabe später');
+  await page.fill('[data-role="task-date"]', later);
+  await page.click('[data-role="task-add"]');
+  check(await appears(page, '.toast:has-text("„E2E Aufgabe später“ angelegt")') && await appears(page, '[data-bucket="later"] [data-role="task-item"]:has-text("E2E Aufgabe später")'), `${tag} Aufgaben: „+ Aufgabe“ mit Datum fehlt unter „Später“`);
+  await toastGone();
+  await page.click('[data-role="task-item"]:has-text("E2E Aufgabe später") [data-role="task-complete"]');
+  check(await appears(page, '.toast:has-text("„E2E Aufgabe später“ erledigt")') && await page.waitForSelector('[data-role="task-item"]:has-text("E2E Aufgabe später")', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Aufgaben: Abhaken entfernt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-bucket="later"] [data-role="task-item"]:has-text("E2E Aufgabe später")'), `${tag} Aufgaben: Rückgängig bringt die Aufgabe nicht zurück`);
+  await toastGone();
+  await page.click('[data-role="task-item"]:has-text("E2E heute fällig") button.recent');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Aufgaben: Eintrag lässt sich nicht öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

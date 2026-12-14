@@ -76,7 +76,7 @@ export interface NexusContext {
   /** Neue App mit KI entwerfen (ADR-0078). */
   newAiApp(): void;
   importHtml(): Promise<void>;
-  openPage(kind: 'timeline' | 'mind' | 'health' | 'settings'): void;
+  openPage(kind: 'timeline' | 'mind' | 'health' | 'settings' | 'tasks'): void;
   /** Nach Änderungen, die die Seitenleiste betreffen (Backup-Status). */
   refresh(): Promise<void>;
   /** Hinweise gelesen (ADR-0085): Glocke in der Kopfzeile nachführen. */
@@ -238,7 +238,9 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
     const card = el('section', 'nexus-card due-card');
     card.dataset.card = 'due';
     const body = el('div', 'due-body');
-    cardHead(card, __('Fällig'), button(__('Anpassen'), 'ghost small', () => customize()));
+    const all = button(__('Alle Aufgaben'), 'ghost small', () => ctx.openPage('tasks'));
+    all.dataset.role = 'due-all-tasks';
+    cardHead(card, __('Fällig'), all, button(__('Anpassen'), 'ghost small', () => customize()));
     card.append(body);
     const paint = async () => {
       const due = await api.dueItems();
