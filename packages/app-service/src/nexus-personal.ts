@@ -3,6 +3,7 @@
  * Reine Logik ohne Speicher- und Browserzugriff – der Dienst liest und schreibt die Einstellungen
  * als Workspace-Einstellung `nexus` (pro Gerät, in der Sicherung enthalten, nicht synchronisiert).
  */
+import type { CalendarSource } from './calendar.ts';
 import type { FieldDef, TableDef } from '@forge/definition';
 
 export type FavoriteKind = 'record' | 'table' | 'dashboard';
@@ -32,6 +33,8 @@ export interface NexusSettings {
   favorites: NexusFavorite[];
   due: DueSource[];
   cards: { order: NexusCardId[]; hidden: NexusCardId[] };
+  /** Kalenderquellen (ADR-0089); fehlt = Aufgabenquellen verwenden. Liest der Dienst (readCalendarSources). */
+  calendar?: CalendarSource[];
 }
 
 export const MAX_FAVORITES = 50;

@@ -27,6 +27,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Direktbearbeitung in der Tabelle | ADR-0086, `packages/app-service/src/cell-edit.ts`, `apps/forge-web/src/ui/app.ts` |
 | Zusammenfassungen (Rollups) | ADR-0087, `packages/definition/src/rollups.ts`, `packages/data-engine/src/rollups.ts`, `packages/studio-core/src/rollup.ts` |
 | Aufgaben zentral | ADR-0088, `packages/app-service/src/tasks.ts`, `apps/forge-web/src/ui/tasks.ts` |
+| Kalender über alle Apps | ADR-0089, `packages/app-service/src/calendar.ts`, `apps/forge-web/src/ui/calendar.ts` |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
 | Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |

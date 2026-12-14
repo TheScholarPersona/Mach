@@ -140,8 +140,9 @@ import { EventBus, eventsFromJournal } from './events.ts';
 import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
 import { detachCopy, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
 import { inlineEditProblem } from './cell-edit.ts';
-import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
+import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, shiftDay, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
 import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
+import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
@@ -861,19 +862,28 @@ export class SessionService {
 
   /** Favoriten, Fällig-Quellen und Kartenanordnung – Workspace-Einstellung `nexus` (pro Gerät, nicht synchronisiert). */
   async nexusSettings(): Promise<NexusSettings> {
-    return readNexusSettings((await getWorkspaceSettings(this.ws)).nexus);
+    const raw = (await getWorkspaceSettings(this.ws)).nexus;
+    const calendar = readCalendarSources((raw as { calendar?: unknown } | undefined)?.calendar);
+    return { ...readNexusSettings(raw), ...(calendar ? { calendar } : {}) };
   }
 
   /** Ersetzt die übergebenen Teile; Fällig-Quellen werden gegen die Tabellen geprüft (`nexus.due_field`, `nexus.done_field`, `nexus.due_table`). */
   async updateNexusSettings(patch: Partial<NexusSettings>): Promise<Result<NexusSettings>> {
     const cur = await this.nexusSettings();
-    const next = readNexusSettings({ ...cur, ...(patch ?? {}) });
+    const merged = { ...cur, ...(patch ?? {}) };
+    const calendar = readCalendarSources((merged as { calendar?: unknown }).calendar);
+    const next: NexusSettings = { ...readNexusSettings(merged), ...(calendar ? { calendar } : {}) };
     for (const s of next.due) {
       const t = await this.tableDef(s.appId, s.tableId);
       const problem = dueSourceProblem(s, t);
       if (problem) return err(forgeError(problem.code, problem.message));
     }
-    await updateWorkspaceSettings(this.ws, { nexus: next });
+    for (const s of next.calendar ?? []) {
+      const problem = calendarSourceProblem(s, await this.tableDef(s.appId, s.tableId));
+      if (problem) return err(forgeError(problem.code, problem.message));
+    }
+    // Arrays werden ersetzt, Objekte zusammengeführt: ohne eigene Wahl Kalenderquellen entfernen (null)
+    await updateWorkspaceSettings(this.ws, { nexus: { ...next, calendar: next.calendar ?? null } });
     return ok(next);
   }
 
@@ -1063,6 +1073,60 @@ export class SessionService {
     const r = await this.execute({ type: 'record.create', appId, tableId, values: { [t.primaryFieldId]: text, ...(date ? { [dateField.id]: date } : {}) } as FieldValues });
     if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
     return ok({ recordId: r.record!.id, txId: r.txId });
+  }
+
+  // ================= Kalender über alle Apps (ADR-0089) =================
+
+  /** Wirksame Kalenderquellen: eigene Wahl, sonst die Aufgabenquellen (`derived`). */
+  async calendarSources(): Promise<{ sources: CalendarSource[]; derived: boolean }> {
+    const s = await this.nexusSettings();
+    return s.calendar ? { sources: s.calendar, derived: false } : { sources: calendarFromDue(s.due), derived: true };
+  }
+
+  /** Einträge aller Kalenderquellen, die den Zeitraum [from, to] berühren (höchstens 62 Tage). */
+  async calendarEvents(from: string, to: string): Promise<Result<CalendarOverview>> {
+    const bad = calendarRangeProblem(String(from ?? ''), String(to ?? ''));
+    if (bad) return err(forgeError('calendar.range', bad));
+    const settings = await this.nexusSettings();
+    const { sources, derived } = await this.calendarSources();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const events: CalendarEvent[] = [];
+    const used: CalendarSourceView[] = [];
+    let truncated = false;
+    for (const s of sources) {
+      const appName = apps.get(s.appId);
+      if (appName === undefined) continue;
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || calendarSourceProblem(s, tm.table)) continue;
+      const start = tm.table.fields.find((f) => f.id === s.startFieldId)!;
+      const end = s.endFieldId ? tm.table.fields.find((f) => f.id === s.endFieldId) : undefined;
+      const st = start.type as 'date' | 'datetime';
+      const et = end?.type as 'date' | 'datetime' | undefined;
+      // Erledigt-Feld, falls die Tabelle auch Aufgabenquelle ist
+      const due = settings.due.find((d) => d.appId === s.appId && d.tableId === s.tableId);
+      const doneField = due?.doneFieldId ? tm.table.fields.find((f) => f.id === due.doneFieldId) : undefined;
+      used.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name });
+      const beforeEnd: Filter = { op: 'lt', field: start.id, value: dayBound(shiftDay(to, 1), st) };
+      const startsInside: Filter = { op: 'gte', field: start.id, value: dayBound(from, st) };
+      const where: Filter = end
+        ? { op: 'and', args: [beforeEnd, { op: 'or', args: [{ op: 'gte', field: end.id, value: dayBound(from, et!) }, startsInside] }] }
+        : { op: 'and', args: [beforeEnd, startsInside] };
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, where, orderBy: [{ fieldId: start.id, dir: 'asc' }], limit: CALENDAR_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+        for (const r of q.records) {
+          const day = dayOf(r.values[start.id], st);
+          if (!day) continue;
+          const last = eventEnd(day, end ? dayOf(r.values[end.id], et!) : null);
+          if (last < from || day > to) continue; // Zeitpunkte: genaue Zuordnung nach lokalem Tag
+          const time = st === 'datetime' ? localTime(r.values[start.id]) : null;
+          events.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', start: day, end: last, time, done: isDone(doneField, r.values[doneField?.id ?? '']) });
+        }
+      }, 'read');
+    }
+    events.sort((a, b) => (a.start !== b.start ? (a.start < b.start ? -1 : 1) : (a.time ?? '') !== (b.time ?? '') ? ((a.time ?? '') < (b.time ?? '') ? -1 : 1) : a.label.localeCompare(b.label, 'de')));
+    return ok({ from, to, today: this.today(), derived, sources: used, events: events.slice(0, CALENDAR_LIMIT), truncated: truncated || events.length > CALENDAR_LIMIT });
   }
 
   // ================= HTML-Apps (Stufe K1, ADR-0035) =================
@@ -4064,6 +4128,48 @@ export interface DueOverview {
   sources: number;
   items: DueItem[];
   truncated: boolean;
+}
+
+/** Eintrag im Kalender über alle Apps (ADR-0089). Tage yyyy-mm-dd; Zeitpunkte nach lokalem Tag. */
+export interface CalendarEvent {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  start: string;
+  /** Letzter Tag (gleich `start` bei eintägigen Einträgen). */
+  end: string;
+  /** Uhrzeit HH:MM bei Zeitpunkten, sonst null. */
+  time: string | null;
+  done: boolean;
+}
+
+export interface CalendarSourceView {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+}
+
+export interface CalendarOverview {
+  from: string;
+  to: string;
+  today: string;
+  /** true = keine eigene Wahl, es gelten die Aufgabenquellen. */
+  derived: boolean;
+  sources: CalendarSourceView[];
+  events: CalendarEvent[];
+  truncated: boolean;
+}
+
+/** Lokale Uhrzeit HH:MM eines gespeicherten Zeitpunkts (UTC). */
+function localTime(v: unknown): string | null {
+  const ms = typeof v === 'string' ? Date.parse(v) : NaN;
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /** Offene Aufgabe aus einer Aufgabenquelle (ADR-0088). */

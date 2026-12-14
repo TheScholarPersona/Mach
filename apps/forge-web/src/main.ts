@@ -8,6 +8,7 @@ import { openNewAppDialog } from './ui/templates.ts';
 import { renderHealthPage } from './ui/health.ts';
 import { renderTimelinePage } from './ui/timeline.ts';
 import { renderTasksPage } from './ui/tasks.ts';
+import { renderCalendarPage } from './ui/calendar.ts';
 import { OPEN_RECORD_EVENT, setCiteProvider } from './ui/markdown.ts';
 import { MIND_EVENT, renderMindPage, type MindFocus } from './ui/mind.ts';
 import { connect } from './rpc.ts';
@@ -156,7 +157,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   return s;
 }
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'tasks' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'tasks' } | { kind: 'calendar' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -286,6 +287,7 @@ async function boot(): Promise<void> {
     commands: [
       { id: 'place:nexus', label: 'Nexus', group: 'place', keywords: [__('Start'), 'home', 'dashboard'], run: () => go({ kind: 'nexus' }) },
       { id: 'place:tasks', label: __('Aufgaben'), group: 'place', keywords: ['tasks', 'todo', __('Fällig'), __('Erledigen')], run: () => go({ kind: 'tasks' }) },
+      { id: 'place:calendar', label: __('Kalender'), group: 'place', keywords: ['calendar', __('Termine'), __('Monat')], run: () => go({ kind: 'calendar' }) },
       { id: 'place:timeline', label: __('Zeitstrahl'), group: 'place', keywords: ['timeline', __('Verlauf')], run: () => go({ kind: 'timeline' }) },
       { id: 'place:mind', label: 'Mind', group: 'place', keywords: [__('Wissensgraph'), 'graph'], run: () => go({ kind: 'mind' }) },
       { id: 'place:health', label: __('Systemzustand'), group: 'place', keywords: ['health', __('Status')], run: () => go({ kind: 'health' }) },
@@ -363,6 +365,7 @@ async function boot(): Promise<void> {
       navItem(info.database.name, 'data', 'nav-item db-switch', () => go({ kind: 'settings' }), 'db-switch'),
       navItem('Nexus', 'nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }), 'nexus-link'),
       navItem(__('Aufgaben'), 'check', `nav-item${route.kind === 'tasks' ? ' active' : ''}`, () => go({ kind: 'tasks' }), 'tasks-link'),
+      navItem(__('Kalender'), 'calendar', `nav-item${route.kind === 'calendar' ? ' active' : ''}`, () => go({ kind: 'calendar' }), 'calendar-link'),
       navItem(__('Zeitstrahl'), 'timeline', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }), 'timeline-link'),
       navItem('Mind', 'mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }), 'mind-link'),
       el('div', 'side-label', __('Anwendungen')),
@@ -410,6 +413,7 @@ async function boot(): Promise<void> {
     if (route.kind === 'nexus') crumbs.push('Nexus');
     else if (route.kind === 'timeline') crumbs.push(__('Zeitstrahl'));
     else if (route.kind === 'tasks') crumbs.push(__('Aufgaben'));
+    else if (route.kind === 'calendar') crumbs.push(__('Kalender'));
     else if (route.kind === 'mind') crumbs.push('Mind');
     else if (route.kind === 'health') crumbs.push(__('Systemzustand'));
     else if (route.kind === 'settings') crumbs.push(__('Daten & Sicherung'));
@@ -508,6 +512,10 @@ async function boot(): Promise<void> {
         ...(route.focus ? { focus: route.focus } : {}),
         setFocus: (f) => void go(f ? { kind: 'mind', focus: f } : { kind: 'mind' }),
       });
+      return;
+    }
+    if (route.kind === 'calendar') {
+      await renderCalendarPage(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }));
       return;
     }
     if (route.kind === 'tasks') {

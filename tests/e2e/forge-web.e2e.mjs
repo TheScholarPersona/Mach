@@ -2533,6 +2533,29 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('dialog[open] button:has-text("Abbrechen")');
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0089: Kalender über alle Apps – Monatsraster, Tagesliste, Monat wechseln, eigene Kalenderquellen
+  await page.click('[data-role="calendar-link"]');
+  check(await appears(page, '[data-role="calendar-page"] .cal-day.today .calx-dots') && await appears(page, '[data-role="calendar-day-panel"] [data-role="calendar-item"]:has-text("E2E heute fällig")'), `${tag} Kalender: heute fälliger Eintrag fehlt im Raster oder in der Tagesliste`);
+  check(await appears(page, '[data-role="calendar-link"].active') && await appears(page, '[data-role="calendar-page"] .calx-hint'), `${tag} Kalender: Seitenleiste oder Hinweis auf Aufgabenquellen fehlt`);
+  if (!(await page.$(`.cal-day[data-day="${later}"]`))) await page.click('[data-role="calendar-next"]');
+  await page.click(`.cal-day[data-day="${later}"] [data-role="calendar-day"]`);
+  check(await appears(page, `[data-role="calendar-day-panel"][data-day="${later}"] [data-role="calendar-item"]:has-text("E2E Aufgabe später")`), `${tag} Kalender: Eintrag in 30 Tagen fehlt nach Monatswechsel`);
+  await page.click('[data-role="calendar-today"]');
+  await page.click('[data-role="calendar-item"]:has-text("E2E heute fällig") button.recent');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Kalender: Eintrag lässt sich nicht öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="calendar-link"]');
+  await page.click('[data-role="calendar-customize"]');
+  check(await appears(page, '[data-role="calendar-customize-dialog"] [data-role="calendar-reset"][disabled]') && (await page.locator('[data-role="calendar-customize-dialog"] [data-role="calendar-source"]:checked').count()) > 0, `${tag} Kalender: Dialog zeigt die Aufgabenquellen nicht als Vorauswahl`);
+  await page.click('[data-role="calendar-customize-save"]');
+  check(await appears(page, '.toast:has-text("Kalender angepasst")') && await page.waitForSelector('[data-role="calendar-page"] .calx-hint', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Kalender: eigene Kalenderquellen werden nicht gespeichert`);
+  await toastGone();
+  await page.click('[data-role="calendar-customize"]');
+  await page.click('[data-role="calendar-reset"]');
+  check(await appears(page, '.toast:has-text("Kalender folgt den Aufgabenquellen")') && await appears(page, '[data-role="calendar-page"] .calx-hint'), `${tag} Kalender: Zurücksetzen auf Aufgabenquellen wirkt nicht`);
+  await toastGone();
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

@@ -1105,3 +1105,19 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
 .tasks-body { display: grid; gap: 4px; }
 .tasks-group h2 { font-size: 0.95rem; margin: 14px 0 6px; color: var(--muted); }
 .tasks-group.due-overdue h2 { color: var(--bad, #b42318); }
+
+/* Kalender über alle Apps (ADR-0089) */
+.calx .cal-entry { display: block; width: 100%; text-align: left; border-top: 0; border-right: 0; border-bottom: 0; color: inherit; font: inherit; font-size: 0.78rem; }
+.calx .cal-entry.done { text-decoration: line-through; opacity: 0.65; }
+.calx .cal-day.selected { box-shadow: inset 0 0 0 2px var(--accent); }
+.calx-dots { display: none; gap: 3px; flex-wrap: wrap; padding: 0 4px; }
+.calx-dots span { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
+.calx-day h2 { font-size: 1rem; margin: 16px 0 6px; }
+.calx-day .due-item.done .recent-title { text-decoration: line-through; opacity: 0.7; }
+.calx-hint { flex: 1 1 100%; margin: 0; }
+@media (max-width: 640px) {
+  .calx .cal-day { min-height: 52px; padding: 2px; }
+  .calx .cal-entry, .calx .cal-more { display: none; }
+  .calx-dots { display: flex; }
+  .calx .cal-num { justify-self: stretch; }
+}

@@ -80,14 +80,15 @@ areas:
     summary: Nexus-Startseite, Volltextsuche über alle Apps, Befehlsmenü mit Schnellanlage, Favoriten und Fälliges, zuletzt bearbeitet, erste Schritte.
     status: katalogisiert
     owns:
-      api: [nexus, searchAll, search, setOnboardingDismissed, commandTargets, quickCreate, nexusSettings, updateNexusSettings, toggleFavorite, favorites, dueCandidates, dueItems, completeDue, tasks, addTask]
-      routes: [nexus, tasks]
+      api: [nexus, searchAll, search, setOnboardingDismissed, commandTargets, quickCreate, nexusSettings, updateNexusSettings, toggleFavorite, favorites, dueCandidates, dueItems, completeDue, tasks, addTask, calendarSources, calendarEvents]
+      routes: [nexus, tasks, calendar]
     groups:
       - { id: suche.nexus, title: Startseite }
       - { id: suche.volltext, title: Volltextsuche }
       - { id: suche.befehlsmenue, title: Befehlsmenü }
       - { id: suche.persoenlich, title: Nexus persönlich }
       - { id: suche.aufgaben, title: Aufgaben zentral }
+      - { id: suche.kalender, title: Kalender über alle Apps }
 
   - id: wissen
     title: Wissen

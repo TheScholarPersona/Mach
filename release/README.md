@@ -58,6 +58,10 @@ in der Tabelle sortieren und in Ansichten filtern. Einträge im Papierkorb zähl
 Einträge der unter „Startseite anpassen“ gewählten Tabellen aus allen Apps: überfällig, heute, nächste 7 Tage, später und ohne Datum.
 „Neue Aufgabe …“ legt mit optionalem Datum an, der Haken erledigt (mit Rückgängig), bei mehreren Apps filtert eine Auswahl.
 
+**Kalender (ADR-0089):** Die Seite „Kalender“ in der Seitenleiste zeigt einen Monat mit Terminen, Fälligem und mehrtägigen
+Einträgen aus allen Apps; ein Tag listet darunter seine Einträge (auf dem iPhone stehen im Raster nur Punkte). Ohne eigene Wahl
+gelten die Aufgabenquellen; „Kalender anpassen“ wählt Tabellen mit Beginn und optional Ende, „Wie Aufgabenquellen“ setzt zurück.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

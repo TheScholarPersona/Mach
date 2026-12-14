@@ -373,3 +373,83 @@ features:
         test: 'Aufgaben: Rückgängig bringt die Aufgabe nicht zurück'
         covers: [browser]
     comparisons: { studio-3.0: neu }
+
+  - id: suche.kalender
+    title: Kalender über alle Apps
+    group: suche.kalender
+    summary: 'Seite „Kalender“ mit einem Monatsraster über alle Apps: Termine, Fälliges und mehrtägige Einträge aus den Kalenderquellen, Tagesliste für den gewählten Tag, Filter nach App. Ohne eigene Auswahl gelten die Aufgabenquellen; eigene Quellen haben ein Beginn- und optional ein Ende-Feld (ADR-0089).'
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste „Kalender“ oder „Kalender“ im Befehlsmenü. ◀ ▶ wechselt den Monat, „Heute“ springt zurück; ein Tag zeigt darunter seine Einträge. „Kalender anpassen“ wählt Tabellen, Beginn und Ende.'
+      - channel: api
+        text: 'calendarSources(), calendarEvents(from, to)'
+    rules:
+      - text: Eine Kalenderquelle braucht eine vorhandene Tabelle.
+        code: calendar.table
+      - text: Der Beginn muss ein Datums- oder Zeitpunktfeld sein.
+        code: calendar.start_field
+      - text: Das Ende muss ein Datums- oder Zeitpunktfeld sein.
+        code: calendar.end_field
+      - text: Ein Zeitraum ist gültig, beginnt nicht nach seinem Ende und umfasst höchstens 62 Tage.
+        code: calendar.range
+      - Ohne eigene Auswahl gelten die Aufgabenquellen; „Wie Aufgabenquellen“ verwirft die eigene Auswahl.
+      - Zeitpunkte zählen nach dem lokalen Kalendertag; ein Ende vor dem Beginn zählt als eintägig.
+      - Der Kalender liest nur; bearbeitet wird im Eintrag.
+    dependsOn: [suche.aufgaben]
+    technical:
+      components: [packages/app-service/src/calendar.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/calendar.ts, apps/forge-web/src/main.ts]
+      api: [calendarSources, calendarEvents]
+      routes: [calendar]
+      notes: [ADR-0089]
+    acceptance:
+      - id: abgeleitet
+        kind: effekt
+        text: Ohne eigene Auswahl zeigt der Kalender die Einträge der Aufgabenquellen im Zeitraum, mit Erledigt-Kennzeichen.
+      - id: mehrtaegig
+        kind: effekt
+        text: Mehrtägige Einträge erscheinen auch dann, wenn sie vor dem Zeitraum beginnen; ein Ende vor dem Beginn zählt als eintägig.
+      - id: tabelle
+        kind: regel
+        code: calendar.table
+        text: Eine Quelle mit unbekannter Tabelle wird mit calendar.table abgelehnt.
+      - id: beginn
+        kind: regel
+        code: calendar.start_field
+        text: Ein Beginn, der kein Datumsfeld ist, wird mit calendar.start_field abgelehnt.
+      - id: ende
+        kind: regel
+        code: calendar.end_field
+        text: Ein Ende, das kein Datumsfeld ist, wird mit calendar.end_field abgelehnt.
+      - id: zeitraum
+        kind: regel
+        code: calendar.range
+        text: Ein ungültiger, umgekehrter oder zu langer Zeitraum wird mit calendar.range abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Browser zeigt der Kalender Heutiges im Raster und in der Tagesliste, wechselt den Monat, öffnet Einträge und speichert oder verwirft eigene Quellen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/calendar.test.ts
+        test: 'Zeitraum prüfen, Grenzen für Datum und Zeitpunkt, Ende eines Eintrags'
+        covers: [zeitraum, mehrtaegig]
+      - kind: integration
+        file: packages/app-service/test/calendar.test.ts
+        test: 'ohne eigene Wahl gelten die Aufgabenquellen; Einträge im Zeitraum mit Erledigt-Kennzeichen'
+        covers: [abgeleitet, zeitraum]
+      - kind: integration
+        file: packages/app-service/test/calendar.test.ts
+        test: 'eigene Quellen: Prüfcodes (calendar.table, calendar.start_field, calendar.end_field), leere Wahl, zurück zu den Aufgabenquellen'
+        covers: [tabelle, beginn, ende]
+      - kind: integration
+        file: packages/app-service/test/calendar.test.ts
+        test: 'mehrtägige Einträge: reicht in den Zeitraum hinein, über den Monatswechsel, Ende vor Beginn zählt als eintägig'
+        covers: [mehrtaegig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Kalender: heute fälliger Eintrag fehlt im Raster oder in der Tagesliste'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Kalender: eigene Kalenderquellen werden nicht gespeichert'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }
