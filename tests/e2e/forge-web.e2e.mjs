@@ -1404,6 +1404,15 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, 'dialog .formula-status.ok:has-text("COUNT([Fahrzeuge].[Kennzeichen])")'), `${tag} gültige Formel nicht bestätigt`);
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.field-row:has-text("Anzahl Fahrzeuge") code.formula-src'), `${tag} Formel nicht in der Feldliste`);
+  // ADR-0087: Zusammenfassung (Rollup) über die Rückwärtsseite – in SQL berechnet, sortierbar
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Fahrzeuge gezählt');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'rollup');
+  check(await appears(page, 'dialog select[data-role="rollup-source"]') && (await page.locator('dialog select[data-role="rollup-source"] option', { hasText: 'Fahrzeuge' }).count()) === 1, `${tag} Rollup: Verknüpfung nicht wählbar`);
+  await page.selectOption('dialog select[data-role="rollup-field"]', '');
+  await page.selectOption('dialog select[data-role="rollup-aggregate"]', 'count');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Fahrzeuge gezählt") code.formula-src:has-text("Anzahl in Fahrzeuge")'), `${tag} Rollup nicht in der Feldliste`);
   await page.click('button:has-text("Veröffentlichen …")');
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
   check(await appears(page, '.toast:has-text("Revision 4 veröffentlicht")'), `${tag} Formel nicht veröffentlicht`);
@@ -1413,7 +1422,13 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann") td.num:text-is("1")'), `${tag} Formelwert in der Liste falsch`);
   await page.click('.grid tbody tr:has-text("Erika Mustermann")');
   check(await appears(page, 'dialog .computed-value:text-is("1")'), `${tag} Formelwert im Formular fehlt`);
+  check(await appears(page, 'dialog .field.computed:has-text("Σ Fahrzeuge gezählt") .computed-value:text-is("1")'), `${tag} Rollup-Wert im Formular fehlt`);
   await page.click('dialog button:has-text("Abbrechen")');
+  check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann") td.num:text-is("1")'), `${tag} Rollup-Wert in der Liste fehlt`);
+  // Sortieren nach der Zusammenfassung (SQL-Unterabfrage)
+  await page.click('.grid th:has-text("Fahrzeuge gezählt") button');
+  check(await appears(page, '.grid th[aria-sort="ascending"]:has-text("Fahrzeuge gezählt")'), `${tag} Sortieren nach Rollup nicht möglich`);
+  check((await page.locator('.toast.bad:visible').count()) === 0, `${tag} Sortieren nach Rollup meldet Fehler`);
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
   // ---------- Stufe C: Ansichten und Formular im Studio → in der App ----------

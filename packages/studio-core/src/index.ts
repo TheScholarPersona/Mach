@@ -7,9 +7,11 @@ import { err, forgeError, keyFromLabel, newId, ok, type RandomSource, type Resul
 import { conversionClass, fieldType, MVP_FIELD_TYPES, type Choice, type FieldType } from '@forge/field-types';
 import { CSV_SEED, RELATION_CHANGES, type RelationChange, dashboardFieldIds, type AppDefinition, type FieldDef, type FieldOptions, type Filter, type TableDef } from '@forge/definition';
 import { formulaUsages } from './formula.ts';
+import { rollupUsages } from './rollup.ts';
 import { pruneHandoverRefs } from './handovers.ts';
 
 export * from './formula.ts';
+export * from './rollup.ts';
 export * from './views.ts';
 export * from './dashboards.ts';
 export * from './automations.ts';
@@ -42,6 +44,7 @@ export const FIELD_TYPE_CATALOG: { type: FieldType; label: string; group: string
   { type: 'image', label: 'Bild', group: 'Datei' },
   { type: 'file', label: 'Datei', group: 'Datei' },
   { type: 'formula', label: 'Formel', group: 'Berechnet' },
+  { type: 'rollup', label: 'Zusammenfassung', group: 'Berechnet' },
   { type: 'created_at', label: 'Erstellt am', group: 'System' },
   { type: 'updated_at', label: 'Geändert am', group: 'System' },
 ];
@@ -173,6 +176,7 @@ export function addField(def: AppDefinition, tableId: string, input: NewField, c
   if (!MVP_FIELD_TYPES.includes(input.type)) return fail('type_unsupported', `Feldtyp ${input.type} wird noch nicht unterstützt`);
   if (input.type === 'reference') return fail('use_reference', 'Verknüpfungen bitte über addReferenceField anlegen (Zieltabelle erforderlich)');
   if (input.type === 'formula') return fail('use_formula', 'Formeln bitte über addFormulaField anlegen (Ausdruck erforderlich)');
+  if (input.type === 'rollup') return fail('use_rollup', 'Zusammenfassungen bitte über addRollupField anlegen (Verknüpfung erforderlich)');
   const d = clone(def);
   const t = tableOf(d, tableId);
   if (!t) return fail('table_missing', 'Tabelle nicht gefunden');
@@ -341,6 +345,8 @@ export function removeField(def: AppDefinition, tableId: string, fieldId: string
   if (!f.archived) return fail('archive_first', 'Feld zuerst archivieren und veröffentlichen');
   const users = formulaUsages(d, fieldId);
   if (users.length) return fail('formula_in_use', `Wird noch in der Formel „${users.map((u) => u.label).join('“, „')}“ verwendet`);
+  const rollups = rollupUsages(d, fieldId);
+  if (rollups.length) return fail('rollup_in_use', `Wird noch in der Zusammenfassung „${rollups.map((u) => u.label).join('“, „')}“ verwendet`);
   const dash = (d.dashboards ?? []).filter((x) => dashboardFieldIds(x).has(fieldId));
   if (dash.length) return fail('dashboard_in_use', `Wird noch im Dashboard „${dash.map((x) => x.name).join('“, „')}“ verwendet`);
   t.fields = t.fields.filter((x) => x.id !== fieldId);
@@ -510,6 +516,8 @@ export function changeRelation(def: AppDefinition, change: RelationChange, publi
       .flatMap((t) => t.fields)
       .find((f) => f.type === 'formula' && JSON.stringify(f.options).includes(JSON.stringify(relation.id)));
     if (formula) return fail('formula', 'Bitte zuerst die Formel „' + formula.label + '“ anpassen.');
+    const rollup = rollupUsages(next, relation.id)[0];
+    if (rollup) return fail('rollup', 'Bitte zuerst die Zusammenfassung „' + rollup.label + '“ anpassen.');
     tableOf(next, table.id)!.fields.find((f) => f.id === field.id)!.archived = true;
     const result = removeField(next, table.id, field.id, !!target && field.id === owner.id);
     if (!result.ok) return result;

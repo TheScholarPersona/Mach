@@ -41,6 +41,7 @@ function fieldExpr(tm: TableModel, fieldId: string, purpose: 'filter' | 'order' 
   // n:m (ADR-0057): filtern wie eine Mehrfachauswahl über die JSON-Liste der IDs; sortieren oder gruppieren nicht
   if (m.storage.kind === 'link' && purpose === 'filter') return { m, expr: linkValueExpr(tm, m) };
   if (m.storage.kind === 'system') return { m, expr: m.storage.column };
+  if (m.storage.kind === 'rollup') return { m, expr: m.storage.expr };
   return fail(forgeError('query.field_not_queryable', `Nach „${m.field.label}“ kann (noch) nicht gefiltert oder sortiert werden`));
 }
 

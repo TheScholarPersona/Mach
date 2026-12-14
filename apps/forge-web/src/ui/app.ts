@@ -286,7 +286,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   });
 
   const NUMERIC = ['integer', 'decimal', 'currency', 'percent'];
-  const isNumeric = (f: FieldDef) => NUMERIC.includes(f.type) || (f.type === 'formula' && NUMERIC.includes(f.options?.resultType ?? ''));
+  const isNumeric = (f: FieldDef) => NUMERIC.includes(f.type) || ((f.type === 'formula' || f.type === 'rollup') && NUMERIC.includes(f.options?.resultType ?? ''));
   const table = (): TableDef => def.tables.find((t) => t.id === state.tableId)!;
 
   function columns(t: TableDef): FieldDef[] {
@@ -560,7 +560,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (fe) return fe.code;
     const v = r.values[f.id] ?? null;
     if (f.type === 'reference') return refIds(v).map((id) => state.labels[f.id]?.[id] ?? '…').join(', ');
-    if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
+    if (f.type === 'boolean' || ((f.type === 'formula' || f.type === 'rollup') && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
     if (f.type === 'long_text' && f.options?.format === 'markdown') return typeof v === 'string' ? markdownPlainText(v, 160) : '';
     return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
   }
@@ -738,7 +738,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           if (refs.length > 3) td.append(el('span', 'more', `+${refs.length - 3}`));
         }
         if (isNumeric(f)) td.classList.add('num');
-        if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
+        if (f.type === 'boolean' || ((f.type === 'formula' || f.type === 'rollup') && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
         if (inline && !inlineEditProblem(f, def)) makeEditable(td, r, f, cols);
         const fe = r.formulaErrors?.[f.id];
         if (fe) {
@@ -1059,7 +1059,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     };
     const readOnlyBox = async (f: FieldDef, help?: string): Promise<HTMLElement> => {
       const box = el('div', `field computed`);
-      box.append(el('span', 'field-label', `${f.type === 'formula' ? 'ƒ ' : ''}${f.label}`));
+      box.append(el('span', 'field-label', `${f.type === 'formula' ? 'ƒ ' : f.type === 'rollup' ? 'Σ ' : ''}${f.label}`));
       const fe = record?.formulaErrors?.[f.id];
       let text = '—';
       const v = record?.values[f.id] ?? prefill[f.id] ?? null;
@@ -1069,7 +1069,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const labels = target ? await api.lookupLabels(state.appId, target, refIds(v)) : {};
         text = refIds(v).map((id) => labels[id] || '…').join(', ');
       } else if (v !== null) text = cellText(f, { ...(record ?? { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: {} }), values: { [f.id]: v } } as RecordData) || '—';
-      else if (f.type === 'formula' && !record) text = __('wird beim Speichern berechnet');
+      else if ((f.type === 'formula' || f.type === 'rollup') && !record) text = __('wird beim Speichern berechnet');
       const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, text);
       out.dataset.fieldId = f.id;
       box.append(out);
@@ -1079,8 +1079,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const addField = async (g: HTMLElement, f: FieldDef, item: { span?: number; readOnly?: boolean; help?: string } = {}) => {
       if (docFields.has(f.id)) return;
       let node: HTMLElement;
-      if (f.type === 'formula' || item.readOnly || !isEditable(f, def)) {
-        if (f.type === 'formula' && !record) return; // Formeln erst nach dem Anlegen
+      if (f.type === 'formula' || f.type === 'rollup' || item.readOnly || !isEditable(f, def)) {
+        if ((f.type === 'formula' || f.type === 'rollup') && !record) return; // Formeln und Zusammenfassungen erst nach dem Anlegen
         node = await readOnlyBox(f, item.help);
       } else {
         // Neuer Eintrag: Vorbelegung, sonst Standardwert der Definition (sonst schickte z. B. ein leeres Kontrollkästchen „Nein“)
@@ -1172,7 +1172,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       const g = section(layout ? __('Weitere Felder') : undefined, 2);
       for (const f of restEditable) await addField(g, f);
     }
-    const restFormula = record ? t.fields.filter((f) => !placed.has(f.id) && f.type === 'formula' && !f.archived) : [];
+    const restFormula = record ? t.fields.filter((f) => !placed.has(f.id) && (f.type === 'formula' || f.type === 'rollup') && !f.archived) : [];
     if (restFormula.length) {
       const g = section(__('Berechnet'), 2);
       for (const f of restFormula) await addField(g, f);

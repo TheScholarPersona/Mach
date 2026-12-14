@@ -36,7 +36,7 @@ const modules: Record<FieldType, FieldTypeModule> = {
   // n:1 und 1:1: Fremdschlüsselspalte; n:m nutzt eine Verknüpfungstabelle (wird vom DDL-Generator entschieden).
   reference,
   formula: undefined as unknown as FieldTypeModule, // unten gesetzt (delegiert an den Ergebnistyp)
-  rollup: notYetSupported('rollup', null, '0.7'),
+  rollup: undefined as unknown as FieldTypeModule, // unten gesetzt (delegiert an den Ergebnistyp, ADR-0087)
   autonumber: notYetSupported('autonumber', { sqlType: 'INTEGER' }, '0.7'),
 };
 
@@ -69,6 +69,27 @@ modules.formula = defineType({
   format: (v, s, ctx) => fieldType(formulaResultSpec(s).type).format(v, formulaResultSpec(s), ctx),
   compare: (a, b, s) => fieldType(formulaResultSpec(s).type).compare(a, b, formulaResultSpec(s)),
   operators: ['is_empty', 'is_not_empty'],
+});
+
+/**
+ * Rollup (ADR-0087): keine Spalte; die Data Engine fasst verknüpfte Einträge per SQL-Unterabfrage zusammen.
+ * Kanonischer Wert = kanonischer Wert des Ergebnistyps (options.resultType). Filtern und Sortieren wie der Ergebnistyp.
+ */
+const res = (s: FieldSpec) => fieldType(formulaResultSpec(s).type);
+modules.rollup = defineType({
+  type: 'rollup',
+  supported: true,
+  system: true,
+  sqlColumn: () => null,
+  parse: () => invalid('readonly', 'Zusammenfassungen werden berechnet'),
+  // Für Filterwerte: Darstellung des Ergebnistyps in SQL
+  toSql: (v, s) => (v === null ? null : res(s).toSql(v, formulaResultSpec(s))),
+  fromSql: (v, s) => res(s).fromSql(v, formulaResultSpec(s)),
+  toJson: (v, s) => res(s).toJson(v, formulaResultSpec(s)),
+  fromJson: (v, s) => res(s).fromJson(v, formulaResultSpec(s)),
+  format: (v, s, ctx) => res(s).format(v, formulaResultSpec(s), ctx),
+  compare: (a, b, s) => res(s).compare(a, b, formulaResultSpec(s)),
+  operators: ['eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'is_empty', 'is_not_empty'],
 });
 
 export function fieldType(type: FieldType): FieldTypeModule {

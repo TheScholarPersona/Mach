@@ -15,6 +15,7 @@ import {
   checkAiDraft,
   extractJson,
   FIELD_TYPE_CATALOG,
+  AI_DRAFT_TYPES,
   newAppDefinition,
   parseAiDraft,
   pickAiExample,
@@ -174,7 +175,8 @@ describe('KI-Entwurf: Normalisierer', () => {
 
 describe('KI-Entwurf: Auftrag und Korrekturschleife', () => {
   it('der Auftrag nennt jeden Feldtyp des Studios mit Erklärung', () => {
-    for (const c of FIELD_TYPE_CATALOG) expect(AI_FIELD_TYPE_HELP[c.type], c.type).toBeTruthy();
+    for (const c of AI_DRAFT_TYPES()) expect(AI_FIELD_TYPE_HELP[c.type], c.type).toBeTruthy();
+    expect(AI_DRAFT_TYPES().length).toBe(FIELD_TYPE_CATALOG.length - 1); // ohne Zusammenfassung (ADR-0087)
     const p = aiDraftPrompt({ description: 'Verträge verwalten', example: templates[0]!.definition });
     expect(p).toContain('Verträge verwalten');
     expect(p).toContain('- single_select:');

@@ -408,7 +408,7 @@ export function formPanel(ctx: DesignerContext, t: TableDef): HTMLElement {
         span.addEventListener('change', () => ctx.apply((d) => setFormItem(d, form.id, f.id, { span: Number(span.value) })));
         ctl.append(span);
       }
-      if (f.type !== 'formula') {
+      if (f.type !== 'formula' && f.type !== 'rollup') {
         const ro = checkbox('nur lesen', !!it.readOnly);
         ro.box.addEventListener('change', () => ctx.apply((d) => setFormItem(d, form.id, f.id, { readOnly: ro.box.checked })));
         ctl.append(ro.root);

@@ -156,6 +156,22 @@
           }
         },
         {
+          "if": { "properties": { "type": { "const": "rollup" } } },
+          "then": {
+            "required": ["options"],
+            "properties": { "options": { "type": "object", "required": ["relationId", "aggregate", "resultType"], "additionalProperties": false,
+              "description": "Zusammenfassung verknüpfter Einträge (ADR-0087).",
+              "properties": {
+                "relationId": { "$ref": "#/$defs/relationId" },
+                "aggregate": { "enum": ["count", "count_values", "sum", "min", "max", "count_true", "all_true", "any_true"] },
+                "fieldId": { "$ref": "#/$defs/fieldId" },
+                "resultType": { "enum": ["integer", "decimal", "currency", "percent", "date", "datetime", "boolean"] },
+                "scale": { "$ref": "#/$defs/scale" },
+                "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+              } } }
+          }
+        },
+        {
           "if": { "properties": { "type": { "enum": ["long_text"] } } },
           "then": {
             "properties": { "options": { "type": "object", "additionalProperties": false,

@@ -10,3 +10,4 @@ export { MEASURE_FIELD_TYPES, GROUP_FIELD_TYPES, DATE_GROUP_TYPES, WIDGET_TYPES,
 export * from './templates.ts';
 export { automationProblems, automationWritable, assignableFrom, referenceTarget, triggerLabel, formulaTargetType, formulaFieldRefs, AUTOMATION_LIMITS, type AutomationProblem } from './automations.ts';
 export * from './studio-data.ts';
+export { AGG_LABEL, ROLLUP_AGGREGATES, ROLLUP_SUM_TYPES, ROLLUP_MINMAX_TYPES, buildRollupOptions, rollupPath, rollupPaths, rollupProblems, rollupResultOptions, type RollupAggregate, type RollupOptions, type RollupPath, type RollupProblem } from './rollups.ts';

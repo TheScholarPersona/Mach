@@ -74,6 +74,9 @@ export interface FieldOptions {
   relationId?: string;
   expression?: FormulaExpression;
   resultType?: 'text' | 'integer' | 'decimal' | 'currency' | 'percent' | 'date' | 'datetime' | 'boolean';
+  /** Rollup (ADR-0087): Art der Zusammenfassung und zusammengefasstes Feld der verknüpften Tabelle. */
+  aggregate?: 'count' | 'count_values' | 'sum' | 'min' | 'max' | 'count_true' | 'all_true' | 'any_true';
+  fieldId?: string;
   [k: string]: unknown;
 }
 

@@ -55,7 +55,7 @@ export interface ViewQuery {
   orderBy: { fieldId: string; dir: 'asc' | 'desc' }[];
 }
 
-const SORTABLE_EXCLUDED = new Set(['formula', 'rollup', 'multi_select', 'long_text']);
+const SORTABLE_EXCLUDED = new Set(['formula', 'multi_select', 'long_text']); // Rollups sortiert SQL (ADR-0087)
 
 /**
  * Abfrage aus gespeicherter Ansicht + Bedienung: Filter der Ansicht UND zusätzlicher Filter (z. B. Kalenderbereich);

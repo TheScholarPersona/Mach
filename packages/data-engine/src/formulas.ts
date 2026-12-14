@@ -10,6 +10,7 @@ import type { SqlTx, SqlValue } from '@forge/ports';
 import type { AppModel, FieldModel, TableModel } from './model.ts';
 import { rowToRecord, selectList, type RecordData } from './records.ts';
 import { q } from './sql.ts';
+import { attachRollups } from './rollups.ts';
 
 export interface FormulaFieldError {
   code: string;
@@ -63,14 +64,16 @@ async function loadByColumn(tx: SqlTx, tm: TableModel, column: string, ids: read
 }
 
 /** Ergänzt `values` um berechnete Formelwerte; Fehler landen in `formulaErrors` (Wert dann leer). */
-export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel, records: RecordData[], today: string, depth = 0): Promise<RecordData[]> {
+export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel, input: RecordData[], today: string, depth = 0): Promise<RecordData[]> {
+  // Rollups zuerst (ADR-0087): Formeln dürfen sie verwenden
+  const records = await attachRollups(tx, tm, input);
   const fields = formulaFields(tm);
   if (!fields.length || !records.length) return records;
   const use = usages(model, tm, fields);
 
   // Formelfelder der verknüpften Tabelle, die verwendet werden → dort zuerst berechnen (Stufe J+)
   const withFormulas = async (t: TableModel, u: Usage, rows: RecordData[]): Promise<RecordData[]> =>
-    depth < MAX_FORMULA_DEPTH && [...u.fields].some((f) => t.fields.get(f)?.field.type === 'formula') ? computeFormulas(tx, model, t, rows, today, depth + 1) : rows;
+    depth < MAX_FORMULA_DEPTH && [...u.fields].some((f) => ['formula', 'rollup'].includes(t.fields.get(f)?.field.type ?? '')) ? computeFormulas(tx, model, t, rows, today, depth + 1) : rows;
 
   // Gebündeltes Laden verknüpfter Datensätze
   const lookups = new Map<string, { tm: TableModel; byId: Map<string, RecordData> }>();
@@ -100,7 +103,7 @@ export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel
     const m = t.fields.get(fieldId);
     if (!m || !rec) return null;
     // Formelfelder verknüpfter Tabellen: Wert liegt im Ergebnistyp vor (Stufe J+)
-    return fromFieldValue(rec.values[fieldId] ?? null, m.field.type === 'formula' ? resultSpec(m.field.options) : m.spec);
+    return fromFieldValue(rec.values[fieldId] ?? null, m.field.type === 'formula' || m.field.type === 'rollup' ? resultSpec(m.field.options) : m.spec);
   };
 
   return records.map((rec) => {
@@ -111,6 +114,7 @@ export async function computeFormulas(tx: SqlTx, model: AppModel, tm: TableModel
     const own = (fieldId: string): FVal => {
       const m = tm.fields.get(fieldId);
       if (!m) return null;
+      if (m.field.type === 'rollup') return fromFieldValue(values[fieldId] ?? null, resultSpec(m.field.options));
       if (m.field.type !== 'formula') return fromFieldValue(values[fieldId] ?? null, m.spec);
       if (memo.has(fieldId)) return memo.get(fieldId)!;
       if (active.has(fieldId) || !m.field.options?.expression) return null; // Zyklen verhindert die Definitionsprüfung

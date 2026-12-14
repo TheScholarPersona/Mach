@@ -49,6 +49,11 @@ Hinweise aus Automationen zeigt eine eigene Karte. Diese Einstellungen gelten pr
 die Zelle, Enter speichert und geht eine Zeile tiefer, Tab springt weiter, Esc verwirft; Ja/Nein schaltet per Klick um. Jede Änderung ist
 rückgängig zu machen. Langtext, Verknüpfungen und Dateien bleiben im Formular (↗ am Zeilenende). Am Ende legt eine Eingabezeile neue Einträge an.
 
+**Zusammenfassungen (ADR-0087):** Im Studio gibt es den Feldtyp „Zusammenfassung“. Er fasst verknüpfte Einträge zusammen: Anzahl,
+Anzahl ausgefüllt, Summe, Minimum, Maximum, Anzahl „Ja“, „alle Ja“ und „mindestens ein Ja“ – über eine Verknüpfung aus einer anderen
+Tabelle oder über mehrere Einträge (n:m). Der Wert wird beim Anzeigen in der Datenbank berechnet, steht mit Σ im Formular, lässt sich
+in der Tabelle sortieren und in Ansichten filtern. Einträge im Papierkorb zählen nicht.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

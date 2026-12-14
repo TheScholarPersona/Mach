@@ -16,6 +16,12 @@ import {
   addDashboard,
   setFileLimits,
   addFormulaField,
+  addRollupField,
+  rollupAggregatesFor,
+  rollupSources,
+  rollupTargetFields,
+  setRollup,
+  type RollupInput,
   FORMULA_FUNCTIONS,
   FORMULA_RESULT_TYPES,
   formulaSource,
@@ -368,6 +374,7 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     const supported = fieldType(f.type).supported;
     if (!supported) tag('bearbeitbar ab 0.3');
     if (f.type === 'formula') info.append(el('code', 'formula-src', formulaSource(state.draft, t.id, f.id)));
+    if (f.type === 'rollup') info.append(el('code', 'formula-src', rollupSummary(t, f)));
     const old = activeField(t.id, f.id);
     if (!old) tag('neu', 'new');
     else if (old.type !== f.type || JSON.stringify(old.options ?? {}) !== JSON.stringify(f.options ?? {})) tag('geändert', 'new');
@@ -439,16 +446,18 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     let scaleInput: HTMLInputElement | null = null;
     let currencyInput: HTMLInputElement | null = null;
     let formulaRead: (() => FormulaInput) | null = null;
+    let rollupRead: (() => RollupInput | null) | null = null;
     let maxFilesInput: HTMLInputElement | null = null;
     let maxSizeInput: HTMLInputElement | null = null;
 
     const renderOptions = () => {
       const type = typeSel.value as FieldType;
       uniq.root.hidden = !canBeUnique(type);
-      req.root.hidden = type === 'created_at' || type === 'updated_at' || type === 'formula';
+      req.root.hidden = type === 'created_at' || type === 'updated_at' || type === 'formula' || type === 'rollup';
       opts.replaceChildren();
       scaleInput = currencyInput = null;
       formulaRead = null;
+      rollupRead = null;
       maxFilesInput = maxSizeInput = null;
       if (type === 'file' || type === 'image') {
         maxFilesInput = input('number', String(f?.type === type && typeof f!.options?.maxFiles === 'number' ? f!.options.maxFiles : 10));
@@ -462,6 +471,10 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
       }
       if (type === 'formula') {
         formulaRead = formulaEditor(opts, t, f);
+        return;
+      }
+      if (type === 'rollup') {
+        rollupRead = rollupEditor(opts, t, f);
         return;
       }
       const same = f && f.type === type;
@@ -570,6 +583,17 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
           const r2 = r1.ok ? setFormula(r1.value, t.id, f.id, fi) : r1;
           return r2.ok ? { ok: true, value: { def: r2.value } } : r2;
         }
+        if (type === 'rollup' && rollupRead) {
+          const ri = rollupRead();
+          if (!ri) return { ok: false, error: { code: 'studio.rollup_source', message: __('Diese Tabelle hat keine Verknüpfung, über die sich Einträge zusammenfassen lassen.') } } as Result<never>;
+          if (!f) {
+            const a = addRollupField(d, t.id, labelInput.value, ri);
+            return a.ok ? { ok: true, value: { def: a.value.def } } : a;
+          }
+          const r1 = updateField(d, t.id, f.id, { label: labelInput.value });
+          const r2 = r1.ok ? setRollup(r1.value, t.id, f.id, ri) : r1;
+          return r2.ok ? { ok: true, value: { def: r2.value } } : r2;
+        }
         if (!f && type === 'reference') {
           const a = addReferenceField(d, t.id, {
             label: labelInput.value,
@@ -605,6 +629,84 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     dialog.replaceChildren(form);
     dialog.showModal();
     labelInput.focus();
+  }
+
+  // ---------- Zusammenfassung (ADR-0087) ----------
+  const AGGREGATE_LABELS: Record<string, string> = {
+    count: __('Anzahl'),
+    count_values: __('Anzahl ausgefüllt'),
+    sum: __('Summe'),
+    min: __('Minimum'),
+    max: __('Maximum'),
+    count_true: __('Anzahl „Ja“'),
+    all_true: __('Alle „Ja“'),
+    any_true: __('Mindestens ein „Ja“'),
+  };
+
+  function rollupSummary(t: TableDef, f: FieldDef): string {
+    const src = rollupSources(state.draft, t.id).find((s) => s.relationId === f.options?.relationId);
+    const target = src && state.draft.tables.find((x) => x.id === src.tableId)?.fields.find((x) => x.id === f.options?.fieldId);
+    const agg = AGGREGATE_LABELS[String(f.options?.aggregate)] ?? '?';
+    return target ? __('{aggregate} von „{field}“ in {table}', { aggregate: agg, field: target.label, table: src!.tableName }) : __('{aggregate} in {table}', { aggregate: agg, table: src?.tableName ?? '?' });
+  }
+
+  function rollupEditor(box: HTMLElement, t: TableDef, f: FieldDef | null): () => RollupInput | null {
+    const same = f?.type === 'rollup' ? f.options : undefined;
+    const sources = rollupSources(state.draft, t.id);
+    if (!sources.length) {
+      box.append(el('p', 'meta', __('Diese Tabelle hat keine Verknüpfung, über die sich Einträge zusammenfassen lassen. Lege zuerst in einer anderen Tabelle eine Verknüpfung auf „{table}“ an – oder hier eine mit mehreren Einträgen (n:m).', { table: t.name })));
+      return () => null;
+    }
+    const srcSel = el('select');
+    srcSel.dataset.role = 'rollup-source';
+    for (const s of sources) {
+      const o = el('option', undefined, __('{table} (über „{field}“)', { table: s.tableName, field: s.viaLabel }));
+      o.value = s.relationId;
+      o.selected = same?.relationId === s.relationId;
+      srcSel.append(o);
+    }
+    const fieldSel = el('select');
+    fieldSel.dataset.role = 'rollup-field';
+    const aggSel = el('select');
+    aggSel.dataset.role = 'rollup-aggregate';
+    const fillAggregates = () => {
+      const target = rollupTargetFields(state.draft, t.id, srcSel.value).find((x) => x.id === fieldSel.value);
+      const keep = aggSel.value || String(same?.aggregate ?? '');
+      aggSel.replaceChildren();
+      for (const a of rollupAggregatesFor(target)) {
+        const o = el('option', undefined, AGGREGATE_LABELS[a.aggregate] ?? a.label);
+        o.value = a.aggregate;
+        o.selected = keep === a.aggregate;
+        aggSel.append(o);
+      }
+    };
+    const fillFields = () => {
+      const keep = fieldSel.value || String(same?.fieldId ?? '');
+      fieldSel.replaceChildren();
+      const none = el('option', undefined, __('Einträge zählen'));
+      none.value = '';
+      fieldSel.append(none);
+      for (const x of rollupTargetFields(state.draft, t.id, srcSel.value)) {
+        const o = el('option', undefined, x.label);
+        o.value = x.id;
+        o.selected = keep === x.id;
+        fieldSel.append(o);
+      }
+      fillAggregates();
+    };
+    srcSel.addEventListener('change', () => {
+      fieldSel.value = '';
+      fillFields();
+    });
+    fieldSel.addEventListener('change', fillAggregates);
+    fillFields();
+    box.append(
+      labeled(__('Verknüpfte Einträge aus'), srcSel),
+      labeled(__('Feld'), fieldSel),
+      labeled(__('Zusammenfassung'), aggSel),
+      el('p', 'meta', __('Wird beim Anzeigen berechnet; Einträge im Papierkorb zählen nicht. Filtern und Sortieren nach dem Ergebnis ist möglich.')),
+    );
+    return () => ({ relationId: srcSel.value, aggregate: aggSel.value as RollupInput['aggregate'], ...(fieldSel.value ? { fieldId: fieldSel.value } : {}) });
   }
 
   // ---------- Formeleditor (Stufe B) ----------

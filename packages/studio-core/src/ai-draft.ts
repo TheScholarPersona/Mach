@@ -187,7 +187,7 @@ const TYPE_ALIASES: Record<string, FieldType> = {
 const VIEW_ALIASES: Record<string, ViewType> = { gantt: 'timeline', list: 'gallery', cards: 'gallery', board: 'kanban', grid: 'table' };
 const PRIMARY_TYPES: readonly FieldType[] = ['text', 'integer', 'decimal', 'currency', 'date', 'datetime', 'email', 'phone', 'url'];
 // Bei Bedarf berechnet: index.ts exportiert dieses Modul, FIELD_TYPE_CATALOG ist beim Laden noch nicht belegt.
-const plainTypes = (): Set<FieldType> => new Set<FieldType>(FIELD_TYPE_CATALOG.map((c) => c.type).filter((t) => t !== 'reference' && t !== 'formula'));
+const plainTypes = (): Set<FieldType> => new Set<FieldType>(FIELD_TYPE_CATALOG.map((c) => c.type).filter((t) => t !== 'reference' && t !== 'formula' && t !== 'rollup'));
 const VIEW_TYPES = new Set<ViewType>(STUDIO_VIEW_TYPES.map((v) => v.type));
 
 const norm = (s: string) => s.trim().normalize('NFC').toLowerCase();
@@ -578,6 +578,9 @@ function rawAutomation(def: AppDefinition, a: NonNullable<AppDefinition['automat
 // ---------- Auftrag an die KI ----------
 
 /** Kurzbeschreibung je Feldtyp für den Auftrag. Ein Test stellt sicher, dass jeder Typ des Studios hier steht. */
+/** Feldtypen, die der KI-Rohentwurf kennt. */
+export const AI_DRAFT_TYPES = () => FIELD_TYPE_CATALOG.filter((c) => c.type !== 'rollup');
+
 export const AI_FIELD_TYPE_HELP: Partial<Record<FieldType, string>> = {
   text: 'kurzer Text (Name, Titel, Nummer)',
   long_text: 'mehrzeiliger Text, Notizen',
@@ -641,7 +644,8 @@ const FORMAT_EXAMPLE = `{
 
 /** Format, Regeln und Feldtypen des Rohentwurfs (Teil des Auftrags; einzeln für MCP, ADR-0079). */
 export function aiDraftGuide(): string {
-  const types = FIELD_TYPE_CATALOG.map((c) => `- ${c.type}: ${AI_FIELD_TYPE_HELP[c.type] ?? c.label}`).join('\n');
+  // Zusammenfassungen (ADR-0087) brauchen eine bestehende Verknüpfung – sie entstehen im Studio, nicht im Rohentwurf.
+  const types = AI_DRAFT_TYPES().map((c) => `- ${c.type}: ${AI_FIELD_TYPE_HELP[c.type] ?? c.label}`).join('\n');
   return [
     '```json',
     FORMAT_EXAMPLE,

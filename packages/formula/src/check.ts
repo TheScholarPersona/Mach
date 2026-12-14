@@ -23,7 +23,7 @@ const fieldTy = (f: FieldDef): Ty =>
       ? 'bool'
       : ['date', 'datetime', 'created_at', 'updated_at'].includes(f.type)
         ? 'date'
-        : f.type === 'formula'
+        : f.type === 'formula' || f.type === 'rollup'
           ? resultTy(f.options?.resultType)
           : 'text';
 const resultTy = (r: string | undefined): Ty => (!r ? 'any' : NUM_FIELDS.has(r) ? 'num' : r === 'boolean' ? 'bool' : r === 'date' || r === 'datetime' ? 'date' : 'text');
