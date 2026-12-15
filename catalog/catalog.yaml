@@ -110,13 +110,15 @@ areas:
 
   - id: dokumente
     title: Dokumente und Dateien
-    summary: Datei- und Bildfelder, Vorschau, Versionen, Aufräumen ungenutzter Dateien.
+    summary: Datei- und Bildfelder, Vorschau, Versionen, Aufräumen ungenutzter Dateien, alle Dateien an einem Ort.
     status: katalogisiert
     owns:
-      api: [putFile, getFile, fileHistory, collectGarbage]
+      api: [putFile, getFile, fileHistory, collectGarbage, documents]
+      routes: [documents]
     groups:
       - { id: dokumente.dateien, title: Dateien und Bilder }
       - { id: dokumente.tresor, title: Dokumententresor }
+      - { id: dokumente.zentral, title: Dokumente zentral }
 
   - id: vorlagen
     title: Vorlagen

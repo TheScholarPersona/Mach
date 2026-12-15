@@ -2556,6 +2556,25 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await toastGone();
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0090: Dokumente zentral – alle Dateien aus allen Apps, Filter nach Art, Suche, Vorschau, Eintrag öffnen
+  await page.click('[data-role="documents-link"]');
+  check(await appears(page, '[data-role="documents-page"] [data-role="doc-item"]:has-text("mv-scan-2026.txt")') && await appears(page, '[data-role="doc-item"][data-kind="image"]:has-text("auto.png")'), `${tag} Dokumente: Dateien aus mehreren Apps fehlen`);
+  check(await appears(page, '[data-role="documents-link"].active') && /\d+ Dateien/.test(await page.textContent('[data-role="docs-summary"]')), `${tag} Dokumente: Seitenleiste oder Zusammenfassung fehlt`);
+  await page.click('[data-role="docs-kind"][data-kind="image"]');
+  check(await appears(page, '[data-role="docs-kind"][data-kind="image"][aria-pressed="true"]') && await page.waitForSelector('[data-role="doc-item"]:has-text("mv-scan-2026.txt")', { state: 'detached', timeout: 3000 }).then(() => true, () => false) && await appears(page, '[data-role="doc-item"]:has-text("auto.png")'), `${tag} Dokumente: Filter nach Art wirkt nicht`);
+  await page.click('[data-role="docs-kind"][data-kind="all"]');
+  await page.fill('[data-role="docs-search"]', 'mietvertrag');
+  check(await page.waitForSelector('[data-role="doc-item"]:has-text("auto.png")', { state: 'detached', timeout: 3000 }).then(() => true, () => false) && await appears(page, '[data-role="doc-item"]:has-text("mv-scan-2026.txt")'), `${tag} Dokumente: Suche nach Eintrag findet die Datei nicht`);
+  await page.click('[data-role="doc-item"]:has-text("mv-scan-2026.txt") .doc-view');
+  check(await appears(page, 'dialog.viewer .viewer-text:has-text("Fassung 1")'), `${tag} Dokumente: Vorschau fehlt`);
+  await page.click('dialog.viewer button:has-text("Schließen")');
+  await page.click('[data-role="doc-item"]:has-text("mv-scan-2026.txt") [data-role="doc-open-record"]');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Dokumente: Eintrag lässt sich nicht öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="documents-link"]');
+  await page.fill('[data-role="docs-search"]', '');
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);

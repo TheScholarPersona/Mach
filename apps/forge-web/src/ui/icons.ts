@@ -34,6 +34,7 @@ const ICONS = {
   help: [['c', 12, 12, 8.5], ['p', 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6 M12 17.2v.3']],
   star: [['p', 'M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6L12 16.7l-5.1 2.9 1-5.6-4.1-4 5.7-.8z']],
   check: [['p', 'M5 12.5l4.5 4.5L19 7.5']],
+  file: [['p', 'M7 3.5h7l4.5 4.5v12.5H7z M14 3.5V8h4.5 M9.5 12.5h6 M9.5 16h6']],
 } as const satisfies Record<string, readonly Shape[]>;
 
 export type IconName = keyof typeof ICONS;

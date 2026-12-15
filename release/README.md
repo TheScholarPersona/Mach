@@ -62,6 +62,10 @@ Einträge der unter „Startseite anpassen“ gewählten Tabellen aus allen Apps
 Einträgen aus allen Apps; ein Tag listet darunter seine Einträge (auf dem iPhone stehen im Raster nur Punkte). Ohne eigene Wahl
 gelten die Aufgabenquellen; „Kalender anpassen“ wählt Tabellen mit Beginn und optional Ende, „Wie Aufgabenquellen“ setzt zurück.
 
+**Dokumente (ADR-0090):** Die Seite „Dokumente“ in der Seitenleiste listet alle Dateien und Bilder aus den Datei- und Bildfeldern
+aller Apps, neueste Einträge zuerst. Gesucht wird in Dateiname und Titel des Eintrags; Filter nach Art (Bilder, PDF, Text, Office,
+Andere) und App. Ein Klick zeigt die Datei im Betrachter, der Pfeil öffnet den Eintrag.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

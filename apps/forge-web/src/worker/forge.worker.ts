@@ -298,6 +298,7 @@ const api: ForgeApi = {
   addTask: (appId, tableId, title, day) => settled(rt().addTask(appId, tableId, title, day)),
   calendarSources: () => rt().calendarSources(),
   calendarEvents: (from, to) => rt().calendarEvents(from, to),
+  documents: (q) => rt().documents(q),
   putFile: (bytes, mime, name) => rt().putFile(bytes, mime, name),
   getFile: (sha) => rt().getFile(sha),
   fileHistory: (appId, tableId, recordId, fieldId) => rt().fileHistory(appId, tableId, recordId, fieldId),

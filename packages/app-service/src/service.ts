@@ -143,6 +143,7 @@ import { inlineEditProblem } from './cell-edit.ts';
 import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, shiftDay, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
 import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
+import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
@@ -1127,6 +1128,69 @@ export class SessionService {
     }
     events.sort((a, b) => (a.start !== b.start ? (a.start < b.start ? -1 : 1) : (a.time ?? '') !== (b.time ?? '') ? ((a.time ?? '') < (b.time ?? '') ? -1 : 1) : a.label.localeCompare(b.label, 'de')));
     return ok({ from, to, today: this.today(), derived, sources: used, events: events.slice(0, CALENDAR_LIMIT), truncated: truncated || events.length > CALENDAR_LIMIT });
+  }
+
+  // ================= Dokumente zentral (ADR-0090) =================
+
+  /**
+   * Alle Dateien aus Datei- und Bildfeldern aller Apps (ohne archivierte Tabellen und Felder, ohne Papierkorb).
+   * Neueste Einträge zuerst; Suche in Dateiname und Titel, Filter nach Art und App. Nur lesen.
+   */
+  async documents(q: DocumentQuery = {}): Promise<Result<DocumentOverview>> {
+    const bad = documentQueryProblem(q ?? {});
+    if (bad) return err(forgeError(bad.code, bad.message));
+    const text = String(q?.text ?? '').trim();
+    const all: DocumentItem[] = [];
+    const appCounts = new Map<string, { appId: string; appName: string; count: number }>();
+    let truncated = false;
+    for (const app of await this.listApps()) {
+      const model = await this.svc.model(app.id);
+      for (const tm of model.tables.values()) {
+        if (tm.table.archived) continue;
+        const fields = tm.table.fields.filter((f) => (f.type === 'file' || f.type === 'image') && !f.archived);
+        if (!fields.length) continue;
+        const where: Filter = { op: 'or', args: fields.map((f) => ({ op: 'is_not_empty', field: f.id })) };
+        await this.ws.storage.transaction(async (tx) => {
+          const r = await runQuery(tx, tm, { tableId: tm.table.id, where, limit: DOCS_PER_TABLE });
+          if (r.total > r.records.length) truncated = true;
+          const labels = await recordLabels(tx, tm, r.records.map((x) => x.id));
+          for (const rec of r.records)
+            for (const f of fields)
+              for (const s of Array.isArray(rec.values[f.id]) ? (rec.values[f.id] as string[]) : []) {
+                const ref = decodeFileRef(String(s));
+                if (!ref) continue;
+                all.push({
+                  appId: app.id, appName: app.name, tableId: tm.table.id, tableName: tm.table.name, recordId: rec.id,
+                  label: labels[rec.id] || '(ohne Namen)', fieldId: f.id, fieldLabel: f.label, ref: String(s),
+                  name: ref.name, size: ref.size, mime: ref.mime, kind: docKind(ref.mime, ref.name), updatedAt: rec.updatedAt,
+                });
+              }
+        }, 'read');
+      }
+    }
+    const shas = new Map<string, number>();
+    for (const d of all) shas.set(d.ref.split(':')[0]!, d.size);
+    const kinds = Object.fromEntries(DOC_KINDS.map((k) => [k, 0])) as Record<DocKind, number>;
+    const items: DocumentItem[] = [];
+    for (const d of all) {
+      if (!docMatches(text, d.name, d.label)) continue;
+      if (!q?.appId || d.appId === q.appId) kinds[d.kind]++;
+      const a = appCounts.get(d.appId) ?? { appId: d.appId, appName: d.appName, count: 0 };
+      if (!q?.kind || d.kind === q.kind) a.count++;
+      appCounts.set(d.appId, a);
+      if ((q?.kind && d.kind !== q.kind) || (q?.appId && d.appId !== q.appId)) continue;
+      items.push(d);
+    }
+    items.sort((a, b) => (a.updatedAt === b.updatedAt ? a.name.localeCompare(b.name, 'de') : a.updatedAt < b.updatedAt ? 1 : -1));
+    return ok({
+      items: items.slice(0, DOCS_LIMIT),
+      total: items.length,
+      files: shas.size,
+      bytes: [...shas.values()].reduce((s, n) => s + n, 0),
+      kinds,
+      apps: [...appCounts.values()].sort((a, b) => a.appName.localeCompare(b.appName, 'de')),
+      truncated: truncated || items.length > DOCS_LIMIT,
+    });
   }
 
   // ================= HTML-Apps (Stufe K1, ADR-0035) =================
@@ -4151,6 +4215,38 @@ export interface CalendarSourceView {
   appName: string;
   tableId: string;
   tableName: string;
+}
+
+/** Eine Datei in einem Eintrag (ADR-0090). `ref` ist der kodierte Verweis aus dem Feld. */
+export interface DocumentItem {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  fieldId: string;
+  fieldLabel: string;
+  ref: string;
+  name: string;
+  size: number;
+  mime: string;
+  kind: DocKind;
+  updatedAt: string;
+}
+
+export interface DocumentOverview {
+  items: DocumentItem[];
+  /** Treffer nach allen Filtern (vor der Kürzung auf DOCS_LIMIT). */
+  total: number;
+  /** Verschiedene Dateien (nach Inhalt) und ihre Größe über alle Apps, ohne Filter. */
+  files: number;
+  bytes: number;
+  /** Treffer je Art (Suche und App berücksichtigt, Art nicht). */
+  kinds: Record<DocKind, number>;
+  /** Apps mit Dateien und Treffern (Suche und Art berücksichtigt, App nicht). */
+  apps: { appId: string; appName: string; count: number }[];
+  truncated: boolean;
 }
 
 export interface CalendarOverview {
