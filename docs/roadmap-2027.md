@@ -1,6 +1,6 @@
 # CUONG OS – Entwicklungsroadmap 2027
 
-**Stand: 13. Dezember 2026 · Planungsvorschlag, keine festen Veröffentlichungstermine.**
+**Stand: 16. Dezember 2026 · Planungsvorschlag, keine festen Veröffentlichungstermine.**
 Verbindlich bleibt bis auf Weiteres der Versionsplan aus [ADR-0056](adr/0056-versionszaehlung-und-roadmap.md) und
 [Dokument 11 §4.4](architecture/11-mvp-und-implementierungsreihenfolge.md). Die Versionsfolge unten gilt erst, wenn ein neues ADR
 ihn ersetzt (siehe „Abgleich mit ADR-0056“).
@@ -27,6 +27,12 @@ Geräten verlässlich.
     freigibt (ADR-0079 bis ADR-0081).
   - **Synchronisation zwischen Geräten** über einen eigenen Sync-Server (`cuong-os-sync.mjs`, ADR-0082): Apps, Einträge und Dateien,
     feldweises Zusammenführen mit Konfliktliste. Damit ist der Inhalt von 0.8 nach ADR-0056 gebaut, **noch ohne Ende-zu-Ende-Verschlüsselung**.
+- [FEST] **Seit dem 13. Dezember im selben Branch dazugekommen (PR #11, CI grün):**
+  - Sync im Alltag (ADR-0083): Server als Dienst, Backup und Wiederherstellung synchronisierter Datenbanken und des Server-Datenordners.
+  - Befehlsmenü mit Schnellanlage (ADR-0084), Nexus persönlich mit Favoriten und „Fällig“ (ADR-0085).
+  - Direktbearbeitung in der Tabelle (ADR-0086), Zusammenfassungen (Rollups, ADR-0087).
+  - Aufgaben zentral (ADR-0088), Kalender über alle Apps (ADR-0089), Dokumente zentral (ADR-0090).
+  - KI-Assistent mit Quellen über die lokale KI (ADR-0091).
 - [OFFEN] **Noch nicht nachgewiesen:**
   - Manueller Gesamttest der Änderungen aus PR #11.
   - Durchgängiger Wiederherstellungstest auf den Zielgeräten.
@@ -70,17 +76,21 @@ Meldungen im Code („ab CUONG OS 0.7“) und `release/README.md` angepasst.
 
 ## Nächste Arbeitspakete
 
+Stand 16. Dezember 2026: Pakete 4 bis 11 sind gebaut (ADR-0084 bis ADR-0091). Paket 3 ist automatisch geprüft (ADR-0049, ADR-0083);
+offen ist der Nachweis auf den Zielgeräten. Offen sind damit nur Schritte, die Geräte und eine Entscheidung brauchen: 1, 2,
+der Gerätenachweis aus 3 und der „Abgleich mit ADR-0056“.
+
 1. PR #11 prüfen und mergen; bei Bedarf in überschaubaren Paketen.
 2. Gerätetest und Sync-Test mit Mac mini, Mac und iPhone; Befunde als Issues bzw. in `docs/feedback/`.
-3. Datenintegrität, Backup, Wiederherstellung und HTML-Update absichern, auch für synchronisierte Datenbanken und den Datenordner des Sync-Servers.
-4. Befehlsmenü auf der vorhandenen globalen Suche.
-5. Nexus-Dashboard personalisieren.
-6. Tabellenbearbeitung verbessern.
-7. Verknüpfte Felder und Rollups ausbauen (mit ADR).
-8. Aufgaben zentral sichtbar machen.
-9. Einen appübergreifenden Kalender aufbauen.
-10. Dokumentenverwaltung weiterentwickeln.
-11. Den optionalen lokalen KI-Assistenten ausbauen.
+3. Datenintegrität, Backup, Wiederherstellung und HTML-Update absichern, auch für synchronisierte Datenbanken und den Datenordner des Sync-Servers. – Automatisch geprüft: Backup und Wiederherstellung synchronisierter Datenbanken und des Server-Datenordners (ADR-0083), Öffnen älterer Datenbanken über die Kompatibilitäts-Fixtures (ADR-0049). [OFFEN] Nachweis auf den Zielgeräten.
+4. Befehlsmenü auf der vorhandenen globalen Suche. – [FEST] erledigt (ADR-0084).
+5. Nexus-Dashboard personalisieren. – [FEST] erledigt (ADR-0085).
+6. Tabellenbearbeitung verbessern. – [FEST] erledigt (ADR-0086).
+7. Verknüpfte Felder und Rollups ausbauen (mit ADR). – [FEST] erledigt (ADR-0087).
+8. Aufgaben zentral sichtbar machen. – [FEST] erledigt (ADR-0088).
+9. Einen appübergreifenden Kalender aufbauen. – [FEST] erledigt (ADR-0089).
+10. Dokumentenverwaltung weiterentwickeln. – [FEST] erledigt (ADR-0090).
+11. Den optionalen lokalen KI-Assistenten ausbauen. – [FEST] erledigt (ADR-0091).
 
 ## Freigabekriterien für 1.0
 
