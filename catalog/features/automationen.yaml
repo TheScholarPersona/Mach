@@ -255,3 +255,56 @@ features:
         test: 'Hinweise: nach dem Öffnen nicht gelesen'
         covers: [hinweis]
     comparisons: { studio-3.0: neu }
+
+  - id: automationen.probelauf
+    title: Probelauf
+    group: automationen.studio
+    summary: „Probelauf“ je Automation im Studio zeigt, was sie jetzt bewirken würde – auch im Entwurf vor dem Veröffentlichen. Zeitgesteuert alle passenden Einträge, „Datum erreicht“ die von heute, angelegt/geändert die letzten 20 Einträge mit erfüllter Bedingung; je Eintrag Felder alt → neu, neue Einträge, Webhook freigegeben oder nicht, Hinweise und woran der echte Lauf scheitern würde (ADR-0092).
+    usage:
+      - channel: studio
+        text: Studio → „Automationen“ → „Probelauf“ in der Zeile der Automation.
+      - channel: api
+        text: previewAutomation(appId, automation) → betroffene Einträge mit Wirkungen; ändert nichts.
+    rules:
+      - text: Nur Designer; der Entwurf muss gegen die veröffentlichte Definition gültig sein (neue Felder und Tabellen erst veröffentlichen).
+        code: automation.preview_invalid
+      - Nichts wird geschrieben, protokolliert oder gesendet; höchstens 20 Einträge werden gezeigt.
+    technical:
+      components: [packages/app-service/src/service.ts, packages/app-service/src/automation-engine.ts, apps/forge-web/src/ui/studio-automations.ts]
+      api: [previewAutomation]
+    acceptance:
+      - id: zeit
+        kind: effekt
+        text: Zeitgesteuert zeigt der Probelauf alle passenden Einträge mit den geplanten Werten; Daten und Protokoll bleiben unverändert.
+      - id: stichprobe
+        kind: effekt
+        text: Bei angelegt/geändert zeigt er die letzten Einträge mit erfüllter Bedingung – gesetzte Felder, neue Einträge mit Verweis und Webhook mit Freigabe, ohne zu senden.
+      - id: ungueltig
+        kind: regel
+        code: automation.preview_invalid
+        text: Ein Entwurf mit unveröffentlichtem Feld oder statisch ungültiger Aktion wird abgelehnt; Werte, an denen der Lauf erst am Eintrag scheitert, erscheinen als Problem.
+      - id: oberflaeche
+        kind: effekt
+        text: Im Studio öffnet „Probelauf“ einen Dialog mit den Einträgen und ihren Wirkungen; es entsteht kein Lauf im Protokoll.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/automation-preview.test.ts
+        test: 'zeitgesteuert: alle passenden Einträge mit geplanten Werten; nichts wird geändert, nichts protokolliert'
+        covers: [zeit]
+      - kind: unit
+        file: packages/app-service/test/automation-preview.test.ts
+        test: 'geändert: letzte Einträge mit erfüllter Bedingung; Felder, neuer Eintrag mit Verweis, Webhook – nichts gesendet'
+        covers: [stichprobe]
+      - kind: unit
+        file: packages/app-service/test/automation-preview.test.ts
+        test: 'Probleme: Wert, an dem der Lauf scheitern würde; Entwurf mit unveröffentlichtem Feld; nur Designer'
+        covers: [ungueltig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Probelauf: Wirkung auf den Eintrag fehlt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Probelauf hat einen Lauf protokolliert
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: anders }

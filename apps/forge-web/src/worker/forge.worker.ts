@@ -365,6 +365,7 @@ const api: ForgeApi = {
   listProposals: (opts) => rt().listProposals(opts),
   decideProposal: (id, decision, note) => ds().decideProposal(id, decision, note), // Designer: auch neue Apps (ADR-0080)
   runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),
+  previewAutomation: (appId, automation) => ds().previewAutomation(appId, automation),
   getDocument: (appId, tableId, recordId, prefill) => rt().getDocument(appId, tableId, recordId, prefill),
   saveDocument: (appId, tableId, input) => settled(rt().saveDocument(appId, tableId, input)),
   async exportDocuments(appId, tableId, opts) {

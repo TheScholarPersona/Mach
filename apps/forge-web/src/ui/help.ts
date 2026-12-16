@@ -72,6 +72,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• „Neue App mit KI“ (Nexus) entwirft eine App aus Ihrer Beschreibung – mit der lokalen KI oder über „Auftrag kopieren“ und eine eingefügte Antwort einer beliebigen KI. CUONG OS prüft den Entwurf, zeigt vorher, was entsteht, und sendet keine Daten. „Mit KI ergänzen …“ im Studio fügt nur hinzu; Vorhandenes bleibt unverändert.'),
     __('• „Automationen“: Wenn ein Eintrag angelegt oder geändert wird (oder täglich/stündlich) und eine Bedingung zutrifft, dann Felder setzen, einen Eintrag anlegen oder einen Webhook senden (z. B. an Node-RED). Sie laufen, solange CUONG OS offen ist; das Protokoll zeigt jeden Lauf mit „Rückgängig“.'),
     __('• „Datum erreicht“ löst z. B. 3 Tage vor „Fällig“ aus; als Quelle „berechnet (Formel)“ rechnet Werte wie DATEADD([Fällig]; 7); „+ Hinweis“ legt eine Meldung unter „Hinweise“ oben in der Kopfzeile ab – „Öffnen“ springt zum Eintrag.'),
+    __('• „Probelauf“ zeigt vor dem Veröffentlichen, was eine Automation jetzt bewirken würde: welche Einträge sie trifft, welche Werte sich ändern, welche Einträge entstehen und ob ein Webhook freigegeben ist. Dabei wird nichts geändert und nichts gesendet.'),
   ]],
   [__('KI-Agenten und REST-API'), [
     __('• Unter „Integrationen → REST-API“ das Relay eintragen und je Tabelle wählen: nur lesen, Ändern als Vorschlag oder lesen und schreiben.'),

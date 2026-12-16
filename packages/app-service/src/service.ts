@@ -7,7 +7,7 @@
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
-import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
+import { automationProblems, buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractCitations, extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
 import { compareEntries, duplicateKeys, formatApa, isCiteKey, parseBibliography, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type Run, type SourceKind } from './bibliography.ts';
@@ -28,7 +28,7 @@ import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
-import { addDays, AUTOMATION_ORIGINS, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
+import { addDays, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { agentName, buildOpenApi, cleanAppSummary, KEEP_DECIDED, MAX_APP_PROPOSAL_CHARS, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
@@ -2484,6 +2484,96 @@ export class SessionService {
     return ok((await this.runScheduled(model, a, 'manual', true, where))!);
   }
 
+  /**
+   * Probelauf (ADR-0092): wendet eine Automation – auch eine aus dem Entwurf – auf die vorhandenen Daten an, ohne etwas zu ändern.
+   * Zeitgesteuert: alle Einträge, die die Bedingung erfüllen (wie „Jetzt ausführen“); „Datum erreicht“: heute erreicht;
+   * angelegt/geändert: die letzten Einträge der Tabelle, auf die die Bedingung zutrifft. Je Eintrag die geplanten Wirkungen der Aktionen
+   * samt Prüfung der Werte. Kein Command, kein Journal, kein Webhook, kein Hinweis.
+   */
+  async previewAutomation(appId: string, a: AutomationDef): Promise<Result<AutomationPreview>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const model = await this.svc.model(appId);
+    const bad = automationProblems(model.def, a).find((p) => p.severity === 'error');
+    if (bad) return err(forgeError('automation.preview_invalid', `${bad.message} – neue Felder und Tabellen erst veröffentlichen`));
+    const t = model.def.tables.find((x) => x.id === a.tableId)!;
+    const today = this.today();
+    const clock = { nowIso: this.ws.nowIso(), today };
+    let mode: AutomationPreview['mode'];
+    let records: RecordData[];
+    let scanned: number;
+    let truncated = false;
+    if (a.trigger.kind === 'schedule' || a.trigger.kind === 'date_reached') {
+      const where = a.trigger.kind === 'date_reached' ? (dateReachedWhere(a, today, addDays(today, -1)) ?? undefined) : a.condition;
+      const res = await this.query(appId, { tableId: t.id, ...(where ? { where } : {}), limit: SCHEDULE_BATCH });
+      mode = a.trigger.kind === 'date_reached' ? 'today' : 'all';
+      records = res.records;
+      scanned = res.total;
+      truncated = res.total > res.records.length;
+    } else {
+      const total = (await this.query(appId, { tableId: t.id, limit: 0 })).total;
+      const res = await this.query(appId, { tableId: t.id, limit: PREVIEW_SAMPLE, offset: Math.max(total - PREVIEW_SAMPLE, 0) });
+      mode = 'sample';
+      scanned = res.records.length;
+      records = res.records.filter((r) => conditionMatches(a, t, r.values, today)).reverse(); // neueste zuerst
+    }
+    const allow = await this.networkAllow();
+    const out: AutomationPreviewRecord[] = [];
+    for (const rec of records.slice(0, PREVIEW_SHOW)) {
+      const effects: AutomationPreviewEffect[] = [];
+      let problem: string | undefined;
+      for (const act of a.actions) {
+        if (act.kind === 'webhook') {
+          effects.push({ kind: 'webhook', url: act.url, allowed: isAllowed(act.url, allow) });
+          continue;
+        }
+        if (act.kind === 'notify') {
+          effects.push({ kind: 'notify', message: act.message });
+          continue;
+        }
+        const target = act.kind === 'create_record' ? model.def.tables.find((x) => x.id === act.tableId)! : t;
+        const ttm = requireTable(model, target.id);
+        const values = resolveAssignments(target, t, act.values, rec, clock);
+        if (!values.ok) {
+          problem ??= values.error.message;
+          continue;
+        }
+        const patch = values.value as FieldValues;
+        const issues = act.kind === 'create_record' ? validateValues(ttm, withDefaults(ttm, patch), 'create') : validateValues(ttm, patch, 'update');
+        if (issues.length) problem ??= `${act.kind === 'create_record' ? `„${target.name}“, ` : ''}${target.fields.find((f) => f.id === issues[0]!.fieldId)?.label ?? ''}: ${issues[0]!.message}`;
+        const after = { ...rec, values: { ...(act.kind === 'create_record' ? {} : rec.values), ...patch } } as RecordData;
+        const labels = await this.previewLabels(model, target, [rec, after]);
+        const fields = act.values.map((v) => target.fields.find((f) => f.id === v.fieldId)!).filter(Boolean);
+        if (act.kind === 'create_record') effects.push({ kind: 'create_record', tableName: target.name, values: fields.map((f) => ({ label: f.label, value: displayValue(f, after, labels) })) });
+        else
+          effects.push({
+            kind: 'set_fields',
+            changes: fields.map((f) => {
+              const before = displayValue(f, rec, labels);
+              const next = displayValue(f, after, labels);
+              return { label: f.label, before, after: next, changed: JSON.stringify(rec.values[f.id] ?? null) !== JSON.stringify(after.values[f.id] ?? null) };
+            }),
+          });
+      }
+      out.push({ recordId: rec.id, label: (await this.recordLabel(model, t.id, rec.id)) || '(ohne Namen)', effects, ...(problem ? { problem } : {}) });
+    }
+    return ok({ automationId: a.id, name: a.name, mode, scanned, matched: records.length, records: out, truncated: truncated || records.length > PREVIEW_SHOW });
+  }
+
+  /** Titel verknüpfter Einträge für die Anzeige im Probelauf. */
+  private async previewLabels(model: AppModel, t: TableDef, recs: readonly RecordData[]): Promise<Record<string, Record<string, string>>> {
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const f of t.fields.filter((x) => x.type === 'reference' && !x.archived)) {
+        const rel = [...model.relations.values()].find((x) => x.from.tableId === t.id && x.from.fieldId === f.id);
+        const target = rel ? model.tables.get(rel.to.tableId) : undefined;
+        const ids = [...new Set(recs.flatMap((r) => { const v = r.values[f.id]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
+        if (target && ids.length) labels[f.id] = await recordLabels(tx, target, ids);
+      }
+    }, 'read');
+    return labels;
+  }
+
   /** Alle Einträge, die die Bedingung erfüllen (höchstens SCHEDULE_BATCH), mit den Aktionen bearbeiten. */
   private async runScheduled(model: AppModel, a: AutomationDef, trigger: AutomationRun['trigger'], logEmpty: boolean, whereOverride?: Filter): Promise<AutomationRun | null> {
     const appId = model.def.app.id;
@@ -4344,6 +4434,33 @@ export interface AssistantAnswer {
   unknown: number[];
   sources: AssistantSource[];
   promptChars: number;
+}
+
+/** Probelauf einer Automation (ADR-0092). */
+export type AutomationPreviewEffect =
+  | { kind: 'set_fields'; changes: { label: string; before: string; after: string; changed: boolean }[] }
+  | { kind: 'create_record'; tableName: string; values: { label: string; value: string }[] }
+  | { kind: 'webhook'; url: string; allowed: boolean }
+  | { kind: 'notify'; message: string };
+
+export interface AutomationPreviewRecord {
+  recordId: string;
+  label: string;
+  effects: AutomationPreviewEffect[];
+  /** Erste Meldung, an der der echte Lauf für diesen Eintrag scheitern würde. */
+  problem?: string;
+}
+
+export interface AutomationPreview {
+  automationId: string;
+  name: string;
+  /** all = zeitgesteuert (alle passenden), today = Datum heute erreicht, sample = letzte Einträge (angelegt/geändert). */
+  mode: 'all' | 'today' | 'sample';
+  /** Geprüfte Einträge (sample) bzw. alle passenden (all, today). */
+  scanned: number;
+  matched: number;
+  records: AutomationPreviewRecord[];
+  truncated: boolean;
 }
 
 export interface CalendarOverview {

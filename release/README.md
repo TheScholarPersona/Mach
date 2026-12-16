@@ -71,6 +71,11 @@ Andere) und App. Ein Klick zeigt die Datei im Betrachter, der Pfeil öffnet den 
 an die KI. „Fragen“ sendet nur die angehakten Einträge; die Antwort belegt Aussagen mit [1], [2] …, ein Klick öffnet den Eintrag.
 Nichts wird gespeichert oder geändert.
 
+**Probelauf für Automationen (ADR-0092):** Im Studio unter „Automationen“ zeigt „Probelauf“ je Automation, was sie jetzt
+bewirken würde – auch im Entwurf vor dem Veröffentlichen. Zeitgesteuert: alle passenden Einträge; „Datum erreicht“: die Einträge
+von heute; angelegt/geändert: die letzten 20 Einträge, die die Bedingung erfüllen. Je Eintrag: Feld alt → neu, neue Einträge,
+Webhook freigegeben oder nicht, und woran der echte Lauf scheitern würde. Nichts wird geändert, kein Webhook gesendet.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

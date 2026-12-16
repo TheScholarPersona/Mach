@@ -2293,6 +2293,14 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="mode-studio"]');
   await page.click('[data-role="studio-automations"]');
   check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("HH-AU 1")'), `${tag} Lauf der Automation fehlt im Protokoll`);
+  // ADR-0092: Probelauf zeigt die Wirkung auf die letzten Einträge, ändert nichts
+  const runsBeforePreview = await page.locator('[data-role="automation-runs"] .run').count();
+  await page.click('[data-role="automations"] .field-row:has-text("Hersteller vorbelegen") [data-role="automation-preview"]');
+  check(await appears(page, 'dialog [data-role="automation-preview-dialog"]:has-text("Von den letzten")'), `${tag} Probelauf: Dialog fehlt`);
+  check(await appears(page, 'dialog [data-role="automation-preview-dialog"] .preview-record:has-text("HH-AU 1"):has-text("Hersteller: bleibt Automatisch")'), `${tag} Probelauf: Wirkung auf den Eintrag fehlt`);
+  check(await appears(page, 'dialog [data-role="automation-preview-dialog"]:has-text("nichts wurde geändert")'), `${tag} Probelauf: Hinweis „nichts geändert“ fehlt`);
+  await page.click('dialog [data-role="automation-preview-dialog"] button:has-text("Schließen")');
+  check((await page.locator('[data-role="automation-runs"] .run').count()) === runsBeforePreview, `${tag} Probelauf hat einen Lauf protokolliert`);
 
   // ADR-0071: „Datum erreicht“ (Kaufdatum ist heute) → Hinweis und Wert rechnen; Hinweis unter „Hinweise“, „Öffnen“ zeigt den Eintrag
   await page.click('[data-role="mode-data"]');

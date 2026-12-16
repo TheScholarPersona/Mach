@@ -12,6 +12,9 @@ import type { RecordData } from '@forge/data-engine';
 export const AUTOMATION_ORIGINS: ReadonlySet<string> = new Set(['ui', 'integration']);
 /** Höchstens so viele Einträge je zeitgesteuertem Lauf. */
 export const SCHEDULE_BATCH = 500;
+/** Probelauf (ADR-0092): so viele letzte Einträge werden bei angelegt/geändert geprüft, so viele werden gezeigt. */
+export const PREVIEW_SAMPLE = 20;
+export const PREVIEW_SHOW = 20;
 /** So viele Läufe bleiben im Protokoll. */
 export const RUN_LOG_SIZE = 200;
 /** So viele Hinweise (ADR-0071) bleiben gespeichert. */

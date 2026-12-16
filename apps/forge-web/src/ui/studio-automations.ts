@@ -6,7 +6,7 @@ import { fieldType } from '@forge/field-types';
 import { automationWritable, formulaTargetType, referenceTarget, type AppDefinition, type AutomationAction, type AutomationAssignment, type AutomationDef, type FieldDef, type TableDef } from '@forge/definition';
 import { addAutomation, compileAutomationFormula, conditionsToFilter, removeAutomation, setAutomationEnabled, updateAutomation, type AutomationInput, type Condition } from '@forge/studio-core';
 import { printFormula } from '@forge/formula';
-import type { AutomationRun } from '@forge/app-service';
+import type { AutomationPreview, AutomationRun } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { checkbox, input, labeled } from './controls.ts';
@@ -76,6 +76,9 @@ export function automationsPanel(ctx: AutomationContext): HTMLElement {
     const actions = el('div', 'row-actions');
     actions.append(button(__('Bearbeiten'), 'ghost small', () => openAutomationDialog(ctx, a)));
     actions.append(button(a.enabled === false ? __('Einschalten') : __('Ausschalten'), 'ghost small', () => ctx.apply((d) => setAutomationEnabled(d, a.id, a.enabled === false))));
+    const preview = button(__('Probelauf'), 'ghost small', () => void openAutomationPreview(ctx, a));
+    preview.dataset.role = 'automation-preview';
+    actions.append(preview);
     if ((a.trigger.kind === 'schedule' || a.trigger.kind === 'date_reached') && published) {
       const run = button(__('Jetzt ausführen'), 'ghost small', async () => {
         const r = await ctx.api.runAutomationNow(ctx.appId, a.id);
@@ -108,6 +111,57 @@ export function automationsPanel(ctx: AutomationContext): HTMLElement {
   void renderRuns();
   box.append(add, list, runsBox);
   return box;
+}
+
+/** Probelauf (ADR-0092): zeigt, was die Automation (Entwurfsstand) jetzt bewirken würde – ohne etwas zu ändern. */
+export async function openAutomationPreview(ctx: AutomationContext, a: AutomationDef): Promise<void> {
+  const r = await ctx.api.previewAutomation(ctx.appId, a);
+  if (!r.ok) return void toast(r.error.message, 'bad');
+  const { dialog } = ctx;
+  const box = el('div', 'form automation-preview');
+  box.dataset.role = 'automation-preview-dialog';
+  box.append(el('h2', undefined, __('Probelauf: {name}', { name: a.name })), el('p', 'muted', previewIntro(r.value)));
+  const list = el('ul', 'preview-list');
+  for (const rec of r.value.records) {
+    const li = el('li', `preview-record${rec.problem ? ' bad' : ''}`);
+    li.dataset.recordId = rec.recordId;
+    li.append(el('strong', undefined, rec.label || __('(ohne Bezeichnung)')));
+    const effects = el('ul', 'preview-effects');
+    for (const e of rec.effects) {
+      if (e.kind === 'set_fields') {
+        for (const c of e.changes) effects.append(el('li', c.changed ? undefined : 'meta', c.changed ? `${c.label}: ${c.before || '—'} → ${c.after || '—'}` : __('{label}: bleibt {value}', { label: c.label, value: c.after || '—' })));
+      } else if (e.kind === 'create_record') {
+        effects.append(el('li', undefined, __('Neuer Eintrag in „{table}“: {values}', { table: e.tableName, values: e.values.map((v) => `${v.label} = ${v.value || '—'}`).join(', ') })));
+      } else if (e.kind === 'webhook') {
+        const host = (() => { try { return new URL(e.url).host; } catch { return e.url; } })();
+        effects.append(el('li', e.allowed ? undefined : 'bad', e.allowed ? __('Webhook an {host} (freigegeben)', { host }) : __('Webhook an {host} – nicht freigegeben, würde blockiert', { host })));
+      } else {
+        effects.append(el('li', undefined, __('Hinweis „{text}“', { text: e.message })));
+      }
+    }
+    li.append(effects);
+    if (rec.problem) li.append(el('p', 'bad', __('Würde scheitern: {problem}', { problem: rec.problem })));
+    list.append(li);
+  }
+  if (r.value.records.length) box.append(list);
+  if (r.value.truncated) box.append(el('p', 'meta', __('Gezeigt werden die ersten {n} von {total}.', { n: r.value.records.length, total: r.value.matched })));
+  box.append(el('p', 'meta', __('Probelauf – nichts wurde geändert, kein Webhook gesendet.')));
+  const close = button(__('Schließen'), 'primary', () => dialog.close());
+  const actions = el('div', 'actions');
+  actions.append(el('span', 'spacer'), close);
+  box.append(actions);
+  dialog.replaceChildren(box);
+  dialog.showModal();
+}
+
+function previewIntro(p: AutomationPreview): string {
+  if (p.mode === 'sample') {
+    return p.matched
+      ? __('Von den letzten {scanned} Einträgen erfüllen {n} die Bedingung. So würde die Automation bei ihnen wirken:', { scanned: p.scanned, n: p.matched })
+      : __('Keiner der letzten {scanned} Einträge erfüllt die Bedingung – die Automation würde bei ihnen nichts tun.', { scanned: p.scanned });
+  }
+  if (p.mode === 'today') return p.matched ? __('Heute ist das Datum bei {n} Einträgen erreicht. Ein Lauf würde Folgendes tun:', { n: p.matched }) : __('Heute ist das Datum bei keinem Eintrag erreicht – ein Lauf würde nichts tun.');
+  return p.matched ? __('{n} Einträge erfüllen jetzt die Bedingung. Ein Lauf würde Folgendes tun:', { n: p.matched }) : __('Kein Eintrag erfüllt jetzt die Bedingung – ein Lauf würde nichts tun.');
 }
 
 function runItem(ctx: AutomationContext, r: AutomationRun, refresh: () => Promise<void>): HTMLElement {
