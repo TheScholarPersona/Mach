@@ -66,6 +66,11 @@ gelten die Aufgabenquellen; „Kalender anpassen“ wählt Tabellen mit Beginn u
 aller Apps, neueste Einträge zuerst. Gesucht wird in Dateiname und Titel des Eintrags; Filter nach Art (Bilder, PDF, Text, Office,
 Andere) und App. Ein Klick zeigt die Datei im Betrachter, der Pfeil öffnet den Eintrag.
 
+**Assistent (ADR-0091):** Die Seite „Assistent“ beantwortet Fragen zu den eigenen Daten mit der lokalen KI (LM Studio oder Ollama,
+„Integrationen → Lokale KI“). „Quellen suchen“ findet passende Einträge und zeigt den Text, der gesendet würde – noch ohne Anfrage
+an die KI. „Fragen“ sendet nur die angehakten Einträge; die Antwort belegt Aussagen mit [1], [2] …, ein Klick öffnet den Eintrag.
+Nichts wird gespeichert oder geändert.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

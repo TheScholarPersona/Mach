@@ -29,6 +29,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Aufgaben zentral | ADR-0088, `packages/app-service/src/tasks.ts`, `apps/forge-web/src/ui/tasks.ts` |
 | Kalender über alle Apps | ADR-0089, `packages/app-service/src/calendar.ts`, `apps/forge-web/src/ui/calendar.ts` |
 | Dokumente zentral | ADR-0090, `packages/app-service/src/documents.ts`, `apps/forge-web/src/ui/documents.ts` |
+| KI-Assistent mit Quellen | ADR-0091, `packages/app-service/src/assistant.ts`, `apps/forge-web/src/ui/assistant.ts` |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
 | Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |

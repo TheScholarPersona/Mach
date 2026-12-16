@@ -42,6 +42,11 @@ const lmStudio = createServer((req, res) => {
     const j = JSON.parse(body || '{}');
     aiCalls.push(j);
     const ask = j.messages?.[1]?.content ?? '';
+    // ADR-0091: Assistent – Antwort mit einem gültigen und einem unbekannten Quellenverweis
+    if (ask.startsWith('# Frage an CUONG OS')) {
+      const content = '<think>Ich lese die Quellen.</think>Das Fahrzeug M-AB 1234 ist erfasst [1]. Weiteres steht in [9].';
+      return void res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ model: j.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 700, completion_tokens: 30 } }));
+    }
     // ADR-0078: KI-Entwurf – erste Runde mit unbekanntem Feldtyp, nach dem Korrekturauftrag richtig
     if (ask.startsWith('Du entwirfst eine Anwendung für CUONG OS')) {
       const fixed = ask.includes('## Probleme in deinem Entwurf');
@@ -1165,6 +1170,21 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click(`${rd} button:has-text("Schließen")`);
   await page.click(`${hd} button:has-text("Schließen")`);
   check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
+
+  // ADR-0091: Assistent – Quellen suchen (nichts an die KI), nur angehakte senden, Antwort mit Belegen, Quelle öffnen
+  await page.click('[data-role="assistant-link"]');
+  check(await appears(page, '[data-role="assistant-page"]') && !(await page.$('[data-role="assistant-off"]')), `${tag} Assistent: Seite fehlt oder meldet die eingeschaltete KI als aus`);
+  const askBefore = aiCalls.length;
+  await page.fill('[data-role="assistant-question"]', 'Was wissen wir über 1234?');
+  await page.click('[data-role="assistant-search"]');
+  check(await appears(page, '[data-role="assistant-source"]:has-text("M-AB 1234")') && aiCalls.length === askBefore, `${tag} Assistent: Quellensuche findet den Eintrag nicht oder sendet schon`);
+  await page.click('[data-role="assistant-ask"]');
+  check(await appears(page, '[data-role="assistant-text"] [data-role="assistant-cite"]:text-is("[1]")') && await appears(page, '[data-role="assistant-answer"] .notice:has-text("[9]")') && !(await page.textContent('[data-role="assistant-text"]')).includes('<think>'), `${tag} Assistent: Antwort ohne Belege oder ohne Hinweis auf unbekannte Quelle`);
+  const askReq = aiCalls.at(-1)?.messages?.[1]?.content ?? '';
+  check(askReq.startsWith('# Frage an CUONG OS') && askReq.includes('## Quellen') && /### \[1\] M-AB 1234/.test(askReq), `${tag} Assistent: Auftrag ohne nummerierte Quellen`);
+  await page.click('[data-role="assistant-cite"]:text-is("[1]")');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Assistent: Quellenverweis öffnet den Eintrag nicht`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
 
   // ADR-0078: KI-Entwurf – Nexus „Neue App mit KI“ mit lokaler KI (Korrekturschleife), Webhook eigens bestätigen, im Studio öffnen;
   // im Studio „Mit KI ergänzen“ über eingefügte Antwort (nur ergänzen, Entwurf)

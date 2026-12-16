@@ -780,3 +780,88 @@ features:
         covers: [browser]
     dependsOn: [integrationen.mcp-app-vorschlag]
     comparisons: { studio-3.0: neu }
+
+  - id: integrationen.assistent
+    title: KI-Assistent mit Quellen
+    group: integrationen.assistent
+    summary: 'Seite „Assistent“: Fragen an die eigenen Daten über die lokale KI. CUONG OS sucht passende Einträge über alle oder eine App, zeigt sie mit dem zu sendenden Text und sendet nur die angehakten; die Antwort erscheint mit anklickbaren Quellenverweisen [1], [2]. Nichts wird gespeichert oder geändert (ADR-0091).'
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste „Assistent“ oder „Assistent“ im Befehlsmenü. Frage eingeben, „Quellen suchen“, Einträge prüfen und abwählen, „Fragen“. Ein Verweis wie [1] öffnet den Eintrag.'
+      - channel: api
+        text: 'assistantSources(question, appIds?), askAssistant(question, picks)'
+    rules:
+      - text: Eine leere Frage wird abgelehnt.
+        code: assistant.empty
+      - text: Eine Frage hat höchstens 2000 Zeichen.
+        code: assistant.too_long
+      - text: Ohne gewählte Quelle wird nichts gesendet.
+        code: assistant.no_sources
+      - text: Höchstens acht Quellen je Frage.
+        code: assistant.too_many
+      - Die Quellensuche sendet nichts an die KI; gesendet wird erst mit „Fragen“ und nur, was angehakt ist.
+      - Quellen werden beim Senden neu aus der Datenbank gelesen; Papierkorb und archivierte Felder fehlen.
+      - Verweise auf nicht gesendete Quellen bleiben Text und werden gemeldet.
+      - Der Assistent schlägt keine Änderungen vor; Änderungen laufen weiter über AI Handover und Rückweg.
+    dependsOn: [integrationen.lokale-ki]
+    technical:
+      components: [packages/app-service/src/assistant.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/assistant.ts, apps/forge-web/src/main.ts]
+      api: [assistantSources, askAssistant]
+      routes: [assistant]
+      notes: [ADR-0091]
+    acceptance:
+      - id: suche
+        kind: effekt
+        text: Die Quellensuche findet Einträge über Suchbegriffe aus der Frage, zeigt Titel und Felder und sendet nichts.
+      - id: belege
+        kind: effekt
+        text: Die Antwort wird in Text und Quellenverweise zerlegt; unbekannte Nummern bleiben Text und werden gemeldet.
+      - id: leer
+        kind: regel
+        code: assistant.empty
+        text: Eine leere Frage wird mit assistant.empty abgelehnt.
+      - id: lang
+        kind: regel
+        code: assistant.too_long
+        text: Eine Frage über 2000 Zeichen wird mit assistant.too_long abgelehnt.
+      - id: ohne-quellen
+        kind: regel
+        code: assistant.no_sources
+        text: Ohne gültige Quelle wird mit assistant.no_sources abgelehnt, ohne Anfrage an die KI.
+      - id: zu-viele
+        kind: regel
+        code: assistant.too_many
+        text: Mehr als acht Quellen werden mit assistant.too_many abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Browser sucht der Assistent Quellen ohne Anfrage an die KI, sendet die angehakten, zeigt die Antwort mit Belegen und öffnet die Quelle.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Suchbegriffe ohne Füllwörter; Frage prüfen; Quelle kürzen'
+        covers: [suche, leer, lang]
+      - kind: unit
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Auftrag mit nummerierten Quellen; Quellenverweise in der Antwort; unbekannte Nummern bleiben Text; Rangfolge'
+        covers: [belege]
+      - kind: integration
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Quellen suchen: passende Einträge mit Feldern, Papierkorb fehlt, Auswahl der Apps; es geht nichts an die KI'
+        covers: [suche, leer]
+      - kind: integration
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Fragen: nur eingeschaltet, nur mit Quellen (höchstens acht); Quellen frisch gelesen; Antwort mit Belegen'
+        covers: [belege, ohne-quellen, zu-viele]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Assistent: Quellensuche findet den Eintrag nicht oder sendet schon'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Assistent: Antwort ohne Belege oder ohne Hinweis auf unbekannte Quelle'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Assistent: Quellenverweis öffnet den Eintrag nicht'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }

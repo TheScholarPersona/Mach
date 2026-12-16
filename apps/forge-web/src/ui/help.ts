@@ -108,6 +108,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Die Daten verlassen CUONG OS erst beim Kopieren oder Speichern. Vorher in der Vorschau prüfen, was enthalten ist.'),
     __('• Rückweg: Unter „Abschnitte“ „Änderungen zurückgeben“ einschalten. Die Antwort des Sprachmodells über „Antwort übernehmen …“ einfügen und „Prüfen“ – übernommen wird nur, was Sie auswählen, sofort mit Rückgängig oder als Vorschlag zur Freigabe unter „Integrationen“.'),
     __('• Lokale KI: Unter „Integrationen → Lokale KI“ LM Studio oder Ollama eintragen und einschalten. Im AI Handover erscheint dann „An lokale KI senden“ – die Antwort öffnet direkt „Antwort übernehmen“. In LM Studio den Server starten und „Enable CORS“ einschalten; das Modell braucht genug Kontextlänge für das Handover.'),
+    __('• „Assistent“ in der Seitenleiste beantwortet Fragen zu den eigenen Daten mit der lokalen KI: erst „Quellen suchen“, dann prüfen, was gesendet wird, dann „Fragen“. Verweise wie [1] öffnen den Eintrag. Der Assistent ändert nichts.'),
   ]],
   [__('Literatur'), [
     __('Über „Neue App“ die Vorlage „Literatur“ verwenden: Quellen mit Leseliste, Zitate & Notizen, Projekte und Personen.'),

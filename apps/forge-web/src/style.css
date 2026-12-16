@@ -1133,3 +1133,20 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
 .doc-text .recent-title, .doc-text .recent-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-open { flex: 0 0 auto; min-width: 44px; }
 .doc-open svg { width: 18px; height: 18px; }
+
+/* KI-Assistent mit Quellen (ADR-0091) */
+.assistant-form { display: grid; gap: 8px; margin: 8px 0 12px; }
+.assistant-form textarea { width: 100%; min-width: 0; resize: vertical; }
+.assistant-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-row select { flex: 1 1 160px; min-width: 0; max-width: 100%; }
+.assistant-sources h2, .assistant-answer h2 { font-size: 1rem; margin: 14px 0 6px; }
+.assistant-source { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.assistant-source .check { display: block; overflow-wrap: anywhere; }
+.assistant-source input[type="checkbox"] { min-width: 24px; min-height: 24px; vertical-align: middle; }
+.assistant-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; margin: 4px 0 0; max-height: 14em; overflow: auto; }
+.assistant-sources > button { margin-top: 10px; }
+.assistant-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.assistant-text .cite { display: inline-block; min-width: 24px; min-height: 24px; padding: 0 3px; margin: 0 1px; border: 0; border-radius: 4px; background: var(--panel-2); color: var(--accent); font: inherit; font-size: 0.8em; font-weight: 600; cursor: pointer; vertical-align: baseline; }
+.assistant-list { padding-left: 1.4em; display: grid; gap: 4px; }
+.assistant-list .link { border: 0; background: none; color: var(--accent); padding: 2px 0; min-height: 24px; text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.assistant-source summary { min-height: 24px; line-height: 24px; cursor: pointer; font-size: 0.85rem; }

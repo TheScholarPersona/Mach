@@ -10,6 +10,7 @@ import { renderTimelinePage } from './ui/timeline.ts';
 import { renderTasksPage } from './ui/tasks.ts';
 import { renderCalendarPage } from './ui/calendar.ts';
 import { renderDocumentsPage } from './ui/documents.ts';
+import { renderAssistantPage } from './ui/assistant.ts';
 import { OPEN_RECORD_EVENT, setCiteProvider } from './ui/markdown.ts';
 import { MIND_EVENT, renderMindPage, type MindFocus } from './ui/mind.ts';
 import { connect } from './rpc.ts';
@@ -158,7 +159,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   return s;
 }
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'tasks' } | { kind: 'calendar' } | { kind: 'documents' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'tasks' } | { kind: 'calendar' } | { kind: 'documents' } | { kind: 'assistant' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -290,6 +291,7 @@ async function boot(): Promise<void> {
       { id: 'place:tasks', label: __('Aufgaben'), group: 'place', keywords: ['tasks', 'todo', __('Fällig'), __('Erledigen')], run: () => go({ kind: 'tasks' }) },
       { id: 'place:calendar', label: __('Kalender'), group: 'place', keywords: ['calendar', __('Termine'), __('Monat')], run: () => go({ kind: 'calendar' }) },
       { id: 'place:documents', label: __('Dokumente'), group: 'place', keywords: ['documents', 'files', __('Dateien'), __('Bilder'), 'PDF'], run: () => go({ kind: 'documents' }) },
+      { id: 'place:assistant', label: __('Assistent'), group: 'place', keywords: ['assistant', 'ai', __('KI'), __('Frage'), __('Lokale KI')], run: () => go({ kind: 'assistant' }) },
       { id: 'place:timeline', label: __('Zeitstrahl'), group: 'place', keywords: ['timeline', __('Verlauf')], run: () => go({ kind: 'timeline' }) },
       { id: 'place:mind', label: 'Mind', group: 'place', keywords: [__('Wissensgraph'), 'graph'], run: () => go({ kind: 'mind' }) },
       { id: 'place:health', label: __('Systemzustand'), group: 'place', keywords: ['health', __('Status')], run: () => go({ kind: 'health' }) },
@@ -369,6 +371,7 @@ async function boot(): Promise<void> {
       navItem(__('Aufgaben'), 'check', `nav-item${route.kind === 'tasks' ? ' active' : ''}`, () => go({ kind: 'tasks' }), 'tasks-link'),
       navItem(__('Kalender'), 'calendar', `nav-item${route.kind === 'calendar' ? ' active' : ''}`, () => go({ kind: 'calendar' }), 'calendar-link'),
       navItem(__('Dokumente'), 'file', `nav-item${route.kind === 'documents' ? ' active' : ''}`, () => go({ kind: 'documents' }), 'documents-link'),
+      navItem(__('Assistent'), 'spark', `nav-item${route.kind === 'assistant' ? ' active' : ''}`, () => go({ kind: 'assistant' }), 'assistant-link'),
       navItem(__('Zeitstrahl'), 'timeline', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }), 'timeline-link'),
       navItem('Mind', 'mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }), 'mind-link'),
       el('div', 'side-label', __('Anwendungen')),
@@ -418,6 +421,7 @@ async function boot(): Promise<void> {
     else if (route.kind === 'tasks') crumbs.push(__('Aufgaben'));
     else if (route.kind === 'calendar') crumbs.push(__('Kalender'));
     else if (route.kind === 'documents') crumbs.push(__('Dokumente'));
+    else if (route.kind === 'assistant') crumbs.push(__('Assistent'));
     else if (route.kind === 'mind') crumbs.push('Mind');
     else if (route.kind === 'health') crumbs.push(__('Systemzustand'));
     else if (route.kind === 'settings') crumbs.push(__('Daten & Sicherung'));
@@ -516,6 +520,10 @@ async function boot(): Promise<void> {
         ...(route.focus ? { focus: route.focus } : {}),
         setFocus: (f) => void go(f ? { kind: 'mind', focus: f } : { kind: 'mind' }),
       });
+      return;
+    }
+    if (route.kind === 'assistant') {
+      await renderAssistantPage(content, api, { open: (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }), integrations: () => void go({ kind: 'integrations' }) });
       return;
     }
     if (route.kind === 'documents') {

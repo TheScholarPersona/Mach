@@ -22,7 +22,8 @@ import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionRepor
 import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
 import { bundleHtml, type BundleFile } from './html-bundle.ts';
-import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
+import { displayValue, toMarkdown, type MarkdownLayout } from './markdown-export.ts';
+import { ASSISTANT_MAX_SOURCES, assistantQuestionProblem, assistantTerms, buildAssistantPrompt, clipSource, parseCitedAnswer, rankHits, type AnswerPart, type AssistantSource } from './assistant.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
@@ -1656,6 +1657,89 @@ export class SessionService {
     }
     const r = await this.localAiRequest({ method: 'POST', url: chatUrl(s.url), body: chatRequestBody(model, text), timeoutMs: LOCAL_AI_TIMEOUT_MS });
     return r.ok ? parseChatResponse(r.value, model) : r;
+  }
+
+  // ================= KI-Assistent mit Quellen (ADR-0091) =================
+
+  /**
+   * Schritt 1: passende Einträge zur Frage suchen (Volltextsuche je Suchbegriff über die gewählten Apps), höchstens acht.
+   * Nur lesen; es geht nichts an die KI. Der Anwender sieht und wählt, was gesendet wird.
+   */
+  async assistantSources(question: string, appIds?: string[]): Promise<Result<{ terms: string[]; sources: AssistantSource[] }>> {
+    const bad = assistantQuestionProblem(question);
+    if (bad) return err(forgeError(bad.code, bad.message));
+    const terms = assistantTerms(question);
+    const scope = Array.isArray(appIds) && appIds.length ? new Set(appIds.map(String)) : null;
+    const apps = (await this.listApps()).filter((a) => !scope || scope.has(a.id));
+    const hits: { key: string; appId: string; tableId: string; recordId: string; term: number; rank: number }[] = [];
+    for (const a of apps)
+      for (const [i, t] of terms.entries())
+        for (const h of await this.search(a.id, t, 5)) hits.push({ key: `${a.id}:${h.tableId}:${h.recordId}`, appId: a.id, tableId: h.tableId, recordId: h.recordId, term: i, rank: h.rank });
+    hits.sort((x, y) => x.rank - y.rank);
+    const names = new Map(apps.map((a) => [a.id, a.name]));
+    const sources: AssistantSource[] = [];
+    for (const h of rankHits(hits)) {
+      const src = await this.assistantSource(sources.length + 1, h.appId, names.get(h.appId) ?? h.appId, h.tableId, h.recordId);
+      if (src) sources.push(src);
+    }
+    return ok({ terms, sources });
+  }
+
+  /** Eine Quelle frisch aus der Datenbank: Titel und Felder als „Feld: Wert“ (ohne archivierte Felder), gekürzt. */
+  private async assistantSource(n: number, appId: string, appName: string, tableId: string, recordId: string): Promise<AssistantSource | null> {
+    const model = await this.svc.model(appId);
+    const tm = model.tables.get(tableId);
+    if (!tm || tm.table.archived) return null;
+    return this.ws.storage.transaction(async (tx) => {
+      const r0 = await getRecord(tx, tm, recordId);
+      if (!r0 || r0.deletedAt) return null;
+      const r = (await computeFormulas(tx, model, tm, [r0], this.today()))[0]!;
+      const labels: Record<string, Record<string, string>> = {};
+      for (const f of tm.table.fields.filter((x) => x.type === 'reference' && !x.archived)) {
+        const rel = [...model.relations.values()].find((x) => x.from.tableId === tableId && x.from.fieldId === f.id);
+        const target = rel ? model.tables.get(rel.to.tableId) : undefined;
+        const v = r.values[f.id];
+        const ids = typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : [];
+        if (target && ids.length) labels[f.id] = await recordLabels(tx, target, ids);
+      }
+      const lines: string[] = [];
+      for (const f of tm.table.fields) {
+        if (f.archived || f.id === tm.table.primaryFieldId) continue;
+        const text = displayValue(f, r, labels).replace(/\s+/g, ' ').trim();
+        if (text) lines.push(`${f.label}: ${text}`);
+      }
+      const title = (await recordLabels(tx, tm, [recordId]))[recordId] || '(ohne Namen)';
+      return { n, appId, appName, tableId, tableName: tm.table.name, recordId, title, text: clipSource(lines.join('\n')) };
+    }, 'read');
+  }
+
+  /**
+   * Schritt 2: Frage mit den gewählten Quellen an die lokale KI senden. Die Quellen werden neu gelesen (nicht vom Aufrufer
+   * übernommen), nummeriert und mit dem Auftrag gesendet; die Antwort wird in Text und Quellenverweise zerlegt. Nichts wird gespeichert
+   * oder geändert.
+   */
+  async askAssistant(question: string, picks: { appId: string; tableId: string; recordId: string }[]): Promise<Result<AssistantAnswer>> {
+    const bad = assistantQuestionProblem(question);
+    if (bad) return err(forgeError(bad.code, bad.message));
+    const list = Array.isArray(picks) ? picks : [];
+    if (list.length > ASSISTANT_MAX_SOURCES) return err(forgeError('assistant.too_many', `Höchstens ${ASSISTANT_MAX_SOURCES} Quellen je Frage`));
+    const names = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const sources: AssistantSource[] = [];
+    const seen = new Set<string>();
+    for (const p of list) {
+      const key = `${p?.appId}:${p?.tableId}:${p?.recordId}`;
+      const appName = names.get(String(p?.appId));
+      if (seen.has(key) || appName === undefined) continue;
+      seen.add(key);
+      const src = await this.assistantSource(sources.length + 1, String(p.appId), appName, String(p.tableId), String(p.recordId));
+      if (src) sources.push(src);
+    }
+    if (!sources.length) return err(forgeError('assistant.no_sources', 'Keine Quelle gewählt – ohne Quellen kann die KI nichts belegen'));
+    const prompt = buildAssistantPrompt(question, sources, this.today());
+    const r = await this.localAiChat(prompt);
+    if (!r.ok) return r;
+    const { parts, cited, unknown } = parseCitedAnswer(r.value.text, sources.length);
+    return ok({ text: r.value.text, model: r.value.model, truncated: r.value.truncated, parts, cited, unknown, sources, promptChars: prompt.length });
   }
 
   // ================= Agenten-API: Vorschläge mit Freigabe (ADR-0060) =================
@@ -4247,6 +4331,19 @@ export interface DocumentOverview {
   /** Apps mit Dateien und Treffern (Suche und Art berücksichtigt, App nicht). */
   apps: { appId: string; appName: string; count: number }[];
   truncated: boolean;
+}
+
+/** Antwort des KI-Assistenten (ADR-0091). */
+export interface AssistantAnswer {
+  text: string;
+  model: string;
+  truncated: boolean;
+  parts: AnswerPart[];
+  /** Belegte Quellen (Nummern) und Nummern ohne passende Quelle. */
+  cited: number[];
+  unknown: number[];
+  sources: AssistantSource[];
+  promptChars: number;
 }
 
 export interface CalendarOverview {
