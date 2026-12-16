@@ -2217,6 +2217,9 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('dialog button[type="submit"]');
   await page.waitForSelector('.grid tbody tr:has-text("Lebensmittel")');
   await page.click('.tabs button:has-text("Einträge")');
+  // erst nach dem Wechsel „+ Neu“ drücken – sonst öffnet bei langsamem Rechner noch der Dialog von „Kategorien“
+  await page.waitForSelector('.tabs button[aria-current="true"]:has-text("Einträge")');
+  await page.waitForSelector('text=Noch keine Einträge.');
   await page.click('.toolbar button:has-text("+ Neu")');
   await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Wocheneinkauf');
   await page.selectOption('dialog >> label:has-text("Kategorie") >> xpath=following-sibling::select', { label: 'Lebensmittel' });
