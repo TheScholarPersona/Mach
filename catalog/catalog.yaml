@@ -135,7 +135,7 @@ areas:
     summary: Backups (auch verschlüsselt), Prüfung und Wiederherstellung, Schnappschüsse, mehrere Datenbanken, die gesamte Datenbank als SQLite-Datei, Export als CSV, JSON und Markdown, JSON-Import, Synchronisation zwischen Geräten.
     status: katalogisiert
     owns:
-      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, importCsv, exportData, importData, exportMarkdown, listSnapshots, downloadSnapshot, restoreSnapshot, listDatabases, createDatabase, renameDatabase, deleteDatabase, switchDatabase, openDatabaseFromBackup, exportSqlite, syncSettings, setSyncSettings, syncNow, syncConflicts, resolveSyncConflict, adoptSyncConflict]
+      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, importCsv, exportData, importData, exportMarkdown, sharePointPlan, exportSharePoint, listSnapshots, downloadSnapshot, restoreSnapshot, listDatabases, createDatabase, renameDatabase, deleteDatabase, switchDatabase, openDatabaseFromBackup, exportSqlite, syncSettings, setSyncSettings, syncNow, syncConflicts, resolveSyncConflict, adoptSyncConflict]
       events: [workspace]
       routes: [settings]
     groups:

@@ -863,3 +863,57 @@ features:
         covers: [dienst]
     dependsOn: [sicherung.synchronisation, betrieb.systemzustand]
     comparisons: { studio-3.0: neu }
+
+  - id: sicherung.sharepoint
+    title: SharePoint-Paket
+    group: sicherung.austausch
+    summary: Überführt eine ganze App nach SharePoint Online – jede Tabelle wird eine Liste. Der Export erzeugt eine .zip mit Listenbeschreibung, einer CSV je Tabelle, Anlagen und einem festen PowerShell-Skript (PnP.PowerShell), das der Anwender mit eigener Anmeldung ausführt; erneutes Ausführen gleicht über die Spalte ForgeId ab (ADR-0095).
+    usage:
+      - channel: oberflaeche
+        text: „Export …“ → „SharePoint-Paket (.zip)“; der Dialog nennt Listen und Unterschiede vorab.
+      - channel: dateien
+        text: schema.json, data/T_….csv (Komma, UTF-8 mit BOM, feste Schreibweise), files/, README.md, Import-CuongOs.ps1.
+      - channel: api
+        text: sharePointPlan(appId), exportSharePoint(appId)
+    rules:
+      - Listen- und Spaltennamen kommen nur aus IDs (Lists/T_…, F_…); Bezeichnungen sind Anzeigenamen.
+      - Das Skript enthält keine Daten und keine Zugangsdaten; CUONG OS spricht selbst nicht mit SharePoint.
+      - Beträge stehen zusätzlich exakt als Text mit Währung, weil SharePoint Gleitkomma speichert.
+    technical:
+      components: [packages/app-service/src/sharepoint-export.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts]
+      api: [sharePointPlan, exportSharePoint]
+    acceptance:
+      - id: abbildung
+        kind: effekt
+        text: Tabellen werden Listen, Felder passende Spalten (Lookup, Auswahl, Währung mit exakter Textspalte); Rückseiten und Formeln erscheinen als Unterschied.
+      - id: paket
+        kind: effekt
+        text: Die CSV hat BOM, ForgeId und Title und Werte in fester Schreibweise; das Skript ist fest und enthält keine Daten der App.
+      - id: anlagen
+        kind: effekt
+        text: Dateien liegen je Eintrag unter files/ und stehen in der Spalte _Files.
+      - id: oberflaeche
+        kind: effekt
+        text: Der Export-Dialog zeigt Listen und Unterschiede und liefert die .zip.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/sharepoint-export.test.ts
+        test: 'Listen und Spalten: Namen aus IDs, Währung mit exakter Textspalte, Verknüpfung als Lookup, Rückseite und Formeln als Unterschied'
+        covers: [abbildung]
+      - kind: integration
+        file: packages/app-service/test/sharepoint-export.test.ts
+        test: 'Paket: CSV mit BOM und festen Werten (Betrag exakt, Datum ISO, Auswahl als Bezeichnung, Lookup als ForgeId); Skript ohne Daten'
+        covers: [paket]
+      - kind: integration
+        file: packages/app-service/test/sharepoint-export.test.ts
+        test: 'Dateien als Anlagen unter files/; Spalte _Files; sichere Dateinamen'
+        covers: [anlagen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'SharePoint: Listen in der Vorschau fehlen'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: SharePoint-Paket unvollständig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }

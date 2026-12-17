@@ -62,6 +62,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• „Export …“ in einer App: JSON (zum Wiedereinlesen), Markdown (z. B. für Obsidian) oder CSV (für Excel und Numbers) – für die Ansicht, markierte Einträge, die Tabelle oder die ganze App.'),
     __('• „Import …“ liest JSON oder CSV mit Vorschau: nur hinzufügen, hinzufügen und aktualisieren oder abgleichen (entfernt, was in der Datei fehlt – erst nach Bestätigung).'),
     __('• Dateien und Bilder gehen per CSV nicht mit; dafür JSON oder das Backup verwenden.'),
+    __('• „Export … → SharePoint-Paket (.zip)“ macht aus jeder Tabelle eine SharePoint-Liste: Das Skript im Paket legt Listen, Spalten, Einträge, Verknüpfungen und Anlagen mit deiner Anmeldung an (PowerShell 7 und PnP.PowerShell, Anleitung in README.md). Erneut ausführen aktualisiert statt zu verdoppeln.'),
   ]],
   [__('Apps gestalten (Studio)'), [
     __('• „Neue App“ startet aus einer Vorlage, einer Vorlagendatei oder leer. „Studio“ oben rechts öffnet Felder, Ansichten, Formular und Dashboards.'),

@@ -86,6 +86,11 @@ im Studio wirkt weiter sofort.
 lässt es sich dort anlegen. Am Ziel stehen die Rückverweise aus allen Apps, beim Umbenennen werden sie mitgeändert.
 „Systemzustand → Verweise prüfen“ listet Verweise, deren Ziel es nicht gibt.
 
+**SharePoint-Paket (ADR-0095):** „Export … → SharePoint-Paket (.zip)“ überführt eine ganze App nach SharePoint Online: jede
+Tabelle wird eine Liste, Verknüpfungen werden Lookups, Auswahlfelder Auswahlspalten, Dateien Anlagen. Der Dialog nennt vorab, was
+in SharePoint anders ist (z. B. Formeln als feste Werte, Beträge zusätzlich exakt als Text). Im Paket liegt ein PowerShell-Skript
+(PnP.PowerShell), das du mit deiner eigenen Anmeldung ausführst; erneut ausgeführt aktualisiert es die Einträge über „ForgeId“.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

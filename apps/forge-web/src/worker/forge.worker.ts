@@ -377,6 +377,11 @@ const api: ForgeApi = {
     const r = await rt().exportDocuments(appId, tableId, opts ?? {});
     return { ...r, mime: 'application/zip' };
   },
+  sharePointPlan: (appId) => rt().sharePointPlan(appId),
+  async exportSharePoint(appId) {
+    const r = await rt().exportSharePoint(appId);
+    return { ...r, mime: 'application/zip' };
+  },
   importDocuments: (appId, tableId, files, opts) => settled(rt().importDocuments(appId, tableId, files, opts)),
   folderSync: (appId, tableId, input) => settled(rt().folderSync(appId, tableId, input)),
   importBibliography: (appId, input) => settled(rt().importBibliography(appId, input)),

@@ -145,6 +145,7 @@ import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, shiftDay, doneValue, doneValues,
 import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
+import { SHAREPOINT_SCRIPT, sharePointReadme, sharePointRows, sharePointSchema, type SpSchema } from './sharepoint-export.ts';
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -3669,6 +3670,60 @@ export class SessionService {
     const file = buildDataFile(model.def, data, this.ws.nowIso());
     const name = tables.length === 1 ? `${model.def.app.key}-${tables[0]!.table.key}` : model.def.app.key;
     return { text: `${JSON.stringify(file, null, 2)}\n`, fileName: `${name}-${this.ws.nowIso().slice(0, 10)}.forgedata.json` };
+  }
+
+  /** Verknüpfungsnamen der Einträge einer Tabelle (für Anzeigewerte wie im CSV-Export). */
+  private async referenceLabels(model: AppModel, tm: TableModel, records: readonly RecordData[]): Promise<Record<string, Record<string, string>>> {
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === tm.table.id)) {
+        const target = model.tables.get(rel.to.tableId);
+        const ids = [...new Set(records.flatMap((r) => { const v = r.values[rel.from.fieldId]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
+        if (target && ids.length) labels[rel.from.fieldId] = await recordLabels(tx, target, ids);
+      }
+    }, 'read');
+    return labels;
+  }
+
+  /** Vorschau des SharePoint-Pakets (ADR-0095): Listen, Spalten und Unterschiede – ohne Daten. */
+  async sharePointPlan(appId: string): Promise<SpSchema> {
+    return sharePointSchema(await this.svc.model(appId), this.ws.nowIso());
+  }
+
+  /**
+   * SharePoint-Paket (ADR-0095): ZIP mit schema.json, einer CSV je Tabelle, Anlagen, README und dem festen Skript
+   * Import-CuongOs.ps1 (PnP.PowerShell). CUONG OS selbst spricht nicht mit SharePoint; der Anwender führt das Skript mit eigener Anmeldung aus.
+   */
+  async exportSharePoint(appId: string): Promise<{ bytes: Uint8Array; fileName: string; lists: number; records: number; files: number; missingFiles: number; losses: number }> {
+    const model = await this.svc.model(appId);
+    const schema = sharePointSchema(model, this.ws.nowIso());
+    const enc = new TextEncoder();
+    const out: Record<string, Uint8Array> = {};
+    let records = 0;
+    let truncated = 0;
+    const blobs = new Map<string, string>();
+    for (const list of schema.lists) {
+      const tm = requireTable(model, list.tableId);
+      const rows = await this.allRecords(model, tm);
+      const r = sharePointRows(list, tm, rows, await this.referenceLabels(model, tm, rows));
+      out[list.csv] = enc.encode(r.csv);
+      records += rows.length;
+      truncated += r.truncated;
+      for (const [path, sha] of r.files) blobs.set(path, sha);
+    }
+    let files = 0;
+    let missingFiles = 0;
+    for (const [path, sha] of blobs) {
+      const bytes = await this.getFile(sha);
+      if (bytes) {
+        out[path] = bytes;
+        files++;
+      } else missingFiles++;
+    }
+    out['schema.json'] = enc.encode(`${JSON.stringify(schema, null, 2)}\n`);
+    out['README.md'] = enc.encode(sharePointReadme(schema, { records, files, missingFiles, truncated }));
+    out['Import-CuongOs.ps1'] = enc.encode('\ufeff' + SHAREPOINT_SCRIPT.replace(/\r?\n/g, '\r\n'));
+    return { bytes: zip(out), fileName: `${model.def.app.key}-sharepoint-${this.ws.nowIso().slice(0, 10)}.zip`, lists: schema.lists.length, records, files, missingFiles, losses: schema.losses.length };
   }
 
   /**

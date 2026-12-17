@@ -949,6 +949,16 @@ for (const colorScheme of ['light', 'dark']) {
   const [csvDl2] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
   const csv2 = readFileSync(await csvDl2.path(), 'utf8').replace(/^\uFEFF/, '');
   check(csv2.startsWith('ID;Kennzeichen;') && csv2.includes('M-AB 1234'), `${tag} CSV-Export mit ID-Spalte fehlt`);
+  // ADR-0095: SharePoint-Paket – Listen und Unterschiede vorab, ZIP mit Schema, CSV und Skript
+  await page.click('[data-role="export"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="sharepoint"]');
+  check(await appears(page, 'dialog[data-role="export-dialog"] [data-role="sharepoint-export"] .sharepoint-plan:has-text("Fahrzeuge")'), `${tag} SharePoint: Listen in der Vorschau fehlen`);
+  check(await appears(page, 'dialog[data-role="export-dialog"] .sharepoint-losses li:has-text("Kaufpreis")'), `${tag} SharePoint: Unterschied beim Betrag nicht genannt`);
+  check(await page.locator('dialog[data-role="export-dialog"] input[name="scope"]').first().isHidden(), `${tag} SharePoint: Umfang nicht ausgeblendet`);
+  const [spDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const spZip = readFileSync(await spDl.path());
+  check(/-sharepoint-\d{4}-\d{2}-\d{2}\.zip$/.test(spDl.suggestedFilename()) && spZip.subarray(0, 2).toString() === 'PK' && ['schema.json', 'Import-CuongOs.ps1', 'README.md', 'data/T_'].every((n) => spZip.includes(Buffer.from(n))), `${tag} SharePoint-Paket unvollständig`);
+  check(await appears(page, '.toast:has-text("Listen")'), `${tag} SharePoint: Meldung nach dem Export fehlt`);
   const CSVIN = 'Kennzeichen;Hersteller;Kaufpreis;Unbekannt\r\nHH-CS 1;Ford;1.234,56 €;x\r\n';
   const [chooserCsv] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
   await chooserCsv.setFiles({ name: 'flotte.csv', mimeType: 'text/csv', buffer: Buffer.from(CSVIN) });
