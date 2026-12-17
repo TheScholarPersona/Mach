@@ -5,7 +5,8 @@ import { unwrap } from '@forge/foundation';
 import { journalOfTx, openWorkspace } from '@forge/data-engine';
 import type { AppDefinition } from '@forge/definition';
 import type { HttpRequest } from '@forge/ports';
-import { ForgeService, isDue } from '../src/index.ts';
+import { checkDefinitionFormulas } from '@forge/formula';
+import { DATE_CATCH_UP_DAYS, dateReachedWhere, ForgeService, isDue } from '../src/index.ts';
 
 const APP = 'app_aufgaben0001';
 const AUF = 'tbl_aufgaben0001';
@@ -147,5 +148,99 @@ describe('Automationen (ADR-0051)', () => {
     expect(isDue(day, local(2, 5), local(2, 7))).toBe(true); // vorher von Hand gelaufen
     expect(isDue(day, local(20, 6, 30, 11), local(2, 9))).toBe(true); // lange geschlossen: einmal
     expect(isDue({ kind: 'record_created' }, null, local(2, 9))).toBe(false);
+  });
+
+  describe('Datum erreicht, Werte rechnen, Hinweis (ADR-0071)', () => {
+    const frist = (edit?: (a: NonNullable<AppDefinition['automations']>[number]) => void) =>
+      definition((d) => {
+        const a: NonNullable<AppDefinition['automations']>[number] = {
+          id: 'aut_frist000001',
+          name: 'Frist naht',
+          tableId: AUF,
+          trigger: { kind: 'date_reached', fieldId: F.faellig, offsetDays: -3, at: '08:00' },
+          actions: [
+            { kind: 'notify', message: 'Frist in 3 Tagen' },
+            {
+              kind: 'set_fields',
+              values: [
+                { fieldId: F.erledigt, formula: { source: 'DATEADD([Fällig]; 7)', ast: { fn: 'DATEADD', args: [{ field: F.faellig }, { lit: 7 }] } } },
+                { fieldId: F.titel, formula: { source: '[Titel] & " (bald fällig)"', ast: { op: '&', args: [{ field: F.titel }, { lit: ' (bald fällig)' }] } } },
+              ],
+            },
+          ],
+        };
+        edit?.(a);
+        d.automations!.push(a);
+      });
+
+    it('läuft ab der Uhrzeit für Einträge, deren Datum minus 3 Tage erreicht ist; einmal je Tag, Verpasstes nachholen', async () => {
+      const { now, user, create } = await setup({ def: frist(), start: local(2, 7) });
+      const a = await create({ [F.titel]: 'A', [F.faellig]: '2026-12-05' });
+      const b = await create({ [F.titel]: 'B', [F.faellig]: '2026-12-06' });
+      const c = await create({ [F.titel]: 'C', [F.faellig]: '2026-12-04' }); // schon vorbei, als die Automation begann
+      expect(await user.runDueAutomations()).toEqual([]); // vor 08:00
+      now.t = local(2, 8, 1);
+      const [run] = await user.runDueAutomations();
+      expect([run!.automationId, run!.trigger, run!.records, run!.ok, run!.message]).toEqual(['aut_frist000001', 'date_reached', 1, true, '1× Felder gesetzt, 1× Hinweis']);
+      const ra = (await user.getRecord(APP, AUF, a.id))!;
+      expect([ra.values[F.titel], ra.values[F.erledigt]]).toEqual(['A (bald fällig)', '2026-12-12']);
+      expect(await user.runDueAutomations()).toEqual([]); // heute schon gelaufen
+      // CUONG OS war vom 3. bis 4. geschlossen: am 5. werden die Tage 3–5 nachgeholt (Fällig 6.–8.) → B, nicht C
+      now.t = local(5, 9);
+      const [late] = await user.runDueAutomations();
+      expect(late!.records).toBe(1);
+      expect((await user.getRecord(APP, AUF, b.id))!.values[F.titel]).toBe('B (bald fällig)');
+      expect((await user.getRecord(APP, AUF, c.id))!.values[F.titel]).toBe('C');
+      const notices = await user.automationNotices();
+      expect(notices.map((n) => [n.label, n.message, n.read, n.recordId])).toEqual([
+        ['B', 'Frist in 3 Tagen', false, b.id],
+        ['A', 'Frist in 3 Tagen', false, a.id],
+      ]);
+      expect(await user.automationNotices('app_andere00001')).toEqual([]);
+      expect(await user.markNoticesRead([notices[0]!.id])).toBe(1);
+      expect(await user.markNoticesRead()).toBe(0);
+      expect((await user.automationNotices()).every((n) => n.read)).toBe(true);
+    });
+
+    it('von Hand: die Einträge, deren Datum heute erreicht ist; Hinweis mit dem Namen zum Zeitpunkt der Aktion', async () => {
+      const { user, designer, create } = await setup({ def: frist(), start: local(2, 7) });
+      await create({ [F.titel]: 'A', [F.faellig]: '2026-12-05' });
+      await create({ [F.titel]: 'D', [F.faellig]: '2026-12-09' });
+      const manual = unwrap(await designer.runAutomationNow(APP, 'aut_frist000001'));
+      expect([manual.trigger, manual.records]).toEqual(['manual', 1]);
+      expect((await user.automationNotices()).map((n) => n.label)).toEqual(['A']);
+    });
+
+    it('Rechenergebnis passt nicht ins Zielfeld: Fehler im Protokoll, nichts geändert', async () => {
+      const def = frist((a) => (a.actions = [{ kind: 'set_fields', values: [{ fieldId: F.erledigt, formula: { source: 'x', ast: { fn: 'DATEADD', args: [{ field: F.faellig }, { lit: '1.5', kind: 'decimal' }] } } }] }]));
+      const { now, user, create } = await setup({ def, start: local(2, 7) });
+      const a = await create({ [F.titel]: 'A', [F.faellig]: '2026-12-05' });
+      now.t = local(2, 9);
+      const [run] = await user.runDueAutomations();
+      expect(run!.ok).toBe(false);
+      expect(run!.message).toContain('„Erledigt am“');
+      expect((await user.getRecord(APP, AUF, a.id))!.values[F.erledigt] ?? null).toBeNull();
+    });
+
+    it('Typprüfung der Formeln beim Veröffentlichen (Text in ein Datumsfeld)', () => {
+      const def = frist((a) => (a.actions = [{ kind: 'set_fields', values: [{ fieldId: F.erledigt, formula: { source: '[Titel]', ast: { field: F.titel } } }] }]));
+      expect(checkDefinitionFormulas(def).map((i) => [i.code, i.path])).toEqual([['formula.result_type', '/automations/3/actions/0/values/0/formula/ast']]);
+      expect(checkDefinitionFormulas(frist())).toEqual([]);
+    });
+
+    it('Zeitfenster: erster Lauf nur heute, danach seit dem letzten Lauf, höchstens 31 Tage nachholen', () => {
+      const a = frist().automations![3]!;
+      const range = (today: string, last: string | null) => {
+        const w = dateReachedWhere(a, today, last) as { args: { value: string }[] } | null;
+        return w && [w.args[0]!.value, w.args[1]!.value];
+      };
+      expect(range('2026-12-02', null)).toEqual(['2026-12-05', '2026-12-05']);
+      expect(range('2026-12-05', '2026-12-02')).toEqual(['2026-12-06', '2026-12-08']);
+      expect(range('2026-12-05', '2026-12-05')).toBeNull();
+      expect(range('2026-12-31', '2026-01-01')).toEqual([`2026-12-04`, '2027-01-03']);
+      expect(DATE_CATCH_UP_DAYS).toBe(31);
+      expect(isDue(a.trigger, null, local(2, 7, 59))).toBe(false);
+      expect(isDue(a.trigger, null, local(2, 8))).toBe(true);
+    });
   });
 });

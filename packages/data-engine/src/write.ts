@@ -5,7 +5,7 @@
 import { err, ok, type ForgeError, type Result } from '@forge/foundation';
 import type { SqlTx } from '@forge/ports';
 import { mapSqlError } from './errors.ts';
-import { newTxId, type WriteContext } from './journal.ts';
+import { newTxId, type RemoteOrigin, type WriteContext } from './journal.ts';
 import type { TableModel } from './model.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -25,9 +25,9 @@ export async function inWriteTransaction<T>(
   actor: string,
   fn: (tx: SqlTx, ctx: WriteContext) => Promise<T>,
   tm?: TableModel,
-  opts: { clientOpId?: string; txId?: string } = {},
+  opts: { clientOpId?: string; txId?: string; remote?: RemoteOrigin } = {},
 ): Promise<Result<T>> {
-  const ctx: WriteContext = { ws, actor, txId: opts.txId ?? newTxId(ws), ...(opts.clientOpId ? { clientOpId: opts.clientOpId } : {}) };
+  const ctx: WriteContext = { ws, actor, txId: opts.txId ?? newTxId(ws), ...(opts.clientOpId ? { clientOpId: opts.clientOpId } : {}), ...(opts.remote ? { remote: opts.remote } : {}) };
   try {
     return ok(await ws.storage.transaction((tx) => fn(tx, ctx), 'write'));
   } catch (e) {

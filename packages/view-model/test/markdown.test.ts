@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { extractWikiLinks, markdownPlainText, normalizeTitle, parseInline, parseMarkdown, renameWikiLinks, safeHref, walkBlocks, type Block } from '../src/index.ts';
+import { embedName, extractEmbeds, extractWikiLinks, markdownPlainText, normalizeTitle, parseInline, parseMarkdown, renameWikiLinks, safeHref, walkBlocks, type Block } from '../src/index.ts';
 
 describe('Markdown-Teilmenge (Stufe G1)', () => {
   it('Blöcke: Überschrift, Absatz mit Umbruch, Liste mit Unterliste und Aufgaben, Zitat, Code, Trennlinie', () => {
@@ -77,5 +77,26 @@ describe('Markdown-Teilmenge (Stufe G1)', () => {
     expect(() => parseMarkdown('*'.repeat(20000))).not.toThrow();
     expect(() => parseMarkdown('- a\n'.repeat(5000))).not.toThrow();
     expect(() => parseInline('**'.repeat(3000))).not.toThrow();
+  });
+});
+
+describe('Eingebettete Dateien (ADR-0070)', () => {
+  it('![[bild.png]], Breite, Text und ![Text](relativer/pfad.png) werden eingebettet; Adressen mit Schema nie', () => {
+    expect(parseInline('![[bild.png]]')).toEqual([{ t: 'embed', target: 'bild.png', label: 'bild.png' }]);
+    expect(parseInline('![[ordner/Foto 1.jpg|300]]')).toEqual([{ t: 'embed', target: 'ordner/Foto 1.jpg', label: 'ordner/Foto 1.jpg', width: 300 }]);
+    expect(parseInline('![[bild.png|Mein Bild]]')).toEqual([{ t: 'embed', target: 'bild.png', label: 'Mein Bild' }]);
+    expect(parseInline('![Plan](attachments/Plan%20A.png)')).toEqual([{ t: 'embed', target: 'attachments/Plan A.png', label: 'Plan' }]);
+    expect(parseInline('![x](https://example.org/a.png)').some((n) => n.t === 'embed')).toBe(false);
+    expect(parseInline('![x](data:image/png;base64,AAAA)').some((n) => n.t === 'embed')).toBe(false);
+    expect(parseInline('![x](/etc/passwd)').some((n) => n.t === 'embed')).toBe(false);
+    expect(parseInline('Ausruf! [[Seite]]')).toEqual([{ t: 'text', v: 'Ausruf! ' }, { t: 'wiki', target: 'Seite', label: 'Seite' }]);
+  });
+
+  it('Einbettungen sind keine Wiki-Verweise; Umbenennen lässt sie stehen; Vergleichsname ohne Ordner und Groß/klein', () => {
+    expect(extractWikiLinks('![[bild.png]] und [[Seite]]')).toEqual(['Seite']);
+    expect(extractEmbeds('![[bild.png]]\n\n```\n![[nicht.png]]\n```\n- ![a](b/c.jpg)')).toEqual(['bild.png', 'b/c.jpg']);
+    expect(renameWikiLinks('![[Alt]] [[Alt]]', 'Alt', 'Neu')).toEqual({ text: '![[Alt]] [[Neu]]', count: 1 });
+    expect(embedName('attachments/Bild.PNG')).toBe('bild.png');
+    expect(markdownPlainText('Text ![[bild.png]] weiter')).toBe('Text weiter');
   });
 });

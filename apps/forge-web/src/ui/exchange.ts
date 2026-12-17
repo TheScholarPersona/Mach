@@ -61,7 +61,7 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const { d, form } = dialog('export-dialog');
   const n = ctx.selected().length;
   const isDoc = !!noteLayout(ctx.table);
-  const format = radios('fmt', __('Format'), [['json', __('JSON – zum Austausch und Wiedereinlesen')], ['markdown', __('Markdown – zum Lesen, für Berichte und Notizen')], ['csv', __('CSV – für Excel, Numbers und andere Tabellenkalkulationen')], ...(isDoc ? [['mdfolder', __('Markdown-Ordner (.zip) – eine .md-Datei je Eintrag von „{table}“ mit Anhängen, z. B. für Obsidian; wieder einlesbar', { table: ctx.table.name })] as const] : [])] as const, 'json');
+  const format = radios('fmt', __('Format'), [['json', __('JSON – zum Austausch und Wiedereinlesen')], ['markdown', __('Markdown – zum Lesen, für Berichte und Notizen')], ['csv', __('CSV – für Excel, Numbers und andere Tabellenkalkulationen')], ['sharepoint', __('SharePoint-Paket (.zip) – ganze App als Listen, mit Skript für PnP.PowerShell')], ...(isDoc ? [['mdfolder', __('Markdown-Ordner (.zip) – eine .md-Datei je Eintrag von „{table}“ mit Anhängen, z. B. für Obsidian; wieder einlesbar', { table: ctx.table.name })] as const] : [])] as const, 'json');
   // Obsidian (ADR-0067): Unterordner nach einem Feld; Vault und Ordner für „In Obsidian öffnen“ (nur auf diesem Gerät)
   const obs = loadObsidian(ctx.appId, ctx.table.id);
   const obsBox = el('fieldset', 'form-section');
@@ -87,6 +87,23 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   idCol.name = 'idColumn';
   idLab.append(idCol, el('span', 'field-label', __('Spalte „ID“ mitschreiben (zum Wiedereinlesen)')));
   csvBox.append(el('p', 'meta', __('Semikolon als Trennzeichen, Werte wie angezeigt (z. B. „24.999,90 €“), Verknüpfungen mit Namen.')), idLab);
+  // SharePoint (ADR-0095): Listen und Unterschiede vorab zeigen
+  const spBox = el('fieldset', 'form-section');
+  spBox.dataset.role = 'sharepoint-export';
+  spBox.append(el('legend', undefined, 'SharePoint'), el('p', 'meta', __('Eine Liste je Tabelle. Das Skript im Paket legt sie mit deiner Anmeldung an und kann erneut ausgeführt werden (Abgleich über „ForgeId“). Anleitung in README.md.')));
+  const spInfo = el('div', 'sharepoint-plan');
+  spBox.append(spInfo);
+  let spLoaded = false;
+  const loadPlan = async () => {
+    spLoaded = true;
+    const plan = await api.sharePointPlan(ctx.appId);
+    spInfo.replaceChildren(el('p', undefined, __('{n} Listen: {names}', { n: plan.lists.length, names: plan.lists.map((l) => l.title).join(', ') })));
+    if (!plan.losses.length) return void spInfo.append(el('p', 'meta', __('Alle Felder haben eine passende Spalte.')));
+    spInfo.append(el('p', 'meta', __('Unterschiede zu CUONG OS:')));
+    const ul = el('ul', 'sharepoint-losses');
+    for (const l of plan.losses) ul.append(el('li', undefined, `${l.table} › ${l.field}: ${l.note}`));
+    spInfo.append(ul);
+  };
   const appOption = scope.box.querySelector<HTMLInputElement>('input[value="app"]')!;
   const sync = () => {
     const f = format.get();
@@ -94,8 +111,10 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
     csvBox.hidden = f !== 'csv';
     // CSV kennt nur eine Tabelle
     appOption.disabled = f === 'csv';
-    scope.box.hidden = f === 'mdfolder';
+    scope.box.hidden = f === 'mdfolder' || f === 'sharepoint';
     obsBox.hidden = f !== 'mdfolder';
+    spBox.hidden = f !== 'sharepoint';
+    if (f === 'sharepoint' && !spLoaded) void loadPlan();
     if (f === 'csv' && appOption.checked) scope.box.querySelector<HTMLInputElement>('input[value="table"]')!.checked = true;
   };
   form.addEventListener('change', sync);
@@ -104,14 +123,21 @@ export function openExportDialog(api: ForgeApi, ctx: ExchangeContext): void {
   const go = el('button', 'primary', __('Exportieren'));
   go.type = 'submit';
   actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), go);
-  form.append(el('h2', undefined, __('Exportieren')), format.box, scope.box, layout.box, csvBox, obsBox, actions);
+  form.append(el('h2', undefined, __('Exportieren')), format.box, scope.box, layout.box, csvBox, obsBox, spBox, actions);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const s = scope.get();
     const where = s === 'view' ? { query: ctx.spec() } : s === 'selected' ? { tableId: ctx.table.id, recordIds: ctx.selected() } : s === 'table' ? { tableId: ctx.table.id } : {};
     let out;
     let note = '';
-    if (format.get() === 'mdfolder') {
+    if (format.get() === 'sharepoint') {
+      const r = await api.exportSharePoint(ctx.appId);
+      out = r;
+      note = __(' – {lists} Listen, {records} Einträge', { lists: r.lists, records: r.records });
+      if (r.files) note += __(', {n} Anlagen', { n: r.files });
+      if (r.missingFiles) note += __('; {n} fehlende Dateien übersprungen', { n: r.missingFiles });
+    }
+    else if (format.get() === 'mdfolder') {
       const folderField = folder.get();
       saveObsidian(ctx.appId, ctx.table.id, { ...vault.read(), folderField });
       const r = await api.exportDocuments(ctx.appId, ctx.table.id, folderField ? { folderField } : {});

@@ -1,0 +1,1003 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Literatur",
+    "description": "Einfache Literaturverwaltung: Quellen, Leseliste, Zitate und Projekte; BibTeX/RIS einlesen, Literaturverzeichnis (APA) und Zitate [@schlüssel] im Wiki.",
+    "createdAt": "2026-12-11T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_literatur001",
+      "key": "literatur",
+      "name": "Literatur",
+      "description": "Quellen, Zitate und Literaturverzeichnisse.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_litquellen01",
+        "key": "quellen",
+        "name": "Quellen",
+        "primaryFieldId": "fld_litqtitel001",
+        "fields": [
+          {
+            "id": "fld_litqtitel001",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_litqschluess",
+            "key": "zitierschluessel",
+            "label": "Zitierschlüssel",
+            "type": "text",
+            "unique": true,
+            "description": "Kurzname zum Zitieren, z. B. nguyen2024. Im Markdown zitieren Sie mit [@nguyen2024] oder [@nguyen2024, S. 12]."
+          },
+          {
+            "id": "fld_litqart00001",
+            "key": "art",
+            "label": "Art",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_litartbuch01",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_litartbuch01",
+                  "label": "Buch",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_litartartik1",
+                  "label": "Artikel",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_litartkapit1",
+                  "label": "Kapitel",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_litartweb001",
+                  "label": "Webseite",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_litartthesis",
+                  "label": "Abschlussarbeit",
+                  "color": "red"
+                },
+                {
+                  "id": "opt_litartberich",
+                  "label": "Bericht",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_litartsonst1",
+                  "label": "Sonstiges",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_litqautoren1",
+            "key": "autoren",
+            "label": "Autoren",
+            "type": "text",
+            "description": "„Nachname, Vorname“, mehrere mit Semikolon getrennt. Ohne Komma gilt der Name als Organisation."
+          },
+          {
+            "id": "fld_litqjahr0001",
+            "key": "jahr",
+            "label": "Jahr",
+            "type": "integer",
+            "validation": {
+              "min": 0,
+              "max": 2999,
+              "message": "Bitte ein Jahr angeben"
+            }
+          },
+          {
+            "id": "fld_litqstatus01",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "default": "opt_litstzulesen",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_litstwunsch1",
+                  "label": "Wunschliste",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_litstzulesen",
+                  "label": "Zu lesen",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_litstlese001",
+                  "label": "Lese gerade",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_litstgelesen",
+                  "label": "Gelesen",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_litstzitiert",
+                  "label": "Zitiert",
+                  "color": "violet"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_litqbewert01",
+            "key": "bewertung",
+            "label": "Bewertung",
+            "type": "single_select",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_litbew000001",
+                  "label": "★",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_litbew000002",
+                  "label": "★★",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_litbew000003",
+                  "label": "★★★",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_litbew000004",
+                  "label": "★★★★",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_litbew000005",
+                  "label": "★★★★★",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_litqpersonen",
+            "key": "personen",
+            "label": "Personen",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_litqpersonen",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_litqprojekte",
+            "key": "projekte",
+            "label": "Projekte",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_litqprojekte",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_litqhrsg0001",
+            "key": "herausgeber",
+            "label": "Herausgeber",
+            "type": "text",
+            "description": "Bei Kapiteln: Herausgeber des Sammelbands, „Nachname, Vorname; …“"
+          },
+          {
+            "id": "fld_litqerschien",
+            "key": "erschienen_in",
+            "label": "Erschienen in",
+            "type": "text",
+            "description": "Zeitschrift, Sammelband oder Website"
+          },
+          {
+            "id": "fld_litqverlag01",
+            "key": "verlag",
+            "label": "Verlag / Institution",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqort00001",
+            "key": "ort",
+            "label": "Ort",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqauflage1",
+            "key": "auflage",
+            "label": "Auflage",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqband0001",
+            "key": "band",
+            "label": "Band",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqheft0001",
+            "key": "heft",
+            "label": "Heft",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqseiten01",
+            "key": "seiten",
+            "label": "Seiten",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqdoi00001",
+            "key": "doi",
+            "label": "DOI",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqisbn0001",
+            "key": "isbn",
+            "label": "ISBN",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqurl00001",
+            "key": "url",
+            "label": "Adresse (URL)",
+            "type": "url"
+          },
+          {
+            "id": "fld_litqschlagw1",
+            "key": "schlagworte",
+            "label": "Schlagworte",
+            "type": "text"
+          },
+          {
+            "id": "fld_litqzusammen",
+            "key": "zusammenfassung",
+            "label": "Zusammenfassung",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_litqnotizen1",
+            "key": "notizen",
+            "label": "Notizen",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_litqpdf00001",
+            "key": "pdf",
+            "label": "PDF",
+            "type": "file"
+          },
+          {
+            "id": "fld_litqzitate01",
+            "key": "zitate",
+            "label": "Zitate & Notizen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_litzquelle. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_litzquelle01"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_litpersonen1",
+        "key": "personen",
+        "name": "Personen",
+        "primaryFieldId": "fld_litpname0001",
+        "fields": [
+          {
+            "id": "fld_litpname0001",
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "description": "„Nachname, Vorname“ wie in den Autoren der Quellen"
+          },
+          {
+            "id": "fld_litpnotiz001",
+            "key": "notiz",
+            "label": "Notiz",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_litpquellen1",
+            "key": "quellen",
+            "label": "Quellen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_litqpersonen. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_litqpersonen"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_litzitate001",
+        "key": "zitate",
+        "name": "Zitate & Notizen",
+        "primaryFieldId": "fld_litzstichw01",
+        "fields": [
+          {
+            "id": "fld_litzstichw01",
+            "key": "stichwort",
+            "label": "Stichwort",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_litzquelle01",
+            "key": "quelle",
+            "label": "Quelle",
+            "type": "reference",
+            "required": true,
+            "options": {
+              "relationId": "rel_litzquelle01"
+            }
+          },
+          {
+            "id": "fld_litzseite001",
+            "key": "seite",
+            "label": "Seite",
+            "type": "text"
+          },
+          {
+            "id": "fld_litzart00001",
+            "key": "art",
+            "label": "Art",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_litzartzitat",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_litzartzitat",
+                  "label": "Zitat",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_litzartparaf",
+                  "label": "Paraphrase",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_litzartidee1",
+                  "label": "Idee",
+                  "color": "amber"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_litztext0001",
+            "key": "text",
+            "label": "Text",
+            "type": "long_text",
+            "options": {
+              "format": "markdown"
+            }
+          },
+          {
+            "id": "fld_litzkommentar",
+            "key": "kommentar",
+            "label": "Eigener Gedanke",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_litzschlagw1",
+            "key": "schlagworte",
+            "label": "Schlagworte",
+            "type": "text"
+          }
+        ]
+      },
+      {
+        "id": "tbl_litprojekte1",
+        "key": "projekte",
+        "name": "Projekte",
+        "primaryFieldId": "fld_litprname001",
+        "fields": [
+          {
+            "id": "fld_litprname001",
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "id": "fld_litprstatus1",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "default": "opt_litprstaktiv",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_litprstplan1",
+                  "label": "Geplant",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_litprstaktiv",
+                  "label": "Aktiv",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_litprstfert1",
+                  "label": "Abgeschlossen",
+                  "color": "green"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_litprbeschr1",
+            "key": "beschreibung",
+            "label": "Beschreibung",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_litprquellen",
+            "key": "quellen",
+            "label": "Quellen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_litqprojekte. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_litqprojekte"
+            }
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "id": "rel_litqpersonen",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_litquellen01",
+          "fieldId": "fld_litqpersonen"
+        },
+        "to": {
+          "tableId": "tbl_litpersonen1",
+          "inverseFieldId": "fld_litpquellen1"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_litqprojekte",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_litquellen01",
+          "fieldId": "fld_litqprojekte"
+        },
+        "to": {
+          "tableId": "tbl_litprojekte1",
+          "inverseFieldId": "fld_litprquellen"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_litzquelle01",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_litzitate001",
+          "fieldId": "fld_litzquelle01"
+        },
+        "to": {
+          "tableId": "tbl_litquellen01",
+          "inverseFieldId": "fld_litqzitate01"
+        },
+        "onDelete": "restrict"
+      }
+    ],
+    "x-cuong-literatur": 1,
+    "views": [
+      {
+        "id": "viw_litqalle0001",
+        "tableId": "tbl_litquellen01",
+        "name": "Alle Quellen",
+        "type": "table",
+        "config": {
+          "sort": [
+            {
+              "fieldId": "fld_litqautoren1",
+              "dir": "asc"
+            },
+            {
+              "fieldId": "fld_litqjahr0001",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "fieldId": "fld_litqtitel001"
+            },
+            {
+              "fieldId": "fld_litqautoren1"
+            },
+            {
+              "fieldId": "fld_litqjahr0001"
+            },
+            {
+              "fieldId": "fld_litqart00001"
+            },
+            {
+              "fieldId": "fld_litqschluess"
+            },
+            {
+              "fieldId": "fld_litqstatus01"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_litqleselist",
+        "tableId": "tbl_litquellen01",
+        "name": "Leseliste",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_litqstatus01",
+          "columns": [
+            {
+              "fieldId": "fld_litqtitel001"
+            },
+            {
+              "fieldId": "fld_litqautoren1"
+            },
+            {
+              "fieldId": "fld_litqjahr0001"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_litzalle0001",
+        "tableId": "tbl_litzitate001",
+        "name": "Zitate & Notizen",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_litzstichw01"
+            },
+            {
+              "fieldId": "fld_litzquelle01"
+            },
+            {
+              "fieldId": "fld_litzseite001"
+            },
+            {
+              "fieldId": "fld_litzart00001"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_litpralle001",
+        "tableId": "tbl_litprojekte1",
+        "name": "Projekte",
+        "type": "table",
+        "config": {
+          "sort": [
+            {
+              "fieldId": "fld_litprname001",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "fieldId": "fld_litprname001"
+            },
+            {
+              "fieldId": "fld_litprstatus1"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_litpalle0001",
+        "tableId": "tbl_litpersonen1",
+        "name": "Personen",
+        "type": "table",
+        "config": {
+          "sort": [
+            {
+              "fieldId": "fld_litpname0001",
+              "dir": "asc"
+            }
+          ],
+          "columns": [
+            {
+              "fieldId": "fld_litpname0001"
+            }
+          ]
+        }
+      }
+    ],
+    "forms": [
+      {
+        "id": "frm_litquelle001",
+        "tableId": "tbl_litquellen01",
+        "name": "Quelle",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_litqkopf0001",
+              "title": "Quelle",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_litqtitel001",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqautoren1",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqart00001"
+                },
+                {
+                  "fieldId": "fld_litqjahr0001"
+                },
+                {
+                  "fieldId": "fld_litqschluess"
+                },
+                {
+                  "fieldId": "fld_litqstatus01"
+                },
+                {
+                  "fieldId": "fld_litqbewert01"
+                },
+                {
+                  "fieldId": "fld_litqprojekte"
+                }
+              ]
+            },
+            {
+              "id": "sec_litqangaben1",
+              "title": "Angaben",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_litqerschien",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqhrsg0001",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqverlag01"
+                },
+                {
+                  "fieldId": "fld_litqort00001"
+                },
+                {
+                  "fieldId": "fld_litqauflage1"
+                },
+                {
+                  "fieldId": "fld_litqband0001"
+                },
+                {
+                  "fieldId": "fld_litqheft0001"
+                },
+                {
+                  "fieldId": "fld_litqseiten01"
+                },
+                {
+                  "fieldId": "fld_litqdoi00001"
+                },
+                {
+                  "fieldId": "fld_litqisbn0001"
+                },
+                {
+                  "fieldId": "fld_litqurl00001",
+                  "span": 2
+                }
+              ]
+            },
+            {
+              "id": "sec_litqinhalt01",
+              "title": "Inhalt",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_litqschlagw1",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqzusammen",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqnotizen1",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqpdf00001",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litqpersonen",
+                  "span": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_litzitat0001",
+        "tableId": "tbl_litzitate001",
+        "name": "Zitat",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_litzitat0001",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_litzstichw01",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litzquelle01"
+                },
+                {
+                  "fieldId": "fld_litzseite001"
+                },
+                {
+                  "fieldId": "fld_litzart00001"
+                },
+                {
+                  "fieldId": "fld_litzschlagw1"
+                },
+                {
+                  "fieldId": "fld_litztext0001",
+                  "span": 2
+                },
+                {
+                  "fieldId": "fld_litzkommentar",
+                  "span": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_litprojekt01",
+        "tableId": "tbl_litprojekte1",
+        "name": "Projekt",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_litprojekt01",
+              "columns": 2,
+              "items": [
+                {
+                  "fieldId": "fld_litprname001"
+                },
+                {
+                  "fieldId": "fld_litprstatus1"
+                },
+                {
+                  "fieldId": "fld_litprbeschr1",
+                  "span": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "frm_litperson001",
+        "tableId": "tbl_litpersonen1",
+        "name": "Person",
+        "layout": {
+          "mode": "sections",
+          "sections": [
+            {
+              "id": "sec_litperson001",
+              "columns": 1,
+              "items": [
+                {
+                  "fieldId": "fld_litpname0001"
+                },
+                {
+                  "fieldId": "fld_litpnotiz001"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "navigation": {
+      "items": [
+        {
+          "id": "nav_litquellen01",
+          "label": "Quellen",
+          "target": {
+            "type": "view",
+            "id": "viw_litqalle0001"
+          }
+        },
+        {
+          "id": "nav_litleseliste",
+          "label": "Leseliste",
+          "target": {
+            "type": "view",
+            "id": "viw_litqleselist"
+          }
+        },
+        {
+          "id": "nav_litzitate001",
+          "label": "Zitate & Notizen",
+          "target": {
+            "type": "view",
+            "id": "viw_litzalle0001"
+          }
+        },
+        {
+          "id": "nav_litprojekte1",
+          "label": "Projekte",
+          "target": {
+            "type": "view",
+            "id": "viw_litpralle001"
+          }
+        },
+        {
+          "id": "nav_litpersonen1",
+          "label": "Personen",
+          "target": {
+            "type": "view",
+            "id": "viw_litpalle0001"
+          }
+        }
+      ]
+    }
+  },
+  "sampleData": {
+    "tbl_litpersonen1": [
+      {
+        "id": "p1",
+        "values": {
+          "fld_litpname0001": "Ahrens, Sönke"
+        }
+      },
+      {
+        "id": "p2",
+        "values": {
+          "fld_litpname0001": "Kahneman, Daniel"
+        }
+      },
+      {
+        "id": "p3",
+        "values": {
+          "fld_litpname0001": "Bush, Vannevar"
+        }
+      }
+    ],
+    "tbl_litprojekte1": [
+      {
+        "id": "pr1",
+        "values": {
+          "fld_litprname001": "Artikel Wissensmanagement",
+          "fld_litprstatus1": "opt_litprstaktiv",
+          "fld_litprbeschr1": "Wie persönliche Notizen das Schreiben erleichtern."
+        }
+      }
+    ],
+    "tbl_litquellen01": [
+      {
+        "id": "q1",
+        "values": {
+          "fld_litqtitel001": "How to take smart notes",
+          "fld_litqschluess": "ahrens2017",
+          "fld_litqart00001": "opt_litartbuch01",
+          "fld_litqautoren1": "Ahrens, Sönke",
+          "fld_litqjahr0001": 2017,
+          "fld_litqverlag01": "CreateSpace",
+          "fld_litqisbn0001": "978-1542866507",
+          "fld_litqstatus01": "opt_litstgelesen",
+          "fld_litqbewert01": "opt_litbew000005",
+          "fld_litqpersonen": [
+            "p1"
+          ],
+          "fld_litqprojekte": [
+            "pr1"
+          ],
+          "fld_litqschlagw1": "Zettelkasten, Schreiben",
+          "fld_litqnotizen1": "Kernidee: **Notizen sind Bausteine**, nicht Ablage. Passt zu [[Thinking, fast and slow]]."
+        }
+      },
+      {
+        "id": "q2",
+        "values": {
+          "fld_litqtitel001": "Thinking, fast and slow",
+          "fld_litqschluess": "kahneman2011",
+          "fld_litqart00001": "opt_litartbuch01",
+          "fld_litqautoren1": "Kahneman, Daniel",
+          "fld_litqjahr0001": 2011,
+          "fld_litqverlag01": "Farrar, Straus and Giroux",
+          "fld_litqort00001": "New York",
+          "fld_litqstatus01": "opt_litstzulesen",
+          "fld_litqpersonen": [
+            "p2"
+          ]
+        }
+      },
+      {
+        "id": "q3",
+        "values": {
+          "fld_litqtitel001": "As we may think",
+          "fld_litqschluess": "bush1945",
+          "fld_litqart00001": "opt_litartartik1",
+          "fld_litqautoren1": "Bush, Vannevar",
+          "fld_litqjahr0001": 1945,
+          "fld_litqerschien": "The Atlantic Monthly",
+          "fld_litqband0001": "176",
+          "fld_litqheft0001": "1",
+          "fld_litqseiten01": "101–108",
+          "fld_litqstatus01": "opt_litstzitiert",
+          "fld_litqpersonen": [
+            "p3"
+          ],
+          "fld_litqprojekte": [
+            "pr1"
+          ]
+        }
+      }
+    ],
+    "tbl_litzitate001": [
+      {
+        "id": "z1",
+        "values": {
+          "fld_litzstichw01": "Schreiben beginnt beim Notieren",
+          "fld_litzquelle01": "q1",
+          "fld_litzseite001": "12",
+          "fld_litzart00001": "opt_litzartparaf",
+          "fld_litztext0001": "Wer gute Notizen macht, muss beim Schreiben nicht bei null anfangen."
+        }
+      },
+      {
+        "id": "z2",
+        "values": {
+          "fld_litzstichw01": "Memex",
+          "fld_litzquelle01": "q3",
+          "fld_litzseite001": "106",
+          "fld_litzart00001": "opt_litzartidee1",
+          "fld_litztext0001": "Ein Gerät, in dem man Bücher, Notizen und Verweise speichert – Vorläufer verknüpfter Notizen.",
+          "fld_litzkommentar": "Gute Einleitung für den Artikel."
+        }
+      }
+    ]
+  }
+}

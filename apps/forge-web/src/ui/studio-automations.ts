@@ -3,9 +3,10 @@
  * Automationen gehören zur App-Definition: Änderungen sind Entwurf, wirksam nach dem Veröffentlichen.
  */
 import { fieldType } from '@forge/field-types';
-import { automationWritable, referenceTarget, type AppDefinition, type AutomationAction, type AutomationAssignment, type AutomationDef, type FieldDef, type TableDef } from '@forge/definition';
-import { addAutomation, conditionsToFilter, removeAutomation, setAutomationEnabled, updateAutomation, type AutomationInput, type Condition } from '@forge/studio-core';
-import type { AutomationRun } from '@forge/app-service';
+import { automationWritable, formulaTargetType, referenceTarget, type AppDefinition, type AutomationAction, type AutomationAssignment, type AutomationDef, type FieldDef, type TableDef } from '@forge/definition';
+import { addAutomation, compileAutomationFormula, conditionsToFilter, removeAutomation, setAutomationEnabled, updateAutomation, type AutomationInput, type Condition } from '@forge/studio-core';
+import { printFormula } from '@forge/formula';
+import type { AutomationPreview, AutomationRun } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { checkbox, input, labeled } from './controls.ts';
@@ -22,9 +23,9 @@ export interface AutomationContext extends DesignerContext {
 }
 
 const LOCALE = 'de-DE';
-const ACTION_LABELS: Record<AutomationAction['kind'], string> = { set_fields: __('Felder setzen'), create_record: __('Eintrag anlegen'), webhook: __('Webhook senden') };
-type Source = 'value' | 'fromField' | 'today' | 'now' | 'trigger';
-const SOURCE_LABELS: Record<Source, string> = { value: __('fester Wert'), fromField: __('aus Feld des Eintrags'), today: __('heute'), now: __('jetzt'), trigger: __('der auslösende Eintrag') };
+const ACTION_LABELS: Record<AutomationAction['kind'], string> = { set_fields: __('Felder setzen'), create_record: __('Eintrag anlegen'), webhook: __('Webhook senden'), notify: __('Hinweis anzeigen') };
+type Source = 'value' | 'fromField' | 'today' | 'now' | 'trigger' | 'formula';
+const SOURCE_LABELS: Record<Source, string> = { value: __('fester Wert'), fromField: __('aus Feld des Eintrags'), today: __('heute'), now: __('jetzt'), trigger: __('der auslösende Eintrag'), formula: __('berechnet (Formel)') };
 
 function select(options: { value: string; label: string }[], value: string | undefined, aria: string): HTMLSelectElement {
   const s = el('select');
@@ -42,6 +43,7 @@ function actionSummary(def: AppDefinition, a: AutomationDef): string {
   return a.actions
     .map((x) => {
       if (x.kind === 'webhook') return __('Webhook an {host}', { host: (() => { try { return new URL(x.url).host; } catch { return x.url; } })() });
+      if (x.kind === 'notify') return __('Hinweis „{text}“', { text: x.message.length > 40 ? `${x.message.slice(0, 39)}…` : x.message });
       const t = def.tables.find((tb) => tb.id === (x.kind === 'create_record' ? x.tableId : a.tableId));
       const names = x.values.map((v) => t?.fields.find((f) => f.id === v.fieldId)?.label ?? '?');
       return x.kind === 'create_record' ? __('Eintrag in „{table}“ anlegen', { table: t?.name ?? '?' }) : __('{fields} setzen', { fields: names.map((n) => `„${n}“`).join(', ') });
@@ -55,7 +57,7 @@ export function automationsPanel(ctx: AutomationContext): HTMLElement {
   const draft = ctx.draft();
   const active = ctx.active();
   box.append(
-    el('p', 'muted', __('Wenn … dann …: Automationen ändern Einträge, legen neue an oder melden Änderungen per Webhook (z. B. an Node-RED). Sie laufen, solange CUONG OS geöffnet ist, und wirken erst nach dem Veröffentlichen. Änderungen durch Automationen und Importe lösen keine Automationen aus.')),
+    el('p', 'muted', __('Wenn … dann …: Automationen ändern oder berechnen Werte, legen Einträge an, zeigen Hinweise oder melden Änderungen per Webhook (z. B. an Node-RED). Sie laufen, solange CUONG OS geöffnet ist, und wirken erst nach dem Veröffentlichen. Änderungen durch Automationen und Importe lösen keine Automationen aus.')),
   );
   const add = button(__('+ Automation'), 'primary', () => openAutomationDialog(ctx, null));
   add.dataset.role = 'automation-add';
@@ -68,13 +70,17 @@ export function automationsPanel(ctx: AutomationContext): HTMLElement {
     const title = el('strong', undefined, a.name);
     main.append(title, el('span', 'meta', `${triggerText(a, t)}${a.condition ? __(' · mit Bedingung') : ''} → ${actionSummary(draft, a)}`));
     if (a.enabled === false) main.append(el('span', 'tag', 'aus'));
+    if (a.approval) main.append(el('span', 'tag', __('mit Freigabe')));
     const published = (active.automations ?? []).find((x) => x.id === a.id);
     if (!published) main.append(el('span', 'tag', 'neu'));
     else if (JSON.stringify(published) !== JSON.stringify(a)) main.append(el('span', 'tag', 'geändert'));
     const actions = el('div', 'row-actions');
     actions.append(button(__('Bearbeiten'), 'ghost small', () => openAutomationDialog(ctx, a)));
     actions.append(button(a.enabled === false ? __('Einschalten') : __('Ausschalten'), 'ghost small', () => ctx.apply((d) => setAutomationEnabled(d, a.id, a.enabled === false))));
-    if (a.trigger.kind === 'schedule' && published) {
+    const preview = button(__('Probelauf'), 'ghost small', () => void openAutomationPreview(ctx, a));
+    preview.dataset.role = 'automation-preview';
+    actions.append(preview);
+    if ((a.trigger.kind === 'schedule' || a.trigger.kind === 'date_reached') && published) {
       const run = button(__('Jetzt ausführen'), 'ghost small', async () => {
         const r = await ctx.api.runAutomationNow(ctx.appId, a.id);
         if (!r.ok) return void toast(r.error.message, 'bad');
@@ -106,6 +112,57 @@ export function automationsPanel(ctx: AutomationContext): HTMLElement {
   void renderRuns();
   box.append(add, list, runsBox);
   return box;
+}
+
+/** Probelauf (ADR-0092): zeigt, was die Automation (Entwurfsstand) jetzt bewirken würde – ohne etwas zu ändern. */
+export async function openAutomationPreview(ctx: AutomationContext, a: AutomationDef): Promise<void> {
+  const r = await ctx.api.previewAutomation(ctx.appId, a);
+  if (!r.ok) return void toast(r.error.message, 'bad');
+  const { dialog } = ctx;
+  const box = el('div', 'form automation-preview');
+  box.dataset.role = 'automation-preview-dialog';
+  box.append(el('h2', undefined, __('Probelauf: {name}', { name: a.name })), el('p', 'muted', previewIntro(r.value)));
+  const list = el('ul', 'preview-list');
+  for (const rec of r.value.records) {
+    const li = el('li', `preview-record${rec.problem ? ' bad' : ''}`);
+    li.dataset.recordId = rec.recordId;
+    li.append(el('strong', undefined, rec.label || __('(ohne Bezeichnung)')));
+    const effects = el('ul', 'preview-effects');
+    for (const e of rec.effects) {
+      if (e.kind === 'set_fields') {
+        for (const c of e.changes) effects.append(el('li', c.changed ? undefined : 'meta', c.changed ? `${c.label}: ${c.before || '—'} → ${c.after || '—'}` : __('{label}: bleibt {value}', { label: c.label, value: c.after || '—' })));
+      } else if (e.kind === 'create_record') {
+        effects.append(el('li', undefined, __('Neuer Eintrag in „{table}“: {values}', { table: e.tableName, values: e.values.map((v) => `${v.label} = ${v.value || '—'}`).join(', ') })));
+      } else if (e.kind === 'webhook') {
+        const host = (() => { try { return new URL(e.url).host; } catch { return e.url; } })();
+        effects.append(el('li', e.allowed ? undefined : 'bad', e.allowed ? __('Webhook an {host} (freigegeben)', { host }) : __('Webhook an {host} – nicht freigegeben, würde blockiert', { host })));
+      } else {
+        effects.append(el('li', undefined, __('Hinweis „{text}“', { text: e.message })));
+      }
+    }
+    li.append(effects);
+    if (rec.problem) li.append(el('p', 'bad', __('Würde scheitern: {problem}', { problem: rec.problem })));
+    list.append(li);
+  }
+  if (r.value.records.length) box.append(list);
+  if (r.value.truncated) box.append(el('p', 'meta', __('Gezeigt werden die ersten {n} von {total}.', { n: r.value.records.length, total: r.value.matched })));
+  box.append(el('p', 'meta', __('Probelauf – nichts wurde geändert, kein Webhook gesendet.')));
+  const close = button(__('Schließen'), 'primary', () => dialog.close());
+  const actions = el('div', 'actions');
+  actions.append(el('span', 'spacer'), close);
+  box.append(actions);
+  dialog.replaceChildren(box);
+  dialog.showModal();
+}
+
+function previewIntro(p: AutomationPreview): string {
+  if (p.mode === 'sample') {
+    return p.matched
+      ? __('Von den letzten {scanned} Einträgen erfüllen {n} die Bedingung. So würde die Automation bei ihnen wirken:', { scanned: p.scanned, n: p.matched })
+      : __('Keiner der letzten {scanned} Einträge erfüllt die Bedingung – die Automation würde bei ihnen nichts tun.', { scanned: p.scanned });
+  }
+  if (p.mode === 'today') return p.matched ? __('Heute ist das Datum bei {n} Einträgen erreicht. Ein Lauf würde Folgendes tun:', { n: p.matched }) : __('Heute ist das Datum bei keinem Eintrag erreicht – ein Lauf würde nichts tun.');
+  return p.matched ? __('{n} Einträge erfüllen jetzt die Bedingung. Ein Lauf würde Folgendes tun:', { n: p.matched }) : __('Kein Eintrag erfüllt jetzt die Bedingung – ein Lauf würde nichts tun.');
 }
 
 function runItem(ctx: AutomationContext, r: AutomationRun, refresh: () => Promise<void>): HTMLElement {
@@ -144,9 +201,11 @@ function assignmentRow(ctx: AutomationContext, def: AppDefinition, target: Table
     if (f?.type === 'date') out.push('today');
     if (f?.type === 'datetime') out.push('now');
     if (f?.type === 'reference' && referenceTarget(def, f) === source.id) out.push('trigger');
+    if (f && formulaTargetType(f)) out.push('formula');
     return out;
   };
-  const current = (): Source => (a?.special ?? (a && 'fromField' in a && a.fromField ? 'fromField' : 'value')) as Source;
+  let formulaIn: HTMLInputElement | null = null;
+  const current = (): Source => (a?.special ?? (a?.formula ? 'formula' : a && 'fromField' in a && a.fromField ? 'fromField' : 'value')) as Source;
   const renderSources = (keep?: Source) => {
     const f = field();
     const opts = sourcesFor(f);
@@ -163,6 +222,7 @@ function assignmentRow(ctx: AutomationContext, def: AppDefinition, target: Table
     valueBox.replaceChildren();
     editor = null;
     fromSel = null;
+    formulaIn = null;
     const f = field();
     if (!f) return;
     if (srcSel.value === 'value') {
@@ -183,6 +243,13 @@ function assignmentRow(ctx: AutomationContext, def: AppDefinition, target: Table
     } else if (srcSel.value === 'fromField') {
       fromSel = select(source.fields.filter((x) => !x.archived && x.type !== 'file' && x.type !== 'image').map((x) => ({ value: x.id, label: x.label })), initial?.fromField, __('Quellfeld'));
       valueBox.append(fromSel);
+    } else if (srcSel.value === 'formula') {
+      // Werte rechnen (ADR-0071): Formelsprache der Formelfelder, Felder des auslösenden Eintrags in [eckigen Klammern]
+      formulaIn = input('text', initial?.formula ? printFormula(initial.formula.ast, { def, table: source }) : '');
+      formulaIn.placeholder = f.type === 'date' ? 'DATEADD(TODAY(); 14)' : '[…] * 2';
+      formulaIn.setAttribute('aria-label', __('Formel für „{field}“', { field: f.label }));
+      formulaIn.dataset.role = 'automation-formula';
+      valueBox.append(formulaIn);
     }
   };
   fSel.addEventListener('change', () => {
@@ -202,6 +269,11 @@ function assignmentRow(ctx: AutomationContext, def: AppDefinition, target: Table
       if (!f) throw new Error(__('Bitte ein Feld wählen'));
       const s = srcSel.value as Source;
       if (s === 'fromField') return { fieldId: f.id, fromField: fromSel!.value };
+      if (s === 'formula') {
+        const c = compileAutomationFormula(def, source.id, formulaIn?.value ?? '');
+        if (!c.ok) throw new Error(`„${f.label}“: ${c.error.message}`);
+        return { fieldId: f.id, formula: c.value };
+      }
       if (s !== 'value') return { fieldId: f.id, special: s };
       const r = editor?.read();
       if (!r || !r.ok) throw new Error(`„${f.label}“: ${r && !r.ok ? r.error.message : __('ungültiger Wert')}`);
@@ -221,6 +293,21 @@ function actionBox(ctx: AutomationContext, def: AppDefinition, trigger: () => Ta
     url.placeholder = 'http://localhost:1880/forge';
     root.append(labeled(__('Adresse (POST mit dem Eintrag als JSON)'), url), el('p', 'field-help', __('Die Adresse muss unter „Integrationen → Netz-Freigaben“ freigegeben sein. Keine Zugangsdaten in die Adresse schreiben.')), rm);
     return { root, read: () => ({ kind: 'webhook', url: url.value.trim() }) };
+  }
+  if (act.kind === 'notify') {
+    // Hinweis in CUONG OS (ADR-0071): erscheint unter „Hinweise“ in der Kopfzeile, mit dem auslösenden Eintrag
+    const msg = input('text', act.message);
+    msg.maxLength = 500;
+    msg.placeholder = __('z. B. Frist läuft in 3 Tagen ab');
+    msg.dataset.role = 'automation-notify-message';
+    root.append(labeled(__('Hinweistext'), msg), el('p', 'field-help', __('Der Hinweis erscheint oben unter „Hinweise“, zusammen mit dem Eintrag, der ihn ausgelöst hat.')), rm);
+    return {
+      root,
+      read: () => {
+        if (!msg.value.trim()) throw new Error(__('Bitte einen Hinweistext angeben'));
+        return { kind: 'notify', message: msg.value.trim() };
+      },
+    };
   }
   let tableSel: HTMLSelectElement | null = null;
   if (act.kind === 'create_record') {
@@ -271,11 +358,13 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
   const tableSel = select(tables.map((t) => ({ value: t.id, label: t.name })), a?.tableId ?? tables[0]?.id, __('Tabelle'));
   const table = () => def.tables.find((t) => t.id === tableSel.value)!;
   const enabled = checkbox(__('Eingeschaltet'), a?.enabled !== false);
+  const approval = checkbox(__('Vor dem Ausführen bestätigen (Freigabe)'), a?.approval === true);
+  approval.box.dataset.role = 'automation-approval';
 
   // Auslöser
   const trig = el('fieldset', 'form-section');
   trig.append(el('legend', undefined, __('Wenn …')));
-  const kindSel = select([{ value: 'record_created', label: __('ein Eintrag angelegt wird') }, { value: 'record_updated', label: __('ein Eintrag geändert wird') }, { value: 'schedule', label: __('zu einer bestimmten Zeit') }], a?.trigger.kind ?? 'record_updated', __('Auslöser'));
+  const kindSel = select([{ value: 'record_created', label: __('ein Eintrag angelegt wird') }, { value: 'record_updated', label: __('ein Eintrag geändert wird') }, { value: 'schedule', label: __('zu einer bestimmten Zeit') }, { value: 'date_reached', label: __('ein Datum erreicht ist') }], a?.trigger.kind ?? 'record_updated', __('Auslöser'));
   kindSel.dataset.role = 'automation-trigger';
   const trigOpts = el('div', 'trigger-options');
   let readTrigger: () => AutomationDef['trigger'] = () => ({ kind: 'record_created' });
@@ -290,6 +379,40 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
       grid.append(...boxes.map((b) => b.c.root));
       trigOpts.append(el('p', 'field-help', __('Nur bei Änderung dieser Felder (keins gewählt: bei jeder Änderung):')), grid);
       readTrigger = () => ({ kind: 'record_updated', fields: boxes.filter((b) => b.c.box.checked).map((b) => b.f.id) });
+    } else if (kind === 'date_reached') {
+      // Datum erreicht (ADR-0071): z. B. 3 Tage vor „Fällig am“
+      const prev = a?.trigger.kind === 'date_reached' ? a.trigger : null;
+      const dates = table().fields.filter((f) => f.type === 'date' && !f.archived);
+      if (!dates.length) {
+        trigOpts.append(el('p', 'form-error', __('Diese Tabelle hat kein Datumsfeld.')));
+        readTrigger = () => {
+          throw new Error(__('Diese Tabelle hat kein Datumsfeld.'));
+        };
+        return;
+      }
+      const fieldSel = select(dates.map((f) => ({ value: f.id, label: f.label })), prev?.fieldId, __('Datumsfeld'));
+      fieldSel.dataset.role = 'automation-date-field';
+      const off = prev?.offsetDays ?? 0;
+      const dir = select([{ value: 'before', label: __('Tage vorher') }, { value: 'on', label: __('am Tag selbst') }, { value: 'after', label: __('Tage danach') }], off < 0 ? 'before' : off > 0 ? 'after' : 'on', __('Wann'));
+      dir.dataset.role = 'automation-date-when';
+      const days = input('number', String(Math.abs(off) || 3));
+      days.min = '1';
+      days.max = '365';
+      days.dataset.role = 'automation-date-days';
+      days.setAttribute('aria-label', __('Anzahl Tage'));
+      const at = input('time', prev?.at ?? '07:00');
+      const sync = () => (days.hidden = dir.value === 'on');
+      dir.addEventListener('change', sync);
+      sync();
+      const row = el('div', 'date-trigger-row');
+      row.append(days, dir);
+      trigOpts.append(labeled(__('Datumsfeld'), fieldSel), labeled(__('Wann'), row), labeled(__('Ab Uhrzeit'), at), el('p', 'field-help', __('Läuft einmal am Tag für jeden Eintrag, dessen Datum erreicht ist (zusammen mit der Bedingung). War CUONG OS geschlossen, werden verpasste Tage (bis 31) beim nächsten Öffnen nachgeholt.')));
+      readTrigger = () => {
+        const n = Number(days.value);
+        if (dir.value !== 'on' && (!Number.isInteger(n) || n < 1 || n > 365)) throw new Error(__('Bitte eine ganze Zahl von Tagen zwischen 1 und 365 angeben'));
+        const offsetDays = dir.value === 'on' ? 0 : dir.value === 'before' ? -n : n;
+        return { kind: 'date_reached', fieldId: fieldSel.value, ...(offsetDays ? { offsetDays } : {}), at: at.value || '07:00' };
+      };
     } else {
       const every = select([{ value: 'day', label: 'täglich' }, { value: 'hour', label: 'stündlich' }], a?.trigger.kind === 'schedule' ? a.trigger.every : 'day', __('Wie oft'));
       const at = input('time', a?.trigger.kind === 'schedule' ? (a.trigger.at ?? '07:00') : '07:00');
@@ -329,11 +452,11 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
   };
   const addBtns = el('div', 'row-actions');
   const mk = (kind: AutomationAction['kind'], label: string, role: string) => {
-    const b = button(label, 'ghost small', () => addAction(kind === 'webhook' ? { kind, url: '' } : kind === 'create_record' ? { kind, tableId: tables.find((t) => t.id !== tableSel.value)?.id ?? tableSel.value, values: [] } : { kind, values: [] }));
+    const b = button(label, 'ghost small', () => addAction(kind === 'webhook' ? { kind, url: '' } : kind === 'notify' ? { kind, message: '' } : kind === 'create_record' ? { kind, tableId: tables.find((t) => t.id !== tableSel.value)?.id ?? tableSel.value, values: [] } : { kind: 'set_fields', values: [] }));
     b.dataset.role = role;
     return b;
   };
-  addBtns.append(mk('set_fields', __('+ Felder setzen'), 'automation-add-set'), mk('create_record', __('+ Eintrag anlegen'), 'automation-add-create'), mk('webhook', __('+ Webhook'), 'automation-add-webhook'));
+  addBtns.append(mk('set_fields', __('+ Felder setzen'), 'automation-add-set'), mk('create_record', __('+ Eintrag anlegen'), 'automation-add-create'), mk('webhook', __('+ Webhook'), 'automation-add-webhook'), mk('notify', __('+ Hinweis'), 'automation-add-notify'));
   actBox.append(actList, addBtns);
   const resetActions = (list: AutomationAction[]) => {
     actList.replaceChildren();
@@ -355,7 +478,7 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
   save.type = 'submit';
   const bar = el('div', 'actions');
   bar.append(button(__('Abbrechen'), 'ghost', () => dialog.close()), save);
-  form.append(head, labeled(__('Name'), name), labeled(__('Tabelle'), tableSel), enabled.root, trig, condBox, actBox, errBox, bar);
+  form.append(head, labeled(__('Name'), name), labeled(__('Tabelle'), tableSel), enabled.root, approval.root, trig, condBox, actBox, errBox, bar);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errBox.textContent = '';
@@ -369,6 +492,7 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
         trigger: readTrigger(),
         ...(condition ? { condition } : {}),
         ...(enabled.box.checked ? {} : { enabled: false }),
+        ...(approval.box.checked ? { approval: true } : {}),
         ...(a?.description ? { description: a.description } : {}),
         actions: actions.filter((x): x is { read: () => AutomationAction } => !!x).map((x) => x.read()),
       };

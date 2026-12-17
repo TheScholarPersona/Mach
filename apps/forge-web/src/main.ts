@@ -7,6 +7,11 @@ import { startNexus, type NexusTarget } from './ui/nexus.ts';
 import { openNewAppDialog } from './ui/templates.ts';
 import { renderHealthPage } from './ui/health.ts';
 import { renderTimelinePage } from './ui/timeline.ts';
+import { renderTasksPage } from './ui/tasks.ts';
+import { renderCalendarPage } from './ui/calendar.ts';
+import { renderDocumentsPage } from './ui/documents.ts';
+import { renderAssistantPage } from './ui/assistant.ts';
+import { OPEN_RECORD_EVENT, setCiteProvider } from './ui/markdown.ts';
 import { MIND_EVENT, renderMindPage, type MindFocus } from './ui/mind.ts';
 import { connect } from './rpc.ts';
 import { runSelfTest, type Check } from './selftest.ts';
@@ -23,9 +28,13 @@ import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from 
 import { renderHelpPage } from './ui/help.ts';
 import { databasesPanel, pickVerifiedBackup } from './ui/databases.ts';
 import { onProposal, restartRelayClient } from './ui/rest-api.ts';
+import { restartSyncLoop, syncPanel } from './ui/sync.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 import { __, LANGS, lang, setLang, applyLang, type Lang } from './ui/i18n.ts';
+import { announceNewNotices, noticesButton } from './ui/notices.ts';
+import { openAiDraftDialog } from './ui/ai-draft.ts';
+import { commandMenuButton, installCommandShortcut, type CommandMenuContext } from './ui/command-menu.ts';
 
 const root = document.getElementById('app')!;
 /** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
@@ -150,7 +159,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   return s;
 }
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'tasks' } | { kind: 'calendar' } | { kind: 'documents' } | { kind: 'assistant' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -234,6 +243,13 @@ async function boot(): Promise<void> {
     await render();
   };
   // „Im Graph zeigen“ aus einem Eintrag (Stufe G3): Formular schließen, Umgebung im Wissensgraph öffnen
+  // Zitat angeklickt (ADR-0073): Quelle in der Literatur-App öffnen
+  setCiteProvider((keys) => api.citeResolve(keys));
+  document.addEventListener(OPEN_RECORD_EVENT, (e) => {
+    const t = (e as CustomEvent<NexusTarget>).detail;
+    for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+    void go({ kind: 'app', appId: t.appId, mode: 'data', open: t });
+  });
   document.addEventListener(MIND_EVENT, (e) => {
     const f = (e as CustomEvent<MindFocus>).detail;
     for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
@@ -263,6 +279,79 @@ async function boot(): Promise<void> {
     return b;
   };
 
+  // Befehlsmenü (ADR-0084): Orte und Befehle der Hülle; Apps, Tabellen und Einträge liefert das Menü selbst
+  const menu = (): CommandMenuContext => ({
+    api,
+    open: (t) => {
+      for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+      void go({ kind: 'app', appId: t.appId, mode: 'data', open: t });
+    },
+    commands: [
+      { id: 'place:nexus', label: 'Nexus', group: 'place', keywords: [__('Start'), 'home', 'dashboard'], run: () => go({ kind: 'nexus' }) },
+      { id: 'place:tasks', label: __('Aufgaben'), group: 'place', keywords: ['tasks', 'todo', __('Fällig'), __('Erledigen')], run: () => go({ kind: 'tasks' }) },
+      { id: 'place:calendar', label: __('Kalender'), group: 'place', keywords: ['calendar', __('Termine'), __('Monat')], run: () => go({ kind: 'calendar' }) },
+      { id: 'place:documents', label: __('Dokumente'), group: 'place', keywords: ['documents', 'files', __('Dateien'), __('Bilder'), 'PDF'], run: () => go({ kind: 'documents' }) },
+      { id: 'place:assistant', label: __('Assistent'), group: 'place', keywords: ['assistant', 'ai', __('KI'), __('Frage'), __('Lokale KI')], run: () => go({ kind: 'assistant' }) },
+      { id: 'place:timeline', label: __('Zeitstrahl'), group: 'place', keywords: ['timeline', __('Verlauf')], run: () => go({ kind: 'timeline' }) },
+      { id: 'place:mind', label: 'Mind', group: 'place', keywords: [__('Wissensgraph'), 'graph'], run: () => go({ kind: 'mind' }) },
+      { id: 'place:health', label: __('Systemzustand'), group: 'place', keywords: ['health', __('Status')], run: () => go({ kind: 'health' }) },
+      { id: 'place:settings', label: __('Daten & Sicherung'), group: 'place', keywords: ['backup', __('Datenbank'), 'sync', __('Synchronisation'), __('Einstellungen')], run: () => go({ kind: 'settings' }) },
+      { id: 'place:integrations', label: __('Integrationen'), group: 'place', keywords: ['api', 'mcp', __('KI'), __('Vorschläge'), __('Netz-Freigaben')], run: () => go({ kind: 'integrations' }) },
+      { id: 'place:help', label: __('Hilfe'), group: 'place', keywords: ['help', __('Anleitung')], run: () => go({ kind: 'help' }) },
+      { id: 'cmd:new-app', label: __('Neue App'), group: 'command', keywords: [__('Vorlage'), __('anlegen')], run: () => newApp() },
+      {
+        id: 'cmd:backup',
+        label: __('Backup erstellen'),
+        group: 'command',
+        keywords: [__('sichern'), __('Sicherung')],
+        run: async () => {
+          if (await runBackup(api)) await render();
+        },
+      },
+      {
+        id: 'cmd:sync',
+        label: __('Jetzt synchronisieren'),
+        group: 'command',
+        keywords: ['sync', __('abgleichen'), __('Geräte')],
+        run: async () => {
+          const r = await api.syncNow();
+          if (!r.ok) return toast(r.error.message, 'bad');
+          toast(r.value.applied ? __('{n} Änderungen von anderen Geräten übernommen', { n: r.value.applied }) : __('Synchronisiert – nichts Neues'));
+          if (r.value.applied) await render();
+        },
+      },
+      {
+        id: 'cmd:html-import',
+        label: __('HTML einlesen'),
+        group: 'command',
+        keywords: [__('HTML-App'), __('Datei')],
+        run: async () => {
+          const id = await importHtmlFile(api);
+          if (id) await go({ kind: 'html', id });
+        },
+      },
+      ...(route.kind === 'app'
+        ? (() => {
+            const r = route;
+            return [{ id: 'cmd:toggle-studio', label: r.mode === 'studio' ? __('Zu den Daten wechseln') : __('Im Studio öffnen'), group: 'command' as const, keywords: ['studio', __('Daten')], run: () => go({ kind: 'app', appId: r.appId, mode: r.mode === 'studio' ? 'data' : 'studio' }) }];
+          })()
+        : []),
+    ],
+  });
+  installCommandShortcut(menu);
+
+  // Neue Hinweise aus Automationen melden (ADR-0071): beim Start nur die Zahl an der Glocke, danach ein Toast
+  let refreshBell: () => Promise<void> = async () => {};
+  const seenNotices = new Set<string>();
+  let firstNotices = true;
+  const pollNotices = async () => {
+    const changed = await announceNewNotices(api, seenNotices, firstNotices).catch(() => false);
+    firstNotices = false;
+    if (changed) await refreshBell();
+  };
+  setTimeout(() => void pollNotices(), 3_000);
+  setInterval(() => void pollNotices(), 20_000);
+
   /** Seitenleiste und Kopfzeile (Pfad, Speicherstatus, Backup). */
   async function renderSidebar(): Promise<void> {
     const openProposals = (await api.listProposals({ pendingOnly: true })).length;
@@ -279,6 +368,10 @@ async function boot(): Promise<void> {
       el('div', 'side-label', __('Arbeitsbereich')),
       navItem(info.database.name, 'data', 'nav-item db-switch', () => go({ kind: 'settings' }), 'db-switch'),
       navItem('Nexus', 'nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }), 'nexus-link'),
+      navItem(__('Aufgaben'), 'check', `nav-item${route.kind === 'tasks' ? ' active' : ''}`, () => go({ kind: 'tasks' }), 'tasks-link'),
+      navItem(__('Kalender'), 'calendar', `nav-item${route.kind === 'calendar' ? ' active' : ''}`, () => go({ kind: 'calendar' }), 'calendar-link'),
+      navItem(__('Dokumente'), 'file', `nav-item${route.kind === 'documents' ? ' active' : ''}`, () => go({ kind: 'documents' }), 'documents-link'),
+      navItem(__('Assistent'), 'spark', `nav-item${route.kind === 'assistant' ? ' active' : ''}`, () => go({ kind: 'assistant' }), 'assistant-link'),
       navItem(__('Zeitstrahl'), 'timeline', `nav-item${route.kind === 'timeline' ? ' active' : ''}`, () => go({ kind: 'timeline' }), 'timeline-link'),
       navItem('Mind', 'mind', `nav-item${route.kind === 'mind' ? ' active' : ''}`, () => go({ kind: 'mind' }), 'mind-link'),
       el('div', 'side-label', __('Anwendungen')),
@@ -325,6 +418,10 @@ async function boot(): Promise<void> {
     const crumbs: string[] = [__('Arbeitsbereich')];
     if (route.kind === 'nexus') crumbs.push('Nexus');
     else if (route.kind === 'timeline') crumbs.push(__('Zeitstrahl'));
+    else if (route.kind === 'tasks') crumbs.push(__('Aufgaben'));
+    else if (route.kind === 'calendar') crumbs.push(__('Kalender'));
+    else if (route.kind === 'documents') crumbs.push(__('Dokumente'));
+    else if (route.kind === 'assistant') crumbs.push(__('Assistent'));
     else if (route.kind === 'mind') crumbs.push('Mind');
     else if (route.kind === 'health') crumbs.push(__('Systemzustand'));
     else if (route.kind === 'settings') crumbs.push(__('Daten & Sicherung'));
@@ -367,7 +464,10 @@ async function boot(): Promise<void> {
       }
       actions.append(tabs);
     }
-    actions.append(storage, backupBtn);
+    // Hinweise aus Automationen (ADR-0071)
+    const bell = noticesButton(api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: { appId: t.appId, tableId: t.tableId, ...(t.recordId ? { recordId: t.recordId } : {}) } }), (id) => apps.find((a) => a.id === id)?.name ?? __('App'));
+    refreshBell = bell.refresh;
+    actions.append(commandMenuButton(menu), bell.root, storage, backupBtn);
     topbar.replaceChildren(trail, actions);
   }
 
@@ -386,12 +486,27 @@ async function boot(): Promise<void> {
         lastBackupAt,
         openHealth: () => void go({ kind: 'health' }),
         newApp: () => void newApp(),
+        newAiApp: () =>
+          void openAiDraftDialog({
+            api,
+            onAccept: async (definition, studio) => {
+              const r = await api.createAiApp(definition);
+              if (!r.ok) {
+                toast(r.error.message, 'bad');
+                return false;
+              }
+              toast(__('App „{name}“ angelegt', { name: definition.app.name }));
+              await go({ kind: 'app', appId: r.value, mode: studio ? 'studio' : 'data' });
+              return true;
+            },
+          }),
         importHtml: async () => {
           const id = await importHtmlFile(api);
           if (id) await go({ kind: 'html', id });
         },
         openPage: (kind) => void go({ kind }),
         refresh: render,
+        noticesChanged: async () => void (await refreshBell?.()),
       });
       return;
     }
@@ -405,6 +520,22 @@ async function boot(): Promise<void> {
         ...(route.focus ? { focus: route.focus } : {}),
         setFocus: (f) => void go(f ? { kind: 'mind', focus: f } : { kind: 'mind' }),
       });
+      return;
+    }
+    if (route.kind === 'assistant') {
+      await renderAssistantPage(content, api, { open: (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }), integrations: () => void go({ kind: 'integrations' }) });
+      return;
+    }
+    if (route.kind === 'documents') {
+      await renderDocumentsPage(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }));
+      return;
+    }
+    if (route.kind === 'calendar') {
+      await renderCalendarPage(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }));
+      return;
+    }
+    if (route.kind === 'tasks') {
+      await renderTasksPage(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }));
       return;
     }
     if (route.kind === 'timeline') {
@@ -450,7 +581,7 @@ async function boot(): Promise<void> {
         await render();
       };
       const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
-      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, render), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;
@@ -468,9 +599,18 @@ async function boot(): Promise<void> {
   if (mirrorNetworkAllow(allow) && (allow.length !== active.length || allow.some((o) => !active.includes(o)))) toast(__('Netz-Freigaben aktualisiert – sie gelten nach dem Neuladen'));
   // Eigene REST-API (Stufe R2): mit dem lokalen Relay verbinden, falls eingeschaltet
   void restartRelayClient(api);
+  // Synchronisation zwischen Geräten (ADR-0082): regelmäßig im Hintergrund; übernommene Änderungen erst auf Wunsch anzeigen
+  restartSyncLoop(
+    api,
+    (n) => {
+      void renderSidebar();
+      toast(__('{n} Änderungen von anderen Geräten übernommen', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
+    },
+    () => toast(__('Synchronisation: neuer Konflikt'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'settings' }) }),
+  );
   // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
   onProposal((p) => {
-    toast(__('{agent} schlägt eine Änderung in „{table}“ vor', { agent: p.agent, table: p.tableName }), 'ok', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) });
+    toast(p.method === 'app' ? __('{agent} schlägt die neue App „{app}“ vor', { agent: p.agent, app: p.tableName }) : p.method === 'extend' ? __('{agent} schlägt eine Ergänzung der App „{app}“ vor', { agent: p.agent, app: p.tableName }) : __('{agent} schlägt eine Änderung in „{table}“ vor', { agent: p.agent, table: p.tableName }), 'ok', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) });
     void (route.kind === 'integrations' ? render() : renderSidebar());
   });
   await render();

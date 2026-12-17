@@ -8,7 +8,10 @@
  * Unterstützt [FEST]: Überschriften (#), Absätze mit Zeilenumbruch, Listen (-, *, +, 1.) mit Einrückung,
  * Aufgaben (- [ ] / - [x]), Zitate (>), Codeblöcke (```), Trennlinie (---), **fett**, *kursiv*, ~~durchgestrichen~~,
  * `Code`, [Text](https://…), nackte https://-Adressen, Wiki-Verweise [[Seite]] und [[Seite|Text]], Escapes mit \.
- * Nicht unterstützt [OFFEN]: Tabellen, Bilder, HTML, Fußnoten.
+ * Eingebettete Dateien (ADR-0070): ![[bild.png]], ![[bild.png|300]] (Breite), ![[bild.png|Text]] und ![Text](ordner/bild.png) mit
+ * relativem Pfad – angezeigt wird die gleichnamige Datei des Eintrags. ![Text](https://…) bleibt ein Link (keine fremden Ressourcen).
+ * Zitate (ADR-0073): [@schluessel], [@schluessel, S. 12] und [@a; @b] im Stil von Pandoc – aufgelöst gegen die Quellen der Literatur-Apps.
+ * Nicht unterstützt [OFFEN]: Tabellen, HTML, Fußnoten.
  */
 
 export type Inline =
@@ -17,7 +20,16 @@ export type Inline =
   | { t: 'strong' | 'em' | 'del'; c: Inline[] }
   | { t: 'link'; href: string; c: Inline[] }
   | { t: 'wiki'; target: string; label: string }
+  /** Eingebettete Datei (ADR-0070): `target` ist der Dateiname oder relative Pfad, `width` in Pixeln (Obsidian ![[x|300]]). */
+  | { t: 'embed'; target: string; label: string; width?: number }
+  /** Zitat (ADR-0073): Zitierschlüssel mit optionaler Fundstelle; `raw` = geschriebener Text. */
+  | { t: 'cite'; items: CiteItem[]; raw: string }
   | { t: 'br' };
+
+export interface CiteItem {
+  key: string;
+  locator: string;
+}
 
 export interface ListItem {
   /** null = normaler Punkt, sonst Aufgabe (erledigt ja/nein). */
@@ -45,6 +57,8 @@ const QUOTE = /^ {0,3}> ?(.*)$/;
 const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/;
 const TASK = /^\[([ xX])\][ \t]+(.*)$/;
 const WIKI_TARGET = /^[^[\]|\n]+$/;
+const CITE_ONE = '\\s*@[\\p{L}\\p{N}_][\\p{L}\\p{N}_:.#$%&+?<>~/-]{0,99}\\s*(?:,[^;\\[\\]\\n]{0,100})?';
+const CITE = new RegExp(`^\\[(${CITE_ONE}(?:;${CITE_ONE}){0,19})\\]`, 'u');
 
 const indentOf = (s: string) => s.replace(/\t/g, '    ').length;
 
@@ -201,6 +215,48 @@ export function parseInline(s: string, depth = 0): Inline[] {
       i += run.length;
       continue;
     }
+    if (c === '!' && s[i + 1] === '[' && s[i + 2] === '[') {
+      const end = s.indexOf(']]', i + 3);
+      if (end > i + 3) {
+        const inner = s.slice(i + 3, end);
+        const bar = inner.indexOf('|');
+        const target = (bar >= 0 ? inner.slice(0, bar) : inner).trim();
+        const alias = bar >= 0 ? inner.slice(bar + 1).trim() : '';
+        if (target.length <= 300 && WIKI_TARGET.test(target) && !/[[\]|\n]/.test(alias)) {
+          const size = /^(\d{1,4})(?:x\d{1,4})?$/.exec(alias);
+          push(size ? { t: 'embed', target, label: target, width: Number(size[1]) } : { t: 'embed', target, label: alias || target });
+          i = end + 2;
+          continue;
+        }
+      }
+    }
+    if (c === '!' && s[i + 1] === '[') {
+      const m = /^!\[([^[\]\n]*)\]\(([^()\s]+)\)/.exec(s.slice(i));
+      // Nur relative Pfade einbetten; Adressen mit Schema (https:, data: …) nie laden
+      if (m && !/^[a-z][a-z0-9+.-]*:/i.test(m[2]!) && !m[2]!.startsWith('/') && m[2]!.length <= 300) {
+        let target = m[2]!;
+        try {
+          target = decodeURIComponent(target);
+        } catch {
+          /* bleibt wie geschrieben */
+        }
+        push({ t: 'embed', target, label: m[1]!.trim() || target });
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (c === '[' && s[i + 1] === '@') {
+      const m = CITE.exec(s.slice(i, i + 1000));
+      if (m) {
+        const items = m[1]!.split(';').map((part) => {
+          const p = /^\s*@([\p{L}\p{N}_][\p{L}\p{N}_:.#$%&+?<>~/-]{0,99})\s*(?:,\s*(.*?))?\s*$/u.exec(part)!;
+          return { key: p[1]!, locator: (p[2] ?? '').trim() };
+        });
+        push({ t: 'cite', items, raw: m[0] });
+        i += m[0].length;
+        continue;
+      }
+    }
     if (c === '[' && s[i + 1] === '[') {
       const end = s.indexOf(']]', i + 2);
       if (end > i + 2) {
@@ -333,7 +389,7 @@ export function renameWikiLinks(text: string, oldTitle: string, newTitle: string
       .map((part) =>
         part.startsWith('`')
           ? part
-          : part.replace(/\[\[([^[\]|\n]+)(\|[^[\]\n]*)?\]\]/g, (all, t: string, alias: string | undefined) => {
+          : part.replace(/(?<!!)\[\[([^[\]|\n]+)(\|[^[\]\n]*)?\]\]/g, (all, t: string, alias: string | undefined) => {
               if (normalizeTitle(t) !== old) return all;
               count++;
               return `[[${target}${alias ?? ''}]]`;
@@ -348,7 +404,7 @@ export function renameWikiLinks(text: string, oldTitle: string, newTitle: string
 export function markdownPlainText(text: string, max = 300): string {
   const parts: string[] = [];
   const inl = (ns: readonly Inline[]): string =>
-    ns.map((n) => (n.t === 'text' || n.t === 'code' ? n.v : n.t === 'wiki' ? n.label : n.t === 'br' ? ' ' : inl(n.c))).join('');
+    ns.map((n) => (n.t === 'text' || n.t === 'code' ? n.v : n.t === 'wiki' ? n.label : n.t === 'embed' ? '' : n.t === 'cite' ? n.raw : n.t === 'br' ? ' ' : inl(n.c))).join('');
   const blk = (bs: readonly Block[]) => {
     for (const b of bs) {
       if (parts.join(' ').length > max) return;
@@ -365,4 +421,35 @@ export function markdownPlainText(text: string, max = 300): string {
   blk(parseMarkdown(text.length > max * 20 ? text.slice(0, max * 20) : text));
   const s = parts.join(' ').replace(/\s+/g, ' ').trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** Dateiname eines eingebetteten Ziels zum Vergleich: ohne Ordner, Groß/klein und Unicode-Schreibweise egal (ADR-0070). */
+export function embedName(target: string): string {
+  return (target.split(/[\\/]/).pop() ?? target).normalize('NFC').trim().toLowerCase();
+}
+
+/** Alle eingebetteten Ziele eines Texts (ohne Code), in Reihenfolge. */
+export function extractEmbeds(text: string): string[] {
+  const out: string[] = [];
+  walkBlocks(parseMarkdown(text), (n) => {
+    if (n.t === 'embed') out.push(n.target);
+  });
+  return out;
+}
+
+/** Alle Zitierschlüssel eines Texts (ohne Code), in Reihenfolge, ohne Duplikate (ADR-0073). */
+export function extractCitations(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  walkBlocks(parseMarkdown(text), (n) => {
+    if (n.t !== 'cite') return;
+    for (const it of n.items) {
+      const k = it.key.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(it.key);
+      }
+    }
+  });
+  return out;
 }

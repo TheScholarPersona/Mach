@@ -161,6 +161,38 @@ CREATE TABLE _forge_html_state (
     ) STRICT;
     CREATE INDEX _forge_app_reference_target ON _forge_app_reference(target, target_part);`,
   },
+  {
+    version: 6,
+    name: 'synchronisation',
+    sql: `
+CREATE INDEX _forge_journal_unsynced ON _forge_journal(seq) WHERE synced_at IS NULL;
+CREATE TABLE _forge_sync_pending (
+  op_id       TEXT PRIMARY KEY NOT NULL,
+  server_seq  INTEGER NOT NULL,
+  op          TEXT NOT NULL CHECK (json_valid(op)),
+  reason      TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE _forge_sync_conflict (
+  id          TEXT PRIMARY KEY NOT NULL,
+  op_id       TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  app_id      TEXT,
+  table_id    TEXT,
+  record_id   TEXT,
+  field_id    TEXT,
+  kept        TEXT,
+  lost        TEXT,
+  lost_hlc    TEXT,
+  lost_device TEXT,
+  detail      TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
+  created_at  TEXT NOT NULL,
+  resolved_at TEXT
+) STRICT;
+CREATE INDEX _forge_sync_conflict_open ON _forge_sync_conflict(created_at) WHERE resolved_at IS NULL;
+`,
+  },
 ];
 
 export const PLATFORM_SCHEMA_VERSION = PLATFORM_MIGRATIONS[PLATFORM_MIGRATIONS.length - 1]!.version;

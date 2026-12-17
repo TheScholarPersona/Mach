@@ -57,4 +57,55 @@ describe('Automationen in der Definition (ADR-0051)', () => {
     const t = d.tables[0];
     expect(d.automations!.map((a) => triggerLabel(a, t))).toEqual(['„Status“ in „Aufgaben“ geändert', 'Täglich um 06:30 („Aufgaben“)', 'Neuer Eintrag in „Aufgaben“']);
   });
+
+  describe('Datum erreicht, Werte rechnen, Hinweis (ADR-0071)', () => {
+    const F = { titel: 'fld_titel000001', status: 'fld_status00001', faellig: 'fld_faellig0001', erledigt: 'fld_erledigt001' };
+    const frist = (patch?: (a: AutomationDef) => void): AppDefinition => {
+      const d = fixture();
+      const a: AutomationDef = {
+        id: 'aut_frist000001',
+        name: 'Frist naht',
+        tableId: 'tbl_aufgaben0001',
+        trigger: { kind: 'date_reached', fieldId: F.faellig, offsetDays: -3, at: '08:00' },
+        actions: [
+          { kind: 'notify', message: 'Frist in 3 Tagen' },
+          { kind: 'set_fields', values: [{ fieldId: F.erledigt, formula: { source: 'DATEADD([Fällig]; 7)', ast: { fn: 'DATEADD', args: [{ field: F.faellig }, { lit: 7 }] } } }] },
+        ],
+      };
+      patch?.(a);
+      d.automations!.push(a);
+      return d;
+    };
+    const at = (d: AppDefinition) => errors(d).filter((e) => e.includes('/automations/3'));
+
+    it('gültig: Schema und Semantik', () => {
+      expect(loadDefinition(frist()).issues.filter((i) => i.severity === 'error')).toEqual([]);
+    });
+
+    it('Schema lehnt ab: Versatz über 365, Hinweis ohne Text, Formel neben Wert', () => {
+      const bad = (patch: (a: AutomationDef) => void) => loadDefinition(frist(patch)).issues.filter((i) => i.severity === 'error').length;
+      expect(bad((a) => ((a.trigger as { offsetDays: number }).offsetDays = 400))).toBeGreaterThan(0);
+      expect(bad((a) => (a.actions[0] = { kind: 'notify', message: '' }))).toBeGreaterThan(0);
+      expect(bad((a) => ((a.actions[1] as { values: object[] }).values[0] = { fieldId: F.erledigt, value: '2026-01-01', formula: { source: '1', ast: { lit: 1 } } }))).toBeGreaterThan(0);
+    });
+
+    it('[regel] Semantik: nur Datumsfelder, nur Felder des Eintrags, Zielfeld muss Rechenergebnis aufnehmen, Hinweistext', () => {
+      expect(at(frist((a) => ((a.trigger as { fieldId: string }).fieldId = F.titel)))).toContain('automation.trigger_date@/automations/3/trigger/fieldId');
+      expect(at(frist((a) => ((a.trigger as { fieldId: string }).fieldId = 'fld_gibtsnicht01')))).toContain('automation.trigger_field@/automations/3/trigger/fieldId');
+      const formula = (ast: object, fieldId = F.erledigt) => frist((a) => (a.actions[1] = { kind: 'set_fields', values: [{ fieldId, formula: { source: 'x', ast: ast as never } }] }));
+      expect(at(formula({ field: F.faellig, via: 'rel_irgendwas001' }))).toContain('automation.formula_via@/automations/3/actions/1/values/0/formula');
+      expect(at(formula({ field: 'fld_eintrag0001' }))).toContain('automation.formula_field@/automations/3/actions/1/values/0/formula');
+      expect(at(formula({ lit: 'x' }, F.status))).toContain('automation.formula_target@/automations/3/actions/1/values/0/formula');
+      expect(at(frist((a) => (a.actions[0] = { kind: 'notify', message: '   ' })))).toContain('automation.notify_message@/automations/3/actions/0/message');
+    });
+
+    it('Kurzbeschreibung', () => {
+      const d = frist();
+      const t = d.tables[0];
+      const label = (trigger: AutomationDef['trigger']) => triggerLabel({ ...d.automations![3]!, trigger }, t);
+      expect(label({ kind: 'date_reached', fieldId: F.faellig, offsetDays: -3, at: '08:00' })).toBe('3 Tage vor „Fällig“ („Aufgaben“, ab 08:00)');
+      expect(label({ kind: 'date_reached', fieldId: F.faellig })).toBe('„Fällig“ ist heute („Aufgaben“, ab 07:00)');
+      expect(label({ kind: 'date_reached', fieldId: F.faellig, offsetDays: 1 })).toBe('1 Tag nach „Fällig“ („Aufgaben“, ab 07:00)');
+    });
+  });
 });

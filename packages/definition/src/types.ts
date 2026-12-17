@@ -74,6 +74,9 @@ export interface FieldOptions {
   relationId?: string;
   expression?: FormulaExpression;
   resultType?: 'text' | 'integer' | 'decimal' | 'currency' | 'percent' | 'date' | 'datetime' | 'boolean';
+  /** Rollup (ADR-0087): Art der Zusammenfassung und zusammengefasstes Feld der verknüpften Tabelle. */
+  aggregate?: 'count' | 'count_values' | 'sum' | 'min' | 'max' | 'count_true' | 'all_true' | 'any_true';
+  fieldId?: string;
   [k: string]: unknown;
 }
 
@@ -199,21 +202,31 @@ export interface NavItem {
 
 // ---------- Automationen (ADR-0051) ----------
 
-/** Auslöser: Eintrag angelegt, Eintrag geändert (optional nur bei bestimmten Feldern), zeitgesteuert (stündlich oder täglich um HH:MM). */
-export type AutomationTrigger = { kind: 'record_created' } | { kind: 'record_updated'; fields?: string[] } | { kind: 'schedule'; every: 'hour' | 'day'; at?: string };
+/**
+ * Auslöser: Eintrag angelegt, Eintrag geändert (optional nur bei bestimmten Feldern), zeitgesteuert (stündlich oder täglich um HH:MM),
+ * Datum erreicht (ADR-0071: Datumsfeld plus `offsetDays` ist heute; täglich ab `at`).
+ */
+export type AutomationTrigger =
+  | { kind: 'record_created' }
+  | { kind: 'record_updated'; fields?: string[] }
+  | { kind: 'schedule'; every: 'hour' | 'day'; at?: string }
+  | { kind: 'date_reached'; fieldId: string; offsetDays?: number; at?: string };
 
-/** Ein Feld bekommt genau eine Quelle: festen Wert (JSON-Form), Wert eines Felds des auslösenden Eintrags oder einen besonderen Wert. */
+/** Ein Feld bekommt genau eine Quelle: festen Wert (JSON-Form), Wert eines Felds des auslösenden Eintrags, einen besonderen Wert oder ein Rechenergebnis (ADR-0071). */
 export interface AutomationAssignment {
   fieldId: string;
   value?: unknown;
   fromField?: string;
   special?: 'today' | 'now' | 'trigger';
+  /** Formel über die Felder des auslösenden Eintrags (ohne Verknüpfungen). */
+  formula?: FormulaExpression;
 }
 
 export type AutomationAction =
   | { kind: 'set_fields'; values: AutomationAssignment[] }
   | { kind: 'create_record'; tableId: string; values: AutomationAssignment[] }
-  | { kind: 'webhook'; url: string };
+  | { kind: 'webhook'; url: string }
+  | { kind: 'notify'; message: string };
 
 export interface AutomationDef extends Extensions {
   id: string;
@@ -226,11 +239,14 @@ export interface AutomationDef extends Extensions {
   /** Bedingung über die Felder des auslösenden Eintrags (Filter-AST, relative Datumswerte erlaubt). */
   condition?: Filter;
   actions: AutomationAction[];
+  /** Freigabe (ADR-0093): Läufe warten auf Bestätigung, statt sofort zu wirken. Standard: aus. */
+  approval?: boolean;
 }
 
 // ---------- AI Handover (ADR-0062) ----------
 
-export type HandoverSection = 'context' | 'model' | 'rules' | 'data';
+/** `changes` (Rückweg, ADR-0069) erscheint nur mit true; die übrigen fehlen = eingeschaltet. */
+export type HandoverSection = 'context' | 'model' | 'rules' | 'data' | 'changes';
 
 /** Vorlage für ein AI Handover: Markdown zum Kopieren in ein Sprachmodell. Ohne `tables` gilt sie für die ganze App. */
 export interface HandoverDef extends Extensions {
@@ -241,7 +257,7 @@ export interface HandoverDef extends Extensions {
   /** Auftrag an das Sprachmodell; Platzhalter {{app}}, {{tabelle}}, {{datum}}, {{anzahl}}. */
   task?: string;
   answerFormat?: string;
-  /** Fehlende Abschnitte gelten als eingeschaltet. */
+  /** Fehlende Abschnitte gelten als eingeschaltet – außer `changes` (nur mit true). */
   sections?: Partial<Record<HandoverSection, boolean>>;
   /** Höchstzahl der Einträge je Tabelle (Standard 200). */
   limit?: number;

@@ -103,6 +103,8 @@ export interface HttpRequest {
   url: string;
   headers: Record<string, string>;
   body?: string;
+  /** Höchstdauer in Millisekunden; ohne Angabe gilt die Vorgabe der Laufzeit (15 s). */
+  timeoutMs?: number;
 }
 export interface HttpResponse {
   status: number;

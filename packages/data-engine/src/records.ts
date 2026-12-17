@@ -54,7 +54,7 @@ export function selectList(tm: TableModel): string {
 }
 
 /** n:m-Zuordnungen eines Eintrags auf genau `ids` setzen: fehlende als gelöscht markieren, neue anlegen oder wiederbeleben. */
-async function writeLinks(tx: SqlTx, m: FieldModel, leftId: string, ids: readonly string[], now: string, hlc: string): Promise<void> {
+export async function writeLinks(tx: SqlTx, m: FieldModel, leftId: string, ids: readonly string[], now: string, hlc: string): Promise<void> {
   const l = q((m.storage as { linkTable: string }).linkTable);
   await tx.run(`UPDATE ${l} SET _deleted_at = ?, _hlc = ? WHERE left_id = ? AND _deleted_at IS NULL${ids.length ? ` AND right_id NOT IN (${ids.map(() => '?').join(', ')})` : ''}`, [now, hlc, leftId, ...ids]);
   for (const [i, id] of ids.entries()) {
@@ -65,7 +65,7 @@ async function writeLinks(tx: SqlTx, m: FieldModel, leftId: string, ids: readonl
     );
   }
 }
-const linkIds = (sql: SqlValue): string[] => (sql === null ? [] : (JSON.parse(String(sql)) as string[]));
+export const linkIds = (sql: SqlValue): string[] => (sql === null ? [] : (JSON.parse(String(sql)) as string[]));
 
 export function rowToRecord(tm: TableModel, row: Record<string, SqlValue>): RecordData {
   const values: Record<string, CanonicalValue | null> = {};
@@ -195,7 +195,7 @@ export async function updateRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel,
 export async function deleteRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel, id: string): Promise<RecordData> {
   const hlc = ctx.ws.hlc.now();
   const now = ctx.ws.nowIso();
-  const res = await tx.run(`UPDATE ${q(tm.sqlName)} SET _deleted_at = ?, _updated_at = ?, _updated_by = ?, _hlc = ?, _version = _version + 1 WHERE id = ? AND _deleted_at IS NULL`, [now, now, ctx.actor, hlc, id]);
+  const res = await tx.run(`UPDATE ${q(tm.sqlName)} SET _deleted_at = ?, _updated_at = ?, _updated_by = ?, _hlc = ?, _field_hlc = json_set(_field_hlc, '$._del', ?), _version = _version + 1 WHERE id = ? AND _deleted_at IS NULL`, [now, now, ctx.actor, hlc, hlc, id]);
   if (res.changes !== 1) fail(forgeError('record.not_found', 'Datensatz existiert nicht oder ist bereits gelöscht', { details: { id } }));
   await writeJournal(tx, ctx, { appId: tm.appId, kind: 'record.delete', tableId: tm.table.id, recordId: id, payload: {} }, hlc);
   return (await loadRow(tx, tm, id))!;
@@ -205,8 +205,8 @@ export async function restoreRecord(tx: SqlTx, ctx: WriteContext, tm: TableModel
   const hlc = ctx.ws.hlc.now();
   const now = ctx.ws.nowIso();
   const res = await tx.run(
-    `UPDATE ${q(tm.sqlName)} SET _deleted_at = NULL, _updated_at = ?, _updated_by = ?, _hlc = ?, _version = _version + 1 WHERE id = ? AND _deleted_at IS NOT NULL AND json_extract(_field_hlc, '$._purged') IS NULL`,
-    [now, ctx.actor, hlc, id],
+    `UPDATE ${q(tm.sqlName)} SET _deleted_at = NULL, _updated_at = ?, _updated_by = ?, _hlc = ?, _field_hlc = json_set(_field_hlc, '$._del', ?), _version = _version + 1 WHERE id = ? AND _deleted_at IS NOT NULL AND json_extract(_field_hlc, '$._purged') IS NULL`,
+    [now, ctx.actor, hlc, hlc, id],
   );
   if (res.changes !== 1) fail(forgeError('record.not_in_trash', 'Datensatz ist nicht im Papierkorb oder wurde endgültig gelöscht', { details: { id } }));
   await writeJournal(tx, ctx, { appId: tm.appId, kind: 'record.restore', tableId: tm.table.id, recordId: id, payload: {} }, hlc);

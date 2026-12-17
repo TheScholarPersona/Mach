@@ -7,23 +7,30 @@
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
-import { buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
+import { automationProblems, buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
-import { extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
+import { extractCitations, extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
+import { compareEntries, duplicateKeys, formatApa, isCiteKey, parseBibliography, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type Run, type SourceKind } from './bibliography.ts';
+import { entryFromValues, isLiteratureApp, literatureLayout, rowFromEntry } from './literature.ts';
+import { icmContractFiles, icmProblems, icmSlug, isIcmApp, type IcmFile, type IcmStage } from './icm.ts';
+import { planFolderSync, type FolderAction, type FolderConflictReason, type FolderSide, type FolderSyncEntry, type FolderSyncState } from './folder-sync.ts';
 import { ATTACHMENT_DIR, documentFileName, documentLayout, mimeFromName, noteLayout, parseDocument, safePathPart, titleFromFileName, toDocument, type DocumentLayout, type NoteLayout } from './markdown-document.ts';
 import { buildHandover, handoverLimit, handoverTables, type HandoverResult, type HandoverSpec, type HandoverTableData } from './handover.ts';
+import { parseHandoverReply, type ReplyAction, type ReplyChange } from './handover-reply.ts';
 import { buildMindGraph, type MindGraph, type MindQuery } from './mind.ts';
 import { parseStudio3Schemas, studio3Data, studio3Template, type ConversionReport } from './studio3.ts';
 import { findCandidates, genericTemplate, parseStructure } from './html-structure.ts';
 import { analyzeHtml, htmlAppName, htmlText, looksLikeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, parseStateDiff, type HtmlAnalysis } from './html-apps.ts';
 import { bundleHtml, type BundleFile } from './html-bundle.ts';
-import { toMarkdown, type MarkdownLayout } from './markdown-export.ts';
+import { displayValue, toMarkdown, type MarkdownLayout } from './markdown-export.ts';
+import { ASSISTANT_MAX_SOURCES, assistantQuestionProblem, assistantTerms, buildAssistantPrompt, clipSource, parseCitedAnswer, rankHits, type AnswerPart, type AssistantSource } from './assistant.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
+import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
-import { AUTOMATION_ORIGINS, enabledAutomations, isDue, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationRun } from './automation-engine.ts';
-import { buildDataFile, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
-import { agentName, buildOpenApi, KEEP_DECIDED, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
+import { addDays, APPROVAL_LIMIT, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationApproval, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
+import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
+import { agentName, buildOpenApi, cleanAppSummary, KEEP_DECIDED, MAX_APP_PROPOSAL_CHARS, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
 import {
   addHtmlVersion,
@@ -131,7 +138,16 @@ import {
 } from '@forge/data-engine';
 import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, sha256Bytes, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
-import { assessHealth, overallHealth, type BrowserFacts, type HealthItem } from './health.ts';
+import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
+import { detachCopy, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
+import { inlineEditProblem } from './cell-edit.ts';
+import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, shiftDay, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
+import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
+import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
+import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
+import { SHAREPOINT_SCRIPT, sharePointReadme, sharePointRows, sharePointSchema, type SpSchema } from './sharepoint-export.ts';
+import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
+import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
 export interface ServiceOptions {
@@ -152,6 +168,25 @@ export interface AppSummary {
   name: string;
   revision: number;
   hasDraft: boolean;
+}
+
+export interface SyncSettingsView {
+  url: string;
+  space: string;
+  enabled: boolean;
+  runsAutomations: boolean;
+  hasToken: boolean;
+  deviceId: string;
+  cursor: number;
+  lastSyncAt?: string;
+  lastError?: string;
+  counts: SyncCounts;
+}
+
+export interface SyncConflictView extends SyncConflict {
+  appName: string | null;
+  tableName: string | null;
+  fieldLabel: string | null;
 }
 
 export interface IntegrityReport {
@@ -219,6 +254,18 @@ export class ForgeService {
     }
   }
 
+  private syncing: Promise<Result<SyncReport>> | null = null;
+
+  /** @internal Höchstens ein Sync-Durchgang zugleich; ein zweiter Aufruf erhält den laufenden. */
+  exclusiveSync(fn: () => Promise<Result<SyncReport>>): Promise<Result<SyncReport>> {
+    if (this.syncing) return this.syncing;
+    const run = fn().finally(() => {
+      this.syncing = null;
+    });
+    this.syncing = run;
+    return run;
+  }
+
   /** @internal Wartet auf die Warteschlange der Automationen. */
   automationsIdle(): Promise<void> {
     return this.autoQueue;
@@ -236,11 +283,130 @@ export class ForgeService {
 
   /** @internal Ersetzt den Workspace (nach Wiederherstellung). */
   async reopen(storage: StoragePort): Promise<void> {
-    const reopened = await openWorkspace(storage, { keepDeviceId: this.ws.deviceId });
+    // Uhr und Zufallsquelle beibehalten (ADR-0083: sonst springt die HLC nach dem Zurückspielen auf eine andere Zeitquelle)
+    const reopened = await openWorkspace(storage, { keepDeviceId: this.ws.deviceId, clock: this.ws.clock, random: this.ws.random });
     if (!reopened.ok) throw new Error(reopened.error.message);
     this.ws = reopened.value;
     this.invalidate();
   }
+}
+
+/** Höchstzahl der .md-Dateien in einem verbundenen Ordner (ADR-0072). */
+export const FOLDER_SYNC_LIMIT = 5000;
+
+/** Eingabe des Ordner-Abgleichs (ADR-0072). */
+export interface FolderSyncInput {
+  /** .md-Dateien des Ordners (Pfade relativ zum Ordner, mit „/“). */
+  files: { path: string; bytes: Uint8Array }[];
+  /** Alle übrigen Dateien des Ordners (nur Pfade) – für Anhänge und um Namenskonflikte zu vermeiden. */
+  paths?: string[];
+  /** Inhalt der Anhänge, die die Planung unter `needAssets` angefordert hat. */
+  assets?: { path: string; bytes: Uint8Array }[];
+  state: FolderSyncState | null;
+  /** Erstes Verbinden von Datei und Eintrag: welche Seite gilt? Ohne Angabe: Konflikt. */
+  prefer?: FolderSide;
+  /** Entscheidungen für Konflikte (Pfad → Seite). */
+  resolve?: Record<string, FolderSide>;
+  folderField?: string;
+  apply: boolean;
+}
+
+// ================= Literatur (ADR-0073) =================
+
+export interface BibImportInput {
+  text: string;
+  format?: 'auto' | 'bibtex' | 'ris';
+  apply: boolean;
+  /** Neue Quellen diesem Projekt zuordnen. */
+  projectId?: string;
+}
+
+export interface BibImportItem {
+  title: string;
+  authors: string;
+  year: number | null;
+  kind: SourceKind;
+  key: string;
+  /** Vorhandene Quelle mit gleicher DOI, ISBN oder gleichem Titel und Jahr (wird nicht eingelesen). */
+  duplicateOf: { id: string; label: string } | null;
+}
+
+export interface BibImportResult {
+  format: 'bibtex' | 'ris';
+  executed: boolean;
+  total: number;
+  created: number;
+  duplicates: number;
+  newPersons: number;
+  /** Höchstens 500 für die Vorschau. */
+  items: BibImportItem[];
+  problems: string[];
+  errors: string[];
+  txId?: string;
+}
+
+export interface BibExportInput {
+  format: 'bibtex' | 'ris' | 'apa';
+  recordIds?: string[];
+  projectId?: string;
+}
+
+export interface BibExportResult {
+  text: string;
+  count: number;
+  /** Nur APA: Verzeichnis als Markdown (*kursiv*) und als Textteile für die Anzeige. */
+  markdown?: string;
+  entries?: Run[][];
+  /** Quellen ohne Zitierschlüssel (beim BibTeX-Export vorgeschlagen, nicht gespeichert). */
+  missingKeys: number;
+}
+
+export interface CiteHit {
+  appId: string;
+  tableId: string;
+  recordId: string;
+  key: string;
+  title: string;
+  /** Kurzbeleg ohne Fundstelle, z. B. „Ahrens, 2017“. */
+  short: string;
+}
+
+export interface CiteUsage {
+  appId: string;
+  appName: string;
+  tableId: string;
+  recordId: string;
+  label: string;
+}
+
+export const CITE_RESOLVE_LIMIT = 200;
+
+/** Stage-Contracts eines ICM-Workflows (ADR-0075). */
+export interface IcmContracts {
+  workflowId: string;
+  name: string;
+  /** Ordner, in dem die Dateien liegen (erster Pfadteil). */
+  folder: string;
+  files: IcmFile[];
+  /** Hinweise auf Lücken (fehlende Inputs, Outputs, doppelte Nummern). */
+  problems: string[];
+}
+
+export interface FolderSyncResult {
+  executed: boolean;
+  counts: { imported: number; exported: number; removedRecords: number; removedFiles: number; conflicts: number };
+  conflicts: { path: string; recordId: string; title: string; reason: FolderConflictReason }[];
+  /** Anhänge, die für das Einlesen gebraucht werden (Pfade im Ordner). */
+  needAssets: string[];
+  /** Zu schreibende Dateien (Notizen und fehlende Anhänge). */
+  writes: { path: string; bytes: Uint8Array }[];
+  /** Zu löschende Dateien. */
+  deletes: string[];
+  /** Neuer Stand – erst speichern, wenn alle Schreib- und Löschvorgänge gelungen sind. */
+  state: FolderSyncState;
+  /** Transaktionen in Ausführungsreihenfolge – Rückgängig in umgekehrter Reihenfolge. */
+  txIds: string[];
+  problems: { path: string; message: string }[];
 }
 
 /** Ergebnis des Einlesens von .md-Dateien (ADR-0063); Fehler je Datei bzw. je Zeile mit Dateinamen. */
@@ -372,12 +538,7 @@ export class SessionService {
       confirmedSteps: opts.confirmedSteps,
       expectedDefinitionHash: opts.expectedDefinitionHash,
       source: 'studio',
-      ...(this.svc.options.snapshots
-        ? {
-            storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
-              (await this.svc.options.snapshots!.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
-          }
-        : {}),
+      ...this.migrationSnapshot(),
       afterApply: (tx) => deleteDraftTx(tx, appId,d.definition),
     });
     if (!r.ok) return r;
@@ -385,6 +546,16 @@ export class SessionService {
     const txId = await this.lastTx();
     if (txId) await this.svc.emitTx(txId, this.session.origin);
     return ok({ revision: r.value.model.def.app.revision, migrationId: r.value.migrationId });
+  }
+
+  /** Schnappschuss vor einer Veröffentlichung (wenn Schnappschüsse verfügbar sind). */
+  private migrationSnapshot(): { storeSnapshot?: (bytes: Uint8Array, plan: MigrationPlan) => Promise<string> } {
+    const snaps = this.svc.options.snapshots;
+    if (!snaps) return {};
+    return {
+      storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
+        (await snaps.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
+    };
   }
 
   /** Transaktion des zuletzt geschriebenen Journal-Eintrags (nach Veröffentlichen/Installieren). */
@@ -641,6 +812,390 @@ export class SessionService {
     }, 'read');
   }
 
+  // ================= Befehlsmenü (ADR-0084) =================
+
+  /** Apps, Tabellen und Dashboards für das Befehlsmenü; `quick` = Schnellanlage mit nur einem Titel möglich. */
+  async commandTargets(): Promise<CommandTarget[]> {
+    const out: CommandTarget[] = [];
+    for (const a of await this.listApps()) {
+      const m = await this.svc.model(a.id);
+      const tables = m.def.tables
+        .filter((t) => !t.archived)
+        .map((t) => ({ tableId: t.id, name: t.name, quick: quickCreateProblem(t) === null }));
+      out.push({ appId: a.id, name: a.name, tables, dashboards: (m.def.dashboards ?? []).map((d) => ({ id: d.id, name: d.name })) });
+    }
+    return out;
+  }
+
+  /**
+   * Schnellanlage (ADR-0084): neuer Eintrag nur mit dem Titel im Primärfeld – als gewöhnlicher Command mit Journal und Rückgängig.
+   * Braucht die Tabelle mehr (Pflichtfeld ohne Standardwert, Primärfeld kein Text), lehnt sie mit `quick.needs_form` ab.
+   */
+  async quickCreate(appId: string, tableId: string, title: string): Promise<Result<{ recordId: string; txId: string }>> {
+    const text = String(title ?? '').trim();
+    if (!text) return err(forgeError('quick.empty', 'Bitte einen Titel eingeben'));
+    let tm: TableModel;
+    try {
+      tm = requireTable(await this.svc.model(String(appId ?? '')), String(tableId ?? ''));
+    } catch {
+      return err(forgeError('quick.not_found', 'Tabelle nicht gefunden'));
+    }
+    const problem = quickCreateProblem(tm.table);
+    if (problem) return err(forgeError('quick.needs_form', problem));
+    const r = await this.execute({ type: 'record.create', appId, tableId, values: { [tm.table.primaryFieldId]: text } as FieldValues });
+    if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
+    return ok({ recordId: r.record!.id, txId: r.txId });
+  }
+
+  // ================= Direktbearbeitung (ADR-0086) =================
+
+  /**
+   * Ein Feld eines Eintrags direkt in der Tabelle ändern: gewöhnliches `record.update` mit erwarteter Version
+   * (Journal, Rückgängig, Synchronisation). Nur einzeilige Feldarten (`cell.not_editable` sonst).
+   */
+  async updateCell(appId: string, tableId: string, recordId: string, fieldId: string, value: unknown, expectedVersion: number): Promise<CommandResult> {
+    const t = await this.tableDef(appId, tableId);
+    if (!t) return { ok: false, error: forgeError('cell.not_found', 'Tabelle nicht gefunden') };
+    const def = (await this.svc.model(appId)).def;
+    const problem = inlineEditProblem(t.fields.find((f) => f.id === fieldId), def);
+    if (problem) return { ok: false, error: forgeError('cell.not_editable', problem) };
+    return this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [fieldId]: value } as FieldValues, expectedVersion });
+  }
+
+  // ================= Nexus persönlich (ADR-0085) =================
+
+  /** Favoriten, Fällig-Quellen und Kartenanordnung – Workspace-Einstellung `nexus` (pro Gerät, nicht synchronisiert). */
+  async nexusSettings(): Promise<NexusSettings> {
+    const raw = (await getWorkspaceSettings(this.ws)).nexus;
+    const calendar = readCalendarSources((raw as { calendar?: unknown } | undefined)?.calendar);
+    return { ...readNexusSettings(raw), ...(calendar ? { calendar } : {}) };
+  }
+
+  /** Ersetzt die übergebenen Teile; Fällig-Quellen werden gegen die Tabellen geprüft (`nexus.due_field`, `nexus.done_field`, `nexus.due_table`). */
+  async updateNexusSettings(patch: Partial<NexusSettings>): Promise<Result<NexusSettings>> {
+    const cur = await this.nexusSettings();
+    const merged = { ...cur, ...(patch ?? {}) };
+    const calendar = readCalendarSources((merged as { calendar?: unknown }).calendar);
+    const next: NexusSettings = { ...readNexusSettings(merged), ...(calendar ? { calendar } : {}) };
+    for (const s of next.due) {
+      const t = await this.tableDef(s.appId, s.tableId);
+      const problem = dueSourceProblem(s, t);
+      if (problem) return err(forgeError(problem.code, problem.message));
+    }
+    for (const s of next.calendar ?? []) {
+      const problem = calendarSourceProblem(s, await this.tableDef(s.appId, s.tableId));
+      if (problem) return err(forgeError(problem.code, problem.message));
+    }
+    // Arrays werden ersetzt, Objekte zusammengeführt: ohne eigene Wahl Kalenderquellen entfernen (null)
+    await updateWorkspaceSettings(this.ws, { nexus: { ...next, calendar: next.calendar ?? null } });
+    return ok(next);
+  }
+
+  private async tableDef(appId: string, tableId: string): Promise<TableDef | undefined> {
+    try {
+      return (await this.svc.model(String(appId ?? ''))).def.tables.find((t) => t.id === tableId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Favorit umschalten (Eintrag, Tabelle, Dashboard). */
+  async toggleFavorite(f: NexusFavorite): Promise<Result<{ favorite: boolean }>> {
+    const fav = normalizeFavorite(f);
+    if (!fav) return err(forgeError('nexus.favorite', 'Ungültiger Favorit'));
+    const cur = await this.nexusSettings();
+    const r = toggleFavoriteIn(cur.favorites, fav);
+    await updateWorkspaceSettings(this.ws, { nexus: { ...cur, favorites: r.list } });
+    return ok({ favorite: r.favorite });
+  }
+
+  /** Favoriten mit Bezeichnung; gelöschte oder unbekannte Ziele fallen aus der Anzeige (bleiben gespeichert, bis man sie entfernt). */
+  async favorites(): Promise<FavoriteView[]> {
+    const { favorites } = await this.nexusSettings();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const out: FavoriteView[] = [];
+    for (const f of favorites) {
+      const appName = apps.get(f.appId);
+      if (appName === undefined) continue;
+      const model = await this.svc.model(f.appId);
+      const key = favoriteKey(f);
+      if (f.kind === 'dashboard') {
+        const d = (model.def.dashboards ?? []).find((x) => x.id === f.dashboardId);
+        if (d) out.push({ ...f, key, label: d.name, appName, detail: appName });
+        continue;
+      }
+      const tm = model.tables.get(f.tableId!);
+      if (!tm || tm.table.archived) continue;
+      if (f.kind === 'table') {
+        out.push({ ...f, key, label: tm.table.name, appName, detail: appName });
+        continue;
+      }
+      const label = await this.ws.storage.transaction(async (tx) => {
+        const r = await getRecord(tx, tm, f.recordId!);
+        return r ? (await recordLabels(tx, tm, [r.id]))[r.id] || '(ohne Namen)' : null;
+      }, 'read');
+      if (label !== null) out.push({ ...f, key, label, appName, detail: `${appName} · ${tm.table.name}` });
+    }
+    return out;
+  }
+
+  /** Tabellen mit Datumsfeldern als Kandidaten für „Fällig“, mit Vorschlag für Datums- und Erledigt-Feld. */
+  async dueCandidates(): Promise<DueCandidate[]> {
+    const out: DueCandidate[] = [];
+    for (const a of await this.listApps()) {
+      const def = (await this.svc.model(a.id)).def;
+      const tables: DueCandidate['tables'] = [];
+      for (const t of def.tables) {
+        const suggestion = suggestDueSource(a.id, t);
+        if (!suggestion) continue;
+        tables.push({
+          tableId: t.id,
+          name: t.name,
+          dateFields: t.fields.filter(isDateField).map((f) => ({ id: f.id, label: f.label })),
+          doneFields: t.fields.filter((f) => doneValue(f) !== null).map((f) => ({ id: f.id, label: f.label })),
+          suggestion,
+        });
+      }
+      if (tables.length) out.push({ appId: a.id, name: a.name, tables });
+    }
+    return out;
+  }
+
+  /**
+   * Fälliges über alle gewählten Tabellen: überfällig, heute und die nächsten `days` Tage, ohne erledigte Einträge.
+   * Zeitpunkte zählen nach dem lokalen Kalendertag dieses Geräts.
+   */
+  async dueItems(days = DUE_DAYS_DEFAULT): Promise<DueOverview> {
+    const span = Math.min(DUE_DAYS_MAX, Math.max(0, Math.floor(Number(days) || 0)));
+    const today = this.today();
+    const { due } = await this.nexusSettings();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const items: DueItem[] = [];
+    let truncated = false;
+    for (const s of due) {
+      const appName = apps.get(s.appId);
+      if (appName === undefined) continue;
+      const model = await this.svc.model(s.appId);
+      const tm = model.tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table)) continue;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const type = dateField.type as 'date' | 'datetime';
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      const args: Filter[] = [
+        { op: 'is_not_empty', field: dateField.id },
+        { op: 'lt', field: dateField.id, value: dueUpperBound(today, span, type) },
+      ];
+      if (doneField) {
+        const values = doneValues(doneField);
+        if (doneField.type === 'boolean') args.push({ op: 'neq', field: doneField.id, value: true });
+        else if (values.length) args.push({ op: 'nin', field: doneField.id, value: values });
+      }
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, where: { op: 'and', args }, orderBy: [{ fieldId: dateField.id, dir: 'asc' }], limit: DUE_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+        for (const r of q.records) {
+          if (isDone(doneField, r.values[doneField?.id ?? ''])) continue;
+          const day = dayOf(r.values[dateField.id], type);
+          const bucket = dueBucket(day, today, span);
+          if (!bucket || !day) continue;
+          items.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, bucket, canComplete: !!doneField });
+        }
+      }, 'read');
+    }
+    items.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.label.localeCompare(b.label, 'de')));
+    return { today, days: span, sources: due.length, items: items.slice(0, DUE_LIMIT), truncated: truncated || items.length > DUE_LIMIT };
+  }
+
+  /** Fälligen Eintrag abhaken: setzt das Erledigt-Feld als gewöhnlichen Command (Journal, Rückgängig, Sync). */
+  async completeDue(appId: string, tableId: string, recordId: string): Promise<Result<{ txId: string }>> {
+    const source = (await this.nexusSettings()).due.find((s) => s.appId === appId && s.tableId === tableId);
+    const t = source?.doneFieldId ? await this.tableDef(appId, tableId) : undefined;
+    const field = t?.fields.find((f) => f.id === source?.doneFieldId);
+    const value = field ? doneValue(field) : null;
+    if (!source || !field || value === null) return err(forgeError('nexus.no_done_field', 'Für diese Tabelle ist kein Erledigt-Feld gewählt'));
+    const cur = await this.getRecord(appId, tableId, recordId);
+    if (!cur) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+    const r = await this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [field.id]: value } as FieldValues, expectedVersion: cur.version });
+    if (!r.ok) return err(r.error);
+    return ok({ txId: r.txId });
+  }
+
+  // ================= Aufgaben zentral (ADR-0088) =================
+
+  /** Alle offenen Einträge der Aufgabenquellen (auch später und ohne Datum), nach Tag sortiert. */
+  async tasks(): Promise<TaskOverview> {
+    const today = this.today();
+    const { due } = await this.nexusSettings();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const items: TaskItem[] = [];
+    const sources: TaskSourceView[] = [];
+    let truncated = false;
+    for (const s of due) {
+      const appName = apps.get(s.appId);
+      if (appName === undefined) continue;
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table)) continue;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const type = dateField.type as 'date' | 'datetime';
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      sources.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, quick: quickCreateProblem(tm.table) === null, dateType: type });
+      const args: Filter[] = [];
+      if (doneField) {
+        const values = doneValues(doneField);
+        if (doneField.type === 'boolean') args.push({ op: 'neq', field: doneField.id, value: true });
+        else if (values.length) args.push({ op: 'nin', field: doneField.id, value: values });
+      }
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, ...(args.length ? { where: { op: 'and', args } } : {}), orderBy: [{ fieldId: dateField.id, dir: 'asc' }], limit: TASKS_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+        for (const r of q.records) {
+          if (isDone(doneField, r.values[doneField?.id ?? ''])) continue;
+          const day = dayOf(r.values[dateField.id], type);
+          items.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, bucket: taskBucket(day, today), canComplete: !!doneField });
+        }
+      }, 'read');
+    }
+    // Mit Datum zuerst (aufsteigend), dann ohne Datum; gleicher Tag nach Titel
+    items.sort((a, b) => (a.day === b.day ? a.label.localeCompare(b.label, 'de') : a.day === null ? 1 : b.day === null ? -1 : a.day < b.day ? -1 : 1));
+    return { today, sources, items: items.slice(0, TASKS_LIMIT), truncated: truncated || items.length > TASKS_LIMIT };
+  }
+
+  /** Neue Aufgabe in einer Aufgabenquelle: Titel ins Primärfeld, optional Datum (ein `record.create`). */
+  async addTask(appId: string, tableId: string, title: string, day: string | null): Promise<Result<{ recordId: string; txId: string }>> {
+    const text = String(title ?? '').trim();
+    if (!text) return err(forgeError('quick.empty', 'Bitte einen Titel eingeben'));
+    const source = (await this.nexusSettings()).due.find((s) => s.appId === appId && s.tableId === tableId);
+    const t = source ? await this.tableDef(appId, tableId) : undefined;
+    if (!source || !t || dueSourceProblem(source, t)) return err(forgeError('tasks.no_source', 'Diese Tabelle ist keine Aufgabenquelle – bitte unter „Startseite anpassen“ wählen'));
+    const problem = quickCreateProblem(t);
+    if (problem) return err(forgeError('quick.needs_form', problem));
+    const dateField = t.fields.find((f) => f.id === source.dateFieldId)!;
+    const date = taskDateValue(day, dateField.type as 'date' | 'datetime');
+    if (day && date === null) return err(forgeError('tasks.date', `Ungültiges Datum: „${day}“`));
+    const r = await this.execute({ type: 'record.create', appId, tableId, values: { [t.primaryFieldId]: text, ...(date ? { [dateField.id]: date } : {}) } as FieldValues });
+    if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
+    return ok({ recordId: r.record!.id, txId: r.txId });
+  }
+
+  // ================= Kalender über alle Apps (ADR-0089) =================
+
+  /** Wirksame Kalenderquellen: eigene Wahl, sonst die Aufgabenquellen (`derived`). */
+  async calendarSources(): Promise<{ sources: CalendarSource[]; derived: boolean }> {
+    const s = await this.nexusSettings();
+    return s.calendar ? { sources: s.calendar, derived: false } : { sources: calendarFromDue(s.due), derived: true };
+  }
+
+  /** Einträge aller Kalenderquellen, die den Zeitraum [from, to] berühren (höchstens 62 Tage). */
+  async calendarEvents(from: string, to: string): Promise<Result<CalendarOverview>> {
+    const bad = calendarRangeProblem(String(from ?? ''), String(to ?? ''));
+    if (bad) return err(forgeError('calendar.range', bad));
+    const settings = await this.nexusSettings();
+    const { sources, derived } = await this.calendarSources();
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const events: CalendarEvent[] = [];
+    const used: CalendarSourceView[] = [];
+    let truncated = false;
+    for (const s of sources) {
+      const appName = apps.get(s.appId);
+      if (appName === undefined) continue;
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || calendarSourceProblem(s, tm.table)) continue;
+      const start = tm.table.fields.find((f) => f.id === s.startFieldId)!;
+      const end = s.endFieldId ? tm.table.fields.find((f) => f.id === s.endFieldId) : undefined;
+      const st = start.type as 'date' | 'datetime';
+      const et = end?.type as 'date' | 'datetime' | undefined;
+      // Erledigt-Feld, falls die Tabelle auch Aufgabenquelle ist
+      const due = settings.due.find((d) => d.appId === s.appId && d.tableId === s.tableId);
+      const doneField = due?.doneFieldId ? tm.table.fields.find((f) => f.id === due.doneFieldId) : undefined;
+      used.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name });
+      const beforeEnd: Filter = { op: 'lt', field: start.id, value: dayBound(shiftDay(to, 1), st) };
+      const startsInside: Filter = { op: 'gte', field: start.id, value: dayBound(from, st) };
+      const where: Filter = end
+        ? { op: 'and', args: [beforeEnd, { op: 'or', args: [{ op: 'gte', field: end.id, value: dayBound(from, et!) }, startsInside] }] }
+        : { op: 'and', args: [beforeEnd, startsInside] };
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, where, orderBy: [{ fieldId: start.id, dir: 'asc' }], limit: CALENDAR_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+        for (const r of q.records) {
+          const day = dayOf(r.values[start.id], st);
+          if (!day) continue;
+          const last = eventEnd(day, end ? dayOf(r.values[end.id], et!) : null);
+          if (last < from || day > to) continue; // Zeitpunkte: genaue Zuordnung nach lokalem Tag
+          const time = st === 'datetime' ? localTime(r.values[start.id]) : null;
+          events.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', start: day, end: last, time, done: isDone(doneField, r.values[doneField?.id ?? '']) });
+        }
+      }, 'read');
+    }
+    events.sort((a, b) => (a.start !== b.start ? (a.start < b.start ? -1 : 1) : (a.time ?? '') !== (b.time ?? '') ? ((a.time ?? '') < (b.time ?? '') ? -1 : 1) : a.label.localeCompare(b.label, 'de')));
+    return ok({ from, to, today: this.today(), derived, sources: used, events: events.slice(0, CALENDAR_LIMIT), truncated: truncated || events.length > CALENDAR_LIMIT });
+  }
+
+  // ================= Dokumente zentral (ADR-0090) =================
+
+  /**
+   * Alle Dateien aus Datei- und Bildfeldern aller Apps (ohne archivierte Tabellen und Felder, ohne Papierkorb).
+   * Neueste Einträge zuerst; Suche in Dateiname und Titel, Filter nach Art und App. Nur lesen.
+   */
+  async documents(q: DocumentQuery = {}): Promise<Result<DocumentOverview>> {
+    const bad = documentQueryProblem(q ?? {});
+    if (bad) return err(forgeError(bad.code, bad.message));
+    const text = String(q?.text ?? '').trim();
+    const all: DocumentItem[] = [];
+    const appCounts = new Map<string, { appId: string; appName: string; count: number }>();
+    let truncated = false;
+    for (const app of await this.listApps()) {
+      const model = await this.svc.model(app.id);
+      for (const tm of model.tables.values()) {
+        if (tm.table.archived) continue;
+        const fields = tm.table.fields.filter((f) => (f.type === 'file' || f.type === 'image') && !f.archived);
+        if (!fields.length) continue;
+        const where: Filter = { op: 'or', args: fields.map((f) => ({ op: 'is_not_empty', field: f.id })) };
+        await this.ws.storage.transaction(async (tx) => {
+          const r = await runQuery(tx, tm, { tableId: tm.table.id, where, limit: DOCS_PER_TABLE });
+          if (r.total > r.records.length) truncated = true;
+          const labels = await recordLabels(tx, tm, r.records.map((x) => x.id));
+          for (const rec of r.records)
+            for (const f of fields)
+              for (const s of Array.isArray(rec.values[f.id]) ? (rec.values[f.id] as string[]) : []) {
+                const ref = decodeFileRef(String(s));
+                if (!ref) continue;
+                all.push({
+                  appId: app.id, appName: app.name, tableId: tm.table.id, tableName: tm.table.name, recordId: rec.id,
+                  label: labels[rec.id] || '(ohne Namen)', fieldId: f.id, fieldLabel: f.label, ref: String(s),
+                  name: ref.name, size: ref.size, mime: ref.mime, kind: docKind(ref.mime, ref.name), updatedAt: rec.updatedAt,
+                });
+              }
+        }, 'read');
+      }
+    }
+    const shas = new Map<string, number>();
+    for (const d of all) shas.set(d.ref.split(':')[0]!, d.size);
+    const kinds = Object.fromEntries(DOC_KINDS.map((k) => [k, 0])) as Record<DocKind, number>;
+    const items: DocumentItem[] = [];
+    for (const d of all) {
+      if (!docMatches(text, d.name, d.label)) continue;
+      if (!q?.appId || d.appId === q.appId) kinds[d.kind]++;
+      const a = appCounts.get(d.appId) ?? { appId: d.appId, appName: d.appName, count: 0 };
+      if (!q?.kind || d.kind === q.kind) a.count++;
+      appCounts.set(d.appId, a);
+      if ((q?.kind && d.kind !== q.kind) || (q?.appId && d.appId !== q.appId)) continue;
+      items.push(d);
+    }
+    items.sort((a, b) => (a.updatedAt === b.updatedAt ? a.name.localeCompare(b.name, 'de') : a.updatedAt < b.updatedAt ? 1 : -1));
+    return ok({
+      items: items.slice(0, DOCS_LIMIT),
+      total: items.length,
+      files: shas.size,
+      bytes: [...shas.values()].reduce((s, n) => s + n, 0),
+      kinds,
+      apps: [...appCounts.values()].sort((a, b) => a.appName.localeCompare(b.appName, 'de')),
+      truncated: truncated || items.length > DOCS_LIMIT,
+    });
+  }
+
   // ================= HTML-Apps (Stufe K1, ADR-0035) =================
 
   async listHtmlApps(): Promise<HtmlAppSummary[]> {
@@ -723,14 +1278,14 @@ export class SessionService {
   // ================= Eigene REST-API über das lokale Relay (Stufe R2, ADR-0047) =================
 
   /** Einstellungen der REST-API: Relay-Adresse, Zugangsschlüssel, verbunden ja/nein, Freigaben je Tabelle. */
-  async restApiSettings(): Promise<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }> {
-    const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown } | undefined;
+  async restApiSettings(): Promise<RestApiSettings> {
+    const s = (await getWorkspaceSettings(this.ws)).restApi as { url?: unknown; token?: unknown; enabled?: unknown; grants?: unknown; appDrafts?: unknown } | undefined;
     const grants = Array.isArray(s?.grants) ? (s.grants as HtmlGrant[]).filter((g) => g && typeof g.appId === 'string' && typeof g.tableId === 'string' && (g.mode === 'read' || g.mode === 'write' || g.mode === 'propose')) : [];
-    return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants };
+    return { url: typeof s?.url === 'string' ? s.url : 'http://localhost:8787', token: typeof s?.token === 'string' ? s.token : '', enabled: s?.enabled === true, grants, ...(s?.appDrafts === true ? { appDrafts: true } : {}) };
   }
 
   /** Einstellungen der REST-API speichern (nur Designer): Adresse muss freigegeben sein, Schlüssel mindestens 16 Zeichen. */
-  async setRestApiSettings(input: { url: string; token: string; enabled: boolean; grants: HtmlGrant[] }): Promise<Result<{ url: string; token: string; enabled: boolean; grants: HtmlGrant[] }>> {
+  async setRestApiSettings(input: { url: string; token: string; enabled: boolean; grants: HtmlGrant[]; appDrafts?: boolean }): Promise<Result<RestApiSettings>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
     let url: string;
@@ -749,7 +1304,7 @@ export class SessionService {
       if (!apps.has(g.appId) || !(await this.svc.model(g.appId)).def.tables.some((t) => t.id === g.tableId && !t.archived)) return err(forgeError('bridge.table_missing', 'Tabelle nicht gefunden'));
       grants.push({ appId: g.appId, tableId: g.tableId, mode: g.mode });
     }
-    const value = { url, token, enabled: !!input.enabled, grants };
+    const value = { url, token, enabled: !!input.enabled, grants, ...(input.appDrafts === true ? { appDrafts: true } : {}) };
     await updateWorkspaceSettings(this.ws, { restApi: value });
     return ok(value);
   }
@@ -760,6 +1315,433 @@ export class SessionService {
     if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
     const agent = agentName((input as { agent?: unknown } | null)?.agent);
     return this.bridgeCall(input, s.grants, { actor: `api:${agent}`, readOnlyReason: null, grantHint: 'in CUONG OS unter „Integrationen → REST-API“ freigeben', rest: true });
+  }
+
+  /**
+   * Grundlage einer App-Ergänzung (MCP, ADR-0081): aktive Definition einer App, von der mindestens eine Tabelle für die
+   * REST-API freigegeben ist – nur bei eingeschalteter Einstellung „KI darf neue Apps vorschlagen“.
+   */
+  async aiExtensionBase(appRef: string): Promise<Result<{ appId: string; definition: AppDefinition }>> {
+    const s = await this.restApiSettings();
+    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
+    if (!s.appDrafts) return err(forgeError('proposal.app_drafts_off', 'Vorschläge für Apps sind nicht erlaubt – in CUONG OS unter „Integrationen → REST-API“ „KI darf neue Apps vorschlagen“ einschalten'));
+    const shared = new Set(s.grants.map((g) => g.appId));
+    const apps = (await this.listApps()).filter((a) => shared.has(a.id));
+    const want = String(appRef ?? '').trim().toLowerCase();
+    const app = apps.find((a) => a.id === appRef || a.key.toLowerCase() === want || a.name.toLowerCase() === want);
+    if (!app) return err(forgeError('bridge.not_granted', `App „${String(appRef ?? '').slice(0, 60)}“ ist nicht freigegeben. Ergänzt werden können Apps mit freigegebener Tabelle: ${apps.map((a) => a.name).join(', ') || 'keine'}`));
+    return ok({ appId: app.id, definition: (await this.svc.model(app.id)).def });
+  }
+
+  /**
+   * Ergänzung einer bestehenden App als Vorschlag (MCP, ADR-0081): nur sichere Schritte (Neues, nichts geändert oder
+   * gelöscht), veröffentlicht erst nach Freigabe durch einen Designer.
+   */
+  async proposeAiAppExtension(input: { appId: string; definition: unknown; agent?: string; reason?: string; summary?: unknown }): Promise<Result<{ proposal: AgentProposal }>> {
+    const base = await this.aiExtensionBase(input.appId);
+    if (!base.ok) return base;
+    const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 2000) : '';
+    if (!reason) return err(forgeError('bridge.invalid', 'Begründung fehlt'));
+    let size: number;
+    try {
+      size = JSON.stringify(input.definition ?? null).length;
+    } catch {
+      return err(forgeError('publish.invalid', 'Definition lässt sich nicht lesen'));
+    }
+    if (size > MAX_APP_PROPOSAL_CHARS) return err(forgeError('proposal.too_large', 'Die App ist zu groß für einen Vorschlag'));
+    const active = base.value.definition;
+    const def = input.definition as AppDefinition;
+    if (def?.app?.id !== active.app.id) return err(forgeError('publish.invalid', 'Der Entwurf gehört zu einer anderen App'));
+    const plan = await planMigration(this.ws, active.app.id, def);
+    if (!plan.ok) return plan;
+    const p = plan.value.plan;
+    if (p.errors.length) return err(forgeError('migration.blocked', p.errors[0]!.message));
+    if (!p.steps.length) return err(forgeError('proposal.nothing_new', 'Der Entwurf enthält nichts Neues für diese App'));
+    if (p.severity !== 'safe') return err(forgeError('proposal.not_additive', `Eine Ergänzung darf nur hinzufügen: ${p.steps.filter((x) => x.severity !== 'safe').map((x) => x.description).slice(0, 5).join('; ')}`));
+    const pending = await this.listProposals({ pendingOnly: true });
+    if (pending.length >= MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${MAX_PENDING} Vorschläge auf Freigabe`));
+    const proposal: AgentProposal = {
+      id: this.ws.uuid.next(),
+      createdAt: this.ws.nowIso(),
+      agent: agentName(input.agent),
+      appId: active.app.id,
+      tableId: '',
+      tableName: active.app.name,
+      method: 'extend',
+      definition: def,
+      baseRevision: active.app.revision,
+      summary: cleanAppSummary(input.summary),
+      reason,
+      status: 'pending',
+    };
+    await this.saveProposals([proposal, ...(await this.listProposals())]);
+    return ok({ proposal });
+  }
+
+  /**
+   * Neue App als Vorschlag (MCP, ADR-0080): geprüfte Definition aus einem KI-Entwurf, angelegt erst nach Freigabe durch
+   * den Menschen. Nur bei eingeschalteter REST-API und Einstellung „KI darf neue Apps vorschlagen“.
+   */
+  async proposeAiApp(input: { definition: unknown; agent?: string; reason?: string; summary?: unknown }): Promise<Result<{ proposal: AgentProposal }>> {
+    const s = await this.restApiSettings();
+    if (!s.enabled) return err(forgeError('bridge.not_granted', 'Die REST-API ist in CUONG OS ausgeschaltet'));
+    if (!s.appDrafts) return err(forgeError('proposal.app_drafts_off', 'Neue Apps als Vorschlag sind nicht erlaubt – in CUONG OS unter „Integrationen → REST-API“ „KI darf neue Apps vorschlagen“ einschalten'));
+    const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 2000) : '';
+    if (!reason) return err(forgeError('bridge.invalid', 'Begründung fehlt'));
+    let size: number;
+    try {
+      size = JSON.stringify(input.definition ?? null).length;
+    } catch {
+      return err(forgeError('publish.invalid', 'Definition lässt sich nicht lesen'));
+    }
+    if (size > MAX_APP_PROPOSAL_CHARS) return err(forgeError('proposal.too_large', 'Die App ist zu groß für einen Vorschlag'));
+    const report = validateDefinition(input.definition);
+    if (!report.valid) return err(forgeError('publish.invalid', `Definition ungültig: ${report.issues.find((i) => i.severity === 'error')?.message ?? 'unbekannt'}`));
+    const def = input.definition as AppDefinition;
+    const taken = (await this.listApps()).find((a) => a.id === def.app.id || a.key === def.app.key);
+    if (taken) return err(forgeError('publish.app_exists', `Es gibt schon eine App mit diesem Schlüssel („${taken.name}“)`));
+    const pending = await this.listProposals({ pendingOnly: true });
+    if (pending.length >= MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${MAX_PENDING} Vorschläge auf Freigabe`));
+    const proposal: AgentProposal = {
+      id: this.ws.uuid.next(),
+      createdAt: this.ws.nowIso(),
+      agent: agentName(input.agent),
+      appId: def.app.id,
+      tableId: '',
+      tableName: def.app.name,
+      method: 'app',
+      definition: def,
+      summary: cleanAppSummary(input.summary),
+      reason,
+      status: 'pending',
+    };
+    await this.saveProposals([proposal, ...(await this.listProposals())]);
+    return ok({ proposal });
+  }
+
+  // ================= Synchronisation zwischen Geräten (ADR-0013, ADR-0082) =================
+
+  private async storedSync(): Promise<StoredSync> {
+    return readStoredSync((await getWorkspaceSettings(this.ws)).sync);
+  }
+
+  private async saveSync(patch: Omit<Partial<StoredSync>, 'lastError'> & { lastError?: string | null }): Promise<void> {
+    await updateWorkspaceSettings(this.ws, { sync: patch });
+  }
+
+  /** Einstellungen und Zustand der Synchronisation (der Schlüssel selbst wird nicht herausgegeben). */
+  async syncSettings(): Promise<SyncSettingsView> {
+    const s = await this.storedSync();
+    return {
+      url: s.url,
+      space: s.space,
+      enabled: s.enabled,
+      runsAutomations: s.runsAutomations,
+      hasToken: !!s.token,
+      deviceId: this.ws.deviceId,
+      cursor: s.cursor,
+      ...(s.lastSyncAt ? { lastSyncAt: s.lastSyncAt } : {}),
+      ...(s.lastError ? { lastError: s.lastError } : {}),
+      counts: await syncCounts(this.ws),
+    };
+  }
+
+  /**
+   * Einstellungen speichern (nur Designer). Die Adresse muss unter den Netz-Freigaben stehen. Neue Adresse oder neuer Raum:
+   * von vorn abrufen und alle eigenen Änderungen erneut hochladen (der Server erkennt Doppeltes).
+   */
+  async setSyncSettings(input: { url: string; space: string; token?: string; enabled: boolean; runsAutomations?: boolean }): Promise<Result<SyncSettingsView>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const url = normalizeSyncUrl(String(input?.url ?? ''));
+    if (!url) return err(forgeError('sync.url', 'Adresse des Sync-Servers ungültig (z. B. http://localhost:8788)'));
+    const space = String(input?.space ?? '').trim().toLowerCase();
+    if (!SPACE_PATTERN.test(space)) return err(forgeError('sync.space', 'Raum: nur Kleinbuchstaben a–z, Ziffern und Bindestrich (z. B. „familie“)'));
+    if (!isAllowed(url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `Die Adresse ist nicht freigegeben – unter „Netz-Freigaben“ ${url} hinzufügen`));
+    const prev = await this.storedSync();
+    const given = String(input?.token ?? '').trim();
+    if (given && given.length < 16) return err(forgeError('sync.token', 'Der Zugangsschlüssel ist zu kurz (der Server gibt ihn beim Start aus)'));
+    const token = given || prev.token;
+    if (input?.enabled && !token) return err(forgeError('sync.token', 'Zugangsschlüssel fehlt'));
+    const moved = !!prev.url && (prev.url !== url || prev.space !== space);
+    if (moved) await resetOutgoing(this.ws);
+    // Erstes Einrichten: ein Gerät, das noch keine Apps hat, tritt einem bestehenden Raum bei – Automationen dort lassen
+    const runsAutomations = typeof input?.runsAutomations === 'boolean' ? input.runsAutomations : prev.url ? prev.runsAutomations : (await this.listApps()).length > 0;
+    await this.saveSync({ url, space, token, enabled: !!input?.enabled, runsAutomations, ...(moved || !prev.url ? { cursor: 0, cursorOp: '' } : {}), lastError: null });
+    return ok(await this.syncSettings());
+  }
+
+  /** Ein Durchgang: eigene Änderungen hochladen, neue abholen und anwenden. Übernommene Änderungen lösen keine Automationen aus. */
+  async syncNow(): Promise<Result<SyncReport>> {
+    const s = await this.storedSync();
+    if (!s.enabled || !s.url || !s.token || !s.space) return err(forgeError('sync.off', 'Synchronisation ist nicht eingerichtet oder ausgeschaltet'));
+    const http = this.svc.options.http;
+    if (!http) return err(forgeError('connection.unavailable', 'Netzzugriffe sind in dieser Umgebung nicht verfügbar'));
+    if (!isAllowed(s.url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `${s.url} ist nicht freigegeben – unter „Netz-Freigaben“ hinzufügen`));
+    return this.svc.exclusiveSync(async () => {
+      const snaps = this.svc.options.snapshots;
+      const r = await runSync({
+        ws: this.ws,
+        http,
+        ...(this.svc.options.blobs ? { blobs: this.svc.options.blobs } : {}),
+        settings: s,
+        hooks: snaps
+          ? {
+              storeSnapshot: async (bytes, plan) => (await snaps.put(bytes, { reason: `Vor Übernahme von Revision ${plan.toRevision} (Synchronisation)`, createdAt: this.ws.nowIso() })).ref,
+              beforeAppDelete: async () => {
+                await snaps.put(await this.ws.storage.snapshot(), { reason: 'Vor dem Löschen einer App (Synchronisation)', createdAt: this.ws.nowIso() });
+              },
+            }
+          : {},
+        saveCursor: (cursor, cursorOp) => this.saveSync({ cursor, cursorOp: cursorOp ?? '' }),
+      });
+      if (!r.ok) {
+        await this.saveSync({ lastError: r.error.message });
+        return r;
+      }
+      const { summary, ...report } = r.value;
+      for (const appId of [...summary.definitionApps, ...summary.deletedApps]) this.svc.invalidate(appId);
+      for (const txId of summary.txIds) await this.svc.emitTx(txId, 'sync');
+      await this.saveSync({ lastSyncAt: report.at, lastError: null });
+      return ok(report);
+    });
+  }
+
+  /**
+   * Bytes einer geprüften Datenbank für „Aus Datei öffnen …“ vorbereiten (ADR-0083): eigene Geräte-ID beim Öffnen,
+   * Synchronisation aus. Die Datei selbst bleibt unverändert.
+   */
+  async prepareDatabaseCopy(sqlite: Uint8Array): Promise<{ bytes: Uint8Array; syncDetached: boolean }> {
+    const temp = await this.svc.options.openTempStorage();
+    try {
+      await temp.restore(sqlite);
+      const syncDetached = await temp.transaction((tx) => detachCopy(tx));
+      return { bytes: await temp.snapshot(), syncDetached };
+    } finally {
+      await temp.close();
+    }
+  }
+
+  /** Fakten für den Systemzustand (ADR-0083). */
+  private async syncFacts(): Promise<SyncFacts> {
+    const s = await this.storedSync();
+    const c = await syncCounts(this.ws);
+    return { enabled: s.enabled && !!s.url, lastSyncAt: s.lastSyncAt ?? null, lastError: s.lastError ?? null, outgoing: c.outgoing, pending: c.pending, conflicts: c.conflicts };
+  }
+
+  /** Offene Konflikte (neueste zuerst) mit lesbaren Namen. */
+  async syncConflicts(): Promise<SyncConflictView[]> {
+    const rows = await listSyncConflicts(this.ws);
+    const out: SyncConflictView[] = [];
+    for (const c of rows) {
+      let appName: string | null = null;
+      let tableName: string | null = null;
+      let fieldLabel: string | null = null;
+      if (c.appId) {
+        try {
+          const m = await this.svc.model(c.appId);
+          appName = m.def.app.name;
+          const tm = c.tableId ? m.tables.get(c.tableId) : undefined;
+          tableName = tm?.table.name ?? null;
+          fieldLabel = (c.fieldId && tm?.fields.get(c.fieldId)?.field.label) || null;
+        } catch {
+          /* App (noch) nicht vorhanden */
+        }
+      }
+      out.push({ ...c, appName, tableName, fieldLabel });
+    }
+    return out;
+  }
+
+  /** Konflikt als erledigt markieren (ändert keine Daten). */
+  async resolveSyncConflict(id: string): Promise<Result<true>> {
+    if (!(await resolveConflictRow(this.ws, String(id ?? '')))) return err(forgeError('sync.conflict_missing', 'Konflikt nicht gefunden oder bereits erledigt'));
+    return ok(true);
+  }
+
+  /**
+   * „Diesen Wert übernehmen“ (ADR-0083): den unterlegenen Wert eines Feldkonflikts als gewöhnliche Änderung zurückschreiben –
+   * mit Journal, Rückgängig und Synchronisation zu den anderen Geräten. Danach ist der Konflikt erledigt.
+   */
+  async adoptSyncConflict(id: string): Promise<Result<{ txId: string }>> {
+    const c = (await listSyncConflicts(this.ws)).find((x) => x.id === String(id ?? ''));
+    if (!c) return err(forgeError('sync.conflict_missing', 'Konflikt nicht gefunden oder bereits erledigt'));
+    if (c.kind !== 'field' || !c.appId || !c.tableId || !c.recordId || !c.fieldId) return err(forgeError('sync.conflict_kind', 'Nur Feldkonflikte lassen sich übernehmen – Konflikte einer App-Definition im Studio lösen'));
+    let tm: TableModel;
+    try {
+      tm = requireTable(await this.svc.model(c.appId), c.tableId);
+    } catch {
+      return err(forgeError('sync.conflict_gone', 'Die App oder Tabelle gibt es nicht mehr'));
+    }
+    const fm = tm.fields.get(c.fieldId);
+    if (!fm) return err(forgeError('sync.conflict_gone', 'Das Feld gibt es nicht mehr'));
+    const cur = await this.getRecord(c.appId, c.tableId, c.recordId);
+    if (!cur) return err(forgeError('sync.conflict_gone', 'Der Eintrag ist gelöscht – erst aus dem Papierkorb wiederherstellen'));
+    let value: CanonicalValue | null = null;
+    if (c.lost !== null && c.lost !== undefined) {
+      const conv = fieldType(fm.field.type).fromJson(c.lost, fm.spec);
+      if (!conv.ok) return err(forgeError('sync.conflict_value', `Der Wert passt nicht mehr zum Feld „${fm.field.label}“: ${conv.error.message}`));
+      value = conv.value;
+    }
+    const r = await this.execute({ type: 'record.update', appId: c.appId, tableId: c.tableId, recordId: c.recordId, patch: { [c.fieldId]: value }, expectedVersion: cur.version });
+    if (!r.ok) return err(r.error);
+    await resolveConflictRow(this.ws, c.id);
+    return ok({ txId: r.txId });
+  }
+
+  // ================= Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076) =================
+
+  /** Einstellungen der lokalen KI (LM Studio, Ollama …): Adresse, Modell, eingeschaltet. */
+  async localAiSettings(): Promise<LocalAiSettings> {
+    const s = (await getWorkspaceSettings(this.ws)).localAi as { url?: unknown; model?: unknown; enabled?: unknown } | undefined;
+    const url = typeof s?.url === 'string' ? normalizeAiUrl(s.url) : null;
+    return { url: url ?? LOCAL_AI_DEFAULT.url, model: typeof s?.model === 'string' ? s.model : '', enabled: s?.enabled === true };
+  }
+
+  /** Einstellungen speichern (nur Designer): Adresse muss unter den Netz-Freigaben stehen. */
+  async setLocalAiSettings(input: { url: string; model: string; enabled: boolean }): Promise<Result<LocalAiSettings>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const url = normalizeAiUrl(String(input?.url ?? ''));
+    if (!url) return err(forgeError('localai.url', 'Adresse ungültig (z. B. http://localhost:1234 für LM Studio)'));
+    if (!isAllowed(url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `Die Adresse ist nicht freigegeben – unter „Netz-Freigaben“ ${url} hinzufügen`));
+    const model = String(input?.model ?? '').trim().slice(0, 200);
+    const value: LocalAiSettings = { url, model, enabled: !!input?.enabled };
+    await updateWorkspaceSettings(this.ws, { localAi: value });
+    return ok(value);
+  }
+
+  /** Aufruf der lokalen KI über den HTTP-Port; Netzfehler mit Hinweis auf Server und CORS. */
+  private async localAiRequest(req: { method: 'GET' | 'POST'; url: string; body?: string; timeoutMs: number }): Promise<Result<unknown>> {
+    const http = this.svc.options.http;
+    if (!http) return err(forgeError('connection.unavailable', 'Netzzugriffe sind in dieser Umgebung nicht verfügbar'));
+    if (!isAllowed(req.url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `${new URL(req.url).origin} ist nicht freigegeben – unter „Integrationen → Netz-Freigaben“ hinzufügen`));
+    let res;
+    try {
+      res = await http.request({ method: req.method, url: req.url, headers: req.body !== undefined ? { 'content-type': 'application/json' } : {}, ...(req.body !== undefined ? { body: req.body } : {}), timeoutMs: req.timeoutMs });
+    } catch (e) {
+      const m = (e as Error)?.name === 'TimeoutError' ? 'Zeitüberschreitung' : (e as Error)?.message ?? String(e);
+      return err(forgeError('localai.network', `Keine Antwort von ${new URL(req.url).origin} (${m}). Läuft der Server in LM Studio („Developer → Start Server“), und ist dort „Enable CORS“ eingeschaltet?`));
+    }
+    if (res.text.length > MAX_RESPONSE_BYTES) return err(forgeError('connection.too_large', 'Die Antwort ist zu groß'));
+    if (res.status < 200 || res.status >= 300) return err(forgeError('localai.status', serverErrorMessage(res.status, res.text)));
+    try {
+      return ok(JSON.parse(res.text) as unknown);
+    } catch {
+      return err(forgeError('localai.format', `Die Antwort ist kein JSON (${res.contentType || 'ohne Typ'})`));
+    }
+  }
+
+  /** Modelle, die der Server anbietet (`GET /v1/models`); optional mit einer noch nicht gespeicherten Adresse. */
+  async localAiModels(url?: string): Promise<Result<string[]>> {
+    const origin = url === undefined ? (await this.localAiSettings()).url : normalizeAiUrl(url);
+    if (!origin) return err(forgeError('localai.url', 'Adresse ungültig (z. B. http://localhost:1234 für LM Studio)'));
+    const r = await this.localAiRequest({ method: 'GET', url: modelsUrl(origin), timeoutMs: 10_000 });
+    return r.ok ? parseModels(r.value) : r;
+  }
+
+  /**
+   * Text an die lokale KI senden und die Antwort zurückgeben. Nur wenn eingeschaltet; ohne festgelegtes Modell gilt das erste
+   * gemeldete. Es wird nichts gespeichert – die Antwort geht an den Rückweg (ADR-0069) oder wird nur angezeigt.
+   */
+  async localAiChat(prompt: string): Promise<Result<LocalAiAnswer>> {
+    const s = await this.localAiSettings();
+    if (!s.enabled) return err(forgeError('localai.disabled', 'Die lokale KI ist ausgeschaltet – unter „Integrationen → Lokale KI“ einschalten'));
+    const text = String(prompt ?? '');
+    if (!text.trim()) return err(forgeError('localai.empty_prompt', 'Es gibt nichts zu senden'));
+    if (text.length > 4_000_000) return err(forgeError('localai.too_large', 'Der Text ist zu lang für die lokale KI'));
+    let model = s.model;
+    if (!model) {
+      const m = await this.localAiModels();
+      if (!m.ok) return m;
+      if (!m.value.length) return err(forgeError('localai.no_model', 'In LM Studio ist kein Modell geladen – bitte ein Modell laden oder unter „Lokale KI“ eines eintragen'));
+      model = m.value[0]!;
+    }
+    const r = await this.localAiRequest({ method: 'POST', url: chatUrl(s.url), body: chatRequestBody(model, text), timeoutMs: LOCAL_AI_TIMEOUT_MS });
+    return r.ok ? parseChatResponse(r.value, model) : r;
+  }
+
+  // ================= KI-Assistent mit Quellen (ADR-0091) =================
+
+  /**
+   * Schritt 1: passende Einträge zur Frage suchen (Volltextsuche je Suchbegriff über die gewählten Apps), höchstens acht.
+   * Nur lesen; es geht nichts an die KI. Der Anwender sieht und wählt, was gesendet wird.
+   */
+  async assistantSources(question: string, appIds?: string[]): Promise<Result<{ terms: string[]; sources: AssistantSource[] }>> {
+    const bad = assistantQuestionProblem(question);
+    if (bad) return err(forgeError(bad.code, bad.message));
+    const terms = assistantTerms(question);
+    const scope = Array.isArray(appIds) && appIds.length ? new Set(appIds.map(String)) : null;
+    const apps = (await this.listApps()).filter((a) => !scope || scope.has(a.id));
+    const hits: { key: string; appId: string; tableId: string; recordId: string; term: number; rank: number }[] = [];
+    for (const a of apps)
+      for (const [i, t] of terms.entries())
+        for (const h of await this.search(a.id, t, 5)) hits.push({ key: `${a.id}:${h.tableId}:${h.recordId}`, appId: a.id, tableId: h.tableId, recordId: h.recordId, term: i, rank: h.rank });
+    hits.sort((x, y) => x.rank - y.rank);
+    const names = new Map(apps.map((a) => [a.id, a.name]));
+    const sources: AssistantSource[] = [];
+    for (const h of rankHits(hits)) {
+      const src = await this.assistantSource(sources.length + 1, h.appId, names.get(h.appId) ?? h.appId, h.tableId, h.recordId);
+      if (src) sources.push(src);
+    }
+    return ok({ terms, sources });
+  }
+
+  /** Eine Quelle frisch aus der Datenbank: Titel und Felder als „Feld: Wert“ (ohne archivierte Felder), gekürzt. */
+  private async assistantSource(n: number, appId: string, appName: string, tableId: string, recordId: string): Promise<AssistantSource | null> {
+    const model = await this.svc.model(appId);
+    const tm = model.tables.get(tableId);
+    if (!tm || tm.table.archived) return null;
+    return this.ws.storage.transaction(async (tx) => {
+      const r0 = await getRecord(tx, tm, recordId);
+      if (!r0 || r0.deletedAt) return null;
+      const r = (await computeFormulas(tx, model, tm, [r0], this.today()))[0]!;
+      const labels: Record<string, Record<string, string>> = {};
+      for (const f of tm.table.fields.filter((x) => x.type === 'reference' && !x.archived)) {
+        const rel = [...model.relations.values()].find((x) => x.from.tableId === tableId && x.from.fieldId === f.id);
+        const target = rel ? model.tables.get(rel.to.tableId) : undefined;
+        const v = r.values[f.id];
+        const ids = typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : [];
+        if (target && ids.length) labels[f.id] = await recordLabels(tx, target, ids);
+      }
+      const lines: string[] = [];
+      for (const f of tm.table.fields) {
+        if (f.archived || f.id === tm.table.primaryFieldId) continue;
+        const text = displayValue(f, r, labels).replace(/\s+/g, ' ').trim();
+        if (text) lines.push(`${f.label}: ${text}`);
+      }
+      const title = (await recordLabels(tx, tm, [recordId]))[recordId] || '(ohne Namen)';
+      return { n, appId, appName, tableId, tableName: tm.table.name, recordId, title, text: clipSource(lines.join('\n')) };
+    }, 'read');
+  }
+
+  /**
+   * Schritt 2: Frage mit den gewählten Quellen an die lokale KI senden. Die Quellen werden neu gelesen (nicht vom Aufrufer
+   * übernommen), nummeriert und mit dem Auftrag gesendet; die Antwort wird in Text und Quellenverweise zerlegt. Nichts wird gespeichert
+   * oder geändert.
+   */
+  async askAssistant(question: string, picks: { appId: string; tableId: string; recordId: string }[]): Promise<Result<AssistantAnswer>> {
+    const bad = assistantQuestionProblem(question);
+    if (bad) return err(forgeError(bad.code, bad.message));
+    const list = Array.isArray(picks) ? picks : [];
+    if (list.length > ASSISTANT_MAX_SOURCES) return err(forgeError('assistant.too_many', `Höchstens ${ASSISTANT_MAX_SOURCES} Quellen je Frage`));
+    const names = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const sources: AssistantSource[] = [];
+    const seen = new Set<string>();
+    for (const p of list) {
+      const key = `${p?.appId}:${p?.tableId}:${p?.recordId}`;
+      const appName = names.get(String(p?.appId));
+      if (seen.has(key) || appName === undefined) continue;
+      seen.add(key);
+      const src = await this.assistantSource(sources.length + 1, String(p.appId), appName, String(p.tableId), String(p.recordId));
+      if (src) sources.push(src);
+    }
+    if (!sources.length) return err(forgeError('assistant.no_sources', 'Keine Quelle gewählt – ohne Quellen kann die KI nichts belegen'));
+    const prompt = buildAssistantPrompt(question, sources, this.today());
+    const r = await this.localAiChat(prompt);
+    if (!r.ok) return r;
+    const { parts, cited, unknown } = parseCitedAnswer(r.value.text, sources.length);
+    return ok({ text: r.value.text, model: r.value.model, truncated: r.value.truncated, parts, cited, unknown, sources, promptChars: prompt.length });
   }
 
   // ================= Agenten-API: Vorschläge mit Freigabe (ADR-0060) =================
@@ -792,13 +1774,46 @@ export class SessionService {
     if (decision === 'reject') next = { ...p, status: 'rejected', decidedAt, ...(note?.trim() ? { message: note.trim().slice(0, 500) } : {}) };
     else {
       const r = await this.executeProposal(p);
-      next = r.ok ? { ...p, status: 'approved', decidedAt, txId: r.value.txId, ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message };
+      next = r.ok ? { ...p, status: 'approved', decidedAt, ...(r.value.txId ? { txId: r.value.txId } : {}), ...(r.value.resultId ? { resultId: r.value.resultId } : {}) } : { ...p, status: 'failed', decidedAt, message: r.error.message, code: r.error.code };
     }
     await this.saveProposals(list.map((x) => (x.id === id ? next : x)));
     return ok(next);
   }
 
-  private async executeProposal(p: AgentProposal): Promise<Result<{ txId: string; resultId?: string }>> {
+  private async executeProposal(p: AgentProposal): Promise<Result<{ txId?: string; resultId?: string }>> {
+    if (p.method === 'app') {
+      // Neue App (ADR-0080): nur Designer, als Akteur der Agent; kein Rückgängig – die App lässt sich wieder löschen
+      const deny = this.requireDesigner();
+      if (deny) return err(deny);
+      const r = await createApp(this.ws, p.definition, { actor: `api:${p.agent}`, source: 'ai' });
+      if (!r.ok) return r;
+      this.svc.invalidate(r.value.model.def.app.id);
+      const txId = await this.lastTx();
+      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      return ok({ resultId: r.value.model.def.app.id });
+    }
+    if (p.method === 'extend') {
+      // Ergänzung (ADR-0081): nur Designer, nur wenn die App seit dem Vorschlag unverändert ist und kein Studio-Entwurf offen ist
+      const deny = this.requireDesigner();
+      if (deny) return err(deny);
+      let active: AppDefinition;
+      try {
+        active = (await this.svc.model(p.appId)).def;
+      } catch {
+        return err(forgeError('proposal.app_missing', 'Die App gibt es nicht mehr'));
+      }
+      if (active.app.revision !== p.baseRevision) return err(forgeError('proposal.app_changed', 'Die App wurde seit dem Vorschlag geändert – die KI soll die Ergänzung neu vorschlagen'));
+      if (await loadDraft(this.ws, p.appId)) return err(forgeError('proposal.studio_draft', 'Für die App ist im Studio ein Entwurf offen – erst veröffentlichen oder verwerfen'));
+      const plan = await planMigration(this.ws, p.appId, p.definition);
+      if (!plan.ok) return plan;
+      if (plan.value.plan.severity !== 'safe') return err(forgeError('proposal.not_additive', 'Die Ergänzung würde Vorhandenes ändern'));
+      const r = await applyMigration(this.ws, p.appId, p.definition, { actor: `api:${p.agent}`, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'ai', ...this.migrationSnapshot() });
+      if (!r.ok) return r;
+      this.svc.invalidate(p.appId);
+      const txId = await this.lastTx();
+      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      return ok({ resultId: p.appId });
+    }
     let model: AppModel;
     try {
       model = await this.svc.model(p.appId);
@@ -905,7 +1920,8 @@ export class SessionService {
     if (!hit) return err(forgeError('bridge.not_granted', `Kein Zugriff auf „${call.table!.slice(0, 60)}“ – ${who.grantHint}`));
     const { g, t } = hit;
     const writes = call.method === 'create' || call.method === 'update' || call.method === 'remove';
-    if (writes && g.mode === 'propose' && who.rest) return this.propose(g, t, call, agentName(call.agent));
+    // Vorschlag statt Ausführung: Freigabe „Vorschläge“ oder ausdrücklich verlangt (MCP, ADR-0079)
+    if (writes && who.rest && (g.mode === 'propose' || (call.propose && g.mode === 'write'))) return this.propose(g, t, call, agentName(call.agent));
     if (writes && g.mode !== 'write') return err(forgeError('bridge.read_only', `„${t.name}“ ist nur zum Lesen freigegeben`));
     if (writes && who.readOnlyReason) return err(forgeError('html.archived', who.readOnlyReason));
     const bridge = this.svc.session({ actor: who.actor, role: 'user', origin: 'integration' });
@@ -1214,82 +2230,194 @@ export class SessionService {
     return tm.table.fields.filter((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived).map((f) => f.id);
   }
 
-  /** Löst Seitentitel auf (Vergleich ohne Groß/klein und Leerraum). Ergebnis je Vergleichsform; fehlende Titel fehlen. */
-  async wikiResolve(appId: string, tableId: string, titles: readonly string[]): Promise<Record<string, { id: string; label: string }>> {
-    const tm = requireTable(await this.svc.model(appId), tableId);
+  /** Alle nicht archivierten Tabellen aller Apps als Verweisziele (ADR-0094) samt Modellen. */
+  private async linkTables(): Promise<{ tables: LinkTable[]; models: Map<string, AppModel> }> {
+    const tables: LinkTable[] = [];
+    const models = new Map<string, AppModel>();
+    for (const app of await this.listApps()) {
+      let model: AppModel;
+      try {
+        model = await this.svc.model(app.id);
+      } catch {
+        continue;
+      }
+      models.set(app.id, model);
+      for (const t of model.def.tables) if (!t.archived) tables.push({ appId: app.id, appName: model.def.app.name, tableId: t.id, tableName: t.name });
+    }
+    return { tables, models };
+  }
+
+  /** Eintrag mit genau diesem Titel im Hauptfeld; bei gleichen Titeln der älteste (stabile Reihenfolge der IDs, UUIDv7). */
+  private async findByTitle(tx: SqlTx, tm: TableModel, title: string): Promise<{ id: string; label: string } | null> {
+    const key = normalizeTitle(title);
+    if (!key) return null;
+    let ids: string[];
+    try {
+      ids = (await runQuery(tx, tm, { tableId: tm.table.id, where: { op: 'contains', field: tm.table.primaryFieldId, value: key }, limit: 50 })).records.map((r) => r.id);
+    } catch {
+      return null; // Hauptfeld ohne Textsuche (z. B. Zahl) → keine Auflösung
+    }
+    const labels = await recordLabels(tx, tm, ids);
+    const hit = ids.filter((id) => normalizeTitle(labels[id] ?? '') === key).sort()[0];
+    return hit ? { id: hit, label: labels[hit]! } : null;
+  }
+
+  /** Ein Ziel über seine Kandidaten auflösen (ADR-0094): erst Tabelle bzw. App/Tabelle aus dem Präfix, dann dieselbe Tabelle. */
+  private async resolveLink(tx: SqlTx, target: string, from: { appId: string; tableId: string }, ctx: { tables: LinkTable[]; models: Map<string, AppModel> }): Promise<WikiTarget | null> {
+    for (const c of linkCandidates(target, from, ctx.tables)) {
+      const model = ctx.models.get(c.appId);
+      const tm = model?.tables.get(c.tableId);
+      if (!tm || tm.table.archived) continue;
+      const hit = await this.findByTitle(tx, tm, c.title);
+      if (hit) return { appId: c.appId, tableId: c.tableId, ...hit };
+    }
+    return null;
+  }
+
+  /**
+   * Löst Verweisziele auf (Vergleich ohne Groß/klein und Leerraum). Ergebnis je Vergleichsform; fehlende Ziele fehlen.
+   * [[Titel]] sucht in derselben Tabelle (ADR-0030), [[Tabelle/Titel]] und [[App/Tabelle/Titel]] in anderen (ADR-0094).
+   */
+  async wikiResolve(appId: string, tableId: string, titles: readonly string[]): Promise<Record<string, WikiTarget>> {
     const wanted = [...new Set(titles.map(normalizeTitle).filter(Boolean))].slice(0, 500);
-    const out: Record<string, { id: string; label: string }> = {};
+    const out: Record<string, WikiTarget> = {};
     if (!wanted.length) return out;
+    const ctx = await this.linkTables();
     await this.ws.storage.transaction(async (tx) => {
       for (const key of wanted) {
-        let ids: string[];
-        try {
-          ids = (await runQuery(tx, tm, { tableId, where: { op: 'contains', field: tm.table.primaryFieldId, value: key }, limit: 50 })).records.map((r) => r.id);
-        } catch {
-          return; // Hauptfeld ohne Textsuche (z. B. Zahl) → keine Auflösung
-        }
-        const labels = await recordLabels(tx, tm, ids);
-        // Bei gleichen Titeln gewinnt der älteste Eintrag (stabile Reihenfolge der IDs, UUIDv7)
-        const hit = ids.filter((id) => normalizeTitle(labels[id] ?? '') === key).sort()[0];
-        if (hit) out[key] = { id: hit, label: labels[hit]! };
+        const hit = await this.resolveLink(tx, key, { appId, tableId }, ctx);
+        if (hit) out[key] = hit;
       }
     }, 'read');
     return out;
   }
 
-  /** Einträge derselben Tabelle, deren Markdown-Felder auf `title` verweisen. */
-  private async wikiReferrers(tm: TableModel, title: string): Promise<RecordData[]> {
-    const fields = this.wikiFields(tm);
-    const key = normalizeTitle(title);
-    if (!fields.length || !key) return [];
-    const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: title.trim() }));
-    // LIKE vergleicht nur ASCII ohne Groß/klein; die genaue Prüfung folgt über den Parser
-    const r = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId: tm.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 2000 }), 'read');
-    return r.records.filter((rec) => fields.some((f) => typeof rec.values[f] === 'string' && extractWikiLinks(rec.values[f] as string).some((t) => normalizeTitle(t) === key)));
+  /**
+   * Wohin zeigt ein (fehlendes) Ziel? Der erste Kandidat (ADR-0094): Tabelle aus dem Präfix oder dieselbe Tabelle. `place` nennt
+   * Tabelle bzw. „App › Tabelle“, wenn es nicht dieselbe ist (für „anlegen“ und Meldungen).
+   */
+  async wikiLinkPlace(appId: string, tableId: string, target: string): Promise<{ appId: string; tableId: string; title: string; place?: string }> {
+    const { tables } = await this.linkTables();
+    const c = linkCandidates(target, { appId, tableId }, tables)[0]!;
+    const t = tables.find((x) => x.appId === c.appId && x.tableId === c.tableId);
+    if (!t || (c.appId === appId && c.tableId === tableId)) return c;
+    return { ...c, place: c.appId === appId ? t.tableName : `${t.appName} › ${t.tableName}` };
   }
 
-  /** Rückverweise: Seiten, die auf diesen Eintrag verweisen (über seinen aktuellen Titel). */
-  async wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]> {
+  /** Einträge aller Apps, deren Markdown-Felder auf `title` in der Tabelle `tableId` verweisen, mit den passenden Präfixen. */
+  private async wikiReferrers(appId: string, tableId: string, title: string): Promise<{ appId: string; tm: TableModel; rec: RecordData; prefixes: string[] }[]> {
+    const { tables, models } = await this.linkTables();
+    const to = tables.find((t) => t.appId === appId && t.tableId === tableId);
+    if (!to || !normalizeTitle(title)) return [];
+    const out: { appId: string; tm: TableModel; rec: RecordData; prefixes: string[] }[] = [];
+    for (const [aid, model] of models) {
+      for (const tm of model.tables.values()) {
+        if (tm.table.archived) continue;
+        const fields = this.wikiFields(tm);
+        if (!fields.length) continue;
+        const from = { appId: aid, tableId: tm.table.id };
+        const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: title.trim() }));
+        // LIKE vergleicht nur ASCII ohne Groß/klein; die genaue Prüfung folgt über den Parser
+        const r = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId: tm.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 2000 }), 'read');
+        for (const rec of r.records) {
+          if (fields.some((f) => typeof rec.values[f] === 'string' && extractWikiLinks(rec.values[f] as string).some((w) => linkPointsTo(w, from, to, title)))) out.push({ appId: aid, tm, rec, prefixes: linkPrefixes(from, to) });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Rückverweise: Einträge aller Apps, die auf diesen Eintrag verweisen (über seinen aktuellen Titel). */
+  async wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<WikiBacklink[]> {
     const tm = requireTable(await this.svc.model(appId), tableId);
     const label = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [recordId]), 'read'))[recordId];
     if (!label) return [];
-    const refs = (await this.wikiReferrers(tm, label)).filter((r) => r.id !== recordId);
-    const labels = await this.ws.storage.transaction((tx) => recordLabels(tx, tm, refs.map((r) => r.id)), 'read');
-    return refs.map((r) => ({ id: r.id, label: labels[r.id] ?? '' })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
+    const refs = (await this.wikiReferrers(appId, tableId, label)).filter((r) => r.rec.id !== recordId);
+    const out: WikiBacklink[] = [];
+    for (const r of refs) {
+      const l = (await this.ws.storage.transaction((tx) => recordLabels(tx, r.tm, [r.rec.id]), 'read'))[r.rec.id] ?? '';
+      const model = await this.svc.model(r.appId);
+      out.push({ appId: r.appId, tableId: r.tm.table.id, id: r.rec.id, label: l, ...(r.tm.table.id === tableId && r.appId === appId ? {} : { place: r.appId === appId ? r.tm.table.name : `${model.def.app.name} › ${r.tm.table.name}` }) });
+    }
+    return out.sort((a, b) => (a.place ?? '').localeCompare(b.place ?? '', 'de') || a.label.localeCompare(b.label, 'de'));
   }
 
   /** Wie viele Einträge verweisen auf `title`? (Vorschau vor dem Mitändern beim Umbenennen.) */
   async wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number> {
-    return (await this.wikiReferrers(requireTable(await this.svc.model(appId), tableId), title)).length;
+    return (await this.wikiReferrers(appId, tableId, title)).length;
   }
 
   /**
-   * Verweise nach dem Umbenennen einer Seite mitändern. Jede Seite wird über einen eigenen Command geändert
-   * (Journal, Rückgängig je Seite); Versionskonflikte werden gezählt, nicht überschrieben.
+   * Verweise nach dem Umbenennen mitändern – auch [[Tabelle/Titel]] und [[App/Tabelle/Titel]] in anderen Tabellen und Apps.
+   * Jede Seite wird über einen eigenen Command geändert (Journal, Rückgängig je Seite); Versionskonflikte werden gezählt, nicht
+   * überschrieben.
    */
   async wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }> {
-    const tm = requireTable(await this.svc.model(appId), tableId);
-    const fields = this.wikiFields(tm);
     let updated = 0;
     let conflicts = 0;
     const txIds: string[] = [];
     if (normalizeTitle(oldTitle) === normalizeTitle(newTitle) && oldTitle.trim() === newTitle.trim()) return { updated, conflicts, txIds };
-    for (const rec of await this.wikiReferrers(tm, oldTitle)) {
+    for (const ref of await this.wikiReferrers(appId, tableId, oldTitle)) {
       const patch: Record<string, string> = {};
-      for (const f of fields) {
-        const v = rec.values[f];
+      for (const f of this.wikiFields(ref.tm)) {
+        const v = ref.rec.values[f];
         if (typeof v !== 'string') continue;
-        const r = renameWikiLinks(v, oldTitle, newTitle);
-        if (r.count) patch[f] = r.text;
+        let text = v;
+        for (const p of ref.prefixes) text = renameWikiLinks(text, p + oldTitle, p + newTitle.trim()).text;
+        if (text !== v) patch[f] = text;
       }
       if (!Object.keys(patch).length) continue;
-      const res = await this.execute({ type: 'record.update', appId, tableId, recordId: rec.id, patch, expectedVersion: rec.version });
+      const res = await this.execute({ type: 'record.update', appId: ref.appId, tableId: ref.tm.table.id, recordId: ref.rec.id, patch, expectedVersion: ref.rec.version });
       if (res.ok) {
         updated++;
         txIds.push(res.txId);
       } else conflicts++;
     }
     return { updated, conflicts, txIds };
+  }
+
+  /**
+   * Ungültige Verweise (ADR-0094): alle [[…]] in Markdown-Feldern aller Apps, deren Ziel es nicht gibt. Je Tabelle höchstens
+   * WIKI_SCAN_ROWS Einträge (zuletzt geänderte zuerst), insgesamt höchstens WIKI_BROKEN_LIMIT Treffer.
+   */
+  async wikiBrokenLinks(): Promise<WikiBrokenReport> {
+    const ctx = await this.linkTables();
+    const links: WikiBrokenLink[] = [];
+    let scanned = 0;
+    let truncated = false;
+    const known = new Map<string, boolean>();
+    for (const [aid, model] of ctx.models) {
+      for (const tm of model.tables.values()) {
+        if (tm.table.archived || truncated) continue;
+        const fields = this.wikiFields(tm);
+        if (!fields.length) continue;
+        const from = { appId: aid, tableId: tm.table.id };
+        await this.ws.storage.transaction(async (tx) => {
+          const res = await runQuery(tx, tm, { tableId: tm.table.id, limit: WIKI_SCAN_ROWS });
+          if (res.records.length >= WIKI_SCAN_ROWS) truncated = true;
+          const broken: { rec: RecordData; target: string }[] = [];
+          for (const rec of res.records) {
+            scanned++;
+            const targets = new Map<string, string>();
+            for (const f of fields) if (typeof rec.values[f] === 'string') for (const w of extractWikiLinks(rec.values[f] as string)) targets.set(normalizeTitle(w), w);
+            for (const [key, written] of targets) {
+              const k = `${aid}\u0000${tm.table.id}\u0000${key}`;
+              if (!known.has(k)) known.set(k, (await this.resolveLink(tx, key, from, ctx)) !== null);
+              if (!known.get(k)) broken.push({ rec, target: written });
+            }
+          }
+          const labels = await recordLabels(tx, tm, [...new Set(broken.map((b) => b.rec.id))]);
+          for (const b of broken) {
+            if (links.length >= WIKI_BROKEN_LIMIT) {
+              truncated = true;
+              break;
+            }
+            links.push({ appId: aid, appName: model.def.app.name, tableId: tm.table.id, tableName: tm.table.name, recordId: b.rec.id, label: labels[b.rec.id] ?? '', target: b.target });
+          }
+        }, 'read');
+      }
+    }
+    return { links, scanned, truncated };
   }
 
   // ================= Runtime: Schreiben =================
@@ -1413,6 +2541,10 @@ export class SessionService {
       const before = e.kind === 'record.update' ? valuesBefore(t, after, (e.payload.before as Record<string, unknown> | undefined) ?? {}) : null;
       for (const a of autos) {
         if (!shouldFire(a, t, e.kind, after, before, changed, this.today())) continue;
+        if (a.approval) {
+          await this.requestApproval(model, a, a.trigger.kind, [after.id]);
+          continue;
+        }
         const r = await this.runAutomationActions(model, a, [after]);
         await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), ...r });
       }
@@ -1421,6 +2553,9 @@ export class SessionService {
 
   /** Fällige zeitgesteuerte Automationen aller Apps ausführen (die Laufzeit ruft das regelmäßig auf, z. B. jede Minute). */
   async runDueAutomations(): Promise<AutomationRun[]> {
+    // Mit Synchronisation laufen zeitgesteuerte Automationen nur auf dem dafür bestimmten Gerät (sonst doppelt, ADR-0082)
+    const sync = await this.storedSync();
+    if (sync.enabled && !sync.runsAutomations) return [];
     const now = this.ws.clock.nowMs();
     const s = await getWorkspaceSettings(this.ws);
     const last = (s.automationLastRun && typeof s.automationLastRun === 'object' ? s.automationLastRun : {}) as Record<string, string>;
@@ -1433,10 +2568,19 @@ export class SessionService {
         continue;
       }
       for (const a of enabledAutomations(model.def)) {
-        if (!isDue(a.trigger, last[a.id] ? Date.parse(last[a.id]!) : null, now)) continue;
+        const lastMs = last[a.id] ? Date.parse(last[a.id]!) : null;
+        if (!isDue(a.trigger, lastMs, now)) continue;
         // Erst vermerken, dann laufen: ein langer Lauf startet nicht doppelt
         last[a.id] = new Date(now).toISOString();
         await updateWorkspaceSettings(this.ws, { automationLastRun: { ...last } });
+        if (a.trigger.kind === 'date_reached') {
+          // Datum erreicht (ADR-0071): Einträge seit dem letzten Lauf (verpasste Tage begrenzt nachholen)
+          const where = dateReachedWhere(a, local(now).day, lastMs === null ? null : local(lastMs).day);
+          if (!where) continue;
+          const run = await this.runScheduled(model, a, a.trigger.kind, false, where);
+          if (run) out.push(run);
+          continue;
+        }
         const run = await this.runScheduled(model, a, 'schedule', false);
         if (run) out.push(run);
       }
@@ -1451,15 +2595,114 @@ export class SessionService {
     const model = await this.svc.model(appId);
     const a = (model.def.automations ?? []).find((x) => x.id === automationId);
     if (!a) return err(forgeError('automation.missing', 'Automation nicht gefunden – erst veröffentlichen'));
-    if (a.trigger.kind !== 'schedule') return err(forgeError('automation.not_schedule', 'Nur zeitgesteuerte Automationen lassen sich von Hand starten'));
-    return ok((await this.runScheduled(model, a, 'manual', true))!);
+    if (a.trigger.kind !== 'schedule' && a.trigger.kind !== 'date_reached') return err(forgeError('automation.not_schedule', 'Nur zeitgesteuerte Automationen lassen sich von Hand starten'));
+    // „Datum erreicht“ von Hand: die Einträge, deren Datum heute erreicht ist
+    const today = this.today();
+    const where = a.trigger.kind === 'date_reached' ? (dateReachedWhere(a, today, addDays(today, -1)) ?? undefined) : undefined;
+    return ok((await this.runScheduled(model, a, 'manual', true, where))!);
+  }
+
+  /**
+   * Probelauf (ADR-0092): wendet eine Automation – auch eine aus dem Entwurf – auf die vorhandenen Daten an, ohne etwas zu ändern.
+   * Zeitgesteuert: alle Einträge, die die Bedingung erfüllen (wie „Jetzt ausführen“); „Datum erreicht“: heute erreicht;
+   * angelegt/geändert: die letzten Einträge der Tabelle, auf die die Bedingung zutrifft. Je Eintrag die geplanten Wirkungen der Aktionen
+   * samt Prüfung der Werte. Kein Command, kein Journal, kein Webhook, kein Hinweis.
+   */
+  async previewAutomation(appId: string, a: AutomationDef): Promise<Result<AutomationPreview>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const model = await this.svc.model(appId);
+    const bad = automationProblems(model.def, a).find((p) => p.severity === 'error');
+    if (bad) return err(forgeError('automation.preview_invalid', `${bad.message} – neue Felder und Tabellen erst veröffentlichen`));
+    const t = model.def.tables.find((x) => x.id === a.tableId)!;
+    const today = this.today();
+    const clock = { nowIso: this.ws.nowIso(), today };
+    let mode: AutomationPreview['mode'];
+    let records: RecordData[];
+    let scanned: number;
+    let truncated = false;
+    if (a.trigger.kind === 'schedule' || a.trigger.kind === 'date_reached') {
+      const where = a.trigger.kind === 'date_reached' ? (dateReachedWhere(a, today, addDays(today, -1)) ?? undefined) : a.condition;
+      const res = await this.query(appId, { tableId: t.id, ...(where ? { where } : {}), limit: SCHEDULE_BATCH });
+      mode = a.trigger.kind === 'date_reached' ? 'today' : 'all';
+      records = res.records;
+      scanned = res.total;
+      truncated = res.total > res.records.length;
+    } else {
+      const total = (await this.query(appId, { tableId: t.id, limit: 0 })).total;
+      const res = await this.query(appId, { tableId: t.id, limit: PREVIEW_SAMPLE, offset: Math.max(total - PREVIEW_SAMPLE, 0) });
+      mode = 'sample';
+      scanned = res.records.length;
+      records = res.records.filter((r) => conditionMatches(a, t, r.values, today)).reverse(); // neueste zuerst
+    }
+    const allow = await this.networkAllow();
+    const out: AutomationPreviewRecord[] = [];
+    for (const rec of records.slice(0, PREVIEW_SHOW)) {
+      const effects: AutomationPreviewEffect[] = [];
+      let problem: string | undefined;
+      for (const act of a.actions) {
+        if (act.kind === 'webhook') {
+          effects.push({ kind: 'webhook', url: act.url, allowed: isAllowed(act.url, allow) });
+          continue;
+        }
+        if (act.kind === 'notify') {
+          effects.push({ kind: 'notify', message: act.message });
+          continue;
+        }
+        const target = act.kind === 'create_record' ? model.def.tables.find((x) => x.id === act.tableId)! : t;
+        const ttm = requireTable(model, target.id);
+        const values = resolveAssignments(target, t, act.values, rec, clock);
+        if (!values.ok) {
+          problem ??= values.error.message;
+          continue;
+        }
+        const patch = values.value as FieldValues;
+        const issues = act.kind === 'create_record' ? validateValues(ttm, withDefaults(ttm, patch), 'create') : validateValues(ttm, patch, 'update');
+        if (issues.length) problem ??= `${act.kind === 'create_record' ? `„${target.name}“, ` : ''}${target.fields.find((f) => f.id === issues[0]!.fieldId)?.label ?? ''}: ${issues[0]!.message}`;
+        const after = { ...rec, values: { ...(act.kind === 'create_record' ? {} : rec.values), ...patch } } as RecordData;
+        const labels = await this.previewLabels(model, target, [rec, after]);
+        const fields = act.values.map((v) => target.fields.find((f) => f.id === v.fieldId)!).filter(Boolean);
+        if (act.kind === 'create_record') effects.push({ kind: 'create_record', tableName: target.name, values: fields.map((f) => ({ label: f.label, value: displayValue(f, after, labels) })) });
+        else
+          effects.push({
+            kind: 'set_fields',
+            changes: fields.map((f) => {
+              const before = displayValue(f, rec, labels);
+              const next = displayValue(f, after, labels);
+              return { label: f.label, before, after: next, changed: JSON.stringify(rec.values[f.id] ?? null) !== JSON.stringify(after.values[f.id] ?? null) };
+            }),
+          });
+      }
+      out.push({ recordId: rec.id, label: (await this.recordLabel(model, t.id, rec.id)) || '(ohne Namen)', effects, ...(problem ? { problem } : {}) });
+    }
+    return ok({ automationId: a.id, name: a.name, mode, scanned, matched: records.length, records: out, truncated: truncated || records.length > PREVIEW_SHOW });
+  }
+
+  /** Titel verknüpfter Einträge für die Anzeige im Probelauf. */
+  private async previewLabels(model: AppModel, t: TableDef, recs: readonly RecordData[]): Promise<Record<string, Record<string, string>>> {
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const f of t.fields.filter((x) => x.type === 'reference' && !x.archived)) {
+        const rel = [...model.relations.values()].find((x) => x.from.tableId === t.id && x.from.fieldId === f.id);
+        const target = rel ? model.tables.get(rel.to.tableId) : undefined;
+        const ids = [...new Set(recs.flatMap((r) => { const v = r.values[f.id]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
+        if (target && ids.length) labels[f.id] = await recordLabels(tx, target, ids);
+      }
+    }, 'read');
+    return labels;
   }
 
   /** Alle Einträge, die die Bedingung erfüllen (höchstens SCHEDULE_BATCH), mit den Aktionen bearbeiten. */
-  private async runScheduled(model: AppModel, a: AutomationDef, trigger: AutomationRun['trigger'], logEmpty: boolean): Promise<AutomationRun | null> {
+  private async runScheduled(model: AppModel, a: AutomationDef, trigger: AutomationRun['trigger'], logEmpty: boolean, whereOverride?: Filter): Promise<AutomationRun | null> {
     const appId = model.def.app.id;
-    const res = await this.query(appId, { tableId: a.tableId, ...(a.condition ? { where: a.condition } : {}), limit: SCHEDULE_BATCH });
+    const where = whereOverride ?? a.condition;
+    const res = await this.query(appId, { tableId: a.tableId, ...(where ? { where } : {}), limit: SCHEDULE_BATCH });
     if (!res.records.length && !logEmpty) return null;
+    // Freigabe (ADR-0093): der Zeitplan legt nur einen wartenden Lauf an; „Jetzt ausführen“ (manual) ist selbst die Bestätigung
+    if (a.approval && trigger !== 'manual') {
+      if (res.records.length) await this.requestApproval(model, a, trigger, res.records.map((x) => x.id));
+      return null;
+    }
     const r = res.records.length ? await this.runAutomationActions(model, a, res.records) : { ok: true, message: 'Kein Eintrag erfüllt die Bedingung', txIds: [] };
     return this.logAutomationRun({ appId, a, trigger, records: res.records.length, ...r });
   }
@@ -1470,7 +2713,8 @@ export class SessionService {
     const appId = model.def.app.id;
     const t = model.def.tables.find((x) => x.id === a.tableId)!;
     const txIds: string[] = [];
-    const done = { set: 0, created: 0, sent: 0 };
+    const done = { set: 0, created: 0, sent: 0, noticed: 0 };
+    const notices: AutomationNotice[] = [];
     const clock = { nowIso: this.ws.nowIso(), today: this.today() };
     const failed = (rec: RecordData, msg: string) => ({ ok: false, message: `${records.length > 1 ? `Eintrag ${rec.id.slice(-6)}: ` : ''}${msg}`, txIds });
     for (const rec of records) {
@@ -1507,11 +2751,121 @@ export class SessionService {
             return failed(rec, `Webhook: keine Antwort von ${new URL(act.url).origin} (${(e as Error).message})`);
           }
           done.sent++;
+        } else if (act.kind === 'notify') {
+          // Hinweis in CUONG OS (ADR-0071): gesammelt und am Ende gespeichert – keine Datenänderung, kein Journal
+          notices.push({ id: this.ws.uuid.next(), at: clock.nowIso, appId, automationId: a.id, name: a.name, tableId: t.id, recordId: rec.id, label: await this.recordLabel(model, t.id, rec.id), message: act.message, read: false });
+          done.noticed++;
         }
       }
     }
-    const parts = [done.set && `${done.set}× Felder gesetzt`, done.created && `${done.created}× angelegt`, done.sent && `${done.sent}× Webhook gesendet`].filter(Boolean);
+    if (notices.length) await this.addNotices(notices);
+    const parts = [done.set && `${done.set}× Felder gesetzt`, done.created && `${done.created}× angelegt`, done.sent && `${done.sent}× Webhook gesendet`, done.noticed && `${done.noticed}× Hinweis`].filter(Boolean);
     return { ok: true, message: parts.join(', ') || 'Nichts zu tun', txIds };
+  }
+
+  // ================= Freigaben (ADR-0093) =================
+
+  /** Läufe, die auf Freigabe warten, neueste zuerst; optional nur einer App. */
+  async automationApprovals(appId?: string): Promise<AutomationApproval[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const list = Array.isArray(s.automationApprovals) ? (s.automationApprovals as AutomationApproval[]) : [];
+    return appId ? list.filter((x) => x.appId === appId) : list;
+  }
+
+  private async saveApprovals(list: readonly AutomationApproval[]): Promise<void> {
+    await updateWorkspaceSettings(this.ws, { automationApprovals: [...list] });
+  }
+
+  /**
+   * Wartenden Lauf anlegen statt auszuführen. Angelegt/geändert: wartet der Eintrag schon für diese Automation, bleibt es bei einem
+   * Lauf (er arbeitet bei der Freigabe mit den dann aktuellen Werten). Zeitgesteuert: der neue Lauf ersetzt einen wartenden derselben
+   * Automation. Über APPROVAL_LIMIT fallen die ältesten weg und stehen im Protokoll.
+   */
+  private async requestApproval(model: AppModel, a: AutomationDef, trigger: AutomationApproval['trigger'], recordIds: readonly string[]): Promise<void> {
+    const appId = model.def.app.id;
+    let list = await this.automationApprovals();
+    const single = recordIds.length === 1;
+    if (single && list.some((x) => x.automationId === a.id && x.recordIds.includes(recordIds[0]!))) return;
+    if (!single) list = list.filter((x) => x.automationId !== a.id);
+    const label = single ? await this.recordLabel(model, a.tableId, recordIds[0]!) : '';
+    const item: AutomationApproval = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId, automationId: a.id, name: a.name, trigger, tableId: a.tableId, recordIds: [...recordIds], ...(label ? { label } : {}) };
+    const next = [item, ...list];
+    const dropped = next.slice(APPROVAL_LIMIT);
+    await this.saveApprovals(next.slice(0, APPROVAL_LIMIT));
+    for (const d of dropped) await this.logApprovalOutcome(d, false, `Freigabe verfallen – mehr als ${APPROVAL_LIMIT} Läufe warteten`, []);
+  }
+
+  private async logApprovalOutcome(x: AutomationApproval, okFlag: boolean, message: string, txIds: string[], records = x.recordIds.length): Promise<AutomationRun> {
+    const run: AutomationRun = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: x.appId, automationId: x.automationId, name: x.name, trigger: x.trigger, records, ...(x.label ? { label: x.label } : {}), ok: okFlag, message, txIds };
+    const prev = await this.automationRuns();
+    await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
+    return run;
+  }
+
+  /**
+   * Wartenden Lauf freigeben: Er wird zuerst aus der Liste genommen (kein doppelter Lauf), dann mit der veröffentlichten Automation
+   * und den aktuellen Einträgen ausgeführt; Einträge, die es nicht mehr gibt oder deren Bedingung nicht mehr zutrifft, entfallen.
+   * Ist die Automation entfernt oder ausgeschaltet, läuft nichts (`automation.approval_stale`). Nur Designer.
+   */
+  async approveAutomation(approvalId: string): Promise<Result<AutomationRun>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const list = await this.automationApprovals();
+    const x = list.find((y) => y.id === approvalId);
+    if (!x) return err(forgeError('automation.approval_missing', 'Dieser Lauf wartet nicht mehr auf Freigabe'));
+    await this.saveApprovals(list.filter((y) => y.id !== approvalId));
+    let model: AppModel;
+    try {
+      model = await this.svc.model(x.appId);
+    } catch {
+      return err(forgeError('automation.approval_stale', 'Die App gibt es nicht mehr – nichts ausgeführt'));
+    }
+    const a = enabledAutomations(model.def).find((y) => y.id === x.automationId);
+    if (!a) {
+      await this.logApprovalOutcome(x, false, 'Nicht ausgeführt: Automation inzwischen entfernt oder ausgeschaltet', [], 0);
+      return err(forgeError('automation.approval_stale', `„${x.name}“ ist inzwischen entfernt oder ausgeschaltet – nichts ausgeführt`));
+    }
+    const t = model.def.tables.find((y) => y.id === a.tableId)!;
+    const today = this.today();
+    const records: RecordData[] = [];
+    for (const id of x.recordIds) {
+      const rec = await this.getRecord(x.appId, a.tableId, id);
+      if (rec && conditionMatches(a, t, rec.values, today)) records.push(rec);
+    }
+    if (!records.length) return ok(await this.logApprovalOutcome(x, true, 'Freigegeben – kein Eintrag erfüllt die Bedingung noch', [], 0));
+    const r = await this.runAutomationActions(model, a, records);
+    return ok(await this.logApprovalOutcome(x, r.ok, `Freigegeben: ${r.message}`, r.txIds, records.length));
+  }
+
+  /** Wartenden Lauf verwerfen: nichts wird ausgeführt, das Protokoll vermerkt es. Nur Designer. */
+  async rejectAutomation(approvalId: string): Promise<Result<AutomationRun>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const list = await this.automationApprovals();
+    const x = list.find((y) => y.id === approvalId);
+    if (!x) return err(forgeError('automation.approval_missing', 'Dieser Lauf wartet nicht mehr auf Freigabe'));
+    await this.saveApprovals(list.filter((y) => y.id !== approvalId));
+    return ok(await this.logApprovalOutcome(x, true, 'Verworfen – nicht ausgeführt', []));
+  }
+
+  /** Hinweise aus Automationen (ADR-0071), neueste zuerst; optional nur einer App. */
+  async automationNotices(appId?: string): Promise<AutomationNotice[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const list = Array.isArray(s.automationNotices) ? (s.automationNotices as AutomationNotice[]) : [];
+    return appId ? list.filter((n) => n.appId === appId) : list;
+  }
+
+  /** Hinweise als gelesen markieren (ohne IDs: alle). Gibt die Anzahl der noch ungelesenen zurück. */
+  async markNoticesRead(ids?: readonly string[]): Promise<number> {
+    const want = ids ? new Set(ids) : null;
+    const list = (await this.automationNotices()).map((n) => (!n.read && (!want || want.has(n.id)) ? { ...n, read: true } : n));
+    await updateWorkspaceSettings(this.ws, { automationNotices: list });
+    return list.filter((n) => !n.read).length;
+  }
+
+  private async addNotices(add: readonly AutomationNotice[]): Promise<void> {
+    const prev = await this.automationNotices();
+    await updateWorkspaceSettings(this.ws, { automationNotices: [...[...add].reverse(), ...prev].slice(0, NOTICE_LOG_SIZE) });
   }
 
   private async recordLabel(model: AppModel, tableId: string, id: string): Promise<string> {
@@ -1524,6 +2878,402 @@ export class SessionService {
     const prev = await this.automationRuns();
     await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
     return run;
+  }
+
+  // ================= Ordner verbinden (ADR-0072) =================
+
+  /**
+   * Abgleich einer Tabelle mit einem Ordner voller .md-Dateien. Der Dienst liest und schreibt keine Dateien: Die Oberfläche übergibt
+   * den Ordnerinhalt und den Stand des letzten Abgleichs und schreibt/löscht danach, was `writes`/`deletes` nennen.
+   * `apply: false` plant nur (Vorschau, benötigte Anhänge); `apply: true` führt alles außer offenen Konflikten aus.
+   */
+  async folderSync(appId: string, tableId: string, input: FolderSyncInput): Promise<Result<FolderSyncResult>> {
+    const model = await this.svc.model(appId);
+    const { tm, layout } = this.noteLayoutOf(model, tableId);
+    const folder = this.folderFieldOf(layout, input.folderField);
+    if (!folder.ok) return folder;
+    const isMd = (p: string) => /\.(md|markdown)$/i.test(p) && !/(^|\/)\./.test(p) && !/(^|\/)(\.obsidian|\.trash|__MACOSX)\//.test(p);
+    const md = input.files.filter((f) => isMd(f.path));
+    if (md.length > FOLDER_SYNC_LIMIT) return err(forgeError('folder.too_many', `Höchstens ${FOLDER_SYNC_LIMIT} Markdown-Dateien je Ordner`));
+    const dec = new TextDecoder('utf-8');
+    const hashOf = new Map(md.map((f) => [f.path, sha256Bytes(f.bytes)]));
+    const bytesOf = new Map(md.map((f) => [f.path, f.bytes]));
+    let state = input.state && input.state.tableId === tableId ? input.state : null;
+    let records = await this.allRecords(model, tm);
+    // Umbenannt oder verschoben (z. B. in Obsidian): neue Datei trägt die forge_id einer verbundenen, nicht mehr vorhandenen Datei
+    if (state) {
+      const present = new Set(md.map((f) => f.path));
+      const known = new Set(state.entries.map((e) => e.path));
+      const gone = new Map(state.entries.filter((e) => !present.has(e.path)).map((e) => [e.recordId, e]));
+      const moved = new Map<string, string>(); // alter Pfad → neuer Pfad
+      for (const f of md) {
+        if (known.has(f.path) || !gone.size) continue;
+        const id = /^---[\s\S]*?^forge_id:\s*["']?([^"'\s]+)/m.exec(dec.decode(f.bytes.subarray(0, 4096)))?.[1];
+        const e = id ? gone.get(id) : undefined;
+        if (e && !moved.has(e.path)) {
+          moved.set(e.path, f.path);
+          gone.delete(id!);
+        }
+      }
+      if (moved.size) state = { ...state, entries: state.entries.map((e) => (moved.has(e.path) ? { ...e, path: moved.get(e.path)! } : e)) };
+    }
+    let alive = new Map(records.map((r) => [r.id, r]));
+    const entryBy = new Map((state?.entries ?? []).map((e) => [e.path, e]));
+    const mappedIds = new Set((state?.entries ?? []).map((e) => e.recordId));
+    // Neue Dateien zu noch nicht verbundenen Einträgen zuordnen: forge_id, sonst eindeutiger Titel
+    const byTitle = new Map<string, string[]>();
+    for (const r of records) {
+      if (mappedIds.has(r.id)) continue;
+      const k = normalizeTitle(String(r.values[layout.title.id] ?? ''));
+      if (k) byTitle.set(k, [...(byTitle.get(k) ?? []), r.id]);
+    }
+    const parsed = new Map<string, ReturnType<typeof parseDocument>>();
+    const parse = (path: string) => {
+      if (!parsed.has(path)) parsed.set(path, parseDocument(layout, tm.table, dec.decode(bytesOf.get(path)!), { fallbackTitle: titleFromFileName(path) }));
+      return parsed.get(path)!;
+    };
+    const matchNew: Record<string, string> = {};
+    const claimed = new Set<string>();
+    for (const f of md) {
+      if (entryBy.has(f.path)) continue;
+      const p = parse(f.path);
+      if (!p.ok) continue;
+      const byId = p.value.id && alive.has(p.value.id) && !mappedIds.has(p.value.id) ? p.value.id : undefined;
+      const hits = byTitle.get(normalizeTitle(String(p.value.values[layout.title.key] ?? ''))) ?? [];
+      const id = byId ?? (hits.length === 1 ? hits[0] : undefined);
+      if (id && !claimed.has(id)) {
+        matchNew[f.path] = id;
+        claimed.add(id);
+      }
+    }
+    // Erstes Verbinden: gleicher Inhalt wie die Fassung des Eintrags → nur verbinden
+    const same = new Set<string>();
+    const firstPairs = Object.entries(matchNew);
+    if (firstPairs.length) {
+      const recs = firstPairs.map(([, id]) => alive.get(id)!);
+      const gen = await this.noteFiles(model, tm, layout, recs, folder.value, { pathOf: new Map(firstPairs.map(([path, id]) => [id, path])), taken: new Set(input.paths?.map((x) => x.toLocaleLowerCase('de-DE'))) });
+      for (const [path] of firstPairs) if (gen.files[path] && sha256Bytes(gen.files[path]) === hashOf.get(path)) same.add(path);
+    }
+    const actions = planFolderSync(md.map((f) => ({ path: f.path, hash: hashOf.get(f.path)! })), records.map((r) => ({ id: r.id, version: r.version })), state, { matchNew, same, ...(input.prefer ? { prefer: input.prefer } : {}), ...(input.resolve ? { resolve: input.resolve } : {}) });
+    const titleOf = (id: string | undefined, path: string) => (id && alive.get(id) ? String(alive.get(id)!.values[layout.title.id] ?? '') : titleFromFileName(path));
+    const conflicts = actions.filter((a): a is Extract<FolderAction, { kind: 'conflict' }> => a.kind === 'conflict').map((a) => ({ path: a.path, recordId: a.recordId, title: titleOf(a.recordId, a.path), reason: a.reason }));
+    const imports = actions.filter((a): a is Extract<FolderAction, { kind: 'import' }> => a.kind === 'import');
+    // Anhänge, auf die zu lesende Dateien verweisen (nach Dateiname, wie Obsidian)
+    const others = (input.paths ?? []).filter((p) => !isMd(p));
+    const byBase = new Map<string, string[]>();
+    for (const p of others) {
+      const b = (p.split('/').pop() ?? p).toLocaleLowerCase('de-DE');
+      byBase.set(b, [...(byBase.get(b) ?? []), p]);
+    }
+    const needAssets = new Set<string>();
+    for (const a of imports) {
+      const p = parse(a.path);
+      if (!p.ok) continue;
+      for (const link of [...Object.values(p.value.fileLinks ?? {}).flat(), ...(p.value.embeds ?? [])]) {
+        const clean = link.replace(/^\.\//, '').replace(/#.*$/, '');
+        const dir = a.path.includes('/') ? a.path.slice(0, a.path.lastIndexOf('/') + 1) : '';
+        const exact = [dir + clean, clean].find((c) => others.includes(c));
+        const hits = byBase.get((clean.split('/').pop() ?? clean).toLocaleLowerCase('de-DE')) ?? [];
+        const hit = exact ?? (hits.length === 1 ? hits[0] : undefined);
+        if (hit) needAssets.add(hit);
+      }
+    }
+    const count = (k: FolderAction['kind']) => actions.filter((a) => a.kind === k).length;
+    const counts = { imported: imports.length, exported: count('export'), removedRecords: count('remove_record'), removedFiles: count('remove_file'), conflicts: conflicts.length };
+    const problems: { path: string; message: string }[] = [];
+    for (const a of imports) {
+      const p = parse(a.path);
+      if (!p.ok) problems.push({ path: a.path, message: p.error.message });
+    }
+    if (!input.apply) return ok({ executed: false, counts, conflicts, needAssets: [...needAssets], writes: [], deletes: [], state: state ?? { tableId, entries: [] }, txIds: [], problems });
+    if (problems.length) return ok({ executed: false, counts, conflicts, needAssets: [...needAssets], writes: [], deletes: [], state: state ?? { tableId, entries: [] }, txIds: [], problems });
+
+    const txIds: string[] = [];
+    const entries = new Map<string, FolderSyncEntry>();
+    // 1. Dateien → Einträge (eine Transaktion); neue Einträge bekommen ihre ID vorab, damit die Zuordnung feststeht
+    const idFor: Record<string, string> = {};
+    for (const a of imports) idFor[a.path] = a.recordId ?? this.ws.uuid.next();
+    if (imports.length) {
+      const assets = (input.assets ?? []).filter((x) => needAssets.has(x.path));
+      const r = await this.importDocuments(appId, tableId, [...imports.map((a) => ({ name: a.path, bytes: bytesOf.get(a.path)! })), ...assets.map((x) => ({ name: x.path, bytes: x.bytes }))], { mode: 'upsert', ids: idFor, ...(input.folderField ? { folderField: input.folderField } : {}) });
+      if (!r.ok) return r;
+      if (!r.value.executed) {
+        const msgs = [...r.value.fileErrors.map((e) => ({ path: e.file, message: e.message })), ...r.value.tables.flatMap((t) => t.errors.map((e) => ({ path: e.file ?? '', message: e.message })))];
+        return ok({ executed: false, counts, conflicts, needAssets: [...needAssets], writes: [], deletes: [], state: state ?? { tableId, entries: [] }, txIds: [], problems: msgs.length ? msgs : [{ path: '', message: 'Einlesen nicht ausgeführt' }] });
+      }
+      if (r.value.txId) txIds.push(r.value.txId);
+      records = await this.allRecords(model, tm);
+      alive = new Map(records.map((x) => [x.id, x]));
+      for (const a of imports) {
+        const rec = alive.get(idFor[a.path]!);
+        if (rec) entries.set(a.path, { path: a.path, recordId: rec.id, hash: hashOf.get(a.path)!, version: rec.version });
+      }
+    }
+    // 2. Einträge → Dateien
+    const exportsList = actions.filter((a): a is Extract<FolderAction, { kind: 'export' }> => a.kind === 'export' && alive.has(a.recordId));
+    const writes: { path: string; bytes: Uint8Array }[] = [];
+    if (exportsList.length) {
+      const pathOf = new Map(exportsList.filter((a) => a.path).map((a) => [a.recordId, a.path!]));
+      const taken = new Set([...md.map((f) => f.path), ...(input.paths ?? [])].map((x) => x.toLocaleLowerCase('de-DE')));
+      const gen = await this.noteFiles(model, tm, layout, exportsList.map((a) => alive.get(a.recordId)!), folder.value, { pathOf, taken });
+      for (const [path, bytes] of Object.entries(gen.files)) writes.push({ path, bytes });
+      for (const a of exportsList) {
+        const path = gen.pathOf.get(a.recordId)!;
+        entries.set(path, { path, recordId: a.recordId, hash: sha256Bytes(gen.files[path]!), version: alive.get(a.recordId)!.version });
+      }
+    }
+    // 3. Löschen: Einträge in den Papierkorb (je ein Command), Dateien löscht die Oberfläche
+    const deletes: string[] = [];
+    for (const a of actions) {
+      if (a.kind === 'remove_record') {
+        const r = await this.execute({ type: 'record.delete', appId, tableId, recordId: a.recordId });
+        if (r.ok) txIds.push(r.txId);
+        else if (r.error.code !== 'record.not_found') problems.push({ path: a.path, message: r.error.message });
+      } else if (a.kind === 'remove_file') deletes.push(a.path);
+      else if (a.kind === 'keep') {
+        const old = entryBy.get(a.path);
+        const rec = alive.get(a.recordId);
+        if (rec) entries.set(a.path, old && old.recordId === a.recordId ? old : { path: a.path, recordId: a.recordId, hash: hashOf.get(a.path)!, version: rec.version });
+      } else if (a.kind === 'conflict') {
+        // Offener Konflikt: alter Stand bleibt, damit er beim nächsten Mal wieder erscheint
+        const old = entryBy.get(a.path);
+        if (old) entries.set(a.path, old);
+      }
+    }
+    return ok({ executed: true, counts, conflicts, needAssets: [...needAssets], writes, deletes, state: { tableId, entries: [...entries.values()].sort((a, b) => a.path.localeCompare(b.path)), at: this.ws.nowIso() }, txIds, problems });
+  }
+
+  // ================= Literatur (ADR-0073) =================
+
+  private async literatureOf(appId: string) {
+    const model = await this.svc.model(appId);
+    const layout = literatureLayout(model.def);
+    if (!layout) return err(forgeError('literature.not_literature', 'Keine Literatur-App (Vorlage „Literatur“)'));
+    return ok({ model, layout, tm: requireTable(model, layout.sources.id) });
+  }
+
+  /** BibTeX oder RIS einlesen: Vorschau (apply false) oder neue Quellen und Personen in einer Transaktion; Dubletten bleiben draußen. */
+  async importBibliography(appId: string, input: BibImportInput): Promise<Result<BibImportResult>> {
+    const lit = await this.literatureOf(appId);
+    if (!lit.ok) return lit;
+    const { model, layout, tm } = lit.value;
+    if (typeof input.text !== 'string') return err(forgeError('bib.input', 'Text fehlt'));
+    const parsed = parseBibliography(input.text, input.format ?? 'auto');
+    if (!parsed.format) return err(forgeError('bib.format', parsed.problems[0] ?? 'Format nicht erkannt'));
+    if (!parsed.entries.length) return err(forgeError('bib.none', parsed.problems[0] ? `Keine lesbaren Einträge: ${parsed.problems[0]}` : 'Keine Einträge gefunden'));
+    if (input.projectId && !layout.f.projekte) return err(forgeError('bib.project', 'Diese App hat kein Feld „Projekte“'));
+    const current = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read')).filter((r) => !r.deletedAt);
+    const dupIndex = new Map<string, { id: string; label: string }>();
+    const taken = new Set<string>();
+    for (const r of current) {
+      const e = entryFromValues(layout, r.values);
+      for (const k of duplicateKeys(e)) if (!dupIndex.has(k)) dupIndex.set(k, { id: r.id, label: e.title });
+      if (e.key) taken.add(e.key.toLowerCase());
+    }
+    // Personen: vorhandene über den Namen, neue mit fester ID
+    const personIds = new Map<string, string>();
+    const newPersons: { id: string; name: string }[] = [];
+    if (layout.persons && layout.personName && layout.f.personen) {
+      const ptm = requireTable(model, layout.persons.id);
+      const people = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, ptm), 'read')).filter((r) => !r.deletedAt);
+      for (const p of people.sort((a, b) => a.id.localeCompare(b.id))) {
+        const n = String(p.values[layout.personName.id] ?? '').trim().toLowerCase();
+        if (n && !personIds.has(n)) personIds.set(n, p.id);
+      }
+    }
+    const items: BibImportItem[] = [];
+    const rows: Record<string, unknown>[] = [];
+    for (const e of parsed.entries) {
+      const keys = duplicateKeys(e);
+      const dup = keys.map((k) => dupIndex.get(k)).find((x) => x) ?? null;
+      if (!dup) {
+        e.key = e.key && isCiteKey(e.key) && !taken.has(e.key.toLowerCase()) ? e.key : suggestCiteKey(e, taken);
+        taken.add(e.key.toLowerCase());
+        // Spätere gleiche Einträge derselben Datei gelten als Dublette
+        for (const k of keys) dupIndex.set(k, { id: '', label: e.title });
+        const row = rowFromEntry(layout, e);
+        if (layout.f.personen && layout.persons) {
+          const ids: string[] = [];
+          for (const name of e.authors.slice(0, 50)) {
+            const k = name.toLowerCase();
+            let id = personIds.get(k);
+            if (!id) {
+              id = this.ws.uuid.next();
+              personIds.set(k, id);
+              newPersons.push({ id, name: name.slice(0, 200) });
+            }
+            if (!ids.includes(id)) ids.push(id);
+          }
+          if (ids.length) row[layout.f.personen.key] = ids;
+        }
+        if (input.projectId && layout.f.projekte) row[layout.f.projekte.key] = [input.projectId];
+        rows.push(row);
+      }
+      if (items.length < 500) items.push({ title: e.title, authors: e.authors.join('; '), year: e.year, kind: e.kind, key: e.key, duplicateOf: dup });
+    }
+    const base = { format: parsed.format, total: parsed.entries.length, duplicates: parsed.entries.length - rows.length, items, problems: parsed.problems.slice(0, 50) };
+    if (!input.apply || !rows.length) return ok({ ...base, executed: false, created: 0, newPersons: newPersons.length, errors: [] });
+    const tables: { id: string; records: Record<string, unknown>[] }[] = [];
+    if (newPersons.length && layout.persons && layout.personName) tables.push({ id: layout.persons.id, records: newPersons.map((p) => ({ id: p.id, [layout.personName!.key]: p.name })) });
+    tables.push({ id: layout.sources.id, records: rows });
+    const r = await this.importData(appId, { format: DATA_FORMAT, formatVersion: DATA_FORMAT_VERSION, tables }, { mode: 'add' });
+    if (!r.ok) return r;
+    const errors = r.value.tables.flatMap((t) => t.errors.map((e) => `${t.name}, Eintrag ${e.row}: ${e.message}`)).slice(0, 50);
+    if (!r.value.executed) return ok({ ...base, executed: false, created: 0, newPersons: newPersons.length, errors: errors.length ? errors : ['Nicht eingelesen'] });
+    return ok({ ...base, executed: true, created: rows.length, newPersons: newPersons.length, errors, ...(r.value.txId ? { txId: r.value.txId } : {}) });
+  }
+
+  /** Literaturverzeichnis (APA), BibTeX oder RIS: markierte Quellen, die eines Projekts oder alle. */
+  async exportBibliography(appId: string, input: BibExportInput): Promise<Result<BibExportResult>> {
+    const lit = await this.literatureOf(appId);
+    if (!lit.ok) return lit;
+    const { layout, tm } = lit.value;
+    if (!['bibtex', 'ris', 'apa'].includes(input.format)) return err(forgeError('bib.format', 'Unbekanntes Format'));
+    let records = (await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read')).filter((r) => !r.deletedAt);
+    if (input.recordIds?.length) {
+      const want = new Set(input.recordIds);
+      records = records.filter((r) => want.has(r.id));
+    } else if (input.projectId) {
+      const pf = layout.f.projekte;
+      if (!pf) return err(forgeError('bib.project', 'Diese App hat kein Feld „Projekte“'));
+      records = records.filter((r) => Array.isArray(r.values[pf.id]) && (r.values[pf.id] as string[]).includes(input.projectId!));
+    }
+    const entries = records.map((r) => entryFromValues(layout, r.values)).sort(compareEntries);
+    let missingKeys = 0;
+    if (input.format !== 'apa') {
+      const taken = new Set(entries.map((e) => e.key.toLowerCase()).filter(Boolean));
+      for (const e of entries)
+        if (!e.key) {
+          missingKeys++;
+          e.key = suggestCiteKey(e, taken);
+          taken.add(e.key.toLowerCase());
+        }
+      return ok({ text: input.format === 'bibtex' ? toBibtex(entries) : toRis(entries), count: entries.length, missingKeys });
+    }
+    const runs = entries.map(formatApa);
+    return ok({ text: runs.map(runsText).join('\n'), markdown: runs.map(runsMarkdown).join('\n\n'), entries: runs, count: entries.length, missingKeys });
+  }
+
+  /** Zitierschlüssel → Quelle aus den Literatur-Apps des Arbeitsbereichs (Groß/klein egal; bei gleichem Schlüssel die erste App). */
+  async citeResolve(keys: readonly string[]): Promise<Record<string, CiteHit>> {
+    const wanted = new Set(keys.slice(0, CITE_RESOLVE_LIMIT).map((k) => k.toLowerCase()));
+    const out: Record<string, CiteHit> = {};
+    if (!wanted.size) return out;
+    for (const a of await this.listApps()) {
+      const model = await this.svc.model(a.id);
+      const layout = literatureLayout(model.def);
+      if (!layout?.f.zitierschluessel) continue;
+      const tm = requireTable(model, layout.sources.id);
+      const keyField = layout.f.zitierschluessel.id;
+      const records = await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read');
+      for (const r of records) {
+        if (r.deletedAt) continue;
+        const k = String(r.values[keyField] ?? '').trim().toLowerCase();
+        if (!k || !wanted.has(k) || out[k]) continue;
+        const e = entryFromValues(layout, r.values);
+        out[k] = { appId: a.id, tableId: tm.table.id, recordId: r.id, key: e.key, title: e.title, short: shortCite(e) };
+      }
+    }
+    return out;
+  }
+
+  /** Wo eine Quelle zitiert wird: Einträge mit Markdown-Feldern in allen Apps, die [@schlüssel] enthalten. */
+  async citeUsages(appId: string, recordId: string): Promise<CiteUsage[]> {
+    const lit = await this.literatureOf(appId);
+    const keyField = lit.ok ? lit.value.layout.f.zitierschluessel : undefined;
+    if (!lit.ok || !keyField) return [];
+    const { tm } = lit.value;
+    const rec = await this.ws.storage.transaction((tx) => listRecordsForExport(tx, tm), 'read').then((rs) => rs.find((r) => r.id === recordId));
+    const key = String(rec?.values[keyField.id] ?? '').trim();
+    if (!key) return [];
+    const k = key.toLowerCase();
+    const out: CiteUsage[] = [];
+    for (const a of await this.listApps()) {
+      const model = await this.svc.model(a.id);
+      for (const t of model.tables.values()) {
+        const fields = this.wikiFields(t);
+        if (!fields.length) continue;
+        const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: `@${key}` }));
+        const hits = await this.ws.storage.transaction(async (tx) => {
+          const r = await runQuery(tx, t, { tableId: t.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 500 });
+          const found = r.records.filter((x) => fields.some((f) => typeof x.values[f] === 'string' && extractCitations(x.values[f] as string).some((c) => c.toLowerCase() === k)));
+          const labels = await recordLabels(tx, t, found.map((x) => x.id));
+          return found.map((x) => ({ appId: a.id, appName: a.name, tableId: t.table.id, recordId: x.id, label: labels[x.id] ?? '' }));
+        }, 'read');
+        out.push(...hits);
+        if (out.length >= 200) return out;
+      }
+    }
+    return out.sort((x, y) => x.appName.localeCompare(y.appName, 'de') || x.label.localeCompare(y.label, 'de'));
+  }
+
+  /** Kennzeichen für die Oberfläche: ist das eine Literatur-App, und welche Tabelle sind die Quellen. */
+  async literatureInfo(appId: string): Promise<{ sourcesTableId: string; projects: { id: string; label: string }[] } | null> {
+    const model = await this.svc.model(appId);
+    if (!isLiteratureApp(model.def)) return null;
+    const layout = literatureLayout(model.def);
+    if (!layout) return null;
+    let projects: { id: string; label: string }[] = [];
+    if (layout.projects) {
+      const ptm = requireTable(model, layout.projects.id);
+      projects = await this.ws.storage.transaction(async (tx) => {
+        const rs = (await listRecordsForExport(tx, ptm)).filter((r) => !r.deletedAt);
+        const labels = await recordLabels(tx, ptm, rs.map((r) => r.id));
+        return rs.map((r) => ({ id: r.id, label: labels[r.id] ?? '' })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
+      }, 'read');
+    }
+    return { sourcesTableId: layout.sources.id, projects };
+  }
+
+  // ================= ICM-Workflow (ADR-0075) =================
+
+  /** Tabelle „Workflows“ einer App aus der Vorlage „ICM-Workflow“ – für die Oberfläche; null bei anderen Apps. */
+  async icmInfo(appId: string): Promise<{ workflowsTableId: string } | null> {
+    const model = await this.svc.model(appId);
+    if (!isIcmApp(model.def)) return null;
+    const t = model.def.tables.find((x) => x.key === 'workflows' && !x.archived);
+    return t ? { workflowsTableId: t.id } : null;
+  }
+
+  /** Stage-Contracts eines Workflows als Dateien nach ICM (`<ordner>/CONTEXT.md`, `stages/NN_name/CONTEXT.md`). */
+  async icmContracts(appId: string, workflowId: string): Promise<Result<IcmContracts>> {
+    const model = await this.svc.model(appId);
+    if (!isIcmApp(model.def)) return err(forgeError('icm.not_icm', 'Keine ICM-App (Vorlage „ICM-Workflow“)'));
+    const live = model.def.tables.filter((t) => !t.archived);
+    const wt = live.find((t) => t.key === 'workflows');
+    const st = live.find((t) => t.key === 'stages');
+    if (!wt || !st) return err(forgeError('icm.layout', 'Die Tabellen „Workflows“ und „Stages“ fehlen'));
+    const field = (t: TableDef, key: string) => t.fields.find((f) => f.key === key && !f.archived);
+    const link = field(st, 'workflow');
+    if (!link || link.type !== 'reference') return err(forgeError('icm.layout', 'In „Stages“ fehlt das Feld „Workflow“'));
+    const wtm = requireTable(model, wt.id);
+    const stm = requireTable(model, st.id);
+    const [workflows, stages] = await this.ws.storage.transaction(async (tx) => [await listRecordsForExport(tx, wtm), await listRecordsForExport(tx, stm)] as const, 'read');
+    const w = workflows.find((r) => r.id === workflowId && !r.deletedAt);
+    if (!w) return err(forgeError('icm.workflow', 'Workflow nicht gefunden'));
+    const text = (t: TableDef, values: Record<string, unknown>, key: string) => {
+      const f = field(t, key);
+      const v = f ? values[f.id] : undefined;
+      if (v == null) return '';
+      if (f?.type === 'single_select') return ((f.options?.choices ?? []) as { id: string; label: string }[]).find((c) => c.id === v)?.label ?? '';
+      return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+    };
+    const name = text(wt, w.values, 'name') || String(w.values[wt.primaryFieldId] ?? '');
+    const list: IcmStage[] = stages
+      .filter((r) => !r.deletedAt && r.values[link.id] === workflowId)
+      .map((r) => ({
+        nr: Number(text(st, r.values, 'nr')) || 0,
+        title: text(st, r.values, 'titel') || String(r.values[st.primaryFieldId] ?? ''),
+        executor: text(st, r.values, 'ausfuehrung'),
+        inputs: text(st, r.values, 'inputs'),
+        process: text(st, r.values, 'ablauf'),
+        outputs: text(st, r.values, 'outputs'),
+        verify: text(st, r.values, 'pruefung'),
+        gate: r.values[field(st, 'freigabe')?.id ?? ''] === true,
+        gateText: text(st, r.values, 'freigabe_text'),
+      }));
+    const wf = { name, purpose: text(wt, w.values, 'zweck'), folder: text(wt, w.values, 'ordner'), rules: text(wt, w.values, 'regeln'), references: text(wt, w.values, 'referenzen'), stages: list };
+    return ok({ workflowId, name, folder: icmSlug(wf.folder || name), files: icmContractFiles(wf), problems: icmProblems(wf) });
   }
 
   // ================= Life OS (ADR-0059) =================
@@ -1922,6 +3672,60 @@ export class SessionService {
     return { text: `${JSON.stringify(file, null, 2)}\n`, fileName: `${name}-${this.ws.nowIso().slice(0, 10)}.forgedata.json` };
   }
 
+  /** Verknüpfungsnamen der Einträge einer Tabelle (für Anzeigewerte wie im CSV-Export). */
+  private async referenceLabels(model: AppModel, tm: TableModel, records: readonly RecordData[]): Promise<Record<string, Record<string, string>>> {
+    const labels: Record<string, Record<string, string>> = {};
+    await this.ws.storage.transaction(async (tx) => {
+      for (const rel of [...model.relations.values()].filter((r) => r.from.tableId === tm.table.id)) {
+        const target = model.tables.get(rel.to.tableId);
+        const ids = [...new Set(records.flatMap((r) => { const v = r.values[rel.from.fieldId]; return typeof v === 'string' ? [v] : Array.isArray(v) ? (v as string[]) : []; }))];
+        if (target && ids.length) labels[rel.from.fieldId] = await recordLabels(tx, target, ids);
+      }
+    }, 'read');
+    return labels;
+  }
+
+  /** Vorschau des SharePoint-Pakets (ADR-0095): Listen, Spalten und Unterschiede – ohne Daten. */
+  async sharePointPlan(appId: string): Promise<SpSchema> {
+    return sharePointSchema(await this.svc.model(appId), this.ws.nowIso());
+  }
+
+  /**
+   * SharePoint-Paket (ADR-0095): ZIP mit schema.json, einer CSV je Tabelle, Anlagen, README und dem festen Skript
+   * Import-CuongOs.ps1 (PnP.PowerShell). CUONG OS selbst spricht nicht mit SharePoint; der Anwender führt das Skript mit eigener Anmeldung aus.
+   */
+  async exportSharePoint(appId: string): Promise<{ bytes: Uint8Array; fileName: string; lists: number; records: number; files: number; missingFiles: number; losses: number }> {
+    const model = await this.svc.model(appId);
+    const schema = sharePointSchema(model, this.ws.nowIso());
+    const enc = new TextEncoder();
+    const out: Record<string, Uint8Array> = {};
+    let records = 0;
+    let truncated = 0;
+    const blobs = new Map<string, string>();
+    for (const list of schema.lists) {
+      const tm = requireTable(model, list.tableId);
+      const rows = await this.allRecords(model, tm);
+      const r = sharePointRows(list, tm, rows, await this.referenceLabels(model, tm, rows));
+      out[list.csv] = enc.encode(r.csv);
+      records += rows.length;
+      truncated += r.truncated;
+      for (const [path, sha] of r.files) blobs.set(path, sha);
+    }
+    let files = 0;
+    let missingFiles = 0;
+    for (const [path, sha] of blobs) {
+      const bytes = await this.getFile(sha);
+      if (bytes) {
+        out[path] = bytes;
+        files++;
+      } else missingFiles++;
+    }
+    out['schema.json'] = enc.encode(`${JSON.stringify(schema, null, 2)}\n`);
+    out['README.md'] = enc.encode(sharePointReadme(schema, { records, files, missingFiles, truncated }));
+    out['Import-CuongOs.ps1'] = enc.encode('\ufeff' + SHAREPOINT_SCRIPT.replace(/\r?\n/g, '\r\n'));
+    return { bytes: zip(out), fileName: `${model.def.app.key}-sharepoint-${this.ws.nowIso().slice(0, 10)}.zip`, lists: schema.lists.length, records, files, missingFiles, losses: schema.losses.length };
+  }
+
   /**
    * Daten aus JSON importieren – erst planen (Vorschau), dann alles in EINER Transaktion: neue Einträge, Änderungen und
    * (Modus „sync“) Papierkorb für fehlende. Mit Fehlern wird nichts ausgeführt. Als Ganzes per Rückgängig umkehrbar.
@@ -2215,9 +4019,27 @@ export class SessionService {
     const folder = this.folderFieldOf(layout, opts.folderField);
     if (!folder.ok) throw new Error(folder.error.message);
     const records = await this.allRecords(model, tm);
+    const out = await this.noteFiles(model, tm, layout, records, folder.value);
+    const slug = (x: string) => x.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'seiten';
+    return { bytes: zip(out.files), fileName: `${slug(model.def.app.name)}-${slug(tm.table.name)}-markdown.zip`, count: records.length, attachments: out.attachments, missingFiles: out.missingFiles };
+  }
+
+  /**
+   * .md-Datei je Eintrag mit Anhängen (für Export und Ordner-Abgleich). `pathOf`: feste Pfade (verbundene Dateien);
+   * `taken`: schon belegte Pfade im Ordner (klein geschrieben) – neue Dateien weichen aus; vorhandene Anhänge gleichen Namens werden wiederverwendet.
+   */
+  private async noteFiles(model: AppModel, tm: TableModel, layout: NoteLayout, records: RecordData[], folder: NoteLayout['props'][number] | null, opts: { pathOf?: ReadonlyMap<string, string>; taken?: ReadonlySet<string> } = {}): Promise<{ files: Record<string, Uint8Array>; pathOf: Map<string, string>; attachments: number; missingFiles: number }> {
     const values = await this.documentValues(model, tm, layout, records);
+    const lower = (x: string) => x.toLocaleLowerCase('de-DE');
     const used = new Map<string, Set<string>>();
+    for (const p of [...(opts.taken ?? []), ...[...(opts.pathOf?.values() ?? [])].map(lower)]) {
+      const i = p.lastIndexOf('/');
+      const dir = i >= 0 ? p.slice(0, i) : '';
+      if (!used.has(dir)) used.set(dir, new Set());
+      used.get(dir)!.add(i >= 0 ? p.slice(i + 1) : p);
+    }
     const files: Record<string, Uint8Array> = {};
+    const pathOf = new Map<string, string>();
     const enc = new TextEncoder();
     const attachmentBySha = new Map<string, string>();
     const usedAttachments = new Set<string>();
@@ -2229,35 +4051,43 @@ export class SessionService {
         for (const ref of refs) {
           let path = attachmentBySha.get(ref.sha256);
           if (!path) {
-            const bytes = await this.getFile(ref.sha256);
-            if (!bytes) {
-              missingFiles++;
-              continue;
-            }
-            // Gleicher Name, anderer Inhalt → „name (2).ext“; Obsidian findet Anhänge über den Dateinamen
             const clean = safePathPart(cleanFileName(ref.name), 'datei');
-            const dot = clean.lastIndexOf('.');
-            const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
-            let name = clean;
-            for (let n = 2; usedAttachments.has(name.toLocaleLowerCase('de-DE')); n++) name = `${stem} (${n})${ext}`;
-            usedAttachments.add(name.toLocaleLowerCase('de-DE'));
-            path = `${ATTACHMENT_DIR}/${name}`;
+            // Im Ordner schon vorhanden (gleicher Name): wiederverwenden – Obsidian findet Anhänge über den Dateinamen
+            if (opts.taken?.has(lower(`${ATTACHMENT_DIR}/${clean}`))) path = `${ATTACHMENT_DIR}/${clean}`;
+            else {
+              const bytes = await this.getFile(ref.sha256);
+              if (!bytes) {
+                missingFiles++;
+                continue;
+              }
+              // Gleicher Name, anderer Inhalt → „name (2).ext“
+              const dot = clean.lastIndexOf('.');
+              const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
+              let name = clean;
+              for (let n = 2; usedAttachments.has(lower(name)); n++) name = `${stem} (${n})${ext}`;
+              path = `${ATTACHMENT_DIR}/${name}`;
+              files[path] = bytes;
+            }
+            usedAttachments.add(lower(path.slice(ATTACHMENT_DIR.length + 1)));
             attachmentBySha.set(ref.sha256, path);
-            files[path] = bytes;
           }
           (attachments[f.key] ??= []).push(path);
         }
       }
       const v = values[i]!;
-      const dirValue = folder.value ? v[folder.value.key] : null;
-      const dir = typeof dirValue === 'string' && dirValue.trim() ? safePathPart(dirValue, '') : '';
-      const set = used.get(dir) ?? new Set<string>();
-      used.set(dir, set);
-      const name = documentFileName(String(v[layout.title.key] ?? ''), set);
-      files[dir ? `${dir}/${name}` : name] = enc.encode(toDocument(layout, v, { id: r.id, links: true, attachments }));
+      let path = opts.pathOf?.get(r.id);
+      if (!path) {
+        const dirValue = folder ? v[folder.key] : null;
+        const dir = typeof dirValue === 'string' && dirValue.trim() ? safePathPart(dirValue, '') : '';
+        const set = used.get(lower(dir)) ?? new Set<string>();
+        used.set(lower(dir), set);
+        const name = documentFileName(String(v[layout.title.key] ?? ''), set);
+        path = dir ? `${dir}/${name}` : name;
+      }
+      pathOf.set(r.id, path);
+      files[path] = enc.encode(toDocument(layout, v, { id: r.id, links: true, attachments }));
     }
-    const slug = (x: string) => x.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'seiten';
-    return { bytes: zip(files), fileName: `${slug(model.def.app.name)}-${slug(tm.table.name)}-markdown.zip`, count: records.length, attachments: attachmentBySha.size, missingFiles };
+    return { files, pathOf, attachments: attachmentBySha.size, missingFiles };
   }
 
   /**
@@ -2265,7 +4095,7 @@ export class SessionService {
    * EINER Transaktion. Zuordnung: Eintrags-ID im Kopf, sonst gleicher Titel; sonst neu. Anhänge aus der .zip kommen in die
    * Datei- und Bildfelder (verlinkt im Kopf oder im Inhalt eingebettet); der Unterordner füllt optional ein Feld (ADR-0067).
    */
-  async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string }): Promise<Result<DocumentImportResult>> {
+  async importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string; ids?: Readonly<Record<string, string | null>> }): Promise<Result<DocumentImportResult>> {
     const model = await this.svc.model(appId);
     const { tm, layout } = this.noteLayoutOf(model, tableId);
     const folder = this.folderFieldOf(layout, opts.folderField);
@@ -2361,7 +4191,9 @@ export class SessionService {
         if (dir) values[folder.value.key] = dir;
       }
       const hits = byTitle.get(normalizeTitle(String(values[layout.title.key] ?? ''))) ?? [];
-      const id = p.value.id && alive.has(p.value.id) ? p.value.id : hits.length === 1 ? hits[0] : p.value.id;
+      // Ordner-Abgleich (ADR-0072) legt die Zuordnung fest: ID oder null = neuer Eintrag (kein Abgleich über Titel)
+      const forced = opts.ids && d.name in opts.ids ? opts.ids[d.name] : undefined;
+      const id = forced !== undefined ? (forced ?? undefined) : p.value.id && alive.has(p.value.id) ? p.value.id : hits.length === 1 ? hits[0] : p.value.id;
       const existing = id ? alive.get(id) : undefined;
       // Datei- und Bildfelder: verlinkte Anhänge; ohne Datei in der Auswahl bleibt ein gleichnamiger vorhandener Anhang
       const fileFields = layout.files ?? [];
@@ -2488,6 +4320,86 @@ export class SessionService {
     return ok({ revision: r.value.model.def.app.revision });
   }
 
+  /**
+   * Rückweg des AI Handovers (ADR-0069): Antwort eines Sprachmodells lesen und jede Änderung gegen die App prüfen.
+   * `check` ändert nichts; `propose` legt die gültigen als Vorschläge an (Freigabe unter „Integrationen“);
+   * `apply` legt sie an und gibt sie sofort frei – jede als eigener Command mit Journal und Rückgängig.
+   * `only`: nur diese Positionen (ab 1) übernehmen.
+   */
+  async handoverReply(appId: string, text: string, mode: 'check' | 'propose' | 'apply', opts: { only?: number[] } = {}): Promise<Result<HandoverReplyResult>> {
+    if (typeof text !== 'string') return err(forgeError('handover.reply', 'Antwort als Text erwartet'));
+    const parsed = parseHandoverReply(text);
+    const model = await this.svc.model(appId);
+    const only = Array.isArray(opts.only) ? new Set(opts.only) : null;
+    const items: HandoverReplyItem[] = [];
+    for (const c of parsed.changes) if (!only || only.has(c.index)) items.push(await this.checkReplyChange(appId, model, c));
+    if (mode !== 'check') {
+      const valid = items.filter((i) => i.ok);
+      const pending = await this.listProposals({ pendingOnly: true });
+      if (pending.length + valid.length > MAX_PENDING) return err(forgeError('proposal.too_many', `Es warten schon ${pending.length} Vorschläge auf Freigabe (höchstens ${MAX_PENDING})`));
+      const created: AgentProposal[] = valid.map((i) => ({
+        id: this.ws.uuid.next(),
+        createdAt: this.ws.nowIso(),
+        agent: HANDOVER_AGENT,
+        appId,
+        tableId: i.tableId!,
+        tableName: i.tableName,
+        method: i.action,
+        ...(i.recordId ? { recordId: i.recordId } : {}),
+        ...(i.recordLabel !== undefined ? { recordLabel: i.recordLabel } : {}),
+        ...(i.values ? { values: i.values } : {}),
+        ...(i.reason ? { reason: i.reason } : {}),
+        status: 'pending',
+      }));
+      // Reihenfolge der Antwort beibehalten: die erste Änderung steht in der Liste oben
+      await this.saveProposals([...created, ...(await this.listProposals())]);
+      valid.forEach((i, n) => {
+        i.proposalId = created[n]!.id;
+        i.status = 'pending';
+      });
+      if (mode === 'apply') {
+        for (const i of valid) {
+          const r = await this.decideProposal(i.proposalId!, 'approve');
+          if (!r.ok) continue;
+          i.status = r.value.status;
+          if (r.value.txId) i.txId = r.value.txId;
+          if (r.value.message) i.message = r.value.message;
+        }
+      }
+    }
+    return ok({ items, problems: parsed.problems });
+  }
+
+  private async checkReplyChange(appId: string, model: AppModel, c: ReplyChange): Promise<HandoverReplyItem> {
+    const n = c.table.toLowerCase();
+    const live = model.def.tables.filter((t) => !t.archived);
+    const t = live.find((x) => x.id === c.table) ?? live.find((x) => x.key.toLowerCase() === n) ?? live.find((x) => x.name.toLowerCase() === n);
+    const base = { index: c.index, action: c.action, tableName: t?.name ?? c.table, ...(c.reason ? { reason: c.reason } : {}), ...(c.id ? { recordId: c.id } : {}), ...(c.values ? { given: c.values } : {}) };
+    const fail = (message: string, code: string): HandoverReplyItem => ({ ...base, ok: false, message, code });
+    if (!t) return fail(`Tabelle „${c.table}“ gibt es in dieser App nicht`, 'handover.reply_table');
+    const tm = requireTable(model, t.id);
+    let recordLabel: string | undefined;
+    if (c.action !== 'create') {
+      const cur = await this.getRecord(appId, t.id, c.id!);
+      if (!cur) return fail(`Eintrag ${c.id} gibt es in „${t.name}“ nicht`, 'record.not_found');
+      recordLabel = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [cur.id]), 'read'))[cur.id] ?? '';
+    }
+    let values: Record<string, unknown> | undefined;
+    if (c.action !== 'remove') {
+      // Verknüpfungen dürfen den Namen des Ziels nennen (wie beim Import)
+      const row = { values: { ...c.values! } };
+      const refErrors = await this.resolveReferenceNames(model, t, [row]);
+      if (refErrors.length) return fail(refErrors.map((e) => e.message).join('; '), 'bridge.value');
+      values = row.values;
+      const conv = fromBridgeValues(t, values);
+      if (!conv.ok) return fail(conv.error.message, conv.error.code);
+      const v = conv.value as FieldValues;
+      const issues = validateValues(tm, c.action === 'create' ? withDefaults(tm, v) : v, c.action === 'create' ? 'create' : 'update');
+      if (issues.length) return fail(`Bitte Werte prüfen: ${issues.map((i) => `${tm.fields.get(i.fieldId)?.field.label ?? i.fieldId}: ${i.message}`).join('; ')}`, 'record.invalid');
+    }
+    return { ...base, tableId: t.id, ...(recordLabel !== undefined ? { recordLabel } : {}), ...(values ? { values } : {}), ok: true };
+  }
+
   async listSnapshots(): Promise<SnapshotInfo[]> {
     return this.svc.options.snapshots ? this.svc.options.snapshots.list() : [];
   }
@@ -2552,6 +4464,7 @@ export class SessionService {
         trash: { count: facts.stats.trash, oldestAt: facts.stats.oldestTrashAt },
         records: facts.stats.records,
         files,
+        sync: await this.syncFacts(),
       },
       browser,
       this.ws.clock.nowMs(),
@@ -2683,6 +4596,245 @@ export class SessionService {
 }
 
 export type BackupProtectionSetting = { kind: 'none' } | { kind: 'passphrase' } | { kind: 'key'; recipient: string };
+
+const DUE_PER_SOURCE = 100;
+const DUE_LIMIT = 200;
+
+/** Favorit mit Anzeige (ADR-0085). */
+export interface FavoriteView extends NexusFavorite {
+  key: string;
+  label: string;
+  appName: string;
+  detail: string;
+}
+
+/** Ein fälliger Eintrag (ADR-0085). */
+export interface DueItem {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  /** Kalendertag yyyy-mm-dd (bei Zeitpunkten lokal). */
+  day: string;
+  bucket: DueBucket;
+  canComplete: boolean;
+}
+
+export interface DueOverview {
+  today: string;
+  days: number;
+  sources: number;
+  items: DueItem[];
+  truncated: boolean;
+}
+
+/** Eintrag im Kalender über alle Apps (ADR-0089). Tage yyyy-mm-dd; Zeitpunkte nach lokalem Tag. */
+export interface CalendarEvent {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  start: string;
+  /** Letzter Tag (gleich `start` bei eintägigen Einträgen). */
+  end: string;
+  /** Uhrzeit HH:MM bei Zeitpunkten, sonst null. */
+  time: string | null;
+  done: boolean;
+}
+
+export interface CalendarSourceView {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+}
+
+/** Eine Datei in einem Eintrag (ADR-0090). `ref` ist der kodierte Verweis aus dem Feld. */
+export interface DocumentItem {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  fieldId: string;
+  fieldLabel: string;
+  ref: string;
+  name: string;
+  size: number;
+  mime: string;
+  kind: DocKind;
+  updatedAt: string;
+}
+
+export interface DocumentOverview {
+  items: DocumentItem[];
+  /** Treffer nach allen Filtern (vor der Kürzung auf DOCS_LIMIT). */
+  total: number;
+  /** Verschiedene Dateien (nach Inhalt) und ihre Größe über alle Apps, ohne Filter. */
+  files: number;
+  bytes: number;
+  /** Treffer je Art (Suche und App berücksichtigt, Art nicht). */
+  kinds: Record<DocKind, number>;
+  /** Apps mit Dateien und Treffern (Suche und Art berücksichtigt, App nicht). */
+  apps: { appId: string; appName: string; count: number }[];
+  truncated: boolean;
+}
+
+/** Antwort des KI-Assistenten (ADR-0091). */
+export interface AssistantAnswer {
+  text: string;
+  model: string;
+  truncated: boolean;
+  parts: AnswerPart[];
+  /** Belegte Quellen (Nummern) und Nummern ohne passende Quelle. */
+  cited: number[];
+  unknown: number[];
+  sources: AssistantSource[];
+  promptChars: number;
+}
+
+/** Verweise im Markdown (ADR-0094). */
+const WIKI_SCAN_ROWS = 2000;
+const WIKI_BROKEN_LIMIT = 500;
+
+/** Aufgelöstes Verweisziel: Eintrag mit App und Tabelle (ADR-0094). */
+export interface WikiTarget {
+  appId: string;
+  tableId: string;
+  id: string;
+  label: string;
+}
+
+/** Rückverweis; `place` nennt Tabelle bzw. „App › Tabelle“, wenn der Verweis von anderswo kommt. */
+export interface WikiBacklink extends WikiTarget {
+  place?: string;
+}
+
+export interface WikiBrokenLink {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  /** Verweisziel wie geschrieben. */
+  target: string;
+}
+
+export interface WikiBrokenReport {
+  links: WikiBrokenLink[];
+  /** Geprüfte Einträge. */
+  scanned: number;
+  truncated: boolean;
+}
+
+/** Probelauf einer Automation (ADR-0092). */
+export type AutomationPreviewEffect =
+  | { kind: 'set_fields'; changes: { label: string; before: string; after: string; changed: boolean }[] }
+  | { kind: 'create_record'; tableName: string; values: { label: string; value: string }[] }
+  | { kind: 'webhook'; url: string; allowed: boolean }
+  | { kind: 'notify'; message: string };
+
+export interface AutomationPreviewRecord {
+  recordId: string;
+  label: string;
+  effects: AutomationPreviewEffect[];
+  /** Erste Meldung, an der der echte Lauf für diesen Eintrag scheitern würde. */
+  problem?: string;
+}
+
+export interface AutomationPreview {
+  automationId: string;
+  name: string;
+  /** all = zeitgesteuert (alle passenden), today = Datum heute erreicht, sample = letzte Einträge (angelegt/geändert). */
+  mode: 'all' | 'today' | 'sample';
+  /** Geprüfte Einträge (sample) bzw. alle passenden (all, today). */
+  scanned: number;
+  matched: number;
+  records: AutomationPreviewRecord[];
+  truncated: boolean;
+}
+
+export interface CalendarOverview {
+  from: string;
+  to: string;
+  today: string;
+  /** true = keine eigene Wahl, es gelten die Aufgabenquellen. */
+  derived: boolean;
+  sources: CalendarSourceView[];
+  events: CalendarEvent[];
+  truncated: boolean;
+}
+
+/** Lokale Uhrzeit HH:MM eines gespeicherten Zeitpunkts (UTC). */
+function localTime(v: unknown): string | null {
+  const ms = typeof v === 'string' ? Date.parse(v) : NaN;
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Offene Aufgabe aus einer Aufgabenquelle (ADR-0088). */
+export interface TaskItem {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  /** Kalendertag yyyy-mm-dd oder null (ohne Datum). */
+  day: string | null;
+  bucket: TaskBucket;
+  canComplete: boolean;
+}
+
+export interface TaskSourceView {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  /** „+ Aufgabe“ möglich (Schnellanlage erlaubt). */
+  quick: boolean;
+  dateType: 'date' | 'datetime';
+}
+
+export interface TaskOverview {
+  today: string;
+  sources: TaskSourceView[];
+  items: TaskItem[];
+  truncated: boolean;
+}
+
+/** Tabelle mit Datumsfeldern als Kandidat für „Fällig“. */
+export interface DueCandidate {
+  appId: string;
+  name: string;
+  tables: { tableId: string; name: string; dateFields: { id: string; label: string }[]; doneFields: { id: string; label: string }[]; suggestion: DueSource }[];
+}
+
+/** Ziel im Befehlsmenü (ADR-0084). */
+export interface CommandTarget {
+  appId: string;
+  name: string;
+  tables: { tableId: string; name: string; quick: boolean }[];
+  dashboards: { id: string; name: string }[];
+}
+
+const QUICK_PRIMARY: ReadonlySet<string> = new Set(['text', 'email', 'phone', 'url']);
+
+/** Warum eine Tabelle keine Schnellanlage erlaubt (null = erlaubt). */
+export function quickCreateProblem(t: TableDef): string | null {
+  const primary = t.fields.find((f) => f.id === t.primaryFieldId);
+  if (!primary || !QUICK_PRIMARY.has(primary.type)) return 'Das Primärfeld ist kein Textfeld – bitte das Formular verwenden';
+  const missing = t.fields.filter((f) => f.id !== primary.id && !f.archived && f.required && (f.default === undefined || f.default === null));
+  if (missing.length) return `Pflichtfelder ohne Standardwert: ${missing.map((f) => f.label).join(', ')} – bitte das Formular verwenden`;
+  return null;
+}
 
 export interface NexusOverview {
   apps: { appId: string; name: string; hasDraft: boolean; tables: TableStat[]; lastChangeAt: string | null; dashboards: { id: string; name: string }[] }[];
@@ -2869,6 +5021,47 @@ export interface BulkResult {
 }
 
 /** Vorschlag, wie ihn der Agent sieht (ohne interne IDs von App und Tabelle). */
+/** Kennung, unter der Vorschläge aus einem AI Handover erscheinen (ADR-0069). */
+export const HANDOVER_AGENT = 'ai-handover';
+
+/** Eine Änderung aus der Antwort, geprüft gegen die App (ADR-0069). */
+export interface HandoverReplyItem {
+  index: number;
+  action: ReplyAction;
+  tableId?: string;
+  tableName: string;
+  recordId?: string;
+  recordLabel?: string;
+  /** Werte wie in der REST-API (Verknüpfungen als ID). */
+  values?: Record<string, unknown>;
+  /** Werte wie in der Antwort (zur Anzeige; Verknüpfungen mit Namen). */
+  given?: Record<string, unknown>;
+  reason?: string;
+  ok: boolean;
+  /** Grund, warum die Änderung nicht passt, oder Fehler beim Ausführen. */
+  message?: string;
+  /** Fehlercode, wenn die Änderung nicht passt (z. B. „bridge.field“). */
+  code?: string;
+  proposalId?: string;
+  status?: AgentProposal['status'];
+  txId?: string;
+}
+
+export interface RestApiSettings {
+  url: string;
+  token: string;
+  enabled: boolean;
+  grants: HtmlGrant[];
+  /** KI-Agenten dürfen neue Apps als Vorschlag einreichen (MCP, ADR-0080); fehlt = aus. */
+  appDrafts?: boolean;
+}
+
+export interface HandoverReplyResult {
+  items: HandoverReplyItem[];
+  /** Probleme der Antwort als Ganzes oder einzelner Positionen, die keine Änderung ergaben. */
+  problems: { index: number | null; message: string }[];
+}
+
 function publicProposal(p: AgentProposal) {
-  return { id: p.id, status: p.status, method: p.method, table: p.tableName, createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
+  return { id: p.id, status: p.status, method: p.method, ...(p.method === 'app' || p.method === 'extend' ? { app: p.tableName } : { table: p.tableName }), createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.code ? { code: p.code } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
 }

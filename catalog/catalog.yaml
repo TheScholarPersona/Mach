@@ -39,7 +39,7 @@ areas:
     summary: Apps, Tabellen und Felder gestalten; Entwurf, Migrationsplan mit Vorschau, Veröffentlichen.
     status: katalogisiert
     owns:
-      api: [listApps, installApp, getDefinition, getDraft, saveDraft, discardDraft, planPublish, publish, createNewApp, deleteApp]
+      api: [listApps, installApp, getDefinition, getDraft, saveDraft, discardDraft, planPublish, publish, createNewApp, deleteApp, createAiApp]
       events: [definition]
       routes: [app:studio]
     groups:
@@ -56,8 +56,10 @@ areas:
 
   - id: ansichten
     title: Ansichten und Formulare
-    summary: Gespeicherte Ansichten (Tabelle, Kanban, Kalender, Galerie, Zeitleiste) mit Filtern und der Formulardesigner.
+    summary: Gespeicherte Ansichten (Tabelle, Kanban, Kalender, Galerie, Zeitleiste) mit Filtern, Direktbearbeitung in der Tabelle und der Formulardesigner.
     status: katalogisiert
+    owns:
+      api: [updateCell]
     groups:
       - { id: ansichten.typen, title: Ansichtsarten }
       - { id: ansichten.filter, title: Filter und Sortierung }
@@ -75,21 +77,25 @@ areas:
 
   - id: suche
     title: Suche und Start
-    summary: Nexus-Startseite, Volltextsuche über alle Apps, zuletzt bearbeitet, erste Schritte.
+    summary: Nexus-Startseite, Volltextsuche über alle Apps, Befehlsmenü mit Schnellanlage, Favoriten und Fälliges, zuletzt bearbeitet, erste Schritte.
     status: katalogisiert
     owns:
-      api: [nexus, searchAll, search, setOnboardingDismissed]
-      routes: [nexus]
+      api: [nexus, searchAll, search, setOnboardingDismissed, commandTargets, quickCreate, nexusSettings, updateNexusSettings, toggleFavorite, favorites, dueCandidates, dueItems, completeDue, tasks, addTask, calendarSources, calendarEvents]
+      routes: [nexus, tasks, calendar]
     groups:
       - { id: suche.nexus, title: Startseite }
       - { id: suche.volltext, title: Volltextsuche }
+      - { id: suche.befehlsmenue, title: Befehlsmenü }
+      - { id: suche.persoenlich, title: Nexus persönlich }
+      - { id: suche.aufgaben, title: Aufgaben zentral }
+      - { id: suche.kalender, title: Kalender über alle Apps }
 
   - id: wissen
     title: Wissen
     summary: Persönliches Wiki mit Seitenverweisen, Zeitstrahl, Verlauf je Eintrag und Wissensgraph.
     status: katalogisiert
     owns:
-      api: [wikiResolve, wikiBacklinks, wikiReferrerCount, wikiRelink, getDocument, saveDocument, exportDocuments, importDocuments, timeline, recordHistory, mindGraph]
+      api: [wikiResolve, wikiBacklinks, wikiReferrerCount, wikiRelink, wikiLinkPlace, wikiBrokenLinks, getDocument, saveDocument, exportDocuments, importDocuments, folderSync, timeline, recordHistory, mindGraph]
       routes: [timeline, mind]
     groups:
       - id: wissen.wiki
@@ -104,30 +110,32 @@ areas:
 
   - id: dokumente
     title: Dokumente und Dateien
-    summary: Datei- und Bildfelder, Vorschau, Versionen, Aufräumen ungenutzter Dateien.
+    summary: Datei- und Bildfelder, Vorschau, Versionen, Aufräumen ungenutzter Dateien, alle Dateien an einem Ort.
     status: katalogisiert
     owns:
-      api: [putFile, getFile, fileHistory, collectGarbage]
+      api: [putFile, getFile, fileHistory, collectGarbage, documents]
+      routes: [documents]
     groups:
       - { id: dokumente.dateien, title: Dateien und Bilder }
       - { id: dokumente.tresor, title: Dokumententresor }
+      - { id: dokumente.zentral, title: Dokumente zentral }
 
   - id: vorlagen
     title: Vorlagen
     summary: App-Vorlagen einbauen, speichern, exportieren und installieren – inklusive Fachvorlagen.
     status: katalogisiert
     owns:
-      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate, lifeOs]
+      api: [exportTemplate, saveTemplate, listTemplates, getTemplate, deleteTemplate, installTemplate, lifeOs, importBibliography, exportBibliography, citeResolve, citeUsages, literatureInfo, icmInfo, icmContracts]
     groups:
       - { id: vorlagen.galerie, title: Vorlagen-Galerie }
       - { id: vorlagen.fach, title: Fachvorlagen }
 
   - id: sicherung
     title: Sicherung
-    summary: Backups (auch verschlüsselt), Prüfung und Wiederherstellung, Schnappschüsse, mehrere Datenbanken, die gesamte Datenbank als SQLite-Datei, Export als CSV, JSON und Markdown, JSON-Import.
+    summary: Backups (auch verschlüsselt), Prüfung und Wiederherstellung, Schnappschüsse, mehrere Datenbanken, die gesamte Datenbank als SQLite-Datei, Export als CSV, JSON und Markdown, JSON-Import, Synchronisation zwischen Geräten.
     status: katalogisiert
     owns:
-      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, importCsv, exportData, importData, exportMarkdown, listSnapshots, downloadSnapshot, restoreSnapshot, listDatabases, createDatabase, renameDatabase, deleteDatabase, switchDatabase, openDatabaseFromBackup, exportSqlite]
+      api: [createBackup, backupProtection, setBackupProtection, newBackupKey, verifyBackup, restoreBackup, exportCsv, importCsv, exportData, importData, exportMarkdown, sharePointPlan, exportSharePoint, listSnapshots, downloadSnapshot, restoreSnapshot, listDatabases, createDatabase, renameDatabase, deleteDatabase, switchDatabase, openDatabaseFromBackup, exportSqlite, syncSettings, setSyncSettings, syncNow, syncConflicts, resolveSyncConflict, adoptSyncConflict]
       events: [workspace]
       routes: [settings]
     groups:
@@ -136,6 +144,7 @@ areas:
       - { id: sicherung.export, title: Export und Schnappschüsse }
       - { id: sicherung.austausch, title: "Datenaustausch (JSON, Markdown)" }
       - { id: sicherung.datenbanken, title: Mehrere Datenbanken }
+      - { id: sicherung.synchronisation, title: Synchronisation zwischen Geräten }
 
   - id: betrieb
     title: Betrieb
@@ -164,21 +173,22 @@ areas:
     summary: Netz-Freigaben, REST-Verbindungen zu fremden Diensten, die eigene REST-API über ein lokales Relay und das AI Handover an Sprachmodelle.
     status: katalogisiert
     owns:
-      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, listProposals, decideProposal, handover, saveHandovers]
-      routes: [integrations]
+      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, proposeAiApp, aiExtensionBase, proposeAiAppExtension, listProposals, decideProposal, handover, saveHandovers, handoverReply, localAiSettings, setLocalAiSettings, localAiModels, localAiChat, assistantSources, askAssistant]
+      routes: [integrations, assistant]
     groups:
       - { id: integrationen.netz, title: Netz-Freigaben }
       - { id: integrationen.rest-abruf, title: REST-Dienste abrufen }
       - { id: integrationen.rest-api, title: Eigene REST-API }
       - { id: integrationen.agenten, title: KI-Agenten }
       - { id: integrationen.ai-handover, title: AI Handover }
+      - { id: integrationen.assistent, title: KI-Assistent }
 
   - id: automationen
     title: Automationen
     summary: Wenn … dann … – Auslöser (angelegt, geändert, zeitgesteuert), Bedingung und Aktionen (Felder setzen, Eintrag anlegen, Webhook) als Teil der App-Definition (ADR-0051).
     status: katalogisiert
     owns:
-      api: [automationRuns, runAutomationNow]
+      api: [automationRuns, runAutomationNow, previewAutomation, automationApprovals, approveAutomation, rejectAutomation, automationNotices, markNoticesRead]
     groups:
       - { id: automationen.ablauf, title: Auslöser und Aktionen }
       - { id: automationen.studio, title: Gestalten und Protokoll }

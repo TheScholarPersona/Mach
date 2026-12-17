@@ -174,3 +174,67 @@ features:
         test: Suche über Dateinamen findet nichts
         covers: [suche]
     comparisons: { studio-3.0: vorhanden }
+
+  - id: dokumente.zentral
+    title: Dokumente zentral
+    group: dokumente.zentral
+    summary: 'Seite „Dokumente“ mit allen Dateien und Bildern aus den Datei- und Bildfeldern aller Apps – neueste Einträge zuerst, Suche nach Dateiname oder Eintrag, Filter nach Art (Bilder, PDF, Text, Office, Andere) und App, Vorschau im vorhandenen Betrachter und Sprung zum Eintrag (ADR-0090).'
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste „Dokumente“ oder „Dokumente“ im Befehlsmenü. Suchfeld, Arten mit Anzahl, Auswahl der App; Klick auf die Datei zeigt sie an, der Pfeil öffnet den Eintrag.'
+      - channel: api
+        text: 'documents({ text, kind, appId })'
+    rules:
+      - text: Nur bekannte Dateiarten lassen sich filtern.
+        code: documents.kind
+      - text: Der Suchtext ist höchstens 200 Zeichen lang.
+        code: documents.text
+      - Einträge im Papierkorb, archivierte Tabellen und archivierte Felder fehlen.
+      - Dieselbe Datei in mehreren Einträgen zählt in der Summe einmal.
+      - Die Seite liest nur; geändert wird im Eintrag.
+    dependsOn: [dokumente.tresor]
+    technical:
+      components: [packages/app-service/src/documents.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/documents.ts, apps/forge-web/src/main.ts]
+      api: [documents]
+      routes: [documents]
+      notes: [ADR-0090]
+    acceptance:
+      - id: alle
+        kind: effekt
+        text: Dateien aus allen Tabellen und Apps erscheinen mit Art, Größe, Eintrag und App; der Papierkorb fehlt; gleiche Dateien zählen in der Summe einmal.
+      - id: filter
+        kind: effekt
+        text: Suche (ohne Groß-/Kleinschreibung und Akzente), Art und App grenzen ein; die Zähler je Art und App bleiben sichtbar.
+      - id: art
+        kind: regel
+        code: documents.kind
+        text: Eine unbekannte Dateiart wird mit documents.kind abgelehnt.
+      - id: text
+        kind: regel
+        code: documents.text
+        text: Ein Suchtext über 200 Zeichen wird mit documents.text abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Browser zeigt die Seite Dateien aus mehreren Apps, filtert nach Art, sucht nach Eintrag, zeigt die Vorschau und öffnet den Eintrag.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/documents-overview.test.ts
+        test: 'Dateiart aus MIME-Typ und Endung; Suche ohne Groß-/Kleinschreibung und Akzente; Anfrage prüfen'
+        covers: [filter, art, text]
+      - kind: integration
+        file: packages/app-service/test/documents-overview.test.ts
+        test: 'alle Dateien aus allen Tabellen: Arten, Suche, Filter nach Art und App; Papierkorb fehlt'
+        covers: [alle, filter, art, text]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Dokumente: Dateien aus mehreren Apps fehlen'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Dokumente: Filter nach Art wirkt nicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Dokumente: Eintrag lässt sich nicht öffnen'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }

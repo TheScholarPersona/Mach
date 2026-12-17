@@ -204,3 +204,96 @@ features:
         test: 'Eigenschaft: „=x“ und „<>x“ teilen jede Liste vollständig auf'
         covers: [aufteilung]
     comparisons: { studio-3.0: besser }
+
+  - id: formeln.zusammenfassungen
+    title: Zusammenfassungen verknüpfter Einträge (Rollups)
+    group: formeln.aggregate
+    summary: 'Feldtyp „Zusammenfassung“: Anzahl, Anzahl ausgefüllt, Summe, Minimum, Maximum und Ja/Nein-Auswertungen (Anzahl „Ja“, alle, mindestens eins) über eine Verknüpfung – n:1 rückwärts oder n:m in beide Richtungen. Berechnet in SQL, daher filter- und sortierbar; nicht im Journal und nicht im Sync (ADR-0087).'
+    usage:
+      - channel: studio
+        text: '„+ Feld hinzufügen“ → Typ „Zusammenfassung“ → verknüpfte Einträge aus …, Feld, Zusammenfassung.'
+      - channel: oberflaeche
+        text: 'Werte erscheinen mit Σ im Formular und als sortierbare Spalte in der Tabelle; Ansichtsfilter können sie verwenden.'
+    rules:
+      - text: Die Verknüpfung muss zu mehreren Einträgen dieser Tabelle führen (n:1 rückwärts oder n:m innerhalb der App).
+        code: rollup.relation
+      - text: Das zusammengefasste Feld muss in der verknüpften Tabelle existieren.
+        code: rollup.field
+      - text: Die Zusammenfassung muss zum Feld passen (Summe nur über Zahlen und Beträge, Minimum/Maximum auch über Datum, Ja/Nein-Auswertungen nur über Ja/Nein).
+        code: rollup.aggregate
+      - text: Ergebnistyp, Nachkommastellen und Währung folgen dem zusammengefassten Feld.
+        code: rollup.result
+      - text: Zusammenfassungen sind nicht schreibbar.
+        code: record.field_readonly
+      - text: Ein Feld, das eine Zusammenfassung verwendet, lässt sich nicht entfernen.
+        code: studio.rollup_in_use
+      - Einträge im Papierkorb zählen nicht. „Alle Ja“ ist ohne verknüpfte Einträge leer, „Mindestens ein Ja“ dann „Nein“.
+      - Durchschnitt fehlt bewusst, bis eine exakte Rundungsregel feststeht.
+    dependsOn: [formeln.verknuepfungen]
+    technical:
+      components: [packages/definition/src/rollups.ts, packages/data-engine/src/rollups.ts, packages/field-types/src/registry.ts, packages/studio-core/src/rollup.ts, apps/forge-web/src/ui/studio.ts]
+      notes: [ADR-0087]
+    acceptance:
+      - id: sql-gleich
+        kind: effekt
+        text: Die SQL-Zusammenfassung liefert für jede Zusammenfassungsart dasselbe wie eine Berechnung im Speicher, auch über n:m und nach dem Löschen.
+      - id: filter-sortierung
+        kind: effekt
+        text: Abfragen filtern und sortieren nach Zusammenfassungen.
+      - id: verknuepfung
+        kind: regel
+        code: rollup.relation
+        text: Eine Zusammenfassung über eine n:1-Verknüpfung in Vorwärtsrichtung wird mit rollup.relation abgelehnt.
+      - id: feld
+        kind: regel
+        code: rollup.field
+        text: Ein fehlendes Feld wird mit rollup.field abgelehnt.
+      - id: art
+        kind: regel
+        code: rollup.aggregate
+        text: Summe über ein Textfeld wird mit rollup.aggregate abgelehnt.
+      - id: ergebnis
+        kind: regel
+        code: rollup.result
+        text: Ein abweichender Ergebnistyp wird mit rollup.result abgelehnt.
+      - id: lesend
+        kind: regel
+        code: record.field_readonly
+        text: Ein Wert für eine Zusammenfassung wird mit record.field_readonly abgelehnt.
+      - id: entfernen
+        kind: regel
+        code: studio.rollup_in_use
+        text: Das Entfernen eines verwendeten Feldes wird mit studio.rollup_in_use abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Studio lässt sich eine Zusammenfassung anlegen und veröffentlichen; der Wert erscheint in Liste und Formular, die Spalte ist sortierbar.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/rollups.test.ts
+        test: 'fasst per SQL zusammen – gleiche Ergebnisse wie eine Berechnung im Speicher, Papierkorb zählt nicht'
+        covers: [sql-gleich]
+      - kind: integration
+        file: packages/app-service/test/rollups.test.ts
+        test: 'filtert und sortiert nach Rollups in SQL'
+        covers: [filter-sortierung]
+      - kind: integration
+        file: packages/app-service/test/rollups.test.ts
+        test: 'Rollup-Felder sind nicht schreibbar'
+        covers: [lesend]
+      - kind: unit
+        file: packages/app-service/test/rollups.test.ts
+        test: 'Definitionsprüfung: Verknüpfung, Feld, Zusammenfassung und Ergebnistyp'
+        covers: [verknuepfung, feld, art, ergebnis]
+      - kind: integration
+        file: packages/app-service/test/rollups.test.ts
+        test: 'Studio: Quellen, passende Zusammenfassungen, Anlegen, Schutz beim Entfernen'
+        covers: [entfernen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Rollup-Wert in der Liste fehlt'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Sortieren nach Rollup nicht möglich'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }

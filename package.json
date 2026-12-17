@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "eslint . && node tools/check-boundaries.mjs && node tools/check-i18n.mjs",
+    "lint": "eslint . && node tools/check-boundaries.mjs && node tools/check-i18n.mjs && node tools/check-docs.mjs",
     "test": "vitest run --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml",
     "test:watch": "vitest",
     "gen": "pnpm -r --if-present run gen",

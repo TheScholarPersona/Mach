@@ -716,3 +716,204 @@ features:
         test: SQLite-Datei ist keine SQLite-Datenbank
         covers: [oberflaeche]
     comparisons: { studio-3.0: besser }
+
+  - id: sicherung.synchronisation
+    title: Synchronisation zwischen Geräten
+    group: sicherung.synchronisation
+    summary: 'Gleicht eine Datenbank über einen eigenen Sync-Server (cuong-os-sync.mjs, z. B. Mac mini im Tailscale-Netz) mit anderen Geräten ab – Apps, Einträge und Dateien, offline-fähig. Gleichzeitige Änderungen werden feldweise zusammengeführt; überschriebene Werte stehen in einer Konfliktliste (ADR-0082).'
+    usage:
+      - channel: oberflaeche
+        text: '„Daten & Sicherung → Synchronisation zwischen Geräten“: Adresse, Raum und Zugangsschlüssel eintragen, einschalten; „Jetzt synchronisieren“; Konflikte als erledigt markieren. Die Adresse muss unter „Netz-Freigaben“ stehen.'
+      - channel: dateien
+        text: 'Server: node cuong-os-sync.mjs [--port 8788] [--data ./cuong-os-sync-daten]; Schlüssel aus FORGE_SYNC_TOKEN oder beim Start ausgegeben.'
+      - channel: api
+        text: 'syncSettings, setSyncSettings, syncNow, syncConflicts, resolveSyncConflict'
+    rules:
+      - text: Ein falscher Zugangsschlüssel wird mit einer verständlichen Meldung abgelehnt und als letzter Fehler angezeigt.
+        code: sync.unauthorized
+      - Feldweise „letzter Schreiber gewinnt“ nach HLC; der überschriebene Wert wird auf beiden Geräten als Konflikt protokolliert.
+      - Löschen gewinnt gegen gleichzeitiges Ändern (wiederherstellbar); endgültiges Löschen entfernt die Werte auch auf den anderen Geräten.
+      - Was noch nicht passt (fehlende Revision, Eintrag oder Verknüpfung), wird zurückgestellt und später angewendet.
+      - Neue Revisionen werden nur linear übernommen (mit Schnappschuss); gleichzeitig geänderte Definitionen werden nicht zusammengeführt.
+      - Übernommene Änderungen lösen keine Automationen aus; zeitgesteuerte Automationen laufen nur auf einem Gerät.
+      - HTML-Apps, Vorlagen und Einstellungen werden nicht synchronisiert; Daten liegen unverschlüsselt auf dem eigenen Server.
+    technical:
+      components: [packages/data-engine/src/sync.ts, packages/app-service/src/sync-client.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/sync.ts, tools/forge-sync/sync-server.mjs]
+      api: [syncSettings, setSyncSettings, syncNow, syncConflicts, resolveSyncConflict]
+      routes: [settings]
+      notes: [ADR-0010, ADR-0013, ADR-0082, docs/architecture/06-persistenz-und-synchronisation.md]
+    acceptance:
+      - id: dienst
+        kind: regel
+        code: sync.unauthorized
+        text: Falscher Schlüssel → sync.unauthorized, als letzter Fehler gemerkt; ausgeschaltet → sync.off.
+      - id: kern
+        kind: effekt
+        text: Feldweises Zusammenführen mit Konfliktliste, Löschen gewinnt, Zurückstellen, lineare Definitionen, Gabelung als Konflikt, endgültiges Löschen und App-Löschung übertragen.
+      - id: server
+        kind: effekt
+        text: Server nur anhängend und idempotent über die op_id, Abruf ab Position, Dateien mit Hash-Prüfung, übersteht einen Neustart.
+      - id: ende-zu-ende
+        kind: effekt
+        text: Zwei Geräte über den echten Server – App, Einträge und Bilder kommen an, keine Automationen, nichts wird zurückgesendet.
+      - id: browser
+        kind: effekt
+        text: Im Browser tritt ein zweites Gerät mit leerer Datenbank bei, erhält App und Eintrag; seine Änderung kommt auf dem ersten an.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/sync.test.ts
+        test: 'falscher Schlüssel: verständlicher Fehler, als letzter Fehler gemerkt; ausgeschaltet: sync.off'
+        covers: [dienst]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'zwei Geräte: App, Einträge und Bilder kommen an; übernommene Änderungen lösen keine Automationen aus und werden nicht zurückgesendet'
+        covers: [ende-zu-ende]
+      - kind: unit
+        file: packages/data-engine/test/sync.test.ts
+        test: 'feldweise: unterschiedliche Felder werden zusammengeführt; gleiches Feld – neuerer HLC gewinnt, der unterlegene Wert wird als Konflikt protokolliert'
+        covers: [kern]
+      - kind: unit
+        file: packages/data-engine/test/sync.test.ts
+        test: 'gleichzeitig auf zwei Geräten geänderte Definition: kein automatisches Zusammenführen, Konflikt „definition_fork“'
+        covers: [kern]
+      - kind: integration
+        file: tools/forge-sync/test/sync-server.test.mjs
+        test: 'Push ist idempotent über die op_id; Pull liefert ab Position mit lückenloser Folge; Räume sind getrennt'
+        covers: [server]
+      - kind: integration
+        file: tools/forge-sync/test/sync-server.test.mjs
+        test: 'nach einem Neustart ist das Protokoll da; eine abgebrochene letzte Zeile wird übersprungen'
+        covers: [server]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Gerät B: App nicht übernommen'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Gerät A: Änderung von Gerät B nicht übernommen'
+        covers: [browser]
+    dependsOn: [sicherung.datenbanken]
+    comparisons: { studio-3.0: neu }
+  - id: sicherung.synchronisation-alltag
+    title: Synchronisation im Alltag
+    group: sicherung.synchronisation
+    summary: 'Macht den Abgleich alltagstauglich: Sync-Server als Dienst auf dem Mac mini (launchd, fester Schlüssel, Tailscale mit https), Warnungen im Systemzustand, „Diesen Wert übernehmen“ bei Konflikten und sicheres Zurückspielen von Backups auf Geräten und Server (ADR-0083).'
+    usage:
+      - channel: oberflaeche
+        text: '„Daten & Sicherung → Synchronisation zwischen Geräten → Konflikte“: „Diesen Wert übernehmen“ schreibt den überschriebenen Wert als neue Änderung zurück. „Systemzustand“ zeigt den Punkt „Synchronisation“.'
+      - channel: dateien
+        text: 'release/cuong-os-sync.plist (launchd) und release/sync-server-mac-mini.md; der Schlüssel liegt in <Datenordner>/zugangsschluessel.txt.'
+      - channel: api
+        text: 'adoptSyncConflict'
+    rules:
+      - text: Ein schon erledigter oder unbekannter Konflikt lässt sich nicht übernehmen.
+        code: sync.conflict_missing
+      - Der übernommene Wert ist eine gewöhnliche Änderung mit Journal und Rückgängig und gewinnt auf allen Geräten ohne neuen Konflikt.
+      - Der Systemzustand warnt ab einem Tag ohne Abgleich, bei Fehlern, nicht anwendbaren Änderungen und offenen Konflikten; ab sieben Tagen ernst.
+      - Nach dem Zurückspielen eines Geräte-Backups kommt alles vom Server nach; nichts doppelt, nichts verloren.
+      - Ein zurückgesetzter oder ersetzter Server wird erkannt; die Geräte laden alles erneut hoch und holen von vorn ab.
+      - „Aus Datei öffnen …“ gibt der Kopie eine eigene Geräte-ID und schaltet die Synchronisation dort aus.
+    technical:
+      components: [packages/app-service/src/health.ts, packages/app-service/src/sync-client.ts, packages/app-service/src/service.ts, packages/data-engine/src/sync.ts, apps/forge-web/src/ui/sync.ts, tools/forge-sync/sync-server.mjs, release/cuong-os-sync.plist]
+      api: [adoptSyncConflict]
+      routes: [settings, health]
+      notes: [ADR-0082, ADR-0083, release/sync-server-mac-mini.md]
+    acceptance:
+      - id: uebernehmen
+        kind: regel
+        code: sync.conflict_missing
+        text: Übernommener Wert kommt auf allen Geräten an, ist rückgängig machbar; ein zweites Übernehmen → sync.conflict_missing.
+      - id: systemzustand
+        kind: effekt
+        text: Punkt „Synchronisation“ mit Stufen nach Alter des letzten Abgleichs, Fehler, Zurückgestelltem und Konflikten.
+      - id: backup
+        kind: effekt
+        text: Geräte-Backup zurückspielen, Server-Datenordner zurückspielen und „Aus Datei öffnen“ verlieren und verdoppeln nichts.
+      - id: dienst
+        kind: effekt
+        text: Der Server nimmt den Schlüssel aus der Umgebung oder dauerhaft aus dem Datenordner (nur für den Besitzer lesbar).
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: '„Diesen Wert übernehmen“: der überschriebene Wert kommt als neue Änderung zurück, auf alle Geräte, rückgängig machbar (ADR-0083)'
+        covers: [uebernehmen]
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: 'Server länger nicht erreichbar: ab einem Tag Warnung, ab sieben Tagen ernst, wartende Änderungen werden genannt'
+        covers: [systemzustand]
+      - kind: unit
+        file: packages/app-service/test/health.test.ts
+        test: 'Konflikte und nicht anwendbare Änderungen → Warnung'
+        covers: [systemzustand]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'Backup zurückspielen auf einem synchronisierten Gerät: nichts doppelt, nichts verloren, danach nichts mehr offen (ADR-0083)'
+        covers: [backup]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'Datenordner des Servers aus einem älteren Backup zurückgespielt: Geräte erkennen es, laden alles erneut hoch, nichts geht verloren (ADR-0083)'
+        covers: [backup]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'Datenbank aus Datei als neue Datenbank öffnen: eigene Geräte-ID, Synchronisation aus (ADR-0083)'
+        covers: [backup]
+      - kind: integration
+        file: tools/forge-sync/test/sync-server.test.mjs
+        test: 'Zugangsschlüssel: aus der Umgebung, sonst dauerhaft im Datenordner (nur für den Besitzer lesbar)'
+        covers: [dienst]
+    dependsOn: [sicherung.synchronisation, betrieb.systemzustand]
+    comparisons: { studio-3.0: neu }
+
+  - id: sicherung.sharepoint
+    title: SharePoint-Paket
+    group: sicherung.austausch
+    summary: Überführt eine ganze App nach SharePoint Online – jede Tabelle wird eine Liste. Der Export erzeugt eine .zip mit Listenbeschreibung, einer CSV je Tabelle, Anlagen und einem festen PowerShell-Skript (PnP.PowerShell), das der Anwender mit eigener Anmeldung ausführt; erneutes Ausführen gleicht über die Spalte ForgeId ab (ADR-0095).
+    usage:
+      - channel: oberflaeche
+        text: „Export …“ → „SharePoint-Paket (.zip)“; der Dialog nennt Listen und Unterschiede vorab.
+      - channel: dateien
+        text: schema.json, data/T_….csv (Komma, UTF-8 mit BOM, feste Schreibweise), files/, README.md, Import-CuongOs.ps1.
+      - channel: api
+        text: sharePointPlan(appId), exportSharePoint(appId)
+    rules:
+      - Listen- und Spaltennamen kommen nur aus IDs (Lists/T_…, F_…); Bezeichnungen sind Anzeigenamen.
+      - Das Skript enthält keine Daten und keine Zugangsdaten; CUONG OS spricht selbst nicht mit SharePoint.
+      - Beträge stehen zusätzlich exakt als Text mit Währung, weil SharePoint Gleitkomma speichert.
+    technical:
+      components: [packages/app-service/src/sharepoint-export.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/exchange.ts]
+      api: [sharePointPlan, exportSharePoint]
+    acceptance:
+      - id: abbildung
+        kind: effekt
+        text: Tabellen werden Listen, Felder passende Spalten (Lookup, Auswahl, Währung mit exakter Textspalte); Rückseiten und Formeln erscheinen als Unterschied.
+      - id: paket
+        kind: effekt
+        text: Die CSV hat BOM, ForgeId und Title und Werte in fester Schreibweise; das Skript ist fest und enthält keine Daten der App.
+      - id: anlagen
+        kind: effekt
+        text: Dateien liegen je Eintrag unter files/ und stehen in der Spalte _Files.
+      - id: oberflaeche
+        kind: effekt
+        text: Der Export-Dialog zeigt Listen und Unterschiede und liefert die .zip.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/sharepoint-export.test.ts
+        test: 'Listen und Spalten: Namen aus IDs, Währung mit exakter Textspalte, Verknüpfung als Lookup, Rückseite und Formeln als Unterschied'
+        covers: [abbildung]
+      - kind: integration
+        file: packages/app-service/test/sharepoint-export.test.ts
+        test: 'Paket: CSV mit BOM und festen Werten (Betrag exakt, Datum ISO, Auswahl als Bezeichnung, Lookup als ForgeId); Skript ohne Daten'
+        covers: [paket]
+      - kind: integration
+        file: packages/app-service/test/sharepoint-export.test.ts
+        test: 'Dateien als Anlagen unter files/; Spalte _Files; sichere Dateinamen'
+        covers: [anlagen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'SharePoint: Listen in der Vorschau fehlen'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: SharePoint-Paket unvollständig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }

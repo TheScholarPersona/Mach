@@ -7,7 +7,7 @@ import { checkDefinitionFormulas } from '@forge/formula';
 import { canonicalDefinition, definitionHash, loadDefinition, type AppDefinition } from '@forge/definition';
 import type { SqlTx } from '@forge/ports';
 import { createLinkTableStatements, createTableStatements, createViewStatements, listAppViewsQuery } from './ddl.ts';
-import { writeJournal } from './journal.ts';
+import { writeJournal, type RemoteOrigin } from './journal.ts';
 import { buildAppModel, type AppModel } from './model.ts';
 import { q } from './sql.ts';
 import { syncSearchIndexes } from './search.ts';
@@ -30,7 +30,7 @@ export async function rebuildViews(tx: SqlTx, model: AppModel): Promise<void> {
 }
 
 /** Legt eine neue App an: Revision speichern, Tabellen, Verknüpfungstabellen, Indizes, Views – in einer Transaktion. */
-export async function createApp(ws: Workspace, input: unknown, opts: { actor: string; source?: RevisionSource }): Promise<Result<PublishedApp>> {
+export async function createApp(ws: Workspace, input: unknown, opts: { actor: string; source?: RevisionSource; remote?: RemoteOrigin; txId?: string }): Promise<Result<PublishedApp>> {
   const loaded = loadDefinition(input);
   if (!loaded.valid || !loaded.definition) {
     const first = loaded.issues.find((i) => i.severity === 'error');
@@ -59,7 +59,7 @@ export async function createApp(ws: Workspace, input: unknown, opts: { actor: st
     await syncSearchIndexes(tx, model);
     await writeJournal(tx, ctx, { kind: 'definition.publish', appId: def.app.id, payload: { revision: def.app.revision, parentRevision: null, sha256: hash } });
     return { model, revision: def.app.revision, hash };
-  });
+  }, undefined, { ...(opts.remote ? { remote: opts.remote } : {}), ...(opts.txId ? { txId: opts.txId } : {}) });
 }
 
 /** Lädt die aktive Revision einer App und baut das Laufzeitmodell. */

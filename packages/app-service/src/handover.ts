@@ -1,7 +1,8 @@
 /**
  * AI Handover (ADR-0062): ein Markdown-Dokument mit Auftrag, Kontext, Datenmodell, Regeln, Daten und Antwortformat,
  * das man kopiert und in ein Sprachmodell einfügt. Rein, ohne Speicher – die Einträge liefert der Dienst.
- * Kein Rückweg: Die Antwort des Sprachmodells wird nicht automatisch übernommen.
+ * Rückweg (ADR-0069): Mit dem Abschnitt `changes` stehen IDs in den Daten und das JSON-Format für Änderungen im Dokument;
+ * die Antwort liest `parseHandoverReply` und der Dienst legt daraus Vorschläge an, die der Mensch freigibt.
  */
 import { triggerLabel, type AppDefinition, type FieldDef, type HandoverDef, type HandoverSection, type TableDef } from '@forge/definition';
 import type { RecordData } from '@forge/data-engine';
@@ -10,6 +11,8 @@ import { cell, inline, tableMarkdown, type MarkdownLayout } from './markdown-exp
 
 export const HANDOVER_DEFAULT_LIMIT = 200;
 export const HANDOVER_MAX_LIMIT = 2000;
+/** Höchstzahl der Änderungen in einer Antwort (ADR-0069). */
+export const HANDOVER_REPLY_MAX = 100;
 export const HANDOVER_DEFAULT_TASK = 'Lies die folgenden Angaben zu {{tabelle}} aus meiner App „{{app}}“ sorgfältig. Fasse kurz zusammen, was dir auffällt, und beantworte dann meine Fragen. Erfinde keine Einträge oder Werte, die nicht in den Daten stehen.';
 
 /** Ein Handover zum Erzeugen: eine gespeicherte Vorlage oder eine Ad-hoc-Angabe (ohne ID). */
@@ -53,7 +56,7 @@ const TYPE_LABELS: Record<string, string> = {
 };
 export const fieldTypeLabel = (type: string): string => TYPE_LABELS[type] ?? type;
 
-const sectionOn = (spec: HandoverSpec, s: HandoverSection) => spec.sections?.[s] !== false;
+const sectionOn = (spec: HandoverSpec, s: HandoverSection) => (s === 'changes' ? spec.sections?.changes === true : spec.sections?.[s] !== false);
 
 /** Tabellen eines Handovers: gewählte oder alle nicht archivierten der App. */
 export function handoverTables(def: AppDefinition, spec: HandoverSpec): { table: TableDef; viewId?: string }[] {
@@ -130,6 +133,36 @@ function rulesSection(def: AppDefinition, tables: TableDef[]): string[] {
   return out;
 }
 
+/** Felder, die eine Änderung nicht setzen kann (berechnet oder vom System). */
+const COMPUTED = new Set(['formula', 'rollup', 'created_at', 'updated_at', 'autonumber', 'file', 'image']);
+
+function changesSection(tables: TableDef[], spec: HandoverSpec): string[] {
+  const writable = tables.map((t) => `„${inline(t.name)}“ (${handoverFields(t, spec).filter((f) => !COMPUTED.has(f.type)).map((f) => inline(f.label)).join(', ')})`);
+  return [
+    '## Änderungen zurückgeben',
+    '',
+    'Wenn du Änderungen an den Daten vorschlägst, gib sie **zusätzlich** als JSON in einem Codeblock aus. CUONG OS liest den Block ein, zeigt jede Änderung zur Prüfung und führt sie erst nach Freigabe aus.',
+    '',
+    '```json',
+    '{',
+    '  "cuong": "aenderungen",',
+    '  "aenderungen": [',
+    '    { "aktion": "anlegen", "tabelle": "<Tabelle>", "werte": { "<Feld>": "<Wert>" }, "begruendung": "<warum>" },',
+    '    { "aktion": "aendern", "tabelle": "<Tabelle>", "id": "<ID aus den Daten>", "werte": { "<Feld>": "<neuer Wert>" }, "begruendung": "<warum>" },',
+    '    { "aktion": "loeschen", "tabelle": "<Tabelle>", "id": "<ID aus den Daten>", "begruendung": "<warum>" }',
+    '  ]',
+    '}',
+    '```',
+    '',
+    '- Tabellen und Felder mit ihrem Namen wie oben; bei „aendern“ nur die Felder, die sich ändern. Die ID steht in den Daten – erfinde keine IDs.',
+    '- Werte als Text wie in den Daten (z. B. „1.234,56“, „31.12.2026“) oder als JSON-Zahl, true/false; Auswahl mit ihrem Wert, Mehrfachauswahl als Liste, leeren mit null.',
+    '- Verknüpfungen mit dem Namen oder der ID des Ziel-Eintrags.',
+    `- Änderbar sind: ${writable.join('; ')}. Berechnete Felder, Dateien und Bilder nicht setzen.`,
+    `- Höchstens ${HANDOVER_REPLY_MAX} Änderungen. Ohne Änderungen keinen Block ausgeben.`,
+    '',
+  ];
+}
+
 const slug = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'handover';
 
 /** Markdown eines Handovers erzeugen. */
@@ -159,13 +192,14 @@ export function buildHandover(input: HandoverInput): HandoverResult {
   if (sectionOn(spec, 'rules')) out.push(...rulesSection(def, tables));
   if (sectionOn(spec, 'data') && data.length) {
     out.push('## Daten', '');
-    const o = { layout, title, app: { key: def.app.key, name: def.app.name }, exportedAt: input.now, labels: input.labels, ...(input.locale ? { locale: input.locale } : {}) };
+    const o = { layout, title, app: { key: def.app.key, name: def.app.name }, exportedAt: input.now, labels: input.labels, ...(input.locale ? { locale: input.locale } : {}), ...(sectionOn(spec, 'changes') ? { ids: true } : {}) };
     for (const d of data) {
       out.push(`### ${inline(d.table.name)}`, '');
       if (d.records.length < d.total) out.push(`_Gekürzt: ${d.records.length} von ${d.total} Einträgen._`, '');
       out.push(tableMarkdown({ table: d.table, records: d.records, fields: handoverFields(d.table, spec) }, o, 4));
     }
   }
+  if (sectionOn(spec, 'changes') && tables.length) out.push(...changesSection(tables, spec));
   if (spec.answerFormat?.trim()) out.push('## Antwortformat', '', fillPlaceholders(spec.answerFormat.trim(), values), '');
 
   const markdown = `${out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd()}\n`;

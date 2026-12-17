@@ -2,7 +2,7 @@
  * Nexus-Startseite (Stufe E2): Suche über alle Apps, zuletzt bearbeitete Einträge, Apps mit Kennzahlen.
  * Trefferauszüge kommen mit Steuerzeichen-Markierung aus dem Kern und werden als Textknoten + <mark> gezeichnet (kein innerHTML).
  */
-import type { NexusOverview } from '@forge/app-service';
+import type { DueItem, NexusCardId, NexusOverview, NexusSettings } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { onboardingComplete, onboardingSteps, type OnboardingAction, type OnboardingStep } from '@forge/view-model';
 import type { InitInfo } from '../worker/protocol.ts';
@@ -11,6 +11,8 @@ import { runBackup } from './backup.ts';
 import { healthSummaryCard } from './health.ts';
 import { icon, withIcon, type IconName } from './icons.ts';
 import { __, lang } from './i18n.ts';
+import { favoriteTarget } from './favorites.ts';
+import { openNexusCustomize } from './nexus-customize.ts';
 
 const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: __('App öffnen'), new_app: __('Neue App …'), backup: __('Backup erstellen'), persist: __('Speicher schützen'), home_screen: __('So geht’s') };
 
@@ -20,6 +22,8 @@ export interface NexusTarget {
   tableId?: string;
   recordId?: string;
   dashboardId?: string;
+  /** Befehlsmenü (ADR-0084): Formular für einen neuen Eintrag öffnen, optional mit Titel. */
+  create?: { title?: string };
 }
 
 const HIT_START = '\u0002';
@@ -69,10 +73,14 @@ export interface NexusContext {
   lastBackupAt: string | null;
   openHealth(): void;
   newApp(): void;
+  /** Neue App mit KI entwerfen (ADR-0078). */
+  newAiApp(): void;
   importHtml(): Promise<void>;
-  openPage(kind: 'timeline' | 'mind' | 'health' | 'settings'): void;
+  openPage(kind: 'timeline' | 'mind' | 'health' | 'settings' | 'tasks'): void;
   /** Nach Änderungen, die die Seitenleiste betreffen (Backup-Status). */
   refresh(): Promise<void>;
+  /** Hinweise gelesen (ADR-0085): Glocke in der Kopfzeile nachführen. */
+  noticesChanged?(): Promise<void>;
 }
 
 export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void, ctx: NexusContext): Promise<void> {
@@ -117,12 +125,18 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   const act = (label: string, name: IconName, cls: string, run: () => unknown) => withIcon(button(label, cls, run), name);
   quick.append(
     act(__('Neue App'), 'plus', 'primary', () => ctx.newApp()),
+    Object.assign(act(__('Neue App mit KI'), 'bolt', 'ghost', () => ctx.newAiApp()), { title: __('Die App in eigenen Worten beschreiben – die KI entwirft, CUONG OS prüft') }),
     act('HTML einlesen', 'upload', 'ghost', () => ctx.importHtml()),
     act(__('Zeitstrahl'), 'timeline', 'ghost', () => ctx.openPage('timeline')),
     act(__('Mind'), 'mind', 'ghost', () => ctx.openPage('mind')),
     act(__('Systemzustand'), 'health', 'ghost', () => ctx.openPage('health')),
     act(__('Daten & Sicherung'), 'data', 'ghost', () => ctx.openPage('settings')),
+    Object.assign(act(__('Startseite anpassen'), 'edit', 'ghost', () => customize()), { title: __('Karten ein- und ausblenden, Reihenfolge und Tabellen für „Fällig“ wählen') }),
   );
+  quick.lastElementChild?.setAttribute('data-role', 'nexus-customize');
+  const settings: NexusSettings = await api.nexusSettings();
+  const rerender = () => startNexus(root, api, open, ctx);
+  const customize = () => openNexusCustomize(api, settings, rerender);
   page.append(quick);
 
   const appName = new Map(overview.apps.map((a) => [a.appId, a.name] as const));
@@ -182,6 +196,147 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
     return card;
   }
 
+  function cardHead(card: HTMLElement, title: string, ...extra: HTMLElement[]): void {
+    const h = el('div', 'card-head');
+    h.append(el('h2', undefined, title), ...extra);
+    card.append(h);
+  }
+
+  async function favoritesCard(): Promise<HTMLElement> {
+    const card = el('section', 'nexus-card');
+    card.dataset.card = 'favorites';
+    cardHead(card, __('Favoriten'));
+    const favs = await api.favorites();
+    if (!favs.length) {
+      card.append(el('p', 'meta', __('Noch keine Favoriten. Mit dem Stern bei einem Eintrag, einer Tabelle oder einem Dashboard merken.')));
+      return card;
+    }
+    const ul = el('ul', 'recent-list fav-list');
+    for (const f of favs) {
+      const li = el('li', 'fav-item');
+      const b = el('button', 'recent');
+      b.type = 'button';
+      b.dataset.role = 'favorite';
+      b.dataset.key = f.key;
+      const kind = f.kind === 'record' ? __('Eintrag') : f.kind === 'table' ? __('Tabelle') : __('Dashboard');
+      b.append(el('span', 'recent-title', f.label), el('span', 'recent-meta', `${kind} · ${f.detail}`));
+      b.addEventListener('click', () => open(favoriteTarget(f)));
+      const rm = button('×', 'ghost small fav-remove', async () => {
+        const r = await api.toggleFavorite(f);
+        if (!r.ok) return void toast(r.error.message, 'bad');
+        li.remove();
+        toast(__('Favorit entfernt'));
+      }, __('Favorit entfernen: {what}', { what: f.label }));
+      li.append(b, rm);
+      ul.append(li);
+    }
+    card.append(ul);
+    return card;
+  }
+
+  async function dueCard(): Promise<HTMLElement> {
+    const card = el('section', 'nexus-card due-card');
+    card.dataset.card = 'due';
+    const body = el('div', 'due-body');
+    const all = button(__('Alle Aufgaben'), 'ghost small', () => ctx.openPage('tasks'));
+    all.dataset.role = 'due-all-tasks';
+    cardHead(card, __('Fällig'), all, button(__('Anpassen'), 'ghost small', () => customize()));
+    card.append(body);
+    const paint = async () => {
+      const due = await api.dueItems();
+      body.replaceChildren();
+      if (!due.sources) {
+        body.append(el('p', 'meta', __('Wählen Sie unter „Anpassen“, welche Tabellen mit Datum hier erscheinen – etwa Aufgaben mit Fälligkeit.')));
+        return;
+      }
+      if (!due.items.length) {
+        body.append(el('p', 'meta', __('Nichts fällig in den nächsten {n} Tagen.', { n: due.days })));
+        return;
+      }
+      const groups: [DueItem['bucket'], string][] = [['overdue', __('Überfällig')], ['today', __('Heute')], ['soon', __('Nächste {n} Tage', { n: due.days })]];
+      for (const [bucket, title] of groups) {
+        const items = due.items.filter((i) => i.bucket === bucket);
+        if (!items.length) continue;
+        const sec = el('div', `due-group due-${bucket}`);
+        sec.append(el('h3', undefined, `${title} (${items.length})`));
+        const ul = el('ul', 'due-list');
+        for (const it of items) ul.append(dueRow(it, paint));
+        sec.append(ul);
+        body.append(sec);
+      }
+      if (due.truncated) body.append(el('p', 'meta', __('Es sind weitere Einträge fällig – nur die ersten werden gezeigt.')));
+    };
+    await paint();
+    return card;
+  }
+
+  function dueRow(it: DueItem, repaint: () => Promise<void>): HTMLElement {
+    const li = el('li', 'due-item');
+    li.dataset.role = 'due-item';
+    li.dataset.recordId = it.recordId;
+    if (it.canComplete) {
+      const tick = button('', 'ghost small due-tick', async () => {
+        tick.disabled = true;
+        const r = await api.completeDue(it.appId, it.tableId, it.recordId);
+        if (!r.ok) {
+          tick.disabled = false;
+          return void toast(r.error.message, 'bad');
+        }
+        await repaint();
+        toast(__('„{title}“ erledigt', { title: it.label }), 'ok', {
+          label: __('Rückgängig'),
+          run: async () => {
+            const u = await api.undo(r.value.txId);
+            if (!u.ok) return void toast(u.error.message, 'bad');
+            await repaint();
+          },
+        });
+      }, __('Erledigt: {title}', { title: it.label }));
+      tick.dataset.role = 'due-complete';
+      tick.append(icon('check'));
+      li.append(tick);
+    }
+    const b = el('button', 'recent');
+    b.type = 'button';
+    const date = new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: '2-digit', month: '2-digit' }).format(new Date(`${it.day}T12:00:00`));
+    b.append(el('span', 'recent-title', it.label), el('span', 'recent-meta', `${date} · ${it.tableName} · ${it.appName}`));
+    b.addEventListener('click', () => open({ appId: it.appId, tableId: it.tableId, recordId: it.recordId }));
+    li.append(b);
+    return li;
+  }
+
+  async function noticesCard(): Promise<HTMLElement | null> {
+    const unread = (await api.automationNotices()).filter((n) => !n.read);
+    if (!unread.length) return null;
+    const card = el('section', 'nexus-card');
+    card.dataset.card = 'notices';
+    const readAll = button(__('Alle gelesen'), 'ghost small', async () => {
+      await api.markNoticesRead(unread.map((n) => n.id));
+      card.remove();
+      await ctx.noticesChanged?.();
+    });
+    readAll.dataset.role = 'nexus-notices-read';
+    cardHead(card, __('Neue Hinweise ({n})', { n: unread.length }), readAll);
+    const ul = el('ul', 'recent-list');
+    for (const n of unread.slice(0, 6)) {
+      const li = el('li');
+      const b = el('button', 'recent');
+      b.type = 'button';
+      b.dataset.role = 'nexus-notice';
+      b.append(el('span', 'recent-title', n.message), el('span', 'recent-meta', `${appName.get(n.appId) ?? ''} · ${n.name}${n.label ? ` · „${n.label}“` : ''} · ${relativeTime(n.at)}`));
+      b.addEventListener('click', async () => {
+        await api.markNoticesRead([n.id]);
+        await ctx.noticesChanged?.();
+        open({ appId: n.appId, tableId: n.tableId, ...(n.recordId ? { recordId: n.recordId } : {}) });
+      });
+      li.append(b);
+      ul.append(li);
+    }
+    card.append(ul);
+    if (unread.length > 6) card.append(el('p', 'meta', __('und {n} weitere unter „Hinweise“ oben', { n: unread.length - 6 })));
+    return card;
+  }
+
   async function runStep(st: OnboardingStep): Promise<void> {
     switch (st.action) {
       case 'open_app': {
@@ -215,9 +370,9 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   }
   const health = await healthSummaryCard(api, ctx.info, ctx.selfTestFailures, ctx.openHealth);
 
-  const cols = el('div', 'nexus-cols');
   // Zuletzt bearbeitet
   const recent = el('section', 'nexus-card');
+  recent.dataset.card = 'recent';
   recent.append(el('h2', undefined, __('Zuletzt bearbeitet')));
   if (!overview.recent.length) recent.append(el('p', 'meta', __('Noch keine Einträge.')));
   else {
@@ -236,6 +391,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   }
   // Apps
   const apps = el('section', 'nexus-card');
+  apps.dataset.card = 'apps';
   apps.append(el('h2', undefined, __('Apps')));
   if (!overview.apps.length) apps.append(el('p', 'meta', __('Noch keine Apps. Unter „Neue App“ können Sie eine Vorlage auswählen oder leer beginnen.')));
   for (const a of overview.apps) {
@@ -263,10 +419,27 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
     }
     apps.append(card);
   }
-  // Zwei Spalten wie in Studio 3.0: Apps mit Kennzahlen links, Systemzustand und Verlauf rechts
+  health.dataset.card = 'health';
+  // Persönliche Karten (ADR-0085)
+  const cards: Record<NexusCardId, HTMLElement | null> = {
+    favorites: await favoritesCard(),
+    due: await dueCard(),
+    notices: await noticesCard(),
+    health,
+    recent,
+    apps,
+  };
+  // Zwei Spalten wie in Studio 3.0: breite Karten (Fällig, Apps) links, schmale rechts – je Spalte in der gewählten Reihenfolge
+  const WIDE: ReadonlySet<NexusCardId> = new Set(['due', 'apps']);
+  const cols = el('div', 'nexus-cols');
+  const left = el('div', 'nexus-main');
   const right = el('div', 'nexus-side');
-  right.append(health, recent);
-  cols.append(apps, right);
+  for (const id of settings.cards.order) {
+    const c = cards[id];
+    if (!c || settings.cards.hidden.includes(id)) continue;
+    (WIDE.has(id) ? left : right).append(c);
+  }
+  cols.append(left, right);
   page.append(cols);
   root.replaceChildren(page);
   search.focus();

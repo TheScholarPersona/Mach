@@ -575,3 +575,178 @@ features:
         covers: [oberflaeche]
     dependsOn: [wissen.markdown-dokument]
     comparisons: { studio-3.0: besser }
+  - id: wissen.eingebettete-bilder
+    title: Eingebettete Bilder in Markdown
+    group: wissen.wiki
+    summary: '![[bild.png]], ![[bild.png|300]] und ![Text](attachments/bild.png) zeigt die Markdown-Ansicht aus dem Bild- oder Dateifeld desselben Eintrags an; fremde Adressen werden nie geladen (ADR-0070).'
+    usage:
+      - channel: oberflaeche
+        text: 'Bild ins Bildfeld des Eintrags legen (oder Vault mit Bildern einlesen) und im Inhalt ![[name.png]] schreiben; in der Ansicht erscheint das Bild, ein Klick öffnet den Betrachter.'
+    rules:
+      - Zugeordnet wird über den Dateinamen ohne Ordner, Groß/klein egal; ohne passende Datei erscheint ein gekennzeichneter Platzhalter.
+      - Adressen mit Schema (https:, data:) und absolute Pfade werden nie eingebettet.
+      - Eingebettete Ziele sind keine Wiki-Verweise und bleiben beim Umbenennen einer Seite unverändert.
+    technical:
+      components: [packages/view-model/src/markdown.ts, apps/forge-web/src/ui/markdown.ts, apps/forge-web/src/ui/editors.ts, apps/forge-web/src/ui/app.ts]
+      routes: [app:data]
+    acceptance:
+      - id: syntax
+        kind: effekt
+        text: Der Parser erkennt ![[…]] mit Breite oder Text und ![Text](relativer Pfad); Adressen mit Schema nie.
+      - id: verweise
+        kind: effekt
+        text: Einbettungen zählen nicht als Wiki-Verweise; Umbenennen lässt sie stehen.
+      - id: anzeige
+        kind: effekt
+        text: Ein Bild aus dem Bildfeld erscheint in der Ansicht mit der angegebenen Breite; ein fehlendes ist gekennzeichnet.
+    evidence:
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: '![[bild.png]], Breite, Text und ![Text](relativer/pfad.png) werden eingebettet; Adressen mit Schema nie'
+        covers: [syntax]
+      - kind: unit
+        file: packages/view-model/test/markdown.test.ts
+        test: 'Einbettungen sind keine Wiki-Verweise; Umbenennen lässt sie stehen; Vergleichsname ohne Ordner und Groß/klein'
+        covers: [verweise]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Obsidian: eingebettetes Bild nicht aus dem Bildfeld angezeigt'
+        covers: [anzeige]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Obsidian: fehlendes Bild nicht gekennzeichnet'
+        covers: [anzeige]
+    dependsOn: [wissen.obsidian]
+    comparisons: { studio-3.0: neu }
+  - id: wissen.ordner-verbinden
+    title: Ordner verbinden (Chrome/Edge)
+    group: wissen.wiki
+    summary: 'Notiz- und Wiki-Tabellen gleichen sich direkt mit einem Markdown-Ordner ab, z. B. einem Obsidian-Vault: Änderungen in beide Richtungen, Konflikte nur nach Entscheidung, Umbenennen über forge_id (ADR-0072).'
+    usage:
+      - channel: oberflaeche
+        text: 'In Chrome oder Edge „Ordner …“ in der Werkzeugleiste, Ordner wählen und zulassen. Danach gleicht CUONG OS alle 30 Sekunden und beim Zurückkehren ins Fenster ab; Konflikte zeigt die Schaltfläche.'
+    rules:
+      - Nur in Browsern mit Ordnerzugriff (Chrome, Edge); Verbindung und Abgleichstand gelten nur auf diesem Gerät.
+      - Ist eine Datei und ihr Eintrag seit dem letzten Abgleich geändert, wird nichts überschrieben, bis entschieden ist.
+      - Gelöschte Einträge landen im Papierkorb; jeder Abgleich lässt sich rückgängig machen.
+      - Höchstens 5000 Markdown-Dateien; versteckte Ordner wie .obsidian werden übersprungen.
+    technical:
+      components: [packages/app-service/src/folder-sync.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/folder-link.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [folderSync]
+      routes: [app:data]
+    acceptance:
+      - id: planung
+        kind: effekt
+        text: Nur eine Seite geändert wird übertragen, beide geändert ergibt einen Konflikt, Löschen wird übertragen.
+      - id: abgleich
+        kind: effekt
+        text: Der erste Abgleich schreibt Einträge als Dateien und liest Dateien als Einträge; danach ist nichts mehr zu tun.
+      - id: umbenennen
+        kind: effekt
+        text: Eine umbenannte Datei mit gleicher forge_id bleibt derselbe Eintrag.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche wird eine Datei zur Seite, eine Seite zur Datei und eine Änderung im Ordner übernommen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'Planung: eine Seite geändert gilt, beide geändert = Konflikt, Löschen wird übertragen'
+        covers: [planung]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'erster Abgleich: Einträge werden zu Dateien, Dateien zu Einträgen; danach ist nichts mehr zu tun'
+        covers: [abgleich]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'Änderungen in beide Richtungen, Konflikt erst nach Entscheidung, Löschen auf beiden Seiten'
+        covers: [planung]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'Umbenennen in Obsidian: gleiche forge_id bleibt derselbe Eintrag; Kopie einer vorhandenen Datei wird ein neuer'
+        covers: [umbenennen]
+      - kind: unit
+        file: packages/app-service/test/folder-sync.test.ts
+        test: 'erstes Verbinden mit gleichem Inhalt verbindet nur; fehlerhafte Datei verhindert den Abgleich'
+        covers: [abgleich]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Datei aus dem Ordner nicht als Seite eingelesen'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Seite nicht als Datei geschrieben'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Verbindung nicht angezeigt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Ordner verbinden: Änderung im Ordner nicht übernommen'
+        covers: [oberflaeche]
+    dependsOn: [wissen.obsidian]
+    comparisons: { studio-3.0: neu }
+
+  - id: wissen.verweise-apps
+    title: Verweise über Tabellen und Apps
+    group: wissen.wiki
+    summary: In Markdown-Feldern zeigen [[Tabelle/Titel]] und [[App/Tabelle/Titel]] auf Einträge anderer Tabellen und Apps. Der Klick springt dorthin, ein fehlendes Ziel lässt sich in der Zieltabelle anlegen. Rückverweise am Ziel kommen aus allen Apps, Umbenennen ändert sie mit, „Systemzustand → Verweise prüfen“ listet Verweise ohne Ziel (ADR-0094).
+    usage:
+      - channel: oberflaeche
+        text: Im Markdown z. B. [[CRM/Kontakte/Anna Müller|Anna]] schreiben; am Ziel unter „Rückverweise“; Systemzustand → „Verweise prüfen“.
+      - channel: api
+        text: wikiResolve (mit App und Tabelle), wikiBacklinks, wikiLinkPlace, wikiBrokenLinks.
+    rules:
+      - Ein Präfix zählt nur, wenn es eine vorhandene Tabelle (gleiche App) bzw. App und Tabelle benennt; sonst ist der ganze Text der Titel derselben Tabelle.
+      - Passt das Präfix, aber der Eintrag fehlt, wird noch der ganze Text als Titel derselben Tabelle versucht.
+      - Die Prüfliste sieht je Tabelle höchstens 2000 Einträge an und meldet höchstens 500 Verweise.
+    technical:
+      components: [packages/app-service/src/wiki-links.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/ui/markdown.ts, apps/forge-web/src/ui/health.ts]
+      api: [wikiLinkPlace, wikiBrokenLinks]
+    acceptance:
+      - id: kandidaten
+        kind: effekt
+        text: Präfixe gelten nur für vorhandene Tabellen bzw. Apps; Titel mit „/“ bleiben in derselben Tabelle.
+      - id: aufloesen
+        kind: effekt
+        text: Ziele in anderen Apps werden mit App und Tabelle aufgelöst; fehlende fehlen.
+      - id: rueckverweise
+        kind: effekt
+        text: Am Kontakt erscheint der Rückverweis aus dem Wiki mit Ort; Umbenennen ändert den Verweis in der anderen App mit, der Anzeigetext bleibt.
+      - id: pruefliste
+        kind: effekt
+        text: Die Prüfliste meldet Verweise ohne Ziel, vorhandene nicht.
+      - id: oberflaeche
+        kind: effekt
+        text: Klick springt in die andere App, Rückverweis am Ziel, Prüfliste im Systemzustand mit „Öffnen“, fehlendes Ziel in der Zieltabelle anlegen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Kandidaten: Präfix nur, wenn es eine Tabelle bzw. App und Tabelle benennt; sonst ganzer Text als Titel derselben Tabelle'
+        covers: [kandidaten]
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Auflösen über Apps mit App und Tabelle; Titel mit „/“ in derselben Tabelle; fehlende Ziele fehlen'
+        covers: [aufloesen]
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Rückverweise am Kontakt aus dem Wiki; Umbenennen ändert den Verweis in der anderen App mit, Anzeigetext bleibt'
+        covers: [rueckverweise]
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Ungültige Verweise: Ziel fehlt in der anderen App; vorhandene Ziele nicht gemeldet'
+        covers: [pruefliste]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Verweise über Apps: Rückverweis aus dem Wiki fehlt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Verweise über Apps: Prüfliste meldet fehlendes Ziel nicht'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Verweise über Apps: Ziel nicht angelegt'
+        covers: [oberflaeche]
+    dependsOn: [wissen.verweise, wissen.rueckverweise, wissen.umbenennen]
+    comparisons: { studio-3.0: neu }

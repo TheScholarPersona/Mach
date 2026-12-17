@@ -118,6 +118,18 @@ input.num { text-align: right; font-variant-numeric: tabular-nums; }
 .grid tbody tr:first-child td { border-top: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .grid td.actions { text-align: right; }
+/* Direktbearbeitung (ADR-0086) */
+.grid td.editable { cursor: text; }
+.grid td.editable:hover { box-shadow: inset 0 0 0 1px var(--line); }
+.grid td.editable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.grid td.editing { padding: 2px 4px; overflow: visible; max-width: none; }
+.cell-editor { margin: 0; min-width: 8rem; }
+.cell-editor .field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cell-editor input, .cell-editor select { width: 100%; min-height: 36px; }
+.cell-editor .field-error:empty { display: none; }
+.cell-editor.invalid .field-error { white-space: normal; font-size: 0.8rem; }
+.inline-new { padding: 8px 0; }
+.inline-new input { width: 100%; min-height: 44px; }
 .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
 
 /* Formular-Dialog */
@@ -174,7 +186,8 @@ fieldset.multi { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wra
 .notice-text { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-weight: 600; }
 button.danger.solid { background: var(--bad); color: #fff; border-color: var(--bad); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.toast.has-action { pointer-events: auto; display: flex; gap: 12px; align-items: center; }
+.toast.has-action { display: flex; gap: 12px; align-items: center; }
+.toast.show.has-action { pointer-events: auto; } /* nur sichtbar klickbar – eine ausgeblendete Meldung darf nichts verdecken */
 .toast-action { background: transparent; color: inherit; border: 1px solid currentColor; min-height: 32px; padding: 4px 10px; font-weight: 700; }
 
 /* Hülle mit Seitenleiste und Kopfzeile (Stufe U1, angelehnt an Studio 3.0) */
@@ -239,7 +252,8 @@ body:has(.shell) { padding: 0; }
   .storage-state { display: none; }
   .app-topbar { flex-wrap: wrap; }
   .crumbs { flex: 1 1 auto; }
-  .top-actions { margin-left: auto; }
+  .top-actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; flex: 0 1 auto; }
+  .notices-button .label { display: none; }
   .content { padding: 16px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 }
 
@@ -537,6 +551,33 @@ input.invalid { border-color: var(--bad); }
 .recent-title { font-weight: 600; overflow-wrap: anywhere; }
 .nexus-cols { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .nexus-cols { grid-template-columns: 1fr; } }
+/* Nexus persönlich (ADR-0085) */
+.nexus-main { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.card-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.card-head h2 { margin: 0; }
+.nexus-card > .card-head + * { margin-top: 10px; }
+.fav-item, .due-item { display: flex; gap: 6px; align-items: stretch; }
+.fav-item .recent, .due-item .recent { flex: 1 1 auto; min-width: 0; }
+.fav-remove { flex: none; min-width: 44px; }
+.due-group h3 { font-size: 0.86rem; margin: 12px 0 6px; color: var(--muted); }
+.due-group:first-child h3 { margin-top: 0; }
+.due-overdue h3 { color: var(--bad, #b42318); }
+.due-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.due-tick { flex: none; min-width: 44px; display: grid; place-items: center; }
+.due-tick svg { width: 18px; height: 18px; opacity: 0.35; }
+.due-tick:hover svg, .due-tick:focus-visible svg { opacity: 1; }
+.fav-toggle svg { width: 18px; height: 18px; }
+.fav-toggle.on svg { fill: currentColor; color: var(--accent); }
+.title-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.title-row .fav-toggle { flex: none; }
+.form-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.form-head h2 { margin: 0; }
+.customize-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.customize-card { display: flex; gap: 6px; align-items: center; }
+.customize-card .check { flex: 1 1 auto; }
+.customize-due { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.customize-due-fields { display: flex; gap: 6px; flex-wrap: wrap; }
+.customize-due-fields select { flex: 1 1 140px; min-width: 0; }
 .nexus-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px; display: grid; gap: 12px; }
 .nexus-card h2 { margin: 0; font-size: 1.05rem; }
 .app-card { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 10px; }
@@ -667,6 +708,9 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .md p, .md ul, .md ol, .md blockquote, .md pre { margin: 0.5em 0; }
 .md ul, .md ol { padding-left: 1.4em; }
 .md li.task { list-style: none; margin-left: -1.3em; }
+.md img.md-embed { display: block; max-width: 100%; height: auto; margin: 0.5em 0; border-radius: 6px; cursor: zoom-in; }
+.md .md-embed.missing { color: var(--muted); border: 1px dashed var(--line); border-radius: 4px; padding: 0 4px; }
+.md button.md-embed.file { font: inherit; }
 .md li.task input { width: 16px; height: 16px; vertical-align: -2px; margin: 0 4px 0 0; }
 .md blockquote { border-left: 3px solid var(--line); padding: 2px 10px; color: var(--muted); }
 .md code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; background: var(--panel-2); padding: 1px 4px; border-radius: 4px; }
@@ -677,6 +721,21 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .md a.wiki-link { text-decoration: none; border-bottom: 1px solid currentColor; }
 .md a.wiki-link.missing { color: var(--bad); border-bottom-style: dashed; }
 .md a.wiki-link.missing::after { content: " +"; font-size: 0.8em; }
+.md .cite a.cite-link { text-decoration: none; border-bottom: 1px dotted currentColor; }
+.md .cite.missing, .md .cite .cite-missing { color: var(--bad); }
+.bib-text { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
+.bib-list { list-style: none; padding: 0; margin: 0.5rem 0; max-height: 40vh; overflow: auto; }
+.bib-list li { padding: 0.35rem 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; }
+.bib-list li.dup { opacity: 0.6; }
+.bib-list li .tag { margin-left: auto; }
+.bib-apa { max-height: 45vh; overflow: auto; }
+.bib-apa .bib-entry { padding-left: 1.5em; text-indent: -1.5em; margin: 0 0 0.6em; overflow-wrap: anywhere; }
+.icm-files { display: grid; gap: 0.35rem; max-height: 50vh; overflow: auto; }
+.icm-file { border: 1px solid var(--line); border-radius: 8px; padding: 0.35rem 0.6rem; }
+.icm-file summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; }
+.icm-file summary code { overflow-wrap: anywhere; }
+.icm-text { margin: 0.5rem 0 0.2rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85em; }
+.icm-problems ul { margin: 0.25rem 0 0.5rem; padding-left: 1.2rem; }
 .link-button { background: none; border: 0; padding: 0; min-height: 24px; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 
 /* Zeitstrahl und Verlauf (Stufe G2) */
@@ -919,6 +978,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .run-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .run-list .run { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.9rem; }
 .automation-runs { margin-top: 18px; }
+.preview-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; max-height: 60vh; overflow: auto; }
+.preview-record { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.preview-record.bad { border-color: var(--bad); }
+.preview-effects { margin: 4px 0 0; padding-left: 18px; font-size: 0.9rem; }
+.automation-preview .bad { color: var(--bad); }
 
 .crm { display: grid; gap: .65rem; max-width: 60rem; }
 .crm article { margin: 0; overflow-wrap: anywhere; }
@@ -966,6 +1030,9 @@ button.lo-due { border-color: var(--accent); color: var(--accent); }
 .proposal-values { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 6px 0; }
 .proposal-values dt { color: var(--muted); }
 .proposal-values dd { margin: 0; overflow-wrap: anywhere; }
+.proposal-app { margin: 6px 0; padding-left: 18px; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.proposal-app .tag { margin-right: 4px; }
+.proposal-risk { color: var(--bad); }
 
 /* Mehrere Datenbanken (ADR-0061) */
 .db-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -993,3 +1060,107 @@ dialog.sheet:has(.handover) { width: min(900px, calc(100vw - 32px)); }
 .doc-props dd { margin: 0; overflow-wrap: anywhere; }
 
 .app-references > summary { min-height: 28px; cursor: pointer; }
+
+/* Hinweise aus Automationen (ADR-0071) */
+.notices-button { position: relative; }
+.notice-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--accent); color: var(--accent-text, #fff); font-size: 12px; line-height: 18px; text-align: center; font-weight: 600; }
+.notice-count[hidden] { display: none; }
+.notice-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 60vh; overflow: auto; }
+.notice-item { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--panel); }
+.notice-item.unread { border-color: var(--accent); }
+.notice-item:not(.unread) strong { font-weight: 500; }
+.notice-main { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.approval-item { flex-wrap: wrap; }
+.approvals { margin-bottom: 12px; }
+.approvals h3 { margin: 0 0 8px; font-size: 1rem; }
+.date-trigger-row { display: flex; gap: 8px; align-items: center; }
+.date-trigger-row input { width: 6em; }
+
+/* KI-Entwurf (ADR-0078) */
+.ai-draft-paste > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 600; }
+.ai-draft-paste textarea { margin: 6px 0; }
+.ai-draft-preview h4 { margin: 10px 0 4px; }
+.ai-draft-preview ul { margin: 0 0 6px; padding-left: 1.2rem; }
+.ai-draft-preview .check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+
+/* Befehlsmenü (ADR-0084) */
+dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: min(12vh, 96px); align-self: start; }
+.command-box { display: flex; flex-direction: column; max-height: min(70vh, 560px); }
+.command-input { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.command-input .icon { flex: none; color: var(--muted); }
+.command-input input { flex: 1; border: 0; background: transparent; font-size: 1.05rem; padding: 6px 0; min-height: 36px; outline: none; color: var(--text); }
+.command-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; flex: 1; }
+.command-item { display: flex; align-items: baseline; gap: 12px; padding: 9px 12px; border-radius: 8px; cursor: pointer; min-height: 40px; }
+.command-item.active { background: var(--accent-soft); }
+.command-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-hint { color: var(--muted); font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.command-item.g-new .command-label { color: var(--accent); }
+.command-empty { padding: 12px; }
+.command-foot { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 0.8rem; }
+.command-kbd { font: inherit; font-size: 0.75rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+@media (max-width: 760px) {
+  dialog.sheet.command-menu { margin-top: max(12px, env(safe-area-inset-top)); width: calc(100vw - 24px); }
+  .command-box { max-height: 60vh; }
+  .command-open .command-open-label, .command-open .command-kbd, .command-foot { display: none; }
+  .command-input input { font-size: 16px; } /* Safari zoomt sonst beim Fokus */
+}
+
+/* Aufgaben zentral (ADR-0088) */
+.tasks-add { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }
+.tasks-add input[type="text"] { flex: 1 1 220px; min-width: 0; }
+.tasks-add select, .tasks-add input[type="date"] { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.tasks-add button svg { width: 16px; height: 16px; }
+.tasks-body { display: grid; gap: 4px; }
+.tasks-group h2 { font-size: 0.95rem; margin: 14px 0 6px; color: var(--muted); }
+.tasks-group.due-overdue h2 { color: var(--bad, #b42318); }
+
+/* Kalender über alle Apps (ADR-0089) */
+.calx .cal-entry { display: block; width: 100%; text-align: left; border-top: 0; border-right: 0; border-bottom: 0; color: inherit; font: inherit; font-size: 0.78rem; }
+.calx .cal-entry.done { text-decoration: line-through; opacity: 0.65; }
+.calx .cal-day.selected { box-shadow: inset 0 0 0 2px var(--accent); }
+.calx-dots { display: none; gap: 3px; flex-wrap: wrap; padding: 0 4px; }
+.calx-dots span { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); }
+.calx-day h2 { font-size: 1rem; margin: 16px 0 6px; }
+.calx-day .due-item.done .recent-title { text-decoration: line-through; opacity: 0.7; }
+.calx-hint { flex: 1 1 100%; margin: 0; }
+@media (max-width: 640px) {
+  .calx .cal-day { min-height: 52px; padding: 2px; }
+  .calx .cal-entry, .calx .cal-more { display: none; }
+  .calx-dots { display: flex; }
+  .calx .cal-num { justify-self: stretch; }
+}
+
+/* Dokumente zentral (ADR-0090) */
+.docs-tools input[type="search"] { flex: 1 1 220px; min-width: 0; }
+.docs-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.docs-kind.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.docs-tools select { max-width: 100%; }
+.docs-summary { margin: 4px 0 8px; }
+.doc-item .doc-view { display: flex; align-items: center; gap: 10px; }
+.doc-text { display: grid; gap: 2px; min-width: 0; }
+.doc-text .recent-title, .doc-text .recent-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-open { flex: 0 0 auto; min-width: 44px; }
+.doc-open svg { width: 18px; height: 18px; }
+
+/* KI-Assistent mit Quellen (ADR-0091) */
+.assistant-form { display: grid; gap: 8px; margin: 8px 0 12px; }
+.assistant-form textarea { width: 100%; min-width: 0; resize: vertical; }
+.assistant-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-row select { flex: 1 1 160px; min-width: 0; max-width: 100%; }
+.assistant-sources h2, .assistant-answer h2 { font-size: 1rem; margin: 14px 0 6px; }
+.assistant-source { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.assistant-source .check { display: block; overflow-wrap: anywhere; }
+.assistant-source input[type="checkbox"] { min-width: 24px; min-height: 24px; vertical-align: middle; }
+.assistant-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; margin: 4px 0 0; max-height: 14em; overflow: auto; }
+.assistant-sources > button { margin-top: 10px; }
+.assistant-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.assistant-text .cite { display: inline-block; min-width: 24px; min-height: 24px; padding: 0 3px; margin: 0 1px; border: 0; border-radius: 4px; background: var(--panel-2); color: var(--accent); font: inherit; font-size: 0.8em; font-weight: 600; cursor: pointer; vertical-align: baseline; }
+.assistant-list { padding-left: 1.4em; display: grid; gap: 4px; }
+.assistant-list .link { border: 0; background: none; color: var(--accent); padding: 2px 0; min-height: 24px; text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.assistant-source summary { min-height: 24px; line-height: 24px; cursor: pointer; font-size: 0.85rem; }
+
+/* Verweise im Markdown (ADR-0094) */
+.health-links { margin-top: 24px; }
+.broken-links { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.broken-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.sharepoint-losses { margin: 4px 0 0; padding-left: 18px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }

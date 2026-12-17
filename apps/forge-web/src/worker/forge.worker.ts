@@ -105,7 +105,7 @@ const api: ForgeApi = {
       // REST-Verbindungen (Stufe R1): fetch im Worker; die Netzwerkregel (CSP) lässt nur freigegebene Adressen zu
       http: {
         async request(req) {
-          const res = await fetch(req.url, { method: req.method, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+          const res = await fetch(req.url, { method: req.method, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(req.timeoutMs ?? 15_000) });
           return { status: res.status, contentType: res.headers.get('content-type') ?? '', text: await res.text() };
         },
       },
@@ -192,6 +192,8 @@ const api: ForgeApi = {
     const r = addDatabase(await loadRegistry(), { id, name, now: new Date().toISOString() });
     if (!r.ok) return r;
     const loc = databaseLocations(id);
+    // Eigene Geräte-ID, Synchronisation aus (ADR-0083) – sonst schrieben zwei Datenbanken unter derselben Kennung in denselben Raum
+    const copy = await rt().prepareDatabaseCopy(v.sqlite);
     try {
       // Erst Dateien und Datenbank ablegen, dann ins Verzeichnis eintragen – ein Abbruch hinterlässt keinen halben Eintrag
       const store = new OpfsBlobStore(loc.blobs);
@@ -199,7 +201,7 @@ const api: ForgeApi = {
         const put = await store.put(bytes);
         if (put.sha256 !== sha) throw new Error(`Datei im Backup beschädigt: ${sha}`);
       }
-      await f.value.write(id, v.sqlite);
+      await f.value.write(id, copy.bytes);
       await saveRegistry(r.value);
     } catch (e) {
       try {
@@ -244,9 +246,22 @@ const api: ForgeApi = {
   probeConnection: (c) => ds().probeConnection(c),
   runConnection: (id, opts) => ds().runConnection(id, opts),
   restApiSettings: () => ds().restApiSettings(),
+  syncSettings: () => rt().syncSettings(),
+  setSyncSettings: (s) => ds().setSyncSettings(s),
+  syncNow: () => rt().syncNow(),
+  syncConflicts: () => rt().syncConflicts(),
+  resolveSyncConflict: (id) => rt().resolveSyncConflict(id),
+  adoptSyncConflict: (id) => rt().adoptSyncConflict(id),
+  localAiSettings: () => rt().localAiSettings(),
+  setLocalAiSettings: (s) => ds().setLocalAiSettings(s),
+  localAiModels: (url) => rt().localAiModels(url),
+  localAiChat: (prompt) => rt().localAiChat(prompt),
   deleteApp: (appId, opts) => ds().deleteApp(appId, opts),
   setRestApiSettings: (s) => ds().setRestApiSettings(s),
   apiBridge: (call) => ds().apiBridge(call),
+  proposeAiApp: (input) => ds().proposeAiApp(input),
+  aiExtensionBase: (appRef) => ds().aiExtensionBase(appRef),
+  proposeAiAppExtension: (input) => ds().proposeAiAppExtension(input),
   htmlBridge: (id, call) => ds().htmlBridge(id, call),
   restoreHtmlVersion: (id, version) => ds().restoreHtmlVersion(id, version),
   htmlVersions: (id) => rt().htmlVersions(id),
@@ -264,11 +279,30 @@ const api: ForgeApi = {
   timeline: (q) => rt().timeline(q),
   recordHistory: (appId, tableId, recordId) => rt().recordHistory(appId, tableId, recordId),
   wikiResolve: (appId, tableId, titles) => rt().wikiResolve(appId, tableId, titles),
+  wikiLinkPlace: (appId, tableId, target) => rt().wikiLinkPlace(appId, tableId, target),
+  wikiBrokenLinks: () => rt().wikiBrokenLinks(),
   wikiBacklinks: (appId, tableId, recordId) => rt().wikiBacklinks(appId, tableId, recordId),
   wikiReferrerCount: (appId, tableId, title) => rt().wikiReferrerCount(appId, tableId, title),
   wikiRelink: (appId, tableId, oldTitle, newTitle) => rt().wikiRelink(appId, tableId, oldTitle, newTitle),
   search: (appId, text, limit) => rt().search(appId, text, limit),
   nexus: (limit) => rt().nexus(limit),
+  commandTargets: () => rt().commandTargets(),
+  quickCreate: (appId, tableId, title) => settled(rt().quickCreate(appId, tableId, title)),
+  updateCell: (appId, tableId, recordId, fieldId, value, expectedVersion) => settled(rt().updateCell(appId, tableId, recordId, fieldId, value, expectedVersion)),
+  nexusSettings: () => rt().nexusSettings(),
+  updateNexusSettings: (patch) => rt().updateNexusSettings(patch),
+  toggleFavorite: (f) => rt().toggleFavorite(f),
+  favorites: () => rt().favorites(),
+  dueCandidates: () => rt().dueCandidates(),
+  dueItems: (days) => rt().dueItems(days),
+  completeDue: (appId, tableId, recordId) => settled(rt().completeDue(appId, tableId, recordId)),
+  tasks: () => rt().tasks(),
+  addTask: (appId, tableId, title, day) => settled(rt().addTask(appId, tableId, title, day)),
+  calendarSources: () => rt().calendarSources(),
+  calendarEvents: (from, to) => rt().calendarEvents(from, to),
+  documents: (q) => rt().documents(q),
+  assistantSources: (question, appIds) => rt().assistantSources(question, appIds),
+  askAssistant: (question, picks) => rt().askAssistant(question, picks),
   putFile: (bytes, mime, name) => rt().putFile(bytes, mime, name),
   getFile: (sha) => rt().getFile(sha),
   fileHistory: (appId, tableId, recordId, fieldId) => rt().fileHistory(appId, tableId, recordId, fieldId),
@@ -327,19 +361,39 @@ const api: ForgeApi = {
   importData: (appId, input, opts) => rt().importData(appId, input, opts),
   bulkEdit: (appId, tableId, recordIds, op, opts) => settled(rt().bulkEdit(appId, tableId, recordIds, op, opts)),
   automationRuns: (appId) => rt().automationRuns(appId),
+  automationNotices: (appId) => rt().automationNotices(appId),
+  markNoticesRead: (ids) => rt().markNoticesRead(ids),
+  automationApprovals: (appId) => rt().automationApprovals(appId),
+  approveAutomation: (id) => ds().approveAutomation(id),
+  rejectAutomation: (id) => ds().rejectAutomation(id),
   lifeOs: (appId) => rt().lifeOs(appId),
   listProposals: (opts) => rt().listProposals(opts),
-  decideProposal: (id, decision, note) => rt().decideProposal(id, decision, note),
+  decideProposal: (id, decision, note) => ds().decideProposal(id, decision, note), // Designer: auch neue Apps (ADR-0080)
   runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),
+  previewAutomation: (appId, automation) => ds().previewAutomation(appId, automation),
   getDocument: (appId, tableId, recordId, prefill) => rt().getDocument(appId, tableId, recordId, prefill),
   saveDocument: (appId, tableId, input) => settled(rt().saveDocument(appId, tableId, input)),
   async exportDocuments(appId, tableId, opts) {
     const r = await rt().exportDocuments(appId, tableId, opts ?? {});
     return { ...r, mime: 'application/zip' };
   },
+  sharePointPlan: (appId) => rt().sharePointPlan(appId),
+  async exportSharePoint(appId) {
+    const r = await rt().exportSharePoint(appId);
+    return { ...r, mime: 'application/zip' };
+  },
   importDocuments: (appId, tableId, files, opts) => settled(rt().importDocuments(appId, tableId, files, opts)),
+  folderSync: (appId, tableId, input) => settled(rt().folderSync(appId, tableId, input)),
+  importBibliography: (appId, input) => settled(rt().importBibliography(appId, input)),
+  exportBibliography: (appId, input) => rt().exportBibliography(appId, input),
+  citeResolve: (keys) => rt().citeResolve(keys),
+  citeUsages: (appId, recordId) => rt().citeUsages(appId, recordId),
+  literatureInfo: (appId) => rt().literatureInfo(appId),
+  icmInfo: (appId) => rt().icmInfo(appId),
+  icmContracts: (appId, workflowId) => rt().icmContracts(appId, workflowId),
   handover: (appId, spec) => rt().handover(appId, spec),
   saveHandovers: (appId, handovers) => ds().saveHandovers(appId, handovers),
+  handoverReply: (appId, text, mode, opts) => settled(rt().handoverReply(appId, text, mode, opts)),
   async exportMarkdown(appId, opts) {
     const { text, fileName } = await rt().exportMarkdown(appId, opts);
     return { bytes: new TextEncoder().encode(text), fileName, mime: 'text/markdown' };
@@ -360,6 +414,7 @@ const api: ForgeApi = {
   planPublish: (appId) => ds().planPublish(appId),
   publish: (appId, expectedDefinitionHash, confirmedSteps) => ds().publish(appId, { expectedDefinitionHash, confirmedSteps }),
   createNewApp: (definition) => ds().installApp(definition, 'studio'),
+  createAiApp: (definition) => ds().installApp(definition, 'ai'),
   listSnapshots: () => ds().listSnapshots(),
   async downloadSnapshot(ref) {
     const bytes = await ds().getSnapshot(ref);

@@ -24,14 +24,14 @@ describe('Wiki (Stufe G1)', () => {
   it('Verweise auflösen (ohne Groß/klein), fehlende Seiten fehlen', async () => {
     const { user, appId, tableId, byTitle } = await setup();
     const r = await user.wikiResolve(appId, tableId, ['projekt gartenhaus', '  Rezepte ', 'Ideen für 2027']);
-    expect(r).toEqual({ 'projekt gartenhaus': { id: byTitle('Projekt Gartenhaus').id, label: 'Projekt Gartenhaus' }, rezepte: { id: byTitle('Rezepte').id, label: 'Rezepte' } });
+    expect(r).toEqual({ 'projekt gartenhaus': { appId, tableId, id: byTitle('Projekt Gartenhaus').id, label: 'Projekt Gartenhaus' }, rezepte: { appId, tableId, id: byTitle('Rezepte').id, label: 'Rezepte' } }); // App und Tabelle seit ADR-0094
   });
 
   it('Rückverweise: wer zeigt auf diese Seite (nicht sich selbst, nicht aus Code)', async () => {
     const { user, appId, tableId, byTitle } = await setup();
     expect((await user.wikiBacklinks(appId, tableId, byTitle('Projekt Gartenhaus').id)).map((x) => x.label)).toEqual(['Einkaufsliste Baumarkt', 'Startseite']);
     expect((await user.wikiBacklinks(appId, tableId, byTitle('Startseite').id)).map((x) => x.label)).toEqual(['Projekt Gartenhaus']);
-    expect(await user.wikiBacklinks(appId, tableId, byTitle('Einkaufsliste Baumarkt').id)).toEqual([{ id: byTitle('Projekt Gartenhaus').id, label: 'Projekt Gartenhaus' }]);
+    expect(await user.wikiBacklinks(appId, tableId, byTitle('Einkaufsliste Baumarkt').id)).toEqual([{ appId, tableId, id: byTitle('Projekt Gartenhaus').id, label: 'Projekt Gartenhaus' }]);
   });
 
   it('Umbenennen: Verweise mitändern über Commands (Journal, Rückgängig je Seite), Anzeigetext bleibt', async () => {

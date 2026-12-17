@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  CUONG-OS-Sync-Server als Hintergrunddienst auf dem Mac (launchd, ADR-0083).
+  Vorher in dieser Datei BENUTZER durch den eigenen Kurznamen ersetzen (Terminal: whoami) und den Pfad zu node prüfen
+  (Terminal: which node – Apple Silicon mit Homebrew: /opt/homebrew/bin/node, Intel: /usr/local/bin/node).
+  Installieren:  cp cuong-os-sync.plist ~/Library/LaunchAgents/de.cuong-os.sync.plist
+                 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/de.cuong-os.sync.plist
+  Anleitung:     sync-server-mac-mini.md
+  Kein Zugangsschlüssel in dieser Datei: Der Server legt ihn beim ersten Start in <Datenordner>/zugangsschluessel.txt ab.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>de.cuong-os.sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/BENUTZER/cuong-os/cuong-os-sync.mjs</string>
+    <string>--port</string>
+    <string>8788</string>
+    <string>--host</string>
+    <string>127.0.0.1</string>
+    <string>--data</string>
+    <string>/Users/BENUTZER/cuong-os/sync-daten</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/BENUTZER/cuong-os</string>
+  <!-- beim Anmelden starten und nach einem Absturz neu starten (frühestens nach 10 Sekunden) -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>/Users/BENUTZER/cuong-os/sync-server.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/BENUTZER/cuong-os/sync-server.log</string>
+</dict>
+</plist>

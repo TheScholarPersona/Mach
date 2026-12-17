@@ -4,6 +4,7 @@
  * und liefert die Antwort zurück. Netzwerkregel: Das Relay muss unter „Netz-Freigaben“ stehen (ab Werk: localhost).
  */
 import type { ForgeApi } from '../worker/protocol.ts';
+import { aiAppStructure, aiDraftGuide, aiDraftProposal, aiExtensionProposal, checkAiDraft, startDraft } from '@forge/studio-core';
 import { __ } from './i18n.ts';
 
 export interface RelayStatus {
@@ -87,7 +88,7 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
       if (ctrl.signal.aborted) return;
       continue;
     }
-    const r = await api.apiBridge(job.call);
+    const r = await runCall(api, job.call);
     const body = r.ok ? { id: job.id, ok: true, value: r.value } : { id: job.id, ok: false, error: { code: r.error.code, message: r.error.message } };
     try {
       await fetch(`${s.url}/_forge/result`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' });
@@ -99,6 +100,32 @@ export async function restartRelayClient(api: ForgeApi): Promise<void> {
     }
   }
   // Ältere Verbindung: ihren letzten Auftrag hat sie oben noch erledigt
+}
+
+/** MCP-Werkzeuge für App-Entwürfe (ADR-0079) prüfen nur im Kern und berühren keine Daten; alles andere geht an den Dienst. */
+async function runCall(api: ForgeApi, call: unknown): ReturnType<ForgeApi['apiBridge']> {
+  const c = call && typeof call === 'object' ? (call as { method?: unknown; draft?: unknown; app?: unknown; agent?: unknown; reason?: unknown }) : {};
+  const who = { ...(typeof c.agent === 'string' ? { agent: c.agent } : {}), ...(typeof c.reason === 'string' ? { reason: c.reason } : {}) };
+  const nowIso = () => new Date().toISOString();
+  if (c.method === 'draft_guide') return { ok: true, value: aiDraftGuide() };
+  // Ergänzung einer bestehenden App (ADR-0081): Freigabe prüft der Dienst, gebaut wird im Kern auf der aktiven Definition
+  if (c.method === 'app_structure' || ((c.method === 'draft_check' || c.method === 'draft_propose') && typeof c.app === 'string' && c.app)) {
+    const base = await api.aiExtensionBase(String(c.app ?? ''));
+    if (!base.ok) return base;
+    if (c.method === 'app_structure') return { ok: true, value: aiAppStructure(base.value.definition) };
+    if (c.method === 'draft_check') return checkAiDraft(c.draft, { base: startDraft(base.value.definition, { nowIso }), nowIso });
+    const built = aiExtensionProposal(c.draft, base.value.definition, { nowIso });
+    if (!built.ok) return built;
+    return api.proposeAiAppExtension({ appId: base.value.appId, definition: built.value.definition, summary: built.value.inhalt, ...who });
+  }
+  if (c.method === 'draft_check') return checkAiDraft(c.draft);
+  if (c.method === 'draft_propose') {
+    const takenKeys = new Set((await api.listApps()).map((a) => a.key));
+    const built = aiDraftProposal(c.draft, { takenKeys, nowIso });
+    if (!built.ok) return built;
+    return api.proposeAiApp({ definition: built.value.definition, summary: built.value.inhalt, ...who });
+  }
+  return api.apiBridge(call);
 }
 
 export function stopRelayClient(): void {

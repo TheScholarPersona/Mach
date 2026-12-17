@@ -334,7 +334,7 @@ features:
         code: handover.view_table
       - Beim Speichern ändert sich nur `handovers`; ein offener Entwurf übernimmt die Vorlagen.
       - Höchstens 2000 Einträge je Tabelle; Filter und Sortierung kommen aus der gewählten Ansicht; abgewählte Felder werden weder beschrieben noch übergeben.
-      - Kein Rückweg – die Antwort des Sprachmodells wird nicht automatisch übernommen.
+      - Die Antwort des Sprachmodells wird nie ungeprüft übernommen; den Rückweg beschreibt „AI Handover – Antwort übernehmen“ (ADR-0069).
     technical:
       components: [packages/app-service/src/handover.ts, packages/app-service/src/service.ts, packages/studio-core/src/handovers.ts, packages/definition/src/semantics.ts, apps/forge-web/src/ui/handover.ts]
       api: [handover, saveHandovers]
@@ -401,4 +401,467 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: AI Handover nicht als .md gespeichert
         covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+  - id: integrationen.ai-handover-rueckweg
+    title: AI Handover – Antwort übernehmen
+    group: integrationen.ai-handover
+    summary: Mit dem Abschnitt „Änderungen zurückgeben“ stehen IDs in den Daten und ein JSON-Format für Änderungen im Handover. Die Antwort des Sprachmodells wird eingefügt, jede Änderung gegen die App geprüft und die gewählten als Vorschläge gespeichert oder sofort übernommen – mit Journal und Rückgängig (ADR-0069).
+    usage:
+      - channel: oberflaeche
+        text: 'Im AI Handover unter „Abschnitte“ „Änderungen zurückgeben“ einschalten, kopieren, im Sprachmodell fragen; die Antwort über „Antwort übernehmen …“ einfügen, „Prüfen“, Änderungen wählen, dann „Ausgewählte übernehmen“ oder „Als Vorschläge speichern“ (Freigabe unter „Integrationen“).'
+      - channel: api
+        text: "handoverReply(appId, text, 'check' | 'propose' | 'apply', { only }) → { items, problems }"
+    rules:
+      - text: Tabelle, Eintrag, Felder und Werte werden wie bei einem Vorschlag eines Agenten geprüft; Unpassendes wird mit Grund gemeldet und nie ausgeführt.
+        code: bridge.field
+      - Verknüpfungen dürfen den Namen des Ziel-Eintrags nennen; nur eindeutige Namen werden aufgelöst.
+      - Höchstens 100 Änderungen je Antwort; jede läuft als eigener Command mit Akteur „api:ai-handover“.
+    technical:
+      components: [packages/app-service/src/handover-reply.ts, packages/app-service/src/handover.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/handover.ts]
+      api: [handoverReply]
+    acceptance:
+      - id: dokument
+        kind: effekt
+        text: Mit dem Abschnitt „Änderungen zurückgeben“ enthält das Handover die IDs der Einträge und das JSON-Format; ohne ihn bleibt das Dokument unverändert.
+      - id: lesen
+        kind: effekt
+        text: Der JSON-Block wird im Fließtext gefunden; fehlerhafte Positionen werden einzeln gemeldet.
+      - id: pruefen
+        kind: regel
+        code: bridge.field
+        text: Jede Änderung wird gegen Tabelle, Eintrag, Felder und Werte geprüft, ohne etwas zu ändern.
+      - id: uebernehmen
+        kind: effekt
+        text: Gewählte Änderungen werden als Vorschläge gespeichert oder sofort ausgeführt und lassen sich rückgängig machen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/handover-reply.test.ts
+        test: findet den JSON-Block im Fließtext, versteht deutsche und englische Schlüssel
+        covers: [lesen]
+      - kind: unit
+        file: packages/app-service/test/handover-reply.test.ts
+        test: meldet fehlende Antwort, fehlendes JSON und fehlerhafte Positionen einzeln
+        covers: [lesen]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: 'Abschnitt „Änderungen zurückgeben“ nur auf Wunsch; dann mit IDs in den Daten (Tabelle und Abschnitte)'
+        covers: [dokument]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: '[regel] prüft jede Änderung gegen die App, ohne etwas zu ändern'
+        covers: [pruefen]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: '„propose“ legt die gültigen als offene Vorschläge an – in der Reihenfolge der Antwort'
+        covers: [uebernehmen]
+      - kind: integration
+        file: packages/app-service/test/handover-reply.test.ts
+        test: '„apply“ führt die gültigen sofort aus – mit Journal und Rückgängig'
+        covers: [uebernehmen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Rückweg ohne IDs in den Daten'
+        covers: [dokument]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Antwort nicht geprüft'
+        covers: [pruefen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Antwort nicht übernommen'
+        covers: [uebernehmen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'AI Handover: Übernahme nicht rückgängig'
+        covers: [uebernehmen]
+    comparisons: { studio-3.0: neu }
+
+  - id: integrationen.lokale-ki
+    title: Lokale KI (LM Studio, Ollama)
+    group: integrationen.ai-handover
+    summary: 'Das AI Handover geht auf Knopfdruck an ein Sprachmodell auf diesem Rechner – LM Studio, Ollama oder ein anderer Server mit OpenAI-kompatibler Schnittstelle. Die Antwort öffnet direkt „Antwort übernehmen“ und wird dort geprüft; Daten verlassen den Rechner nicht (ADR-0076).'
+    usage:
+      - channel: oberflaeche
+        text: '„Integrationen → Lokale KI“: Adresse (LM Studio http://localhost:1234), optional Modell, „Verbindung testen“, einschalten, speichern. Im AI Handover „An lokale KI senden“.'
+      - channel: api
+        text: localAiSettings, setLocalAiSettings, localAiModels, localAiChat
+    rules:
+      - Nur Adressen unter den Netz-Freigaben (ab Werk localhost); Speichern nur als Designer.
+      - Ohne festgelegtes Modell gilt das erste, das der Server meldet; Einbettungsmodelle werden ausgelassen.
+      - 'Denkschritte von Reasoning-Modellen (<think>…</think>) gehören nicht zur Antwort.'
+      - text: Gesendet wird nur, wenn die lokale KI eingeschaltet ist, und nur auf Knopfdruck.
+        code: localai.disabled
+    technical:
+      components: [packages/app-service/src/local-ai.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, apps/forge-web/src/ui/local-ai.ts, apps/forge-web/src/ui/handover.ts, apps/forge-web/src/ui/integrations.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [localAiSettings, setLocalAiSettings, localAiModels, localAiChat]
+      routes: [integrations]
+    acceptance:
+      - id: format
+        kind: effekt
+        text: Adresse, Anfrage und Antworten folgen der OpenAI-kompatiblen Schnittstelle; Fehlermeldungen des Servers werden gezeigt.
+      - id: dienst
+        kind: effekt
+        text: Einstellungen sind gespeichert und geprüft; Senden nutzt das gewählte oder geladene Modell mit langer Zeitgrenze.
+      - id: aus
+        kind: regel
+        text: Ausgeschaltet wird nichts gesendet.
+        code: localai.disabled
+      - id: fehler
+        kind: effekt
+        text: Nicht erreichbarer Server, fehlendes Modell und zu kleine Kontextlänge werden verständlich gemeldet.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche werden Modelle abgefragt, die lokale KI eingeschaltet und ein Handover gesendet; die Antwort wird im Rückweg geprüft.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Adresse: Ursprung ohne /v1 und Schrägstrich; Pfade, Zugangsdaten und fremde Schemata abgelehnt'
+        covers: [format]
+      - kind: unit
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Anfrage und Antworten: Systemhinweis, niedrige Temperatur, ohne Streaming; Modelle ohne Einbettung; Denkschritte entfernt; Fehler des Servers'
+        covers: [format]
+      - kind: integration
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Einstellungen: Standard LM Studio, nur Designer, nur freigegebene Adressen; Senden nur eingeschaltet, ohne Modell das erste gemeldete, lange Zeitgrenze'
+        covers: [dienst, aus]
+      - kind: integration
+        file: packages/app-service/test/local-ai.test.ts
+        test: 'Fehler: Server nicht erreichbar mit Hinweis auf CORS, kein Modell geladen, Fehlermeldung des Servers wird gezeigt'
+        covers: [fehler]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: fehlender Server ohne Hinweis'
+        covers: [fehler]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Modelle nicht abgefragt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Einstellungen nicht gespeichert'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Antwort nicht im Rückweg geprüft'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Lokale KI: Anfrage oder Antwort falsch'
+        covers: [oberflaeche]
+    dependsOn: [integrationen.ai-handover-rueckweg]
+    comparisons: { studio-3.0: neu }
+
+  - id: integrationen.relay-status
+    title: Statusseite des Relays
+    group: integrationen.rest-api
+    summary: 'Die Adresse des Relays im Browser zeigt eine Statusseite: läuft das Relay, ist CUONG OS verbunden, wie viele Anfragen wurden beantwortet – und ein Test des Zugangsschlüssels. Ohne Schlüssel erreichbar, aber ohne Daten (ADR-0077).'
+    usage:
+      - channel: dateien
+        text: 'Relay starten, dann im Browser http://127.0.0.1:8787/ öffnen (die Adresse steht auch im Terminal).'
+      - channel: api
+        text: 'GET /_status → { relay, version, forge: "verbunden" | "getrennt", answered, uptimeSeconds }'
+    rules:
+      - Statusseite und /_status zeigen weder Schlüssel noch Daten; alle anderen Pfade brauchen den Schlüssel.
+      - Die Seite lädt nichts von außen; ihr einziges Skript ist per Hash in der CSP erlaubt und schreibt nur Text.
+      - Der eingegebene Schlüssel wird nicht gespeichert.
+      - text: Antworten mit 401 nennen, wie der Schlüssel mitgeschickt wird.
+        code: relay.unauthorized
+    technical:
+      components: [tools/forge-relay/relay.mjs]
+      notes: [ADR-0047, ADR-0077]
+    acceptance:
+      - id: seite
+        kind: effekt
+        text: Statusseite ohne Schlüssel mit strenger CSP; /_status meldet Verbindung und beantwortete Aufträge, ohne Schlüssel oder Daten.
+      - id: hinweis
+        kind: regel
+        text: Ohne Schlüssel antwortet die API mit 401 und nennt die Kopfzeile.
+        code: relay.unauthorized
+      - id: browser
+        kind: effekt
+        text: Im Browser zeigt die Seite die Verbindung zu CUONG OS und erkennt falschen und richtigen Schlüssel.
+    evidence:
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'Statusseite (ADR-0077): ohne Schlüssel erreichbar, strenge CSP mit Hash des einzigen Skripts, kein Schlüssel und keine Daten; Status zeigt Verbindung und beantwortete Aufträge; 401 mit Hinweis'
+        covers: [seite, hinweis]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Relay-Statusseite zeigt die Verbindung nicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Relay-Statusseite erkennt falschen Schlüssel nicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Relay-Statusseite: Schlüsseltest oder Skript fehlerhaft'
+        covers: [browser]
+    dependsOn: [integrationen.rest-api]
+    comparisons: { studio-3.0: neu }
+
+  - id: integrationen.mcp
+    title: MCP für lokale KI
+    group: integrationen.agenten
+    summary: 'Das Relay bietet unter /mcp einen MCP-Server an. LM Studio und andere MCP-Programme lesen damit freigegebene Tabellen, suchen, schlagen Änderungen vor (immer zur Freigabe) und prüfen App-Entwürfe – mit demselben Schlüssel und denselben Freigaben wie die REST-API (ADR-0079).'
+    usage:
+      - channel: dateien
+        text: 'In LM Studio unter „Program → Install → Edit mcp.json“ den Eintrag von der Statusseite des Relays einfügen und <Schlüssel> ersetzen; ohne HTTP: FORGE_RELAY_TOKEN=<Schlüssel> node cuong-os-relay.mjs --mcp-stdio.'
+      - channel: api
+        text: 'POST /mcp mit JSON-RPC 2.0 (initialize, tools/list, tools/call); Werkzeuge tabellen_auflisten, tabelle_beschreiben, eintraege_suchen, eintraege_auflisten, eintrag_lesen, aenderung_vorschlagen, vorschlaege_status, app_entwurf_anleitung, app_entwurf_pruefen.'
+    rules:
+      - Gleicher Zugangsschlüssel und gleiche Freigaben je Tabelle wie die REST-API; Aufrufe mit fremder Herkunft (Origin) werden abgelehnt.
+      - Schreiben nur als Vorschlag mit Begründung, auch bei Freigabe „lesen und schreiben“; ausgeführt wird erst nach Freigabe in CUONG OS.
+      - App-Entwürfe werden nur geprüft, nicht angelegt; Fehler kommen als Werkzeugfehler zurück, damit das Modell sie beheben kann.
+    technical:
+      components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, packages/app-service/src/service.ts, packages/studio-core/src/ai-draft.ts]
+      api: [apiBridge]
+      notes: [ADR-0047, ADR-0060, ADR-0078, ADR-0079]
+    acceptance:
+      - id: protokoll
+        kind: effekt
+        text: initialize, tools/list und tools/call nach JSON-RPC 2.0; Benachrichtigungen mit 202, unbekannte Werkzeuge als Fehler −32602, Fehler der Datenbrücke als isError.
+      - id: schutz
+        kind: effekt
+        text: Ohne Schlüssel 401, fremde Herkunft 403, kein JSON −32700.
+      - id: vorschlag
+        kind: effekt
+        text: aenderung_vorschlagen legt auch bei Schreibfreigabe nur einen Vorschlag an; ohne Schreib- oder Vorschlagsrecht abgelehnt.
+      - id: entwurf
+        kind: effekt
+        text: Anleitung und Prüfung eines App-Entwurfs ohne Anlegen, mit Inhalt und Problemen.
+      - id: stdio
+        kind: effekt
+        text: Die stdio-Brücke reicht Zeilen an /mcp weiter und meldet ein nicht erreichbares Relay als Fehler.
+      - id: browser
+        kind: effekt
+        text: Über das echte Relay und die geöffnete Seite liefert MCP Tabellen und Einträge, legt einen Vorschlag an, der im Posteingang erscheint, und prüft einen App-Entwurf.
+    evidence:
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP (ADR-0079): initialize, tools/list, Werkzeuge als Aufträge an CUONG OS, Vorschlag mit propose, Fehler als isError, Benachrichtigung 202'
+        covers: [protokoll]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP (ADR-0079): ohne Schlüssel 401, fremde Herkunft 403, kein JSON -32700, GET 405'
+        covers: [schutz]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP-stdio-Brücke (ADR-0079): Zeilen an /mcp, Antworten zeilenweise; Benachrichtigungen ohne Antwort; Relay weg → -32000'
+        covers: [stdio]
+      - kind: unit
+        file: packages/app-service/test/agent-api.test.ts
+        test: 'MCP (ADR-0079): „propose“ macht auch bei Schreibfreigabe einen Vorschlag; ohne Schreibrecht abgelehnt'
+        covers: [vorschlag]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'MCP-Prüfung (ADR-0079): Anleitung enthält Format und Feldtypen; Prüfung ohne Anlegen mit Inhalt und Problemen'
+        covers: [entwurf]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'MCP-Vorschlag fehlt im Posteingang'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'MCP-Anleitung für App-Entwürfe fehlt'
+        covers: [browser]
+    dependsOn: [integrationen.agenten, studio.ki-entwurf]
+    comparisons: { studio-3.0: neu }
+
+  - id: integrationen.mcp-app-vorschlag
+    title: MCP-Ressourcen, -Prompts und neue Apps als Vorschlag
+    group: integrationen.agenten
+    summary: 'Über MCP liest die KI Tabellen und Anleitung auch als Ressourcen (cuong-os://…), nutzt fertige Prompts und reicht einen geprüften App-Entwurf als Vorschlag ein. Die App entsteht erst, wenn der Mensch unter „Integrationen“ freigibt; ab Werk ausgeschaltet (ADR-0080).'
+    usage:
+      - channel: oberflaeche
+        text: 'Integrationen → REST-API → „KI darf neue Apps vorschlagen“ einschalten; Vorschlag unter „Vorschläge von Agenten“ mit Übersicht prüfen und freigeben.'
+      - channel: api
+        text: 'MCP: resources/list, resources/templates/list, resources/read (cuong-os://tabellen, cuong-os://tabelle/<schlüssel>, cuong-os://anleitung/app-entwurf), prompts/list, prompts/get (app_entwerfen, daten_auswerten, eintraege_pflegen), Werkzeug app_entwurf_vorschlagen.'
+    rules:
+      - text: Ohne die Einstellung „KI darf neue Apps vorschlagen“ werden App-Vorschläge abgelehnt.
+        code: proposal.app_drafts_off
+      - Nur ein Entwurf ohne Probleme wird vorgeschlagen; Definition, Größe, Begründung und freier Schlüssel werden geprüft.
+      - Angelegt wird erst nach Freigabe durch einen Designer, mit Akteur „api:<agent>“; Ressourcen und Prompts geben keine neuen Rechte.
+    technical:
+      components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, apps/forge-web/src/ui/integrations.ts, packages/app-service/src/service.ts, packages/app-service/src/agent-api.ts, packages/studio-core/src/ai-draft.ts]
+      api: [proposeAiApp, decideProposal]
+      notes: [ADR-0079, ADR-0080]
+    acceptance:
+      - id: aus
+        kind: regel
+        code: proposal.app_drafts_off
+        text: Ausgeschaltet lehnt der Dienst App-Vorschläge ab; eingeschaltet wird die Definition geprüft, als Vorschlag gespeichert und erst nach Freigabe durch einen Designer angelegt.
+      - id: entwurf
+        kind: effekt
+        text: Ein Entwurf mit Problemen wird abgelehnt; ein gültiger ergibt Definition und Übersicht mit freiem App-Schlüssel.
+      - id: relay
+        kind: effekt
+        text: Ressourcen, Vorlagen und Prompts im Relay; App-Vorschlag als Werkzeug mit Fehlern als isError.
+      - id: browser
+        kind: effekt
+        text: Über das echte Relay erscheint der App-Vorschlag mit Inhalt im Posteingang und legt die App nach Freigabe an.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/agent-api.test.ts
+        test: 'App-Entwurf als Vorschlag (ADR-0080): nur mit Einstellung, geprüft, angelegt erst nach Freigabe durch den Designer'
+        covers: [aus]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'Vorschlag aus einem Entwurf (ADR-0080): nur ohne Probleme, mit fertiger Definition und Übersicht'
+        covers: [entwurf]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP-Ressourcen und -Prompts (ADR-0080): Liste mit Tabellen, Lesen über die Datenbrücke, Vorlagen; Prompts mit Pflichtargumenten; App-Entwurf als Vorschlag'
+        covers: [relay]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'vorgeschlagene App nicht angelegt'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Hinweis auf vorgeschlagene App fehlt'
+        covers: [browser]
+    dependsOn: [integrationen.mcp]
+    comparisons: { studio-3.0: neu }
+
+  - id: integrationen.mcp-app-ergaenzung
+    title: Ergänzung bestehender Apps über MCP
+    group: integrationen.agenten
+    summary: 'Die KI liest den Aufbau einer App, deren Tabelle freigegeben ist, und schlägt neue Tabellen, Felder, Ansichten, Automationen oder Dashboards vor. Vorhandenes bleibt unverändert; veröffentlicht wird erst nach Freigabe (ADR-0081).'
+    usage:
+      - channel: oberflaeche
+        text: 'Integrationen → REST-API: eine Tabelle der App freigeben und „KI darf neue Apps vorschlagen“ einschalten; Ergänzung unter „Vorschläge von Agenten“ prüfen und freigeben.'
+      - channel: api
+        text: 'MCP: app_struktur_lesen, app_entwurf_pruefen mit „app“, app_ergaenzung_vorschlagen; Ressource cuong-os://app/{app}/struktur; Prompt app_ergaenzen.'
+    rules:
+      - text: Ändert sich die App vor der Freigabe, wird die Ergänzung nicht ausgeführt.
+        code: proposal.app_changed
+      - Nur Apps mit freigegebener Tabelle; nur sichere Schritte (Hinzufügen), nichts wird geändert oder gelöscht.
+      - Veröffentlicht wird nur durch einen Designer und nicht, solange im Studio ein Entwurf der App offen ist.
+    technical:
+      components: [tools/forge-relay/relay.mjs, apps/forge-web/src/ui/rest-api.ts, apps/forge-web/src/ui/integrations.ts, packages/app-service/src/service.ts, packages/studio-core/src/ai-draft.ts]
+      api: [aiExtensionBase, proposeAiAppExtension, decideProposal]
+      notes: [ADR-0078, ADR-0080, ADR-0081]
+    acceptance:
+      - id: dienst
+        kind: regel
+        code: proposal.app_changed
+        text: Nur freigegebene Apps, nur Hinzufügen; veröffentlicht nach Freigabe durch einen Designer; bei geänderter App nicht ausgeführt.
+      - id: kern
+        kind: effekt
+        text: Ergänzung auf der nächsten Revision mit nur neuen Teilen; ohne Neues abgelehnt.
+      - id: relay
+        kind: effekt
+        text: Struktur lesen, Prüfen als Ergänzung, Vorschlag, Ressource und Prompt im Relay.
+      - id: browser
+        kind: effekt
+        text: Über das echte Relay erscheint die Ergänzung mit Inhalt im Posteingang und ist nach Freigabe veröffentlicht.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/agent-api.test.ts
+        test: 'App-Ergänzung als Vorschlag (ADR-0081): nur freigegebene Apps, nur Hinzufügen, veröffentlicht erst nach Freigabe, nicht bei geänderter App'
+        covers: [dienst]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'Ergänzung einer bestehenden App (ADR-0081): auf der nächsten Revision, nur Neues; ohne Neues abgelehnt'
+        covers: [kern]
+      - kind: integration
+        file: tools/forge-relay/test/relay.test.mjs
+        test: 'MCP: Ergänzung einer bestehenden App (ADR-0081): Struktur lesen, als Ergänzung prüfen und vorschlagen; Prompt und Ressource'
+        covers: [relay]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'vorgeschlagene Ergänzung nicht veröffentlicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'ergänztes Feld fehlt nach der Freigabe'
+        covers: [browser]
+    dependsOn: [integrationen.mcp-app-vorschlag]
+    comparisons: { studio-3.0: neu }
+
+  - id: integrationen.assistent
+    title: KI-Assistent mit Quellen
+    group: integrationen.assistent
+    summary: 'Seite „Assistent“: Fragen an die eigenen Daten über die lokale KI. CUONG OS sucht passende Einträge über alle oder eine App, zeigt sie mit dem zu sendenden Text und sendet nur die angehakten; die Antwort erscheint mit anklickbaren Quellenverweisen [1], [2]. Nichts wird gespeichert oder geändert (ADR-0091).'
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste „Assistent“ oder „Assistent“ im Befehlsmenü. Frage eingeben, „Quellen suchen“, Einträge prüfen und abwählen, „Fragen“. Ein Verweis wie [1] öffnet den Eintrag.'
+      - channel: api
+        text: 'assistantSources(question, appIds?), askAssistant(question, picks)'
+    rules:
+      - text: Eine leere Frage wird abgelehnt.
+        code: assistant.empty
+      - text: Eine Frage hat höchstens 2000 Zeichen.
+        code: assistant.too_long
+      - text: Ohne gewählte Quelle wird nichts gesendet.
+        code: assistant.no_sources
+      - text: Höchstens acht Quellen je Frage.
+        code: assistant.too_many
+      - Die Quellensuche sendet nichts an die KI; gesendet wird erst mit „Fragen“ und nur, was angehakt ist.
+      - Quellen werden beim Senden neu aus der Datenbank gelesen; Papierkorb und archivierte Felder fehlen.
+      - Verweise auf nicht gesendete Quellen bleiben Text und werden gemeldet.
+      - Der Assistent schlägt keine Änderungen vor; Änderungen laufen weiter über AI Handover und Rückweg.
+    dependsOn: [integrationen.lokale-ki]
+    technical:
+      components: [packages/app-service/src/assistant.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/assistant.ts, apps/forge-web/src/main.ts]
+      api: [assistantSources, askAssistant]
+      routes: [assistant]
+      notes: [ADR-0091]
+    acceptance:
+      - id: suche
+        kind: effekt
+        text: Die Quellensuche findet Einträge über Suchbegriffe aus der Frage, zeigt Titel und Felder und sendet nichts.
+      - id: belege
+        kind: effekt
+        text: Die Antwort wird in Text und Quellenverweise zerlegt; unbekannte Nummern bleiben Text und werden gemeldet.
+      - id: leer
+        kind: regel
+        code: assistant.empty
+        text: Eine leere Frage wird mit assistant.empty abgelehnt.
+      - id: lang
+        kind: regel
+        code: assistant.too_long
+        text: Eine Frage über 2000 Zeichen wird mit assistant.too_long abgelehnt.
+      - id: ohne-quellen
+        kind: regel
+        code: assistant.no_sources
+        text: Ohne gültige Quelle wird mit assistant.no_sources abgelehnt, ohne Anfrage an die KI.
+      - id: zu-viele
+        kind: regel
+        code: assistant.too_many
+        text: Mehr als acht Quellen werden mit assistant.too_many abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Browser sucht der Assistent Quellen ohne Anfrage an die KI, sendet die angehakten, zeigt die Antwort mit Belegen und öffnet die Quelle.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Suchbegriffe ohne Füllwörter; Frage prüfen; Quelle kürzen'
+        covers: [suche, leer, lang]
+      - kind: unit
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Auftrag mit nummerierten Quellen; Quellenverweise in der Antwort; unbekannte Nummern bleiben Text; Rangfolge'
+        covers: [belege]
+      - kind: integration
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Quellen suchen: passende Einträge mit Feldern, Papierkorb fehlt, Auswahl der Apps; es geht nichts an die KI'
+        covers: [suche, leer]
+      - kind: integration
+        file: packages/app-service/test/assistant.test.ts
+        test: 'Fragen: nur eingeschaltet, nur mit Quellen (höchstens acht); Quellen frisch gelesen; Antwort mit Belegen'
+        covers: [belege, ohne-quellen, zu-viele]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Assistent: Quellensuche findet den Eintrag nicht oder sendet schon'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Assistent: Antwort ohne Belege oder ohne Hinweis auf unbekannte Quelle'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Assistent: Quellenverweis öffnet den Eintrag nicht'
+        covers: [browser]
     comparisons: { studio-3.0: neu }

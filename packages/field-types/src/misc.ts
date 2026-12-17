@@ -189,5 +189,6 @@ export const reference = defineType({
 
 /** Operatoren eines Felds – n:m-Verknüpfungen filtern wie Mehrfachauswahlen (enthält eine/alle, leer). */
 export function fieldOperators(module: FieldTypeModule, spec: FieldSpec): readonly FilterOperator[] {
+  if (spec.type === 'rollup' && spec.options?.resultType === 'boolean') return BOOL_OPS; // ADR-0087
   return isMultiReference(spec) ? MULTI_OPS : module.operators;
 }

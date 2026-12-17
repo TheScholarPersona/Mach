@@ -398,3 +398,61 @@ features:
         test: nach dem Nachladen fehlen Einträge
         covers: [nachladen]
     comparisons: { studio-3.0: vorhanden }
+  - id: ansichten.direktbearbeitung
+    title: Direktbearbeitung in der Tabelle
+    group: ansichten.typen
+    summary: '„Direkt bearbeiten“ macht Zellen der Tabellenansicht bearbeitbar – Enter speichert und geht eine Zeile tiefer, Tab springt weiter, Esc verwirft, Ja/Nein schaltet per Klick um. Jede Änderung ist ein gewöhnlicher Command mit Rückgängig; am Ende legt eine Eingabezeile neue Einträge an (ADR-0086).'
+    usage:
+      - channel: oberflaeche
+        text: 'Tabellenansicht → „Direkt bearbeiten“; Klick, Enter oder F2 öffnet die Zelle; ↗ am Zeilenende öffnet das Formular; „+ Neuer Eintrag“ unter der Tabelle.'
+      - channel: api
+        text: 'updateCell(appId, tableId, recordId, fieldId, value, expectedVersion)'
+    rules:
+      - text: In der Zelle lassen sich nur einzeilige Feldarten ändern; Langtext, Mehrfachauswahl, Verknüpfungen, Dateien, Adresse, Geo und Berechnetes bleiben im Formular.
+        code: cell.not_editable
+      - text: Wurde der Eintrag inzwischen geändert, wird nichts überschrieben.
+        code: record.version_conflict
+      - Pflichtfelder und Prüfregeln gelten wie im Formular; Fehler stehen in der Zelle.
+      - Ob der Modus an ist, merkt sich nur dieser Browser.
+    technical:
+      components: [packages/app-service/src/cell-edit.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
+      api: [updateCell]
+      notes: [ADR-0086]
+    acceptance:
+      - id: feldarten
+        kind: regel
+        code: cell.not_editable
+        text: Ein Feld außerhalb der einzeiligen Feldarten wird mit cell.not_editable abgelehnt.
+      - id: version
+        kind: regel
+        code: record.version_conflict
+        text: Eine veraltete Version wird mit record.version_conflict abgelehnt.
+      - id: tastatur
+        kind: effekt
+        text: Tab und Umschalt+Tab überspringen nicht bearbeitbare Spalten und wechseln am Zeilenende die Zeile.
+      - id: browser
+        kind: effekt
+        text: Im Browser lässt sich der Modus ein- und ausschalten, eine Zelle ändern und rückgängig machen, Esc verwirft, eine neue Zeile wird angelegt.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/cell-edit.test.ts
+        test: 'Zelle ändern mit Rückgängig; nicht bearbeitbares Feld → cell.not_editable; veraltete Version → record.version_conflict'
+        covers: [feldarten, version]
+      - kind: unit
+        file: packages/app-service/test/cell-edit.test.ts
+        test: 'einzeilige Feldarten ja; Langtext, Mehrfachauswahl, Verknüpfung, Datei, Berechnetes und Archiviertes nein'
+        covers: [feldarten]
+      - kind: unit
+        file: packages/app-service/test/cell-edit.test.ts
+        test: 'Tab und Umschalt+Tab springen über nicht bearbeitbare Spalten und am Zeilenende in die nächste Zeile'
+        covers: [tastatur]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Direktbearbeitung: Rückgängig stellt die Zelle nicht wieder her'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Direktbearbeitung: neue Zeile wird nicht angelegt'
+        covers: [browser]
+    dependsOn: [ansichten.tabelle]
+    comparisons: { studio-3.0: neu }

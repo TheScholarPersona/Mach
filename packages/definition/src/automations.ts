@@ -3,7 +3,7 @@
  * Rein; genutzt von der semantischen Validierung und vom Studio.
  */
 import { fieldType, type FieldSpec } from '@forge/field-types';
-import type { AppDefinition, AutomationAssignment, AutomationDef, FieldDef, TableDef } from './types.ts';
+import type { AppDefinition, AutomationAssignment, AutomationDef, FieldDef, FormulaNode, TableDef } from './types.ts';
 
 export interface AutomationProblem {
   code: string;
@@ -14,7 +14,30 @@ export interface AutomationProblem {
 }
 
 /** Höchstwerte (Sicherheitskonzept T4). */
-export const AUTOMATION_LIMITS = { automations: 100, actions: 10, assignments: 100 } as const;
+export const AUTOMATION_LIMITS = { automations: 100, actions: 10, assignments: 100, offsetDays: 365, message: 500 } as const;
+
+/** Feldtypen, in die ein Rechenergebnis (ADR-0071) geschrieben werden kann, mit dem Ergebnistyp der Formel. */
+const FORMULA_TARGET: Readonly<Record<string, string>> = {
+  text: 'text', long_text: 'text', email: 'text', phone: 'text', url: 'text',
+  integer: 'integer', decimal: 'decimal', currency: 'currency', percent: 'percent',
+  date: 'date', datetime: 'date', boolean: 'boolean',
+};
+
+/** Ergebnistyp einer Formel für das Zielfeld (für die Typprüfung in @forge/formula); undefined = Feld kann kein Rechenergebnis aufnehmen. */
+export function formulaTargetType(f: FieldDef): string | undefined {
+  return FORMULA_TARGET[f.type];
+}
+
+/** Felder, auf die eine Formel verweist – mit Verknüpfung (`via`), falls vorhanden. */
+export function formulaFieldRefs(ast: FormulaNode): { field: string; via?: string }[] {
+  const out: { field: string; via?: string }[] = [];
+  const walk = (n: FormulaNode): void => {
+    if ('field' in n) out.push(n.via ? { field: n.field, via: n.via } : { field: n.field });
+    else if ('args' in n) n.args.forEach(walk);
+  };
+  walk(ast);
+  return out;
+}
 /** Feldtypen, die eine Automation nicht setzen kann (brauchen je Eintrag eigene Dateien). */
 const NO_ASSIGN = new Set(['file', 'image']);
 
@@ -74,6 +97,19 @@ function assignmentProblems(def: AppDefinition, trigger: TableDef, target: Table
       if (f.type !== 'datetime') err('automation.special_type', `${p}/special`, `„Jetzt“ geht nur in ein Feld für Datum und Uhrzeit, nicht in „${f.label}“`);
     } else if (a.special === 'trigger') {
       if (f.type !== 'reference' || referenceTarget(def, f) !== trigger.id) err('automation.special_type', `${p}/special`, `„${f.label}“ verweist nicht auf „${trigger.name}“`);
+    } else if (a.formula) {
+      // Werte rechnen (ADR-0071): nur Felder des auslösenden Eintrags; Typen prüft @forge/formula (checkDefinitionFormulas)
+      if (!formulaTargetType(f)) err('automation.formula_target', `${p}/formula`, `In „${f.label}“ kann kein Rechenergebnis geschrieben werden`);
+      for (const ref of formulaFieldRefs(a.formula.ast)) {
+        if (ref.via) {
+          err('automation.formula_via', `${p}/formula`, 'Formeln in Automationen können nur Felder des auslösenden Eintrags verwenden, keine Verknüpfungen');
+          break;
+        }
+        if (!trigger.fields.some((x) => x.id === ref.field)) {
+          err('automation.formula_field', `${p}/formula`, `Die Formel verweist auf ein Feld, das es in „${trigger.name}“ nicht gibt`);
+          break;
+        }
+      }
     }
   });
   return out;
@@ -105,6 +141,14 @@ export function automationProblems(def: AppDefinition, a: AutomationDef): Automa
       if (!t.fields.some((f) => f.id === id)) err('automation.trigger_field', `/trigger/fields/${i}`, `Feld ${id} gibt es in „${t.name}“ nicht`);
     });
   }
+  if (a.trigger.kind === 'date_reached') {
+    const f = t.fields.find((x) => x.id === (a.trigger as { fieldId: string }).fieldId);
+    if (!f) err('automation.trigger_field', '/trigger/fieldId', `Feld ${a.trigger.fieldId} gibt es in „${t.name}“ nicht`);
+    else if (f.type !== 'date') err('automation.trigger_date', '/trigger/fieldId', `„${f.label}“ ist kein Datumsfeld`);
+    else if (f.archived) out.push({ code: 'automation.trigger_archived', severity: 'warning', at: '/trigger/fieldId', message: `„${f.label}“ ist archiviert – die Automation löst nicht mehr aus` });
+    const off = a.trigger.offsetDays ?? 0;
+    if (!Number.isInteger(off) || Math.abs(off) > AUTOMATION_LIMITS.offsetDays) err('automation.trigger_offset', '/trigger/offsetDays', `Bitte eine ganze Zahl von Tagen zwischen -${AUTOMATION_LIMITS.offsetDays} und ${AUTOMATION_LIMITS.offsetDays} angeben`);
+  }
   if (a.trigger.kind === 'schedule') {
     // Ohne Bedingung träfe eine Zeitsteuerung jedes Mal alle Einträge
     if (!a.condition) err('automation.schedule_condition', '/condition', 'Zeitgesteuerte Automationen brauchen eine Bedingung (welche Einträge?)');
@@ -125,6 +169,9 @@ export function automationProblems(def: AppDefinition, a: AutomationDef): Automa
       }
     } else if (act.kind === 'webhook') {
       if (!validWebhookUrl(act.url)) err('automation.webhook_url', `${p}/url`, 'Bitte eine gültige http(s)-Adresse ohne Zugangsdaten angeben, z. B. http://localhost:1880/forge');
+    } else if (act.kind === 'notify') {
+      if (!act.message.trim()) err('automation.notify_message', `${p}/message`, 'Bitte einen Hinweistext angeben');
+      else if (act.message.length > AUTOMATION_LIMITS.message) err('automation.notify_message', `${p}/message`, `Der Hinweis darf höchstens ${AUTOMATION_LIMITS.message} Zeichen lang sein`);
     }
   });
   return out;
@@ -137,6 +184,13 @@ export function triggerLabel(a: AutomationDef, t: TableDef | undefined): string 
   if (a.trigger.kind === 'record_updated') {
     const fields = (a.trigger.fields ?? []).map((id) => t?.fields.find((f) => f.id === id)?.label ?? id);
     return fields.length ? `${fields.map((x) => `„${x}“`).join(', ')} in ${name} geändert` : `Eintrag in ${name} geändert`;
+  }
+  if (a.trigger.kind === 'date_reached') {
+    const id = a.trigger.fieldId;
+    const field = `„${t?.fields.find((f) => f.id === id)?.label ?? id}“`;
+    const off = a.trigger.offsetDays ?? 0;
+    const when = off === 0 ? `${field} ist heute` : off < 0 ? `${-off} ${off === -1 ? 'Tag' : 'Tage'} vor ${field}` : `${off} ${off === 1 ? 'Tag' : 'Tage'} nach ${field}`;
+    return `${when} (${name}, ab ${a.trigger.at ?? '07:00'})`;
   }
   return a.trigger.every === 'hour' ? `Stündlich (${name})` : `Täglich um ${a.trigger.at ?? '07:00'} (${name})`;
 }

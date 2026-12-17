@@ -5,6 +5,7 @@
 import { fieldType, type FieldSpec, type FieldTypeModule } from '@forge/field-types';
 import type { AppDefinition, FieldDef, RelationDef, TableDef } from '@forge/definition';
 import { columnName, linkTableName, tableName } from './sql.ts';
+import { rollupSql } from './rollups.ts';
 
 export type FieldStorage =
   | { kind: 'column'; column: string }
@@ -13,7 +14,9 @@ export type FieldStorage =
   | { kind: 'link'; relation: RelationDef; linkTable: string }
   /** Rückwärtsseite einer Beziehung – wird abgefragt, nicht gespeichert */
   | { kind: 'inverse'; relation: RelationDef }
-  /** Formel, Rollup – berechnet */
+  /** Rollup (ADR-0087): korrelierte SQL-Unterabfrage, beim Lesen ergänzt */
+  | { kind: 'rollup'; expr: string }
+  /** Formel – berechnet */
   | { kind: 'computed' };
 
 export interface FieldModel {
@@ -66,6 +69,9 @@ export function buildAppModel(def: AppDefinition): AppModel {
         else if (own) storage = { kind: 'column', column: columnName(f.id) };
         else if (inv) storage = { kind: 'inverse', relation: inv };
         else storage = { kind: 'computed' };
+      } else if (f.type === 'rollup') {
+        const expr = rollupSql(def, t.id, f);
+        storage = expr ? { kind: 'rollup', expr } : { kind: 'computed' };
       } else if (module.sqlColumn(specOf(f)) === null) storage = { kind: 'computed' };
       else storage = { kind: 'column', column: columnName(f.id) };
       const relation = f.type === 'reference' ? (ownerOf.get(f.id) ?? inverseOf.get(f.id)) : undefined;

@@ -8,6 +8,7 @@ import type { DefinitionIssue, Severity } from './issues.ts';
 import { filterProblems, widgetProblems } from './dashboards.ts';
 import { AUTOMATION_LIMITS, automationProblems } from './automations.ts';
 import { isRelativeDate, RELATIVE_DATE_OPS } from './relative-dates.ts';
+import { rollupProblems } from './rollups.ts';
 import type { AppDefinition, FieldDef, Filter, FormulaNode, RelationDef, TableDef } from './types.ts';
 
 /** Grenzen gegen fehlerhafte oder böswillige Definitionen (Sicherheitskonzept T4). */
@@ -348,11 +349,12 @@ function validateField(c: Collector, def: AppDefinition, t: TableDef, f: FieldDe
     else if (parsed.value !== null) for (const i of m.validate(parsed.value, s)) c.error('field.default_rule', `${fp}/default`, `Standardwert verletzt Regel: ${i.message}`);
   }
 
+  if (f.type === 'rollup' && !f.archived) for (const p of rollupProblems(def, t, f)) c.error(p.code, `${fp}/options`, p.message);
+
   if (f.type === 'reference') {
     const rid = f.options?.relationId;
     if (!rid || !relationById.has(rid)) c.error('ref.relation_missing', `${fp}/options/relationId`, `Beziehung ${String(rid)} existiert nicht`);
   }
-  void t;
 }
 
 type FieldLookup = (table: TableDef, fieldId: string | undefined, path: string, what: string) => FieldDef | undefined;

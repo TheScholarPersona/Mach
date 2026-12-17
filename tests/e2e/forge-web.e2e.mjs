@@ -1,12 +1,14 @@
-/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement */
+/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement, File, TextEncoder, TextDecoder, DOMException */
 // E2E: öffnet dist/cuong-os.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
+import './setup/debug-env.mjs';
 import { studioDataFixture } from './setup/studio-data.mjs';
 import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
 import { createRelay } from '../../tools/forge-relay/relay.mjs';
+import { createSyncServer } from '../../tools/forge-sync/sync-server.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,6 +29,60 @@ const relay = createRelay({ token: RELAY_TOKEN, forgeGoneMs: 1500 }).listen(0, '
 await new Promise((r) => relay.once('listening', r));
 const RELAY_URL = `http://127.0.0.1:${relay.address().port}`;
 const relayCall = (path, init = {}) => fetch(`${RELAY_URL}${path}`, { ...init, headers: { authorization: `Bearer ${RELAY_TOKEN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
+
+// ADR-0076: nachgebauter LM-Studio-Server (OpenAI-kompatibel, CORS wie „Enable CORS“) auf 127.0.0.1
+const aiCalls = [];
+const lmStudio = createServer((req, res) => {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+  if (req.method === 'OPTIONS') return void res.writeHead(204, cors).end();
+  if (req.url === '/v1/models') return void res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'qwen2.5-7b-instruct' }, { id: 'text-embedding-nomic-embed-text-v1.5' }] }));
+  let body = '';
+  req.on('data', (c) => (body += c));
+  req.on('end', () => {
+    const j = JSON.parse(body || '{}');
+    aiCalls.push(j);
+    const ask = j.messages?.[1]?.content ?? '';
+    // ADR-0091: Assistent – Antwort mit einem gültigen und einem unbekannten Quellenverweis
+    if (ask.startsWith('# Frage an CUONG OS')) {
+      const content = '<think>Ich lese die Quellen.</think>Das Fahrzeug M-AB 1234 ist erfasst [1]. Weiteres steht in [9].';
+      return void res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ model: j.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 700, completion_tokens: 30 } }));
+    }
+    // ADR-0078: KI-Entwurf – erste Runde mit unbekanntem Feldtyp, nach dem Korrekturauftrag richtig
+    if (ask.startsWith('Du entwirfst eine Anwendung für CUONG OS')) {
+      const fixed = ask.includes('## Probleme in deinem Entwurf');
+      const draft = {
+        name: 'Vertragsablage',
+        description: 'Verträge mit Kunden',
+        tables: [
+          { name: 'Kunden', fields: [{ label: 'Firma', type: 'text', required: true }, { label: 'E-Mail', type: 'email' }] },
+          {
+            name: 'Verträge',
+            fields: [
+              { label: 'Titel', type: 'text', required: true },
+              { label: 'Kunde', type: 'reference', target: 'Kunden', inverse: 'Verträge' },
+              { label: 'Status', type: fixed ? 'single_select' : 'ampel', choices: ['Entwurf', 'Aktiv', 'Gekündigt'] },
+              { label: 'Betrag', type: 'currency' },
+              { label: 'Ende', type: 'date' },
+            ],
+            views: [{ name: 'Nach Status', type: 'kanban', field: 'Status' }],
+          },
+        ],
+        automations: [
+          { name: 'Ende melden', table: 'Verträge', trigger: 'date_reached', dateField: 'Ende', offsetDays: -30, action: 'notify', message: 'Vertrag endet in 30 Tagen' },
+          { name: 'An Buchhaltung', table: 'Verträge', trigger: 'record_created', action: 'webhook', url: 'https://buchhaltung.example.org/hook' },
+        ],
+        dashboards: [{ name: 'Übersicht', widgets: [{ title: 'Summe', type: 'kpi', table: 'Verträge', measure: 'sum', field: 'Betrag' }] }],
+      };
+      const content = '<think>Ich plane die Tabellen.</think>\n```json\n' + JSON.stringify(draft) + '\n```';
+      return void res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ model: j.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 3000, completion_tokens: 400 } }));
+    }
+    const id = /\| ([0-9a-f-]{36}) \| M-AB 1234 \|/.exec(j.messages?.[1]?.content ?? '')?.[1] ?? 'unbekannt';
+    const content = '<think>Ich prüfe die Fahrzeuge.</think>\nVorschlag:\n```json\n' + JSON.stringify({ cuong: 'aenderungen', aenderungen: [{ aktion: 'aendern', tabelle: 'Fahrzeuge', id, werte: { Modell: 'Golf 8 GTI' }, begruendung: 'laut Datenblatt' }] }) + '\n```';
+    res.writeHead(200, { ...cors, 'content-type': 'application/json' }).end(JSON.stringify({ model: j.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 80 } }));
+  });
+}).listen(0, '127.0.0.1');
+await new Promise((r) => lmStudio.once('listening', r));
+const LMSTUDIO_URL = `http://127.0.0.1:${lmStudio.address().port}`;
 
 const server = createServer((req, res) => {
   if (req.url === '/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
@@ -108,8 +164,48 @@ const a11yAudit = () => {
 const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog ohne Namen', img: 'Bild ohne Alternativtext', ids: 'doppelte IDs', lang: 'Dokumentsprache passt nicht zur gewählten Sprache', target: 'Bedienelement kleiner als 24 × 24 px' };
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
+browser.on('disconnected', () => console.error('Browser getrennt (Prozess beendet)'));
 for (const colorScheme of ['light', 'dark']) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+  // ADR-0072: Der Ordner-Dialog des Browsers lässt sich nicht fernsteuern – ein Ordner im Browserspeicher (OPFS) hat dieselbe Schnittstelle
+  // Ordner verbinden (ADR-0072): Ordner im Speicher der Seite statt echter Dateien. Die File System Access API ließ den
+  // Browser-Prozess der Headless-Shell in der CI ohne Meldung enden; getestet wird so der Abgleich über die Oberfläche.
+  await ctx.addInitScript(() => {
+    const files = new Map();
+    window.__e2eVault = files;
+    const fileHandle = (path, name) => ({
+      kind: 'file',
+      name,
+      getFile: async () => new File([files.get(path) ?? new Uint8Array()], name),
+      createWritable: async () => {
+        let data = new Uint8Array();
+        return { write: async (b) => { data = typeof b === 'string' ? new TextEncoder().encode(b) : new Uint8Array(b); }, close: async () => { files.set(path, data); } };
+      },
+    });
+    const dirHandle = (prefix, name) => ({
+      kind: 'directory',
+      name,
+      async *values() {
+        const seen = new Set();
+        for (const p of [...files.keys()].filter((k) => k.startsWith(prefix))) {
+          const rest = p.slice(prefix.length);
+          const first = rest.split('/')[0];
+          if (seen.has(first)) continue;
+          seen.add(first);
+          yield rest.includes('/') ? dirHandle(`${prefix}${first}/`, first) : fileHandle(p, first);
+        }
+      },
+      getDirectoryHandle: async (n) => dirHandle(`${prefix}${n}/`, n),
+      getFileHandle: async (n, o) => {
+        if (!files.has(prefix + n) && !o?.create) throw new DOMException('fehlt', 'NotFoundError');
+        return fileHandle(prefix + n, n);
+      },
+      removeEntry: async (n) => void files.delete(prefix + n),
+      queryPermission: async () => 'granted',
+      requestPermission: async () => 'granted',
+    });
+    window.showDirectoryPicker = async () => dirHandle('', 'e2e-vault');
+  });
   const page = await ctx.newPage();
   const foreign = [];
   const consoleErrors = [];
@@ -117,7 +213,7 @@ for (const colorScheme of ['light', 'dark']) {
   // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
   const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
   // Abrufe des Test-REST-Dienstes (Stufe R1) sind gewollt und freigegeben
-  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && foreign.push(r.url()));
+  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && !r.url().startsWith(LMSTUDIO_URL) && !r.url().startsWith('http://127.0.0.1:9/') && foreign.push(r.url()));
   page.on('requestfailed', (r) => {
     if (!PROBE.test(r.url())) return;
     const i = foreign.indexOf(r.url());
@@ -126,6 +222,7 @@ for (const colorScheme of ['light', 'dark']) {
   page.on('console', (m) => m.type() === 'error' && !(/Content Security Policy|Refused to connect/.test(m.text()) && /example\.org/.test(m.text())) && consoleErrors.push(m.text()));
   page.on('pageerror', (e) => consoleErrors.push(String(e)));
   const tag = `[${colorScheme}]`;
+  page.on('crash', () => console.error(`${tag} Seite abgestürzt (renderer crash)`));
   // Barrierefreiheit (Stufe S1b): Prüfung nach jedem Klick, Funde gesammelt und am Ende je Regel gemeldet
   const a11y = Object.fromEntries(Object.keys(A11Y).map((k) => [k, new Map()]));
   const audit = async (after) => {
@@ -826,7 +923,24 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click(`${hd} [data-role="handover-delete"]`);
   await page.click('dialog.sheet button.solid:has-text("Löschen")');
   check(await appears(page, '.toast:has-text("Vorlage „Flottencheck“ gelöscht")'), `${tag} AI-Handover-Vorlage nicht gelöscht`);
+  // ADR-0069: Rückweg – Abschnitt „Änderungen zurückgeben“ (IDs in den Daten), Antwort prüfen, Auswahl übernehmen, rückgängig
+  await page.click(`${hd} .handover-more summary`);
+  await page.check(`${hd} input[data-section="changes"]`);
+  const withIds = await page.waitForFunction((s) => { const v = document.querySelector(s)?.value ?? ''; return v.includes('## Änderungen zurückgeben') ? v : null; }, `${hd} [data-role="handover-preview"]`, { timeout: 5000 }).then((h) => h.jsonValue(), () => '');
+  const golfId = /\| ([0-9a-f-]{36}) \| M-AB 1234 \|/.exec(withIds)?.[1];
+  check(!!golfId, `${tag} AI Handover: Rückweg ohne IDs in den Daten`);
+  await page.click(`${hd} [data-role="handover-reply"]`);
+  const rd = 'dialog[data-role="handover-reply-dialog"]';
+  const replyText = 'Vorschläge:\n```json\n' + JSON.stringify({ cuong: 'aenderungen', aenderungen: [{ aktion: 'aendern', tabelle: 'Fahrzeuge', id: golfId, werte: { Modell: 'Golf 9' }, begruendung: 'Modellwechsel' }, { aktion: 'anlegen', tabelle: 'Autos', werte: { Kennzeichen: 'X' } }] }) + '\n```';
+  await page.fill(`${rd} [data-role="handover-reply-text"]`, replyText);
+  await page.click(`${rd} [data-role="handover-reply-check"]`);
+  check(await appears(page, `${rd} [data-role="handover-reply-result"]:has-text("1 von 2 Änderungen passen zur App.")`) && await appears(page, `${rd} .proposal.s-failed:has-text("Tabelle „Autos“ gibt es in dieser App nicht")`), `${tag} AI Handover: Antwort nicht geprüft`);
+  await page.click(`${rd} [data-role="handover-reply-apply"]`);
+  check(await appears(page, '.toast:has-text("1 Änderung übernommen")'), `${tag} AI Handover: Antwort nicht übernommen`);
   await page.click(`${hd} button:has-text("Schließen")`);
+  check(await appears(page, '.grid tbody tr:has-text("M-AB 1234"):has-text("Golf 9")'), `${tag} AI Handover: Änderung nicht in der Tabelle`);
+  await page.click('.toast:has-text("1 Änderung übernommen") button:has-text("Rückgängig")');
+  check(await page.locator('.grid tbody tr:has-text("M-AB 1234"):has-text("Golf 9")').waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${tag} AI Handover: Übernahme nicht rückgängig`);
 
   // Stufe E7: CSV-Export mit ID-Spalte über den Dialog, CSV-Import (Werte wie angezeigt) mit Vorschau und Rückgängig
   await page.click('[data-role="export"]');
@@ -835,6 +949,16 @@ for (const colorScheme of ['light', 'dark']) {
   const [csvDl2] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
   const csv2 = readFileSync(await csvDl2.path(), 'utf8').replace(/^\uFEFF/, '');
   check(csv2.startsWith('ID;Kennzeichen;') && csv2.includes('M-AB 1234'), `${tag} CSV-Export mit ID-Spalte fehlt`);
+  // ADR-0095: SharePoint-Paket – Listen und Unterschiede vorab, ZIP mit Schema, CSV und Skript
+  await page.click('[data-role="export"]');
+  await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="sharepoint"]');
+  check(await appears(page, 'dialog[data-role="export-dialog"] [data-role="sharepoint-export"] .sharepoint-plan:has-text("Fahrzeuge")'), `${tag} SharePoint: Listen in der Vorschau fehlen`);
+  check(await appears(page, 'dialog[data-role="export-dialog"] .sharepoint-losses li:has-text("Kaufpreis")'), `${tag} SharePoint: Unterschied beim Betrag nicht genannt`);
+  check(await page.locator('dialog[data-role="export-dialog"] input[name="scope"]').first().isHidden(), `${tag} SharePoint: Umfang nicht ausgeblendet`);
+  const [spDl] = await Promise.all([page.waitForEvent('download'), page.click('dialog[data-role="export-dialog"] button[type="submit"]')]);
+  const spZip = readFileSync(await spDl.path());
+  check(/-sharepoint-\d{4}-\d{2}-\d{2}\.zip$/.test(spDl.suggestedFilename()) && spZip.subarray(0, 2).toString() === 'PK' && ['schema.json', 'Import-CuongOs.ps1', 'README.md', 'data/T_'].every((n) => spZip.includes(Buffer.from(n))), `${tag} SharePoint-Paket unvollständig`);
+  check(await appears(page, '.toast:has-text("Listen")'), `${tag} SharePoint: Meldung nach dem Export fehlt`);
   const CSVIN = 'Kennzeichen;Hersteller;Kaufpreis;Unbekannt\r\nHH-CS 1;Ford;1.234,56 €;x\r\n';
   const [chooserCsv] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="import"]')]);
   await chooserCsv.setFiles({ name: 'flotte.csv', mimeType: 'text/csv', buffer: Buffer.from(CSVIN) });
@@ -920,6 +1044,21 @@ for (const colorScheme of ['light', 'dark']) {
   await page.selectOption(`${rp} select[aria-label="API-Zugriff auf Fahrzeugverwaltung · Fahrzeuge"]`, 'write');
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} CUONG OS verbindet sich nicht mit dem Relay`);
+  // ADR-0077: Statusseite des Relays im Browser – ohne Schlüssel, Verbindung sichtbar, Schlüsseltest falsch/richtig, Skript trotz strenger CSP
+  const sp = await ctx.newPage();
+  const spErrors = [];
+  sp.on('console', (m) => m.type() === 'error' && !/status of 401/.test(m.text()) && spErrors.push(m.text())); // 401 beim falschen Schlüssel ist gewollt
+  sp.on('pageerror', (e) => spErrors.push(String(e)));
+  await sp.goto(`${RELAY_URL}/`);
+  check(await appears(sp, '#relay:text-is("läuft")') && await appears(sp, '#forge:text-is("verbunden")'), `${tag} Relay-Statusseite zeigt die Verbindung nicht`);
+  await sp.fill('#key', 'falscher-schluessel-123456');
+  await sp.click('#test button');
+  check(await appears(sp, '#result:has-text("Schlüssel stimmt nicht")'), `${tag} Relay-Statusseite erkennt falschen Schlüssel nicht`);
+  await sp.fill('#key', RELAY_TOKEN);
+  await sp.click('#test button');
+  check(await appears(sp, '#result:has-text("Schlüssel stimmt.")') && await appears(sp, '#result:has-text("Fahrzeuge (/api/fahrzeuge)")') && !spErrors.length, `${tag} Relay-Statusseite: Schlüsseltest oder Skript fehlerhaft`);
+  if (spErrors.length) console.error(`${tag} Relay-Statusseite: ${spErrors.join(' | ')}`);
+  await sp.close();
   const apiList = await relayCall('/api/fahrzeuge?search=1234');
   const apiListJson = await apiList.json();
   check(apiList.status === 200 && apiListJson.records?.some((r) => r.values?.kennzeichen === 'M-AB 1234'), `${tag} REST-API liefert die Einträge nicht`);
@@ -947,12 +1086,146 @@ for (const colorScheme of ['light', 'dark']) {
   check(status.status === 'approved' && !!status.resultId, `${tag} Agent sieht den Status seines Vorschlags nicht`);
   await page.click('.toast button:has-text("Rückgängig")');
   check(await appears(page, '.toast:has-text("Rückgängig gemacht")'), `${tag} freigegebener Agenten-Vorschlag nicht rückgängig`);
+  // ADR-0079: MCP über das echte Relay – Werkzeuge, Lesen, Vorschlag auch bei Schreibfreigabe, App-Entwurf prüfen
+  const mcp = async (method, params, id = 1) => (await (await relayCall('/mcp', { method: 'POST', headers: { 'x-agent': 'e2e-mcp' }, body: JSON.stringify({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) }) })).json());
+  const mcpTool = async (name, args) => {
+    const r = (await mcp('tools/call', { name, arguments: args })).result;
+    return { isError: r?.isError, text: r?.content?.[0]?.text ?? '' };
+  };
+  check((await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } })).result?.serverInfo?.name === 'cuong-os', `${tag} MCP initialize fehlerhaft`);
+  check((await mcp('tools/list')).result?.tools?.length === 12, `${tag} MCP liefert die Werkzeuge nicht`);
+  const mcpTables = await mcpTool('tabellen_auflisten', {});
+  check(!mcpTables.isError && mcpTables.text.includes('"tabelle":"fahrzeuge"') && mcpTables.text.includes('"recht":"Vorschläge"'), `${tag} MCP listet die freigegebenen Tabellen nicht`);
+  const mcpList = await mcpTool('eintraege_auflisten', { tabelle: 'fahrzeuge', suche: '1234' });
+  check(mcpList.text.includes('M-AB 1234'), `${tag} MCP liefert die Einträge nicht`);
+  const mcpProp = await mcpTool('aenderung_vorschlagen', { aktion: 'anlegen', tabelle: 'fahrzeuge', werte: { kennzeichen: 'HH-MC 1', hersteller: 'MCP' }, begruendung: 'Test über MCP' });
+  const mcpPropId = mcpProp.isError ? '' : JSON.parse(mcpProp.text).vorschlag;
+  check(!!mcpPropId, `${tag} MCP-Vorschlag bei Schreibfreigabe nicht als Vorschlag angelegt: ${mcpProp.text}`);
+  check((await mcpTool('eintrag_lesen', { tabelle: 'halter_gibt_es_nicht', id: 'x' })).isError === true, `${tag} MCP meldet Fehler nicht als isError`);
+  check((await mcpTool('app_entwurf_anleitung', {})).text.includes('```json'), `${tag} MCP-Anleitung für App-Entwürfe fehlt`);
+  const mcpCheck = await mcpTool('app_entwurf_pruefen', { entwurf: { name: 'Lesezeichen', tables: [{ name: 'Lesezeichen', fields: [{ label: 'Titel', type: 'text' }, { label: 'Ampel', type: 'ampel' }] }] } });
+  check(!mcpCheck.isError && JSON.parse(mcpCheck.text).gueltig === false && mcpCheck.text.includes('ampel'), `${tag} MCP-Prüfung des App-Entwurfs fehlerhaft: ${mcpCheck.text}`);
+  await page.click('[data-role="integrations-link"]');
+  const mcpCard = `[data-role="agent-proposals"] article[data-proposal-id="${mcpPropId}"]`;
+  check(await appears(page, `${mcpCard}:has-text("Test über MCP")`), `${tag} MCP-Vorschlag fehlt im Posteingang`);
+  await page.click(`${mcpCard} [data-role="proposal-reject"]`);
+  check(await appears(page, '.toast:has-text("Vorschlag abgelehnt")'), `${tag} MCP-Vorschlag lässt sich nicht ablehnen`);
+  // ADR-0080: Ressourcen, Prompts, neue App als Vorschlag – erst nach Einschalten erlaubt, angelegt erst nach Freigabe
+  const mcpRes = (await mcp('resources/read', { uri: 'cuong-os://tabelle/fahrzeuge' })).result?.contents?.[0]?.text ?? '';
+  check(mcpRes.includes('kennzeichen'), `${tag} MCP-Ressource der Tabelle fehlt`);
+  const mcpPrompt = (await mcp('prompts/get', { name: 'app_entwerfen', arguments: { beschreibung: 'Notizen' } })).result?.messages?.[0]?.content?.text ?? '';
+  check(mcpPrompt.includes('app_entwurf_vorschlagen') && mcpPrompt.includes('```json'), `${tag} MCP-Prompt „app_entwerfen“ fehlt`);
+  const appDraft = { name: 'MCP Notizen', tables: [{ name: 'Notizen', fields: [{ label: 'Titel', type: 'text' }, { label: 'Erledigt', type: 'boolean' }] }] };
+  const appOff = await mcpTool('app_entwurf_vorschlagen', { entwurf: appDraft, begruendung: 'Notizen aus dem Chat' });
+  check(appOff.isError && appOff.text.includes('proposal.app_drafts_off'), `${tag} MCP-App-Vorschlag ohne Erlaubnis nicht abgelehnt: ${appOff.text}`);
+  await page.check(`${rp} input[aria-label="KI darf neue Apps vorschlagen"]`);
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} Relay nach Erlauben von App-Vorschlägen nicht verbunden`);
+  const appProp = await mcpTool('app_entwurf_vorschlagen', { entwurf: appDraft, begruendung: 'Notizen aus dem Chat' });
+  const appPropId = appProp.isError ? '' : JSON.parse(appProp.text).vorschlag;
+  check(!!appPropId, `${tag} MCP-App-Vorschlag nicht angelegt: ${appProp.text}`);
+  check(await appears(page, '.toast:has-text("e2e-mcp schlägt die neue App „MCP Notizen“ vor")'), `${tag} Hinweis auf vorgeschlagene App fehlt`);
+  await page.click('[data-role="integrations-link"]');
+  const appCard = `[data-role="agent-proposals"] article[data-proposal-id="${appPropId}"]`;
+  check(await appears(page, `${appCard}:has-text("möchte die App „MCP Notizen“ anlegen"):has-text("Erledigt")`), `${tag} App-Vorschlag fehlt im Posteingang oder zeigt den Inhalt nicht`);
+  await page.click(`${appCard} [data-role="proposal-approve"]`);
+  check(await appears(page, '.toast:has-text("App „MCP Notizen“ angelegt")'), `${tag} vorgeschlagene App nicht angelegt`);
+  const appStatus = await mcpTool('vorschlaege_status', { id: appPropId });
+  check(appStatus.text.includes('"status":"approved"'), `${tag} Agent sieht die Freigabe der App nicht`);
+  // ADR-0081: Ergänzung einer bestehenden App – nur mit freigegebener Tabelle, veröffentlicht erst nach Freigabe
+  check((await mcpTool('app_struktur_lesen', { app: 'MCP Notizen' })).isError === true, `${tag} App-Struktur ohne freigegebene Tabelle lesbar`);
+  await page.click('[data-role="integrations-link"]');
+  await page.selectOption(`${rp} select[aria-label="API-Zugriff auf MCP Notizen · Notizen"]`, 'read');
+  await page.click(`${rp} [data-role="rest-api-save"]`);
+  check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Verbunden")`), `${tag} Relay nach Freigabe der neuen App nicht verbunden`);
+  const struct = await mcpTool('app_struktur_lesen', { app: 'MCP Notizen' });
+  check(!struct.isError && struct.text.includes('Erledigt'), `${tag} MCP liefert die Struktur der App nicht: ${struct.text}`);
+  const extDraft = { name: 'MCP Notizen', tables: [{ name: 'Notizen', fields: [{ label: 'Priorität', type: 'single_select', choices: ['hoch', 'niedrig'] }] }] };
+  const extCheck = await mcpTool('app_entwurf_pruefen', { app: 'MCP Notizen', entwurf: extDraft });
+  check(!extCheck.isError && JSON.parse(extCheck.text).gueltig === true && !extCheck.text.includes('Erledigt'), `${tag} Prüfung der Ergänzung fehlerhaft: ${extCheck.text}`);
+  const extProp = await mcpTool('app_ergaenzung_vorschlagen', { app: 'MCP Notizen', entwurf: extDraft, begruendung: 'Priorität fehlt' });
+  const extPropId = extProp.isError ? '' : JSON.parse(extProp.text).vorschlag;
+  check(!!extPropId, `${tag} MCP-Ergänzung nicht vorgeschlagen: ${extProp.text}`);
+  check(await appears(page, '.toast:has-text("e2e-mcp schlägt eine Ergänzung der App „MCP Notizen“ vor")'), `${tag} Hinweis auf vorgeschlagene Ergänzung fehlt`);
+  await page.click('[data-role="integrations-link"]');
+  const extCard = `[data-role="agent-proposals"] article[data-proposal-id="${extPropId}"]`;
+  check(await appears(page, `${extCard}:has-text("möchte die App „MCP Notizen“ ergänzen"):has-text("Priorität")`), `${tag} Ergänzung fehlt im Posteingang oder zeigt den Inhalt nicht`);
+  await page.click(`${extCard} [data-role="proposal-approve"]`);
+  check(await appears(page, '.toast:has-text("App „MCP Notizen“ ergänzt")'), `${tag} vorgeschlagene Ergänzung nicht veröffentlicht`);
+  check((await mcpTool('tabelle_beschreiben', { tabelle: 'Notizen' })).text.includes('Priorität'), `${tag} ergänztes Feld fehlt nach der Freigabe`);
   await page.uncheck(`${rp} input[aria-label="REST-API eingeschaltet"]`);
   await page.click(`${rp} [data-role="rest-api-save"]`);
   check(await appears(page, `${rp} [data-role="relay-status"]:has-text("Aus")`), `${tag} REST-API lässt sich nicht ausschalten`);
+  // ADR-0076: Lokale KI – nicht erreichbarer Server mit Hinweis, Modelle abfragen, einschalten; im AI Handover senden, Antwort im Rückweg geprüft
+  const lp = '[data-role="local-ai"]';
+  await page.fill(`${lp} input[aria-label="Adresse der lokalen KI"]`, 'http://127.0.0.1:9');
+  await page.click(`${lp} [data-role="local-ai-test"]`);
+  check(await appears(page, `${lp} [data-role="local-ai-status"]:has-text("Enable CORS")`), `${tag} Lokale KI: fehlender Server ohne Hinweis`);
+  await page.fill(`${lp} input[aria-label="Adresse der lokalen KI"]`, `${LMSTUDIO_URL}/v1`);
+  await page.click(`${lp} [data-role="local-ai-test"]`);
+  check(await appears(page, `${lp} [data-role="local-ai-status"]:has-text("Modelle: qwen2.5-7b-instruct")`) && !(await page.textContent(`${lp} [data-role="local-ai-status"]`)).includes('embed'), `${tag} Lokale KI: Modelle nicht abgefragt`);
+  await page.check(`${lp} input[aria-label="Lokale KI eingeschaltet"]`);
+  await page.click(`${lp} [data-role="local-ai-save"]`);
+  check(await appears(page, '.toast:has-text("Lokale KI gespeichert")') && (await page.inputValue(`${lp} input[aria-label="Adresse der lokalen KI"]`)) === LMSTUDIO_URL, `${tag} Lokale KI: Einstellungen nicht gespeichert`);
   await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
+  await page.click('[data-role="handover"]');
+  await page.click(`${hd} .handover-more summary`);
+  await page.check(`${hd} input[data-section="changes"]`);
+  await page.waitForFunction((s) => (document.querySelector(s)?.value ?? '').includes('## Änderungen zurückgeben'), `${hd} [data-role="handover-preview"]`, { timeout: 5000 });
+  await page.click(`${hd} [data-role="handover-ai-send"]`);
+  check(await appears(page, `${rd} [data-role="handover-reply-result"]:has-text("1 von 1 Änderungen passen zur App.")`) && await appears(page, `${rd}:has-text("Antwort der lokalen KI (qwen2.5-7b-instruct)")`), `${tag} Lokale KI: Antwort nicht im Rückweg geprüft`);
+  const aiReq = aiCalls.at(-1);
+  check(aiReq?.model === 'qwen2.5-7b-instruct' && aiReq.stream === false && aiReq.messages?.[1]?.content.startsWith('# AI Handover:') && !(await page.inputValue(`${rd} [data-role="handover-reply-text"]`)).includes('<think>'), `${tag} Lokale KI: Anfrage oder Antwort falsch`);
+  await page.click(`${rd} button:has-text("Schließen")`);
+  await page.click(`${hd} button:has-text("Schließen")`);
   check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
+
+  // ADR-0091: Assistent – Quellen suchen (nichts an die KI), nur angehakte senden, Antwort mit Belegen, Quelle öffnen
+  await page.click('[data-role="assistant-link"]');
+  check(await appears(page, '[data-role="assistant-page"]') && !(await page.$('[data-role="assistant-off"]')), `${tag} Assistent: Seite fehlt oder meldet die eingeschaltete KI als aus`);
+  const askBefore = aiCalls.length;
+  await page.fill('[data-role="assistant-question"]', 'Was wissen wir über 1234?');
+  await page.click('[data-role="assistant-search"]');
+  check(await appears(page, '[data-role="assistant-source"]:has-text("M-AB 1234")') && aiCalls.length === askBefore, `${tag} Assistent: Quellensuche findet den Eintrag nicht oder sendet schon`);
+  await page.click('[data-role="assistant-ask"]');
+  check(await appears(page, '[data-role="assistant-text"] [data-role="assistant-cite"]:text-is("[1]")') && await appears(page, '[data-role="assistant-answer"] .notice:has-text("[9]")') && !(await page.textContent('[data-role="assistant-text"]')).includes('<think>'), `${tag} Assistent: Antwort ohne Belege oder ohne Hinweis auf unbekannte Quelle`);
+  const askReq = aiCalls.at(-1)?.messages?.[1]?.content ?? '';
+  check(askReq.startsWith('# Frage an CUONG OS') && askReq.includes('## Quellen') && /### \[1\] M-AB 1234/.test(askReq), `${tag} Assistent: Auftrag ohne nummerierte Quellen`);
+  await page.click('[data-role="assistant-cite"]:text-is("[1]")');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Assistent: Quellenverweis öffnet den Eintrag nicht`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+
+  // ADR-0078: KI-Entwurf – Nexus „Neue App mit KI“ mit lokaler KI (Korrekturschleife), Webhook eigens bestätigen, im Studio öffnen;
+  // im Studio „Mit KI ergänzen“ über eingefügte Antwort (nur ergänzen, Entwurf)
+  const ad = '[data-role="ai-draft-dialog"]';
+  await page.click('[data-role="nexus-link"]');
+  await page.click('.quick-actions button:has-text("Neue App mit KI")');
+  await page.waitForSelector(ad);
+  await page.fill(`${ad} [data-role="ai-draft-description"]`, 'Verträge mit Kunden verwalten, 30 Tage vor Ende erinnern');
+  const callsBefore = aiCalls.length;
+  await page.click(`${ad} [data-role="ai-draft-local"]`);
+  check(await appears(page, `${ad} [data-role="ai-draft-preview"] h3:has-text("Vorschau: „Vertragsablage“")`) && await appears(page, `${ad} [data-role="ai-draft-status"]:has-text("2 Runden")`), `${tag} KI-Entwurf: keine Vorschau nach Korrekturrunde`);
+  const draftCalls = aiCalls.slice(callsBefore).map((c) => c.messages?.[1]?.content ?? '');
+  check(draftCalls.length === 2 && draftCalls[1].includes('Unbekannter Feldtyp „ampel“') && !draftCalls[0].includes('M-AB 1234'), `${tag} KI-Entwurf: Korrekturauftrag falsch oder Daten gesendet`);
+  check(await appears(page, `${ad} .ai-draft-group[data-kind="relation"]:has-text("Verträge → Kunden")`) && await appears(page, `${ad} .ai-draft-group[data-kind="automation"]:has-text("Ende melden")`), `${tag} KI-Entwurf: Vorschau unvollständig`);
+  check(await page.isDisabled(`${ad} [data-role="ai-draft-apply"]`), `${tag} KI-Entwurf: Webhook ohne Bestätigung übernehmbar`);
+  await page.check(`${ad} [data-role="ai-draft-risk"]`);
+  await page.click(`${ad} [data-role="ai-draft-apply-studio"]`);
+  check(await appears(page, '.toast:has-text("App „Vertragsablage“ angelegt")') && await appears(page, '.studio-title h1:has-text("Vertragsablage")'), `${tag} KI-Entwurf: App nicht angelegt oder Studio nicht geöffnet`);
+  check(await appears(page, '.studio-table:has-text("Verträge")') && await appears(page, '[data-role="studio-automations"]:has-text("(2)")'), `${tag} KI-Entwurf: Tabellen oder Automationen fehlen`);
+  await page.click('[data-role="studio-ai"]');
+  await page.waitForSelector(ad);
+  check(await appears(page, `${ad} h2:has-text("Mit KI ergänzen")`), `${tag} KI-Entwurf: Studio-Dialog fehlt`);
+  await page.click(`${ad} .ai-draft-paste summary`).catch(() => {});
+  await page.fill(`${ad} [data-role="ai-draft-answer"]`, 'Gern:\n' + JSON.stringify({ name: 'x', tables: [{ name: 'Verträge', fields: [{ label: 'Status', type: 'text' }, { label: 'Kündigungsfrist', type: 'integer' }] }, { name: 'Ansprechpartner', fields: [{ label: 'Name', type: 'text' }, { label: 'Kunde', type: 'reference', target: 'Kunden' }] }] }));
+  await page.click(`${ad} [data-role="ai-draft-check"]`);
+  check(await appears(page, `${ad} [data-role="ai-draft-preview"] h3:has-text("Was dazukommt")`) && await appears(page, `${ad} [data-role="ai-draft-preview"]:has-text("Bereits vorhanden, bleibt unverändert: Verträge, Status")`) && await appears(page, `${ad} .ai-draft-group[data-kind="field"]:has-text("Kündigungsfrist")`), `${tag} KI-Entwurf: Ergänzung nicht richtig angezeigt`);
+  await page.click(`${ad} [data-role="ai-draft-apply"]`);
+  check(await appears(page, '.toast:has-text("Ergänzung als Entwurf übernommen")') && await appears(page, '[data-role="draft-status"]:has-text("Entwurf")') && await appears(page, '.studio-table:has-text("Ansprechpartner")'), `${tag} KI-Entwurf: Ergänzung nicht als Entwurf übernommen`);
+  await page.click('[data-role="nexus-link"]');
+  await page.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  await page.waitForSelector('.grid tbody tr:has-text("M-AB 1234")');
 
   // Stand verändern, dann Backup wiederherstellen (inkl. automatischer Sicherung des bisherigen Stands)
   await page.click('.grid tbody tr');
@@ -1161,6 +1434,15 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, 'dialog .formula-status.ok:has-text("COUNT([Fahrzeuge].[Kennzeichen])")'), `${tag} gültige Formel nicht bestätigt`);
   await page.click('dialog button[type="submit"]');
   check(await appears(page, '.field-row:has-text("Anzahl Fahrzeuge") code.formula-src'), `${tag} Formel nicht in der Feldliste`);
+  // ADR-0087: Zusammenfassung (Rollup) über die Rückwärtsseite – in SQL berechnet, sortierbar
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Fahrzeuge gezählt');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'rollup');
+  check(await appears(page, 'dialog select[data-role="rollup-source"]') && (await page.locator('dialog select[data-role="rollup-source"] option', { hasText: 'Fahrzeuge' }).count()) === 1, `${tag} Rollup: Verknüpfung nicht wählbar`);
+  await page.selectOption('dialog select[data-role="rollup-field"]', '');
+  await page.selectOption('dialog select[data-role="rollup-aggregate"]', 'count');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.field-row:has-text("Fahrzeuge gezählt") code.formula-src:has-text("Anzahl in Fahrzeuge")'), `${tag} Rollup nicht in der Feldliste`);
   await page.click('button:has-text("Veröffentlichen …")');
   await page.click('dialog button:has-text("Jetzt veröffentlichen")');
   check(await appears(page, '.toast:has-text("Revision 4 veröffentlicht")'), `${tag} Formel nicht veröffentlicht`);
@@ -1170,7 +1452,13 @@ for (const colorScheme of ['light', 'dark']) {
   check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann") td.num:text-is("1")'), `${tag} Formelwert in der Liste falsch`);
   await page.click('.grid tbody tr:has-text("Erika Mustermann")');
   check(await appears(page, 'dialog .computed-value:text-is("1")'), `${tag} Formelwert im Formular fehlt`);
+  check(await appears(page, 'dialog .field.computed:has-text("Σ Fahrzeuge gezählt") .computed-value:text-is("1")'), `${tag} Rollup-Wert im Formular fehlt`);
   await page.click('dialog button:has-text("Abbrechen")');
+  check(await appears(page, '.grid tbody tr:has-text("Erika Mustermann") td.num:text-is("1")'), `${tag} Rollup-Wert in der Liste fehlt`);
+  // Sortieren nach der Zusammenfassung (SQL-Unterabfrage)
+  await page.click('.grid th:has-text("Fahrzeuge gezählt") button');
+  check(await appears(page, '.grid th[aria-sort="ascending"]:has-text("Fahrzeuge gezählt")'), `${tag} Sortieren nach Rollup nicht möglich`);
+  check((await page.locator('.toast.bad:visible').count()) === 0, `${tag} Sortieren nach Rollup meldet Fehler`);
   await page.click('.tabs button:has-text("Fahrzeuge")');
 
   // ---------- Stufe C: Ansichten und Formular im Studio → in der App ----------
@@ -1243,17 +1531,23 @@ for (const colorScheme of ['light', 'dark']) {
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
     await page.mouse.up();
   };
-  const tomorrow = await page.evaluate((t) => new Date(Date.parse(`${t}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), today);
-  await dragTo('.cal-day.today .cal-entry:has-text("K-AL 77")', `.cal-day[data-day="${tomorrow}"]`);
-  check(await appears(page, '.toast:has-text("Verschoben um 1 Tag später")'), `${tag} Ziehen im Kalender ohne Wirkung`);
-  check(await appears(page, `.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`), `${tag} gezogener Eintrag nicht am neuen Tag`);
-  await page.focus(`.cal-day[data-day="${tomorrow}"] .cal-entry:has-text("K-AL 77")`);
-  await page.keyboard.press('Alt+ArrowLeft');
+  // Nachbartag in derselben Kalenderzeile: sonntags (letzte Spalte) der Vortag, sonst der Folgetag
+  const sunday = await page.evaluate((t) => new Date(`${t}T00:00:00Z`).getUTCDay() === 0, today);
+  const neighbor = await page.evaluate(([t, d]) => new Date(Date.parse(`${t}T00:00:00Z`) + d * 86_400_000).toISOString().slice(0, 10), [today, sunday ? -1 : 1]);
+  // Kalenderzeile in die Mitte rollen: unten liegt sonst die Meldung „Angelegt“ über dem Ziel-Tag
+  await page.$eval('.cal-day.today', (c) => c.scrollIntoView({ block: 'center' }));
+  await dragTo('.cal-day.today .cal-entry:has-text("K-AL 77")', `.cal-day[data-day="${neighbor}"]`);
+  check(await appears(page, `.toast:has-text("${sunday ? 'Verschoben um 1 Tag früher' : 'Verschoben um 1 Tag später'}")`), `${tag} Ziehen im Kalender ohne Wirkung`);
+  check(await appears(page, `.cal-day[data-day="${neighbor}"] .cal-entry:has-text("K-AL 77")`), `${tag} gezogener Eintrag nicht am neuen Tag`);
+  await page.focus(`.cal-day[data-day="${neighbor}"] .cal-entry:has-text("K-AL 77")`);
+  await page.keyboard.press(sunday ? 'Alt+ArrowRight' : 'Alt+ArrowLeft');
   check(await appears(page, '.cal-day.today .cal-entry:has-text("K-AL 77")'), `${tag} Verschieben per Tastatur im Kalender wirkungslos`);
   // Zeitleiste: Balken eine Woche nach rechts ziehen
   await page.click('.view-tab:has-text("Kaufzeitleiste")');
   const tlBar = page.locator('.tl-row:has-text("K-AL 77") .tl-bar');
   await tlBar.waitFor();
+  // Eine noch sichtbare Meldung (mit „Rückgängig“) kann über dem Balken liegen – Ziehen mit der Maus trifft sonst sie
+  await page.waitForSelector('.toast.show', { state: 'detached', timeout: 8000 }).catch(() => {});
   const bb = await tlBar.boundingBox();
   const tw = (await page.locator('.tl-row:has-text("K-AL 77") .tl-track').boundingBox()).width;
   await page.mouse.move(bb.x + 3, bb.y + bb.height / 2);
@@ -1599,6 +1893,32 @@ for (const colorScheme of ['light', 'dark']) {
   await page.fill('.toolbar input.search', 'Fundament');
   check(await appears(page, '.grid tbody tr:has-text("Gartenhaus 2027")'), `${tag} Suche im Wiki-Inhalt findet nichts`);
   await page.fill('.toolbar input.search', '');
+  // ADR-0094: Verweise über Apps – [[Tresor/Dokumente/…]], Rückverweis am Ziel, Prüfliste im Systemzustand, fehlendes Ziel dort anlegen
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog textarea.md-input', '---\nbereich: Wissen\n---\n# Verträge\n\nSiehe [[Tresor/Dokumente/Mietvertrag|Mietvertrag]] und [[Tresor/Dokumente/Kaufvertrag|Kaufvertrag]].');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Angelegt")'), `${tag} Verweise über Apps: Seite nicht angelegt`);
+  await page.click('.grid tbody tr:has-text("Verträge")');
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Mietvertrag")'), `${tag} Verweise über Apps: Ziel in anderer App nicht aufgelöst`);
+  check(await appears(page, 'dialog .md a.wiki-link.missing:has-text("Kaufvertrag")'), `${tag} Verweise über Apps: fehlendes Ziel nicht markiert`);
+  await page.click('dialog .md a.wiki-link:has-text("Mietvertrag")');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Tresor")') || await appears(page, 'dialog[open] input[value="Mietvertrag"]'), `${tag} Verweise über Apps: Sprung in die andere App fehlt`);
+  check(await appears(page, 'dialog[open] [data-role="backlinks"] button:has-text("Verträge (Wissen › Seiten)")'), `${tag} Verweise über Apps: Rückverweis aus dem Wiki fehlt`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="health-link"]');
+  await page.click('[data-role="broken-links-check"]');
+  check(await appears(page, '[data-role="broken-links"] li:has-text("[[Tresor/Dokumente/Kaufvertrag]]"):has-text("Verträge")'), `${tag} Verweise über Apps: Prüfliste meldet fehlendes Ziel nicht`);
+  check(!(await page.$('[data-role="broken-links"] li:has-text("Mietvertrag")')), `${tag} Verweise über Apps: Prüfliste meldet vorhandenes Ziel`);
+  await page.click('[data-role="broken-links"] li:has-text("Kaufvertrag") button:has-text("Öffnen")');
+  check(await titleIs('Verträge'), `${tag} Verweise über Apps: „Öffnen“ zeigt die Seite nicht`);
+  await page.click('dialog .md a.wiki-link.missing:has-text("Kaufvertrag")');
+  check(await appears(page, 'dialog:has-text("„Kaufvertrag“ in „Tresor › Dokumente“ anlegen?")'), `${tag} Verweise über Apps: Anlegen im Ziel nicht angeboten`);
+  await page.click('dialog button:has-text("Anlegen")');
+  check(await appears(page, 'dialog[open] >> label:has-text("Titel") >> xpath=following-sibling::input[@value="Kaufvertrag"]') || (await page.inputValue('dialog[open] >> label:has-text("Titel") >> xpath=following-sibling::input').catch(() => '')) === 'Kaufvertrag', `${tag} Verweise über Apps: neuer Eintrag im Ziel nicht vorbelegt`);
+  await page.click('dialog[open] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Angelegt")'), `${tag} Verweise über Apps: Ziel nicht angelegt`);
+  await page.click('[data-role="app-link"]:has-text("Wissen")');
+  await page.waitForSelector('.grid tbody tr:has-text("Verträge")');
   // Ordner mit .md-Dateien (ADR-0063): Export als .zip, eine Datei wieder einlesen (Vorschau, dann neu)
   await page.click('[data-role="export"]');
   await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="mdfolder"]');
@@ -1630,6 +1950,44 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog [data-role="open-obsidian"]');
   check(await page.waitForFunction(() => globalThis.__obsidian === 'obsidian://open?vault=Mein%20Vault&file=Projekt%2FGartenhaus%202027', null, { timeout: 5000 }).then(() => true, () => false), `${tag} Obsidian: falsche Adresse beim Öffnen`);
   await page.click('dialog button:has-text("Abbrechen")');
+  // ADR-0070: eingebettete Bilder (![[plan.png]]) aus dem Bildfeld des Eintrags – Bildfeld im Studio anlegen, Bild wählen, Ansicht
+  await page.click('[data-role="mode-studio"]');
+  await page.click('.studio-table:has-text("Seiten")');
+  await page.click('button:has-text("+ Feld hinzufügen")');
+  await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Bilder');
+  await page.selectOption('dialog >> label:has-text("Typ") >> xpath=following-sibling::select', 'image');
+  await page.click('dialog button[type="submit"]');
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Bildfeld im Wiki nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.setInputFiles('dialog input[type="file"]', { name: 'Plan.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
+  await page.waitForSelector('dialog .file-item:has-text("Plan.png")');
+  await page.click('dialog [data-role="md-edit"]');
+  await page.fill('dialog [data-role="document-text"]', (await page.inputValue('dialog [data-role="document-text"]')) + '\n\n![[attachments/plan.png|120]] ![[fehlt.png]]\n');
+  await page.click('dialog [data-role="md-view"]');
+  await page.waitForSelector('dialog .md img.md-embed[data-embed="attachments/plan.png"]');
+  const embW = await page.$eval('dialog .md img.md-embed', (img) => new Promise((res) => (img.complete && img.naturalWidth ? res(img.naturalWidth) : img.addEventListener('load', () => res(img.naturalWidth)))));
+  check(embW === 1 && (await page.$eval('dialog .md img.md-embed', (img) => img.style.width)) === '120px', `${tag} Obsidian: eingebettetes Bild nicht aus dem Bildfeld angezeigt`);
+  check(await appears(page, 'dialog .md .md-embed.missing[data-embed="fehlt.png"]'), `${tag} Obsidian: fehlendes Bild nicht gekennzeichnet`);
+  await page.click('dialog button:has-text("Abbrechen")');
+
+  // ADR-0072: Ordner verbinden – Datei aus dem Ordner wird Seite, Seiten werden Dateien, Änderung im Ordner kommt an
+  const vaultWrite = (name, text) => page.evaluate(([n, t]) => void window.__e2eVault.set(n, new TextEncoder().encode(t)), [name, text]);
+  const vaultRead = (name) => page.evaluate((n) => (window.__e2eVault.has(n) ? new TextDecoder().decode(window.__e2eVault.get(n)) : null), name);
+  await vaultWrite('Aus Obsidian.md', '# Aus Obsidian\n\nGeschrieben in Obsidian');
+  await page.click('[data-role="folder-link"]');
+  await page.click('dialog[data-role="folder-link-dialog"] [data-role="folder-pick"]');
+  check(await appears(page, '.grid tbody tr:has-text("Aus Obsidian")'), `${tag} Ordner verbinden: Datei aus dem Ordner nicht als Seite eingelesen`);
+  // Unterordner nach „Bereich“ (Voreinstellung): die Seite liegt unter „Projekt/“ – gezielt lesen, ohne den Ordner zu durchlaufen
+  const written = (await vaultRead('Projekt/Gartenhaus 2027.md')) ?? (await vaultRead('Gartenhaus 2027.md'));
+  check(typeof written === 'string' && written.includes('# Gartenhaus 2027') && written.includes('forge_id:'), `${tag} Ordner verbinden: Seite nicht als Datei geschrieben`);
+  check(await appears(page, '[data-role="folder-link"]:has-text("Ordner: e2e-vault")'), `${tag} Ordner verbinden: Verbindung nicht angezeigt`);
+  await vaultWrite('Aus Obsidian.md', (await vaultRead('Aus Obsidian.md')).replace('# Aus Obsidian', '# Aus Obsidian geändert'));
+  await page.click('[data-role="folder-link"]');
+  await page.click('dialog[data-role="folder-link-dialog"] [data-role="folder-sync-now"]');
+  check(await appears(page, '.grid tbody tr:has-text("Aus Obsidian geändert")'), `${tag} Ordner verbinden: Änderung im Ordner nicht übernommen`);
 
   // ---------- Stufe G2: Verlauf eines Eintrags und Zeitstrahl ----------
   await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
@@ -1895,6 +2253,9 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('dialog button[type="submit"]');
   await page.waitForSelector('.grid tbody tr:has-text("Lebensmittel")');
   await page.click('.tabs button:has-text("Einträge")');
+  // erst nach dem Wechsel „+ Neu“ drücken – sonst öffnet bei langsamem Rechner noch der Dialog von „Kategorien“
+  await page.waitForSelector('.tabs button[aria-current="true"]:has-text("Einträge")');
+  await page.waitForSelector('text=Noch keine Einträge.');
   await page.click('.toolbar button:has-text("+ Neu")');
   await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'Wocheneinkauf');
   await page.selectOption('dialog >> label:has-text("Kategorie") >> xpath=following-sibling::select', { label: 'Lebensmittel' });
@@ -1971,6 +2332,81 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="mode-studio"]');
   await page.click('[data-role="studio-automations"]');
   check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("HH-AU 1")'), `${tag} Lauf der Automation fehlt im Protokoll`);
+  // ADR-0092: Probelauf zeigt die Wirkung auf die letzten Einträge, ändert nichts
+  const runsBeforePreview = await page.locator('[data-role="automation-runs"] .run').count();
+  await page.click('[data-role="automations"] .field-row:has-text("Hersteller vorbelegen") [data-role="automation-preview"]');
+  check(await appears(page, 'dialog [data-role="automation-preview-dialog"]:has-text("Von den letzten")'), `${tag} Probelauf: Dialog fehlt`);
+  check(await appears(page, 'dialog [data-role="automation-preview-dialog"] .preview-record:has-text("HH-AU 1"):has-text("Hersteller: bleibt Automatisch")'), `${tag} Probelauf: Wirkung auf den Eintrag fehlt`);
+  check(await appears(page, 'dialog [data-role="automation-preview-dialog"]:has-text("nichts wurde geändert")'), `${tag} Probelauf: Hinweis „nichts geändert“ fehlt`);
+  await page.click('dialog [data-role="automation-preview-dialog"] button:has-text("Schließen")');
+  check((await page.locator('[data-role="automation-runs"] .run').count()) === runsBeforePreview, `${tag} Probelauf hat einen Lauf protokolliert`);
+
+  // ADR-0071: „Datum erreicht“ (Kaufdatum ist heute) → Hinweis und Wert rechnen; Hinweis unter „Hinweise“, „Öffnen“ zeigt den Eintrag
+  await page.click('[data-role="mode-data"]');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-AU 2');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'VW');
+  await page.fill('dialog >> label:has-text("Kaufdatum") >> xpath=following-sibling::input', today);
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 2")'), `${tag} Eintrag für „Datum erreicht“ nicht angelegt`);
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  await page.click('[data-role="automation-add"]');
+  await page.fill('form[data-role="automation-dialog"] input[type="text"] >> nth=0', 'Jahrestag');
+  await page.selectOption('[data-role="automation-trigger"]', 'date_reached');
+  await page.selectOption('[data-role="automation-date-field"]', { label: 'Kaufdatum' });
+  await page.selectOption('[data-role="automation-date-when"]', 'on');
+  await page.fill('form[data-role="automation-dialog"] input[type="time"]', '23:59'); // nicht vom Minutentakt, nur von Hand
+  await page.click('[data-role="automation-add-notify"]');
+  await page.fill('[data-role="automation-notify-message"]', 'Jahrestag prüfen');
+  await page.click('[data-role="automation-add-set"]');
+  await page.selectOption('.action-box[data-action="set_fields"] .assign-row select[aria-label="Feld"]', { label: 'Hersteller' });
+  await page.selectOption('.action-box[data-action="set_fields"] .assign-row select[aria-label="Quelle"]', 'formula');
+  await page.fill('[data-role="automation-formula"]', '[Hersteller] & " (geprüft)"');
+  await page.click('form[data-role="automation-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="automations"] .field-row:has-text("Jahrestag"):has-text("„Kaufdatum“ ist heute"):has-text("Hinweis „Jahrestag prüfen“")'), `${tag} Automation „Datum erreicht“ nicht angelegt`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Automation „Datum erreicht“ nicht veröffentlicht`);
+  await page.click('[data-role="automations"] .field-row:has-text("Jahrestag") [data-role="automation-run"]');
+  check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Jahrestag"):has-text("1× Felder gesetzt, 1× Hinweis")'), `${tag} „Datum erreicht“ hat den Eintrag nicht bearbeitet`);
+  await page.click('[data-role="mode-data"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 2"):has-text("Automatisch (geprüft)")'), `${tag} Automation: Wert nicht berechnet`);
+  check(await appears(page, '[data-role="notices-count"]:has-text("1")'), `${tag} Hinweise: Zahl der ungelesenen fehlt`);
+  await page.click('[data-role="notices"]');
+  check(await appears(page, 'dialog[data-role="notices-dialog"] [data-role="notice"].unread:has-text("Jahrestag prüfen"):has-text("HH-AU 2")'), `${tag} Hinweise: Hinweis der Automation fehlt`);
+  await page.click('dialog[data-role="notices-dialog"] [data-role="notice-open"]');
+  check(await appears(page, 'dialog[open] >> label:has-text("Kennzeichen") >> xpath=following-sibling::input[@value="HH-AU 2"]') || (await page.inputValue('dialog[open] >> label:has-text("Kennzeichen") >> xpath=following-sibling::input').catch(() => '')) === 'HH-AU 2', `${tag} Hinweise: „Öffnen“ zeigt den Eintrag nicht`);
+  await page.keyboard.press('Escape');
+  check(await page.locator('[data-role="notices-count"]').isHidden(), `${tag} Hinweise: nach dem Öffnen nicht gelesen`);
+
+  // ADR-0093: Freigabe – „Hersteller vorbelegen“ wartet nach dem Anlegen auf Bestätigung, „Freigeben“ führt aus
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  await page.click('[data-role="automations"] .field-row:has-text("Hersteller vorbelegen") button:has-text("Bearbeiten")');
+  await page.check('[data-role="automation-approval"]');
+  await page.click('form[data-role="automation-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="automations"] .field-row:has-text("Hersteller vorbelegen"):has-text("mit Freigabe")'), `${tag} Freigabe: Automation nicht als „mit Freigabe“ markiert`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Freigabe: nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-AU 3');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Opel');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 3"):has-text("Opel")'), `${tag} Freigabe: Automation wirkte ohne Bestätigung`);
+  await page.click('[data-role="notices"]');
+  check(await appears(page, 'dialog[data-role="notices-dialog"] [data-role="approval"]:has-text("Hersteller vorbelegen"):has-text("HH-AU 3")'), `${tag} Freigabe: wartender Lauf fehlt unter „Hinweise“`);
+  await page.click('dialog[data-role="notices-dialog"] [data-role="approval-approve"]');
+  check(await appears(page, '.toast:has-text("Freigegeben: 1× Felder gesetzt")'), `${tag} Freigabe: Lauf nicht ausgeführt`);
+  check(await appears(page, 'dialog[data-role="notices-dialog"]') && !(await page.$('dialog[data-role="notices-dialog"] [data-role="approval"]')), `${tag} Freigabe: Lauf wartet nach dem Freigeben noch`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("Freigegeben")'), `${tag} Freigabe: Lauf fehlt im Protokoll`);
+  await page.click('[data-role="mode-data"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 3"):has-text("Automatisch")'), `${tag} Freigabe: Wert nach dem Freigeben nicht gesetzt`);
   await page.click('[data-role="nexus-link"]');
 
   // ADR-0058: Vorlage „Life OS“ aus der Galerie – zwölf Lebensbereiche, Scorecard, n:m-Lebensbereiche im Ziel, Good-Time-Abschnitt nur bei passendem Typ
@@ -2015,6 +2451,225 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.keyboard.press('Escape');
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0073: Literatur – Vorlage, BibTeX einlesen (Dublette erkannt), Literaturverzeichnis (APA), Zitat [@schlüssel] im Wiki öffnet die Quelle
+  await page.click('[data-role="new-app"]');
+  await page.click('dialog .template-card[data-template="Literatur"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("Literatur")'), `${tag} Literatur: Vorlage nicht angelegt`);
+  await page.click('[data-role="bib-import-open"]');
+  await page.fill('#bib-import-text', '@book{ahrens, title={How to take smart notes}, author={S{\\"o}nke Ahrens}, year={2017}, isbn={978-1542866507}}\n@article{nguyen2023, author={Nguyen, Anh and Tran, Binh}, title={Lernen mit Karteikarten}, journal={Zeitschrift für Didaktik}, volume={12}, number={3}, pages={45--67}, year={2023}}');
+  await page.click('dialog[data-role="bib-import"] [data-role="bib-preview-run"]');
+  check(await appears(page, 'dialog[data-role="bib-import"] .bib-list li.dup:has-text("How to take smart notes")') && (await appears(page, 'dialog[data-role="bib-import"] .bib-list li.new:has-text("Lernen mit Karteikarten"):has-text("[@nguyen2023]")')), `${tag} Literatur: Vorschau erkennt Dublette nicht`);
+  await page.click('dialog[data-role="bib-import"] [data-role="bib-apply"]');
+  check(await appears(page, '.grid tbody tr:has-text("Lernen mit Karteikarten"):has-text("Nguyen, Anh; Tran, Binh")'), `${tag} Literatur: BibTeX nicht eingelesen`);
+  await page.click('[data-role="bib-export-open"]');
+  await page.waitForSelector('dialog[data-role="bib-export"] [data-role="bib-apa"] .bib-entry');
+  const apaLines = await page.$$eval('dialog[data-role="bib-export"] [data-role="bib-apa"] .bib-entry', (ps) => ps.map((p) => p.textContent));
+  const apaItalic = await page.$$eval('dialog[data-role="bib-export"] [data-role="bib-apa"] .bib-entry em', (es) => es.map((e) => e.textContent));
+  check(apaLines.includes('Nguyen, A., & Tran, B. (2023). Lernen mit Karteikarten. Zeitschrift für Didaktik, 12(3), 45–67.') && apaItalic.includes('How to take smart notes.'), `${tag} Literatur: Literaturverzeichnis (APA) falsch`);
+  await page.click('dialog[data-role="bib-export"] input[name="bib-fmt"][value="bibtex"]');
+  check(await page.waitForFunction(() => document.querySelector('dialog[data-role="bib-export"] [data-role="bib-output"] textarea')?.value.includes('@article{nguyen2023,'), null, { timeout: 5000 }).then(() => true, () => false), `${tag} Literatur: BibTeX-Export fehlt`);
+  await page.click('dialog[data-role="bib-export"] button:has-text("Schließen")');
+  await page.click('[data-role="app-link"]:has-text("Wissen")');
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.click('dialog [data-role="md-edit"]');
+  await page.fill('dialog [data-role="document-text"]', (await page.inputValue('dialog [data-role="document-text"]')) + '\n\nSiehe [@nguyen2023, S. 50] und [@unbekannt].\n');
+  await page.click('dialog [data-role="md-view"]');
+  check(await appears(page, 'dialog .md .cite a.cite-link:text-is("Nguyen & Tran, 2023, S. 50")') && (await appears(page, 'dialog .md .cite.missing:text-is("[@unbekannt]")')), `${tag} Literatur: Zitat im Wiki nicht aufgelöst`);
+  await page.click('dialog button:has-text("Speichern")');
+  await page.waitForSelector('dialog[open]', { state: 'detached' }).catch(() => {});
+  await page.click('.grid tbody tr:has-text("Gartenhaus 2027")');
+  await page.click('dialog .md .cite a.cite-link');
+  check(await appears(page, 'dialog [data-role="cite-usages"] button:has-text("Gartenhaus 2027 (Wissen)")') && (await appears(page, '[data-role="app-link"].active:has-text("Literatur")')), `${tag} Literatur: Zitat öffnet die Quelle nicht oder „Zitiert in“ fehlt`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0075: ICM-Workflow – Vorlage, Stage-Contracts eines Workflows ansehen und in einen Ordner schreiben (Konflikt nur nach „Ersetzen“)
+  await page.click('[data-role="new-app"]');
+  await page.click('dialog .template-card[data-template="ICM-Workflow"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="app-link"]:has-text("ICM-Workflow")'), `${tag} ICM: Vorlage nicht angelegt`);
+  await page.click('.grid tbody tr:has-text("Wissensintegration")');
+  await page.click('dialog [data-role="icm-open"]');
+  await page.waitForSelector('dialog[data-role="icm-contracts"] .icm-file');
+  const icmPaths = await page.$$eval('dialog[data-role="icm-contracts"] .icm-file', (ds) => ds.map((x) => x.dataset.path));
+  const icmRoot = await page.$eval('dialog[data-role="icm-contracts"] .icm-file .icm-text', (x) => x.textContent);
+  check(icmPaths.length === 5 && icmPaths[2] === 'wissensintegration/stages/02_auswerten/CONTEXT.md' && icmRoot.includes('| 02 | [Auswerten](stages/02_auswerten/CONTEXT.md) | Agent | Stimmen Richtung und Quellenbewertung? |'), `${tag} ICM: Stage-Contracts fehlen oder falsch`);
+  await page.click('dialog[data-role="icm-contracts"] [data-role="icm-write"]');
+  check(await appears(page, 'dialog[data-role="icm-contracts"] [data-role="icm-status"]:has-text("5 geschrieben, 0 unverändert")') && (await vaultRead('wissensintegration/stages/02_auswerten/CONTEXT.md'))?.includes('## Review Gate\n\n- Stimmen Richtung und Quellenbewertung?: nach dem Schreiben stoppen'), `${tag} ICM: Stage-Contracts nicht in den Ordner geschrieben`);
+  await vaultWrite('wissensintegration/CONTEXT.md', '# von Hand geändert\n');
+  await page.click('dialog[data-role="icm-contracts"] [data-role="icm-write"]');
+  const icmConflict = await appears(page, 'dialog[data-role="icm-contracts"] [data-role="icm-status"]:has-text("1 Dateien gibt es")') && (await vaultRead('wissensintegration/CONTEXT.md')) === '# von Hand geändert\n';
+  await page.click('dialog[data-role="icm-contracts"] [data-role="icm-write"]:has-text("Ersetzen")');
+  check(icmConflict && (await appears(page, 'dialog[data-role="icm-contracts"] [data-role="icm-status"]:has-text("1 geschrieben, 4 unverändert")')) && (await vaultRead('wissensintegration/CONTEXT.md'))?.startsWith('# Workflow „Wissensintegration“'), `${tag} ICM: geänderte Datei ohne Rückfrage überschrieben`);
+  await page.click('dialog[data-role="icm-contracts"] button:has-text("Schließen")');
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0084: Befehlsmenü (Cmd/Strg+K, Lupe) – Orte, Einträge, Schnellanlage
+  const menuInput = 'dialog[data-role="command-menu"] input';
+  await page.keyboard.press('Control+k');
+  check(await appears(page, menuInput), `${tag} Befehlsmenü öffnet sich nicht mit Strg+K`);
+  await page.fill(menuInput, '+ halter: Kai Schnell');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item.active:has-text("„Kai Schnell“ in Halter anlegen")'), `${tag} Befehlsmenü: Schnellanlage bietet die Tabelle nicht an`);
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.toast:has-text("„Kai Schnell“ in Halter angelegt")') && !(await page.$('dialog[data-role="command-menu"]')), `${tag} Befehlsmenü: Schnellanlage legt keinen Eintrag an`);
+  await page.click('[data-role="command-open"]');
+  await page.fill(menuInput, 'kai schn');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item:has-text("Kai Schnell")'), `${tag} Befehlsmenü: Eintrag aus der Volltextsuche fehlt`);
+  await page.click('dialog[data-role="command-menu"] .command-item:has-text("Kai Schnell")');
+  check(await appears(page, 'dialog[open] h2:has-text("Halter")'), `${tag} Befehlsmenü: Treffer öffnet den Eintrag nicht`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.keyboard.press('Control+k');
+  await page.fill(menuInput, '+ fahrzeuge: HH-Q 1');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item.active:has-text("im Formular")'), `${tag} Befehlsmenü: Tabelle mit Pflichtfeldern nicht als Formular angeboten`);
+  await page.keyboard.press('Enter');
+  check(await appears(page, 'dialog[open] h2:has-text("Fahrzeug")'), `${tag} Befehlsmenü: Formular für neuen Eintrag öffnet sich nicht`);
+  const prefilled = await page.$$eval('dialog[open] input', (xs) => xs.some((x) => x.value === 'HH-Q 1'));
+  check(prefilled, `${tag} Befehlsmenü: Titel nicht im Formular vorbelegt`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.keyboard.press('Control+k');
+  await page.fill(menuInput, 'systemzu');
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.crumb.current:has-text("Systemzustand")'), `${tag} Befehlsmenü: Ort öffnet sich nicht`);
+  await page.keyboard.press('Control+k');
+  await appears(page, menuInput);
+  await page.keyboard.press('Escape');
+  check(await page.waitForSelector('dialog[data-role="command-menu"]', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Befehlsmenü: Esc schließt nicht`);
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0085: Nexus persönlich – Favoriten, Fällig mit Abhaken und Rückgängig, Karten anpassen
+  const toastGone = () => page.waitForSelector('.toast.show', { state: 'detached', timeout: 6000 }).catch(() => {});
+  await page.click('[data-role="app-link"]:has-text("Project Leadership OS")');
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.click('.title-row [data-role="favorite-toggle"]');
+  check(await appears(page, '.toast:has-text("Als Favorit gemerkt")') && await appears(page, '.title-row [data-role="favorite-toggle"][aria-pressed="true"]'), `${tag} Nexus persönlich: Tabelle lässt sich nicht als Favorit merken`);
+  const dueToday = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Titel") >> xpath=following-sibling::input', 'E2E heute fällig');
+  await page.fill('dialog >> label:has-text("Fällig am") >> xpath=following-sibling::input', dueToday);
+  await page.click('dialog button[type="submit"]');
+  await page.waitForSelector('.grid tbody tr:has-text("E2E heute fällig")');
+  await page.click('.grid tbody tr:has-text("E2E heute fällig")');
+  await page.click('dialog [data-role="favorite-toggle"]');
+  check(await appears(page, 'dialog [data-role="favorite-toggle"][aria-pressed="true"]'), `${tag} Nexus persönlich: Eintrag lässt sich nicht als Favorit merken`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="nexus-link"]');
+  check(await appears(page, '[data-card="favorites"] [data-role="favorite"]:has-text("E2E heute fällig")') && await appears(page, '[data-card="favorites"] [data-role="favorite"]:has-text("Tabelle · Project Leadership OS")'), `${tag} Nexus persönlich: Favoriten fehlen auf der Startseite`);
+  check(await appears(page, '[data-card="due"]:has-text("Wählen Sie unter „Anpassen“")'), `${tag} Nexus persönlich: Fällig ohne Hinweis zur Einrichtung`);
+  await page.click('[data-role="nexus-customize"]');
+  await page.check('dialog .customize-due:has-text("Aufgaben · Project Leadership OS") [data-role="due-source"]');
+  await page.uncheck('dialog .customize-card[data-card="recent"] input[type="checkbox"]');
+  await page.click('dialog [data-role="nexus-customize-save"]');
+  check(await appears(page, '[data-card="due"] .due-today [data-role="due-item"]:has-text("E2E heute fällig")'), `${tag} Nexus persönlich: heute fälliger Eintrag fehlt unter „Fällig“`);
+  check(!(await page.$('[data-card="recent"]')), `${tag} Nexus persönlich: ausgeblendete Karte noch sichtbar`);
+  await toastGone();
+  await page.click('[data-card="due"] [data-role="due-item"]:has-text("E2E heute fällig") [data-role="due-complete"]');
+  check(await appears(page, '.toast:has-text("„E2E heute fällig“ erledigt")') && await page.waitForSelector('[data-card="due"] [data-role="due-item"]:has-text("E2E heute fällig")', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Nexus persönlich: Abhaken entfernt den Eintrag nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-card="due"] [data-role="due-item"]:has-text("E2E heute fällig")'), `${tag} Nexus persönlich: Rückgängig bringt den Eintrag nicht zurück`);
+  await page.keyboard.press('Control+k');
+  check(await appears(page, 'dialog[data-role="command-menu"] .command-item.g-favorite >> nth=0'), `${tag} Nexus persönlich: Favoriten fehlen im Befehlsmenü`);
+  check((await page.$eval('dialog[data-role="command-menu"] .command-item', (x) => x.classList.contains('g-favorite'))), `${tag} Nexus persönlich: Favoriten stehen im Befehlsmenü nicht vorn`);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[data-role="command-menu"]', { state: 'detached', timeout: 3000 }).catch(() => {});
+  await page.click('[data-role="nexus-customize"]');
+  await page.check('dialog .customize-card[data-card="recent"] input[type="checkbox"]');
+  await page.click('dialog [data-role="nexus-customize-save"]');
+  check(await appears(page, '[data-card="recent"]'), `${tag} Nexus persönlich: Karte lässt sich nicht wieder einblenden`);
+  await toastGone();
+
+  // ADR-0086: Direktbearbeitung in der Tabelle – Zelle ändern, Rückgängig, Esc, neue Zeile
+  await page.click('[data-role="app-link"]:has-text("Project Leadership OS")');
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.click('.view-tab:has-text("Offene Aufgaben")');
+  await page.click('[data-role="inline-edit"]');
+  check(await appears(page, '[data-role="inline-edit"][aria-pressed="true"]') && await appears(page, '.grid td.editable:has-text("E2E heute fällig")'), `${tag} Direktbearbeitung: Modus lässt sich nicht einschalten`);
+  await page.click('.grid td.editable:has-text("E2E heute fällig")');
+  check(!(await page.$('dialog[open]')), `${tag} Direktbearbeitung: Klick auf eine Zelle öffnet das Formular`);
+  await page.fill('.grid td.editing input', 'E2E direkt geändert');
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.toast:has-text("„Titel“ gespeichert")') && await appears(page, '.grid td.editable:text-is("E2E direkt geändert")'), `${tag} Direktbearbeitung: Zelle wird nicht gespeichert`);
+  await page.keyboard.press('Escape');
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '.grid td.editable:text-is("E2E heute fällig")'), `${tag} Direktbearbeitung: Rückgängig stellt die Zelle nicht wieder her`);
+  await toastGone();
+  await page.click('.grid td.editable:text-is("E2E heute fällig")');
+  await page.fill('.grid td.editing input', 'verworfen');
+  await page.keyboard.press('Escape');
+  check(await appears(page, '.grid td.editable:text-is("E2E heute fällig")') && !(await page.$('.grid td.editing')), `${tag} Direktbearbeitung: Esc verwirft die Eingabe nicht`);
+  await page.fill('[data-role="inline-new"]', 'E2E neue Zeile');
+  await page.press('[data-role="inline-new"]', 'Enter');
+  check(await appears(page, '.toast:has-text("„E2E neue Zeile“ angelegt")') && await appears(page, '.grid td.editable:text-is("E2E neue Zeile")'), `${tag} Direktbearbeitung: neue Zeile wird nicht angelegt`);
+  await page.click('.grid tr:has-text("E2E neue Zeile") [data-role="row-open"]');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Direktbearbeitung: Zeile lässt sich nicht im Formular öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="inline-edit"]');
+  check(await appears(page, '[data-role="inline-edit"][aria-pressed="false"]') && !(await page.$('.grid td.editable')), `${tag} Direktbearbeitung: Modus lässt sich nicht ausschalten`);
+  await toastGone();
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0088: Aufgaben zentral – Gruppen, ohne Datum, „+ Aufgabe“ mit Datum, Abhaken mit Rückgängig
+  await page.click('[data-card="due"] [data-role="due-all-tasks"]');
+  check(await appears(page, '[data-role="tasks-page"] [data-bucket="today"] [data-role="task-item"]:has-text("E2E heute fällig")'), `${tag} Aufgaben: heute fälliger Eintrag fehlt`);
+  check(await appears(page, '[data-role="tasks-page"] [data-bucket="none"] [data-role="task-item"]:has-text("E2E neue Zeile")'), `${tag} Aufgaben: Eintrag ohne Datum fehlt`);
+  check(await appears(page, '[data-role="tasks-link"].active'), `${tag} Aufgaben: Seitenleiste markiert die Seite nicht`);
+  const later = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 30); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.fill('[data-role="task-title"]', 'E2E Aufgabe später');
+  await page.fill('[data-role="task-date"]', later);
+  await page.click('[data-role="task-add"]');
+  check(await appears(page, '.toast:has-text("„E2E Aufgabe später“ angelegt")') && await appears(page, '[data-bucket="later"] [data-role="task-item"]:has-text("E2E Aufgabe später")'), `${tag} Aufgaben: „+ Aufgabe“ mit Datum fehlt unter „Später“`);
+  await toastGone();
+  await page.click('[data-role="task-item"]:has-text("E2E Aufgabe später") [data-role="task-complete"]');
+  check(await appears(page, '.toast:has-text("„E2E Aufgabe später“ erledigt")') && await page.waitForSelector('[data-role="task-item"]:has-text("E2E Aufgabe später")', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Aufgaben: Abhaken entfernt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-bucket="later"] [data-role="task-item"]:has-text("E2E Aufgabe später")'), `${tag} Aufgaben: Rückgängig bringt die Aufgabe nicht zurück`);
+  await toastGone();
+  await page.click('[data-role="task-item"]:has-text("E2E heute fällig") button.recent');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Aufgaben: Eintrag lässt sich nicht öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0089: Kalender über alle Apps – Monatsraster, Tagesliste, Monat wechseln, eigene Kalenderquellen
+  await page.click('[data-role="calendar-link"]');
+  check(await appears(page, '[data-role="calendar-page"] .cal-day.today .calx-dots') && await appears(page, '[data-role="calendar-day-panel"] [data-role="calendar-item"]:has-text("E2E heute fällig")'), `${tag} Kalender: heute fälliger Eintrag fehlt im Raster oder in der Tagesliste`);
+  check(await appears(page, '[data-role="calendar-link"].active') && await appears(page, '[data-role="calendar-page"] .calx-hint'), `${tag} Kalender: Seitenleiste oder Hinweis auf Aufgabenquellen fehlt`);
+  if (!(await page.$(`.cal-day[data-day="${later}"]`))) await page.click('[data-role="calendar-next"]');
+  await page.click(`.cal-day[data-day="${later}"] [data-role="calendar-day"]`);
+  check(await appears(page, `[data-role="calendar-day-panel"][data-day="${later}"] [data-role="calendar-item"]:has-text("E2E Aufgabe später")`), `${tag} Kalender: Eintrag in 30 Tagen fehlt nach Monatswechsel`);
+  await page.click('[data-role="calendar-today"]');
+  await page.click('[data-role="calendar-item"]:has-text("E2E heute fällig") button.recent');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Kalender: Eintrag lässt sich nicht öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="calendar-link"]');
+  await page.click('[data-role="calendar-customize"]');
+  check(await appears(page, '[data-role="calendar-customize-dialog"] [data-role="calendar-reset"][disabled]') && (await page.locator('[data-role="calendar-customize-dialog"] [data-role="calendar-source"]:checked').count()) > 0, `${tag} Kalender: Dialog zeigt die Aufgabenquellen nicht als Vorauswahl`);
+  await page.click('[data-role="calendar-customize-save"]');
+  check(await appears(page, '.toast:has-text("Kalender angepasst")') && await page.waitForSelector('[data-role="calendar-page"] .calx-hint', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Kalender: eigene Kalenderquellen werden nicht gespeichert`);
+  await toastGone();
+  await page.click('[data-role="calendar-customize"]');
+  await page.click('[data-role="calendar-reset"]');
+  check(await appears(page, '.toast:has-text("Kalender folgt den Aufgabenquellen")') && await appears(page, '[data-role="calendar-page"] .calx-hint'), `${tag} Kalender: Zurücksetzen auf Aufgabenquellen wirkt nicht`);
+  await toastGone();
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0090: Dokumente zentral – alle Dateien aus allen Apps, Filter nach Art, Suche, Vorschau, Eintrag öffnen
+  await page.click('[data-role="documents-link"]');
+  check(await appears(page, '[data-role="documents-page"] [data-role="doc-item"]:has-text("mv-scan-2026.txt")') && await appears(page, '[data-role="doc-item"][data-kind="image"]:has-text("auto.png")'), `${tag} Dokumente: Dateien aus mehreren Apps fehlen`);
+  check(await appears(page, '[data-role="documents-link"].active') && /\d+ Dateien/.test(await page.textContent('[data-role="docs-summary"]')), `${tag} Dokumente: Seitenleiste oder Zusammenfassung fehlt`);
+  await page.click('[data-role="docs-kind"][data-kind="image"]');
+  check(await appears(page, '[data-role="docs-kind"][data-kind="image"][aria-pressed="true"]') && await page.waitForSelector('[data-role="doc-item"]:has-text("mv-scan-2026.txt")', { state: 'detached', timeout: 3000 }).then(() => true, () => false) && await appears(page, '[data-role="doc-item"]:has-text("auto.png")'), `${tag} Dokumente: Filter nach Art wirkt nicht`);
+  await page.click('[data-role="docs-kind"][data-kind="all"]');
+  await page.fill('[data-role="docs-search"]', 'mietvertrag');
+  check(await page.waitForSelector('[data-role="doc-item"]:has-text("auto.png")', { state: 'detached', timeout: 3000 }).then(() => true, () => false) && await appears(page, '[data-role="doc-item"]:has-text("mv-scan-2026.txt")'), `${tag} Dokumente: Suche nach Eintrag findet die Datei nicht`);
+  await page.click('[data-role="doc-item"]:has-text("mv-scan-2026.txt") .doc-view');
+  check(await appears(page, 'dialog.viewer .viewer-text:has-text("Fassung 1")'), `${tag} Dokumente: Vorschau fehlt`);
+  await page.click('dialog.viewer button:has-text("Schließen")');
+  await page.click('[data-role="doc-item"]:has-text("mv-scan-2026.txt") [data-role="doc-open-record"]');
+  check(await appears(page, 'dialog[open] h2:has-text("Eintrag bearbeiten")'), `${tag} Dokumente: Eintrag lässt sich nicht öffnen`);
+  await page.click('dialog[open] button:has-text("Abbrechen")');
+  await page.click('[data-role="documents-link"]');
+  await page.fill('[data-role="docs-search"]', '');
+  await page.click('[data-role="nexus-link"]');
+
   // Stufe S1c: kurze Hilfe in der App – offline, aufklappbare Themen
   await page.click('[data-role="help-link"]');
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);
@@ -2042,6 +2697,76 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   console.log(`${tag} durchlaufen`);
   await ctx.close();
 }
+// ADR-0082: Synchronisation zwischen zwei Geräten (zwei getrennte Browser-Kontexte) über den echten Sync-Server
+{
+  const SYNC_TOKEN = 'e2e-sync-token-0123456789';
+  const syncServer = createSyncServer({ token: SYNC_TOKEN, dataDir: mkdtempSync(join(tmpdir(), 'forge-e2e-sync-')) }).listen(0, '127.0.0.1');
+  await new Promise((r) => syncServer.once('listening', r));
+  const SYNC_URL = `http://127.0.0.1:${syncServer.address().port}`;
+  const tag = '[sync]';
+  const syncErrors = [];
+  const device = async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p = await c.newPage();
+    p.on('pageerror', (e) => syncErrors.push(String(e)));
+    p.on('console', (m) => m.type() === 'error' && syncErrors.push(m.text()));
+    await p.goto(url);
+    await p.waitForSelector('body[data-ready="true"]');
+    return { c, p };
+  };
+  const setup = async (p) => {
+    await p.click('[data-role="settings-link"]');
+    const sp = '[data-role="sync-panel"]';
+    await p.fill(`${sp} input[aria-label="Adresse des Sync-Servers"]`, SYNC_URL);
+    await p.fill(`${sp} input[aria-label="Raum"]`, 'familie');
+    await p.fill(`${sp} input[aria-label="Zugangsschlüssel"]`, SYNC_TOKEN);
+    await p.check(`${sp} input[aria-label="Synchronisation eingeschaltet"]`);
+    await p.click(`${sp} [data-role="sync-save"]`);
+    await p.waitForSelector('.toast:has-text("Synchronisation gespeichert")');
+  };
+  const syncNow = async (p) => {
+    await p.click('[data-role="settings-link"]');
+    await p.click('[data-role="sync-panel"] [data-role="sync-now"]');
+    await p.waitForSelector('.toast:has-text("Synchronisiert")');
+  };
+  const a = await device();
+  await a.p.click('[data-role="new-app"]');
+  const [picker] = await Promise.all([a.p.waitForEvent('filechooser'), a.p.click('[data-role="template-file"]')]);
+  await picker.setFiles({ name: 'fahrzeuge.forgetemplate.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'forge.template', formatVersion: 1, template: { name: 'Fahrzeugverwaltung', createdAt: '2026-12-06T00:00:00.000Z' }, definition: fahrzeugverwaltungTemplate() })) });
+  await a.p.waitForSelector('.tabs button:has-text("Fahrzeuge")');
+  await a.p.click('.toolbar button:has-text("+ Neu")');
+  await a.p.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-SY 1');
+  await a.p.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Synchron');
+  await a.p.click('dialog button[type="submit"]');
+  await a.p.waitForSelector('dialog', { state: 'hidden' });
+  await setup(a.p);
+  await syncNow(a.p);
+  check(await appears(a.p, '[data-role="sync-status"]:has-text("Noch hochzuladen: 0")'), `${tag} Gerät A: Änderungen nicht hochgeladen`);
+
+  // Gerät B: neue, leere Datenbank tritt dem Raum bei – App und Eintrag kommen an, zeitgesteuerte Automationen bleiben aus
+  const b = await device();
+  await setup(b.p);
+  check(!(await b.p.isChecked('[data-role="sync-panel"] input[aria-label="Zeitgesteuerte Automationen auf diesem Gerät ausführen"]')), `${tag} Gerät B: zeitgesteuerte Automationen beim Beitreten nicht ausgeschaltet`);
+  await syncNow(b.p);
+  check(await appears(b.p, '[data-role="app-link"]:has-text("Fahrzeugverwaltung")'), `${tag} Gerät B: App nicht übernommen`);
+  await b.p.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  check(await appears(b.p, '.grid tbody tr:has-text("HH-SY 1")'), `${tag} Gerät B: Eintrag nicht übernommen`);
+
+  // Änderung auf B kommt auf A an
+  await b.p.click('.grid tbody tr:has-text("HH-SY 1")');
+  await b.p.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Von Gerät B');
+  await b.p.click('dialog button[type="submit"]');
+  await b.p.waitForSelector('dialog', { state: 'hidden' });
+  await syncNow(b.p);
+  await syncNow(a.p);
+  await a.p.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
+  check(await appears(a.p, '.grid tbody tr:has-text("Von Gerät B")'), `${tag} Gerät A: Änderung von Gerät B nicht übernommen`);
+  if (syncErrors.length) console.error(`${tag} Fehler: ${syncErrors.join(' | ')}`);
+  check(!syncErrors.length, `${tag} Konsolen- oder Seitenfehler`);
+  await a.c.close();
+  await b.c.close();
+  syncServer.close();
+}
 // ADR-0061: ohne dauerhaften Speicher (per Doppelklick geöffnet, file://) lässt sich die Datenbank trotzdem umbenennen – mit Hinweis
 {
   const dir = mkdtempSync(join(tmpdir(), 'forge-e2e-file-'));
@@ -2066,6 +2791,7 @@ await browser.close();
 server.close();
 api.close();
 relay.close();
+lmStudio.close();
 if (failures.length) {
   console.error('E2E FEHLGESCHLAGEN:\n- ' + failures.join('\n- '));
   process.exit(1);

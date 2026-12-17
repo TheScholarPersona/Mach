@@ -12,7 +12,7 @@ import { CSV_SEED, RELATION_CHANGES, definitionHash, canonicalDefinition, loadDe
 import type { SqlTx, SqlValue } from '@forge/ports';
 import { convertValue } from '@forge/field-types';
 import { columnDefinition, createTableStatements, indexStatements, linkTableStatementsFor, listAppViewsQuery } from '../ddl.ts';
-import { writeJournal } from '../journal.ts';
+import { writeJournal, type RemoteOrigin } from '../journal.ts';
 import { buildAppModel, type AppModel, type FieldModel, type TableModel } from '../model.ts';
 import { loadActiveApp, rebuildViews, type RevisionSource } from '../publish.ts';
 import { dropSearchIndex, dropSearchTriggers, syncSearchIndexes } from '../search.ts';
@@ -52,6 +52,9 @@ export interface ApplyOptions {
   storeSnapshot?: (bytes: Uint8Array, plan: MigrationPlan) => Promise<string | undefined>;
   /** Läuft innerhalb DERSELBEN Transaktion nach der Migration (z. B. Entwurf entfernen). */
   afterApply?: (tx: SqlTx) => Promise<void>;
+  /** Übernahme einer Revision von einem anderen Gerät (Synchronisation, ADR-0082): Journal behält op_id/HLC/Gerät. */
+  remote?: RemoteOrigin;
+  txId?: string;
 }
 
 export interface AppliedMigration {
@@ -153,7 +156,7 @@ export async function applyMigration(ws: Workspace, appId: string, draftInput: u
     await writeJournal(tx, ctx, { kind: 'definition.publish', appId, payload: { revision: draft.app.revision, parentRevision: plan.fromRevision, sha256: definitionHash(published), migrationId } }, hlc);
     await opts.afterApply?.(tx);
     return { model: toModel, plan, migrationId };
-  });
+  }, undefined, { ...(opts.remote ? { remote: opts.remote } : {}), ...(opts.txId ? { txId: opts.txId } : {}) });
 }
 
 async function columnsOf(tx: SqlTx, table: string): Promise<string[]> {

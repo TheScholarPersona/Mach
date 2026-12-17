@@ -140,3 +140,43 @@ features:
         test: erzeugt eine eigenständige Ansicht
         covers: [eigenstaendig]
     comparisons: { studio-3.0: neu }
+
+  - id: katalog.dokumentation
+    title: Dokumentation und Auslieferung prüfen
+    group: katalog.werkzeug
+    summary: 'Prüft, was die Stage-Contracts verlangen (ADR-0074): jede ADR hat eine Zeile in der ADR-Liste, release/SHA256SUMS passt zu den ausgelieferten Dateien, Links und Pfadangaben in Einstieg, Workflows und Feedback führen zu vorhandenen Dateien.'
+    usage:
+      - channel: entwicklung
+        text: node tools/check-docs.mjs (in pnpm lint und damit in pnpm run verify enthalten).
+    rules:
+      - Platzhalter wie <bereich>, NNNN oder * in Pfadangaben werden nicht geprüft; Netzadressen und Code-Blöcke ebenfalls nicht.
+    technical:
+      components: [tools/check-docs.mjs, docs/CONTEXT.md, docs/workflows/funktionsschritt/CONTEXT.md, docs/feedback/protokoll.md]
+    acceptance:
+      - id: adr-index
+        kind: effekt
+        text: Eine ADR ohne Zeile in der Liste, ein Verweis auf eine fehlende ADR und eine doppelte Nummer werden gemeldet.
+      - id: pruefsummen
+        kind: effekt
+        text: Eine falsche oder fehlende Prüfsumme der Auslieferung wird gemeldet.
+      - id: verweise
+        kind: effekt
+        text: Links und Pfadangaben auf fehlende Dateien werden mit Datei und Zeile gemeldet.
+    evidence:
+      - kind: unit
+        file: tools/test/check-docs.test.mjs
+        test: 'ADR-Index: fehlende Zeile, Verweis ohne Datei und doppelte Nummer werden gemeldet; Vorlage und README zählen nicht'
+        covers: [adr-index]
+      - kind: unit
+        file: tools/test/check-docs.test.mjs
+        test: 'Prüfsummen: falsche Summe, fehlender Eintrag, fehlende Datei und kaputte Zeile werden gemeldet'
+        covers: [pruefsummen]
+      - kind: unit
+        file: tools/test/check-docs.test.mjs
+        test: 'Links: relative Ziele mit Anker werden geprüft; Netzadressen, Code und Code-Blöcke nicht'
+        covers: [verweise]
+      - kind: unit
+        file: tools/test/check-docs.test.mjs
+        test: 'Pfadangaben: nur Pfade im Repository, Platzhalter werden übersprungen'
+        covers: [verweise]
+    comparisons: { studio-3.0: neu }

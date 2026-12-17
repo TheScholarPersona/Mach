@@ -288,3 +288,101 @@ features:
         test: "CSV-Tabelle vergibt interne IDs und rollt bei Fehlern auch nach der ersten Zeile die neue Tabelle zurück"
         covers: [atomar]
     comparisons: { studio-3.0: neu }
+
+  - id: studio.ki-entwurf
+    title: KI-Entwurf für Apps
+    group: studio.struktur
+    summary: 'Eine App in eigenen Worten beschreiben: Die KI liefert einen vereinfachten Entwurf mit Namen statt IDs, CUONG OS setzt ihn über die Studio-Bausteine um, prüft ihn, schickt Probleme in bis zu drei Runden an die KI zurück und zeigt vor dem Anlegen eine Vorschau. Im Studio ergänzt die KI nur – Vorhandenes bleibt unverändert (ADR-0078).'
+    usage:
+      - channel: oberflaeche
+        text: 'Nexus → „Neue App mit KI“: beschreiben, „Mit lokaler KI entwerfen“ oder „Auftrag kopieren“ und die Antwort einer beliebigen KI einfügen → Vorschau → „App anlegen“. Im Studio „Mit KI ergänzen …“ → Ergänzung als Entwurf übernehmen, dann veröffentlichen.'
+      - channel: api
+        text: createAiApp (neue App mit Herkunft „ai“); Ergänzungen laufen über saveDraft und publish
+    rules:
+      - Die KI erhält nur die Struktur (Beschreibung, Vorlage als Beispiel, im Studio die bestehende App) – nie Daten.
+      - IDs vergibt immer CUONG OS; Tabellen und Felder werden in der Antwort nur über Namen angesprochen.
+      - Im Studio wird nur ergänzt; Vorhandenes mit gleichem Namen bleibt unverändert, gelöscht wird nichts.
+      - Webhooks und automatisch angelegte Einträge müssen vor dem Anlegen einzeln bestätigt werden.
+      - text: Eine Antwort ohne gültiges JSON-Objekt wird abgelehnt.
+        code: aidraft.no_json
+    technical:
+      components: [packages/studio-core/src/ai-draft.ts, apps/forge-web/src/ui/ai-draft.ts, apps/forge-web/src/ui/nexus.ts, apps/forge-web/src/ui/studio.ts, apps/forge-web/src/main.ts, apps/forge-web/src/worker/forge.worker.ts]
+      api: [createAiApp]
+      routes: [nexus, app:studio]
+    acceptance:
+      - id: lesen
+        kind: effekt
+        text: Das JSON wird auch aus Codeblöcken, nach Denkabschnitten und mit Text drumherum gelesen.
+      - id: kein-json
+        kind: regel
+        text: Ohne gültiges JSON-Objekt gibt es keinen Entwurf.
+        code: aidraft.no_json
+      - id: normalisieren
+        kind: effekt
+        text: Aus dem Rohentwurf entsteht über die Studio-Bausteine eine gültige Definition mit neuen IDs; Fehlerhaftes wird mit Ortsangabe übersprungen.
+      - id: rundlauf
+        kind: effekt
+        text: Jede eingebaute Vorlage lässt sich ins Rohformat und zurück in eine gültige Definition gleicher Struktur übertragen.
+      - id: ergaenzen
+        kind: effekt
+        text: Im Studio bleibt Vorhandenes mit seinen IDs unverändert; nur Neues kommt hinzu.
+      - id: korrektur
+        kind: effekt
+        text: Probleme gehen automatisch als Korrekturauftrag an die KI zurück; nach der letzten Runde bleibt der beste Teilentwurf mit Problemliste.
+      - id: risiko
+        kind: effekt
+        text: Webhooks und automatisch angelegte Einträge sind markiert und müssen eigens bestätigt werden.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche entsteht eine App mit lokaler KI nach einer Korrekturrunde und öffnet im Studio; im Studio wird eine eingefügte Antwort als Entwurf übernommen.
+    evidence:
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'findet JSON im Codeblock, hinter Denkabschnitt und mit Text drumherum'
+        covers: [lesen, kein-json]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'baut aus dem Rohentwurf eine gültige Definition mit neuen IDs'
+        covers: [normalisieren]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'überspringt Fehlerhaftes mit Ortsangabe und setzt den Rest um'
+        covers: [normalisieren]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'Rundlauf: jede eingebaute Vorlage → Rohformat → gültige Definition gleicher Struktur'
+        covers: [rundlauf]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'Studio: ergänzt nur – Vorhandenes bleibt mit seinen IDs, nichts wird gelöscht'
+        covers: [ergaenzen]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'schickt Probleme zurück und übernimmt den korrigierten Entwurf'
+        covers: [korrektur]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'nach der letzten Runde bleibt der beste Teilentwurf mit Problemliste'
+        covers: [korrektur]
+      - kind: unit
+        file: packages/studio-core/test/ai-draft.test.ts
+        test: 'markiert riskante Teile: Webhook und automatisch angelegte Einträge'
+        covers: [risiko]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'KI-Entwurf: keine Vorschau nach Korrekturrunde'
+        covers: [korrektur, oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'KI-Entwurf: Webhook ohne Bestätigung übernehmbar'
+        covers: [risiko]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'KI-Entwurf: App nicht angelegt oder Studio nicht geöffnet'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'KI-Entwurf: Ergänzung nicht als Entwurf übernommen'
+        covers: [ergaenzen, oberflaeche]
+    dependsOn: [studio.struktur, integrationen.lokale-ki]
+    comparisons: { studio-3.0: neu }

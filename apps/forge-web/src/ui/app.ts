@@ -19,15 +19,20 @@ import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
 import { openRecordHistory } from './timeline.ts';
+import { citeUsagesBox, openBibExportDialog, openBibImportDialog, type LiteratureContext } from './literature.ts';
+import { openIcmDialog } from './icm.ts';
 import { MIND_EVENT, type MindFocus } from './mind.ts';
 import type { FieldValues, QuerySpec, RecordData } from '@forge/data-engine';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
-import { documentLayout, noteLayout } from '@forge/app-service';
+import { OPEN_RECORD_EVENT, type WikiHit } from './markdown.ts';
+import { documentLayout, inlineEditProblem, nextCell, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
+import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
 import { __ } from './i18n.ts';
+import { favoriteButton, favoriteKeys } from './favorites.ts';
 
 /** Bis zu so vielen Eigenschaften öffnet eine Tabelle mit Markdown-Inhalt als Dokument (ADR-0063). */
 const DOC_DEFAULT_PROPS = 3;
@@ -60,7 +65,7 @@ interface State {
 const PAGE = 500;
 
 /** `initial`: Einstieg von der Nexus-Startseite (Tabelle, Datensatz oder Dashboard direkt öffnen). */
-export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string; part?: string } = {}, navigate: (point: ReferencePoint) => void): Promise<void> {
+export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, _info: InitInfo, below: HTMLElement[], headerExtras: HTMLElement[] = [], initial: { tableId?: string; recordId?: string; dashboardId?: string; part?: string; create?: { title?: string } } = {}, navigate: (point: ReferencePoint) => void): Promise<void> {
   const def = await api.getDefinition(appId);
   const firstTable = def.tables.find((t) => !t.archived)!;
   const now = new Date();
@@ -104,7 +109,16 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   // Kopf der App (Stufe U1): Name als Seitentitel; Speicherstatus steht in der globalen Kopfzeile
   const header = el('header', 'topbar');
   const title = el('div', 'title');
-  title.append(el('span', 'eyebrow', __('App')), el('h1', 'app-name', def.app.name));
+  const nameRow = el('div', 'title-row');
+  nameRow.append(el('h1', 'app-name', def.app.name));
+  title.append(el('span', 'eyebrow', __('App')), nameRow);
+  // Favoriten (ADR-0085): Stern für den aktuellen Reiter (Tabelle oder Dashboard)
+  const favKeys = await favoriteKeys(api);
+  const favHead = favoriteButton(api, favKeys, () => {
+    const d = (def.dashboards ?? []).find((x) => x.id === state.dashboardId);
+    return d ? d.name : (def.tables.find((t) => t.id === state.tableId)?.name ?? '');
+  });
+  nameRow.append(favHead.root);
   const pills = el('div', 'pills');
   pills.append(...headerExtras);
   header.append(title, pills);
@@ -128,6 +142,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   });
   trashBtn.setAttribute('aria-pressed', 'false');
   const newBtn = button(__('+ Neu'), 'primary', () => openForm(null));
+  // Direktbearbeitung (ADR-0086): Zellen statt Formular; gemerkt je Gerät im Browser
+  const INLINE_KEY = 'cuong-os.inline-edit';
+  let inlineEdit = false;
+  try { inlineEdit = localStorage.getItem(INLINE_KEY) === '1'; } catch { /* ohne Speicher: aus */ }
+  const inlineBtn = withIcon(button(__('Direkt bearbeiten'), 'ghost', async () => {
+    inlineEdit = !inlineEdit;
+    try { localStorage.setItem(INLINE_KEY, inlineEdit ? '1' : '0'); } catch { /* privater Modus */ }
+    inlineBtn.setAttribute('aria-pressed', String(inlineEdit));
+    inlineBtn.classList.toggle('active', inlineEdit);
+    renderList();
+  }, __('Zellen direkt in der Tabelle bearbeiten statt im Formular')), 'edit');
+  inlineBtn.dataset.role = 'inline-edit';
+  inlineBtn.setAttribute('aria-pressed', String(inlineEdit));
+  inlineBtn.classList.toggle('active', inlineEdit);
   const csvBtn = button('CSV', 'ghost', async () => {
     const r = await deliver(await api.exportCsv(state.appId, state.tableId));
     if (r !== 'cancelled') toast('CSV exportiert');
@@ -156,10 +184,67 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   exportBtn.dataset.role = 'export';
   const importBtn = withIcon(button(__('Import …'), 'ghost', () => openImportDialog(api, exchange()), __('JSON-Daten importieren (mit Vorschau)')), 'upload');
   importBtn.dataset.role = 'import';
+  // Ordner verbinden (ADR-0072): Notiz- und Wiki-Tabellen mit einem Ordner voller .md-Dateien abgleichen – nur Chrome/Edge
+  const folderKey = () => folderLinkKey(_info.workspaceId, state.appId, state.tableId);
+  const folderCtx: FolderSyncContext = {
+    api,
+    appId: state.appId,
+    table: () => table(),
+    onChanged: () => refresh(),
+    undo: async (txIds) => {
+      for (const tx of [...txIds].reverse()) {
+        const u = await api.undo(tx);
+        if (!u.ok && u.error.code !== 'undo.already') return void toast(u.error.message, 'bad');
+      }
+      toast(__('Rückgängig gemacht'));
+      await refresh();
+    },
+  };
+  const folderBtn = withIcon(button(__('Ordner …'), 'ghost', () => openFolderLinkDialog(folderCtx, folderKey(), () => void updateFolderBtn()), __('Mit einem Ordner voller Markdown-Dateien abgleichen (z. B. Obsidian)')), 'data');
+  folderBtn.dataset.role = 'folder-link';
+  folderBtn.hidden = true;
+  async function updateFolderBtn(): Promise<void> {
+    const t = table();
+    folderBtn.hidden = !folderLinkSupported() || !noteLayout(t);
+    if (folderBtn.hidden) return;
+    const link = await getFolderLink(folderKey());
+    const label = folderBtn.querySelector('.label');
+    if (label) label.textContent = link ? (link.conflicts ? __('Ordner: {name} ({n} Konflikte)', { name: link.name, n: link.conflicts }) : __('Ordner: {name}', { name: link.name })) : __('Ordner …');
+    folderBtn.classList.toggle('linked', !!link);
+  }
+  // Hintergrund-Abgleich der angezeigten Tabelle (nur mit erteilter Erlaubnis; Konflikte bleiben offen)
+  const stopFolderSync = startFolderAutoSync(async () => {
+    if (!root.isConnected) return stopFolderSync();
+    if (!folderLinkSupported() || !noteLayout(table()) || document.querySelector('dialog[open]')) return;
+    const link = await getFolderLink(folderKey());
+    if (link && (await syncFolder(folderCtx, link, { interactive: false }))) await updateFolderBtn();
+  });
+  // Literatur (ADR-0073): in der Tabelle „Quellen“ einer Literatur-App BibTeX/RIS einlesen und Literaturverzeichnis
+  const isLiterature = def['x-cuong-literatur'] === 1;
+  const sourcesTable = isLiterature ? def.tables.find((x) => x.key === 'quellen' && !x.archived) : undefined;
+  const litCtx = async (): Promise<LiteratureContext> => ({
+    api,
+    appId: state.appId,
+    projects: (await api.literatureInfo(state.appId))?.projects ?? [],
+    selected: () => [...state.selected],
+    onImported: async (txId, message) => {
+      toast(message, 'ok', txId ? undoAction(txId) : undefined);
+      await refresh();
+    },
+  });
+  const bibImportBtn = withIcon(button(__('BibTeX/RIS …'), 'ghost', async () => openBibImportDialog(await litCtx()), __('Literatur aus Zotero, Citavi oder Google Scholar einlesen (BibTeX, RIS)')), 'upload');
+  bibImportBtn.dataset.role = 'bib-import-open';
+  const bibExportBtn = withIcon(button(__('Literaturverzeichnis …'), 'ghost', async () => openBibExportDialog(await litCtx()), __('Literaturverzeichnis (APA), BibTeX oder RIS erzeugen')), 'download');
+  bibExportBtn.dataset.role = 'bib-export-open';
+  const updateLiteratureBtns = () => {
+    const show = !!sourcesTable && state.tableId === sourcesTable.id;
+    bibImportBtn.hidden = !show;
+    bibExportBtn.hidden = !show;
+  };
   // AI Handover (ADR-0062): aktuelle Tabelle mit Ansicht; in der Kopfzeile für die ganze App
-  const handoverBtn = button(__('AI Handover …'), 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId }), __('Tabelle als Markdown für ein Sprachmodell aufbereiten'));
+  const handoverBtn = button(__('AI Handover …'), 'ghost', () => openHandoverDialog(api, { appId: state.appId, def, tableId: state.tableId, viewId: state.viewId, onChanged: refresh }), __('Tabelle als Markdown für ein Sprachmodell aufbereiten'));
   handoverBtn.dataset.role = 'handover';
-  const appHandoverBtn = button(__('AI Handover'), 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def }), __('Ganze App als Markdown für ein Sprachmodell aufbereiten'));
+  const appHandoverBtn = button(__('AI Handover'), 'ghost small', () => openHandoverDialog(api, { appId: state.appId, def, onChanged: refresh }), __('Ganze App als Markdown für ein Sprachmodell aufbereiten'));
   appHandoverBtn.dataset.role = 'app-handover';
   pills.append(appHandoverBtn);
   // Mehrfachbearbeitung (Stufe M1): nur sichtbar, solange Einträge markiert sind
@@ -186,7 +271,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
   const relatedButton = button(__('Verknüpfte Spalten'), 'ghost', chooseRelated);
-  toolbar.append(searchWrap, count, relatedButton, bulkBtn, csvBtn, exportBtn, importBtn, handoverBtn, trashBtn, newBtn);
+  toolbar.append(searchWrap, count, relatedButton, bulkBtn, inlineBtn, csvBtn, exportBtn, importBtn, bibImportBtn, bibExportBtn, folderBtn, handoverBtn, trashBtn, newBtn);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');
@@ -202,7 +287,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   });
 
   const NUMERIC = ['integer', 'decimal', 'currency', 'percent'];
-  const isNumeric = (f: FieldDef) => NUMERIC.includes(f.type) || (f.type === 'formula' && NUMERIC.includes(f.options?.resultType ?? ''));
+  const isNumeric = (f: FieldDef) => NUMERIC.includes(f.type) || ((f.type === 'formula' || f.type === 'rollup') && NUMERIC.includes(f.options?.resultType ?? ''));
   const table = (): TableDef => def.tables.find((t) => t.id === state.tableId)!;
 
   function columns(t: TableDef): FieldDef[] {
@@ -356,6 +441,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   }
 
   async function refresh(): Promise<void> {
+    const favDash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
+    favHead.set(state.dashboardId === LIFEOS ? null : favDash ? { kind: 'dashboard', appId: state.appId, dashboardId: favDash.id } : state.scope === 'trash' ? null : { kind: 'table', appId: state.appId, tableId: state.tableId });
+    void updateFolderBtn();
+    updateLiteratureBtns();
     if (state.dashboardId === LIFEOS) {
       toolbar.hidden = true;
       viewBar.hidden = true;
@@ -472,7 +561,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (fe) return fe.code;
     const v = r.values[f.id] ?? null;
     if (f.type === 'reference') return refIds(v).map((id) => state.labels[f.id]?.[id] ?? '…').join(', ');
-    if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
+    if (f.type === 'boolean' || ((f.type === 'formula' || f.type === 'rollup') && f.options?.resultType === 'boolean')) return v === null ? '' : v ? '✓' : '—';
     if (f.type === 'long_text' && f.options?.format === 'markdown') return typeof v === 'string' ? markdownPlainText(v, 160) : '';
     return fieldType(f.type).format(v, specOf(f), { locale: LOCALE });
   }
@@ -518,6 +607,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     relatedButton.hidden = !choices.length;
     const related = choices.filter(c => relatedSelection().has(c.key));
     newBtn.disabled = state.scope === 'trash';
+    inlineBtn.hidden = r.kind !== 'table' || state.scope === 'trash';
+    const inline = inlineEdit && r.kind === 'table' && state.scope === 'alive';
     listWrap.className = `list-wrap view-${r.kind}`;
     if (r.kind !== 'table') {
       const primary = t.fields.find((f) => f.id === t.primaryFieldId)!;
@@ -610,6 +701,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     }
     for (const c of related) hr.append(el('th', undefined, c.label));
     if (state.scope === 'trash') hr.append(el('th'));
+    if (inline) hr.append(el('th', 'sel', ''));
     thead.append(hr);
     const tbody = el('tbody');
     for (const r of state.records) {
@@ -647,7 +739,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           if (refs.length > 3) td.append(el('span', 'more', `+${refs.length - 3}`));
         }
         if (isNumeric(f)) td.classList.add('num');
-        if (f.type === 'boolean' || (f.type === 'formula' && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
+        if (f.type === 'boolean' || ((f.type === 'formula' || f.type === 'rollup') && f.options?.resultType === 'boolean')) td.textContent = v === null ? '' : v ? '✓' : '—';
+        if (inline && !inlineEditProblem(f, def)) makeEditable(td, r, f, cols);
         const fe = r.formulaErrors?.[f.id];
         if (fe) {
           td.textContent = fe.code;
@@ -674,6 +767,13 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           }),
         );
         tr.append(td);
+      } else if (inline) {
+        const td = el('td', 'actions');
+        const ob = button('↗', 'ghost small', () => openForm(r), __('Im Formular öffnen'));
+        ob.dataset.role = 'row-open';
+        td.append(ob);
+        tr.append(td);
+        tr.tabIndex = -1;
       } else {
         const open = () => openForm(r);
         tr.addEventListener('click', (e) => {
@@ -690,7 +790,135 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       tbody.append(tr);
     }
     tbl.append(thead, tbody);
-    listWrap.replaceChildren(...[tbl, moreNode()].filter((x): x is HTMLElement => !!x));
+    listWrap.replaceChildren(...[tbl, inline ? newRowNode(t) : null, moreNode()].filter((x): x is HTMLElement => !!x));
+  }
+
+  /** Zelle bearbeitbar machen (ADR-0086): Klick, Enter oder F2 öffnet den Editor in der Zelle; Ja/Nein schaltet direkt um. */
+  function makeEditable(td: HTMLTableCellElement, rec: RecordData, f: FieldDef, cols: FieldDef[]): void {
+    td.classList.add('editable');
+    td.tabIndex = 0;
+    td.dataset.recordId = rec.id;
+    td.dataset.fieldId = f.id;
+    td.title = __('{field} bearbeiten', { field: f.label });
+    const start = () => (f.type === 'boolean' ? void saveCell(rec, f, !(rec.values[f.id] === true), null) : editCell(td, rec, f, cols));
+    td.addEventListener('click', () => {
+      if (!td.classList.contains('editing')) start();
+    });
+    td.addEventListener('keydown', (e) => {
+      if (e.target !== td) return;
+      if (e.key === 'Enter' || e.key === 'F2' || (e.key === ' ' && f.type === 'boolean')) {
+        e.preventDefault();
+        start();
+      }
+    });
+  }
+
+  /** Nach dem Neuzeichnen die Zelle wieder fokussieren (und optional bearbeiten). */
+  function focusCell(recordId: string, fieldId: string, edit: boolean): void {
+    const td = listWrap.querySelector<HTMLTableCellElement>(`td.editable[data-record-id="${CSS.escape(recordId)}"][data-field-id="${CSS.escape(fieldId)}"]`);
+    if (!td) return;
+    td.focus();
+    if (edit && td.dataset.fieldId) {
+      const f = table().fields.find((x) => x.id === fieldId);
+      if (f && f.type !== 'boolean') td.click();
+    }
+  }
+
+  function editCell(td: HTMLTableCellElement, rec: RecordData, f: FieldDef, cols: FieldDef[]): void {
+    const editor = createEditor(f, (rec.values[f.id] ?? null) as CanonicalValue | null);
+    editor.root.classList.add('cell-editor');
+    td.classList.add('editing');
+    td.replaceChildren(editor.root);
+    const input = editor.root.querySelector<HTMLElement>('input, select');
+    input?.focus();
+    if (input instanceof HTMLInputElement && input.type === 'text') input.select();
+    let done = false;
+    const editable = cols.map((c, i) => (inlineEditProblem(c, def) ? -1 : i)).filter((i) => i >= 0);
+    const finish = async (move: 'down' | 'next' | 'prev' | null) => {
+      if (done) return;
+      const v = editor.read();
+      if (!v.ok) return editor.setError(v.error.message);
+      done = true;
+      const row = state.records.findIndex((x) => x.id === rec.id);
+      let target: { recordId: string; fieldId: string } | null = null;
+      if (move === 'down' && state.records[row + 1]) target = { recordId: state.records[row + 1]!.id, fieldId: f.id };
+      if (move === 'next' || move === 'prev') {
+        const n = nextCell(state.records.length, editable, row, cols.indexOf(f), move === 'next' ? 1 : -1);
+        if (n) target = { recordId: state.records[n.row]!.id, fieldId: cols[n.col]!.id };
+      }
+      const same = JSON.stringify(v.value ?? null) === JSON.stringify(rec.values[f.id] ?? null);
+      if (!same && !(await saveCell(rec, f, v.value, editor))) {
+        done = false;
+        return;
+      }
+      if (same) renderList();
+      if (target) focusCell(target.recordId, target.fieldId, true);
+      else focusCell(rec.id, f.id, false);
+    };
+    editor.root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        done = true;
+        renderList();
+        focusCell(rec.id, f.id, false);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        void finish('down');
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        void finish(e.shiftKey ? 'prev' : 'next');
+      }
+    });
+    editor.root.addEventListener('focusout', (e) => {
+      if (!(e.relatedTarget instanceof Node && editor.root.contains(e.relatedTarget))) void finish(null);
+    });
+  }
+
+  /** Speichert eine Zelle; bei Fehler bleibt der Editor offen. Gibt zurück, ob gespeichert wurde. */
+  async function saveCell(rec: RecordData, f: FieldDef, value: unknown, editor: Editor | null): Promise<boolean> {
+    const res = await api.updateCell(state.appId, state.tableId, rec.id, f.id, value, rec.version);
+    if (!res.ok) {
+      const msg = res.fieldIssues?.find((i) => i.fieldId === f.id)?.message ?? res.error.message;
+      if (res.error.code === 'record.version_conflict') {
+        toast(__('Der Eintrag wurde inzwischen geändert – bitte erneut versuchen'), 'bad');
+        await refresh();
+        return true;
+      }
+      if (editor) editor.setError(msg);
+      else toast(msg, 'bad');
+      return false;
+    }
+    const i = state.records.findIndex((x) => x.id === rec.id);
+    if (i >= 0 && res.record) state.records[i] = res.record;
+    renderList();
+    toast(__('„{field}“ gespeichert', { field: f.label }), 'ok', undoAction(res.txId));
+    return true;
+  }
+
+  /** Neue Zeile am Ende (ADR-0086): Titel eingeben, Enter legt an; braucht die Tabelle mehr, öffnet sich das Formular. */
+  function newRowNode(t: TableDef): HTMLElement {
+    const wrap = el('div', 'inline-new');
+    const input = el('input');
+    input.type = 'text';
+    input.dataset.role = 'inline-new';
+    input.placeholder = __('+ Neuer Eintrag – Titel eingeben, Enter');
+    input.setAttribute('aria-label', __('Neuer Eintrag in {table}', { table: t.name }));
+    input.addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter' || !input.value.trim()) return;
+      e.preventDefault();
+      const title = input.value.trim();
+      const r = await api.quickCreate(state.appId, t.id, title);
+      if (!r.ok) {
+        if (r.error.code === 'quick.needs_form') return void openForm(null, { [t.primaryFieldId]: title } as Record<string, CanonicalValue | null>);
+        return void toast(r.error.message, 'bad');
+      }
+      toast(__('„{title}“ angelegt', { title }), 'ok', undoAction(r.value.txId));
+      await refresh();
+      listWrap.querySelector<HTMLInputElement>('[data-role="inline-new"]')?.focus();
+    });
+    wrap.append(input);
+    return wrap;
   }
 
   function emptyNode(t: TableDef): HTMLElement {
@@ -779,8 +1007,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const isWiki = t.fields.some((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived);
     let dirty = false;
     form.addEventListener('input', () => (dirty = true));
-    const wikiOpen = async (target: string, hit: { id: string; label: string } | null) => {
+    const wikiOpen = async (target: string, hit: WikiHit | null) => {
       if (dirty && !(await confirmBox(__('Ungespeicherte Änderungen verwerfen?'), __('Diese Seite wurde geändert. Beim Wechsel gehen die Änderungen verloren.'), __('Verwerfen')))) return;
+      // Ziel in einer anderen Tabelle oder App (ADR-0094): dorthin wechseln
+      if (hit?.tableId && (hit.tableId !== t.id || (hit.appId && hit.appId !== appId))) {
+        document.dispatchEvent(new CustomEvent(OPEN_RECORD_EVENT, { detail: { appId: hit.appId ?? appId, tableId: hit.tableId, recordId: hit.id } }));
+        return;
+      }
+      if (!hit) {
+        const place = await api.wikiLinkPlace(appId, t.id, target);
+        if (place.place) {
+          if (await confirmBox(__('„{title}“ in „{place}“ anlegen?', { title: place.title, place: place.place }), __('Diesen Eintrag gibt es noch nicht.'), __('Anlegen'))) document.dispatchEvent(new CustomEvent(OPEN_RECORD_EVENT, { detail: { appId: place.appId, tableId: place.tableId, create: { title: place.title } } }));
+          return;
+        }
+      }
       if (hit) {
         const rec = await api.getRecord(state.appId, t.id, hit.id);
         if (rec) return void (await openForm(rec));
@@ -788,7 +1028,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       }
       if (await confirmBox(__('Seite „{title}“ anlegen?', { title: target }), __('Diese Seite gibt es noch nicht.'), __('Anlegen'))) await openForm(null, { [t.primaryFieldId]: target });
     };
-    const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) } };
+    // Eingebettete Bilder (ADR-0070): Dateien aus den Bild- und Dateifeldern des Eintrags – aktuelle Eingabe, sonst gespeicherter Wert
+    const fileFields = t.fields.filter((f) => !f.archived && (f.type === 'file' || f.type === 'image'));
+    const embeds = fileFields.length
+      ? () => ({
+          files,
+          refs: fileFields.flatMap((f) => {
+            const r = editors.get(f.id)?.read();
+            return refsOf(r?.ok ? r.value : (record?.values[f.id] ?? prefill[f.id] ?? null));
+          }),
+        })
+      : undefined;
+    const wikiExtras = { wiki: { resolve: (titles: string[]) => api.wikiResolve(state.appId, t.id, titles), open: (target: string, hit: { id: string; label: string } | null) => void wikiOpen(target, hit) }, ...(embeds ? { embeds } : {}) };
     const h = el("h2", undefined, `${t.name} · ${record ? __('Eintrag bearbeiten') : __('Neuer Eintrag')}`);
     const body = el('div', 'form-body');
     // Seite als Markdown-Dokument (ADR-0063): Titel, Eigenschaften und Inhalt in einem Text. Standard für seitenartige Tabellen
@@ -806,7 +1057,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     if (docLayout && docMode) {
       const r = await api.getDocument(state.appId, t.id, record?.id, record ? undefined : (prefill as FieldValues));
       if (!r.ok) return void toast(r.error.message, 'bad');
-      doc = documentEditor(r.value.text, wikiExtras.wiki, record ? 'view' : 'edit');
+      doc = documentEditor(r.value.text, wikiExtras.wiki, record ? 'view' : 'edit', embeds);
       body.append(doc.root);
     }
     /** Abschnitt mit eigener Spaltenzahl (auf schmalen Bildschirmen immer einspaltig). */
@@ -821,7 +1072,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     };
     const readOnlyBox = async (f: FieldDef, help?: string): Promise<HTMLElement> => {
       const box = el('div', `field computed`);
-      box.append(el('span', 'field-label', `${f.type === 'formula' ? 'ƒ ' : ''}${f.label}`));
+      box.append(el('span', 'field-label', `${f.type === 'formula' ? 'ƒ ' : f.type === 'rollup' ? 'Σ ' : ''}${f.label}`));
       const fe = record?.formulaErrors?.[f.id];
       let text = '—';
       const v = record?.values[f.id] ?? prefill[f.id] ?? null;
@@ -831,7 +1082,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         const labels = target ? await api.lookupLabels(state.appId, target, refIds(v)) : {};
         text = refIds(v).map((id) => labels[id] || '…').join(', ');
       } else if (v !== null) text = cellText(f, { ...(record ?? { id: '', version: 0, createdAt: '', updatedAt: '', deletedAt: null, hlc: '', values: {} }), values: { [f.id]: v } } as RecordData) || '—';
-      else if (f.type === 'formula' && !record) text = __('wird beim Speichern berechnet');
+      else if ((f.type === 'formula' || f.type === 'rollup') && !record) text = __('wird beim Speichern berechnet');
       const out = el('p', `computed-value${fe ? ' formula-error' : ''}`, text);
       out.dataset.fieldId = f.id;
       box.append(out);
@@ -841,8 +1092,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const addField = async (g: HTMLElement, f: FieldDef, item: { span?: number; readOnly?: boolean; help?: string } = {}) => {
       if (docFields.has(f.id)) return;
       let node: HTMLElement;
-      if (f.type === 'formula' || item.readOnly || !isEditable(f, def)) {
-        if (f.type === 'formula' && !record) return; // Formeln erst nach dem Anlegen
+      if (f.type === 'formula' || f.type === 'rollup' || item.readOnly || !isEditable(f, def)) {
+        if ((f.type === 'formula' || f.type === 'rollup') && !record) return; // Formeln und Zusammenfassungen erst nach dem Anlegen
         node = await readOnlyBox(f, item.help);
       } else {
         // Neuer Eintrag: Vorbelegung, sonst Standardwert der Definition (sonst schickte z. B. ein leeres Kontrollkästchen „Nein“)
@@ -934,7 +1185,7 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       const g = section(layout ? __('Weitere Felder') : undefined, 2);
       for (const f of restEditable) await addField(g, f);
     }
-    const restFormula = record ? t.fields.filter((f) => !placed.has(f.id) && f.type === 'formula' && !f.archived) : [];
+    const restFormula = record ? t.fields.filter((f) => !placed.has(f.id) && (f.type === 'formula' || f.type === 'rollup') && !f.archived) : [];
     if (restFormula.length) {
       const g = section(__('Berechnet'), 2);
       for (const f of restFormula) await addField(g, f);
@@ -956,17 +1207,35 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       if (!record.deletedAt) body.append(referencePanel(api, { appId, tableId: t.id, recordId: record.id }, async target => {
         if (!dirty || await confirmBox(__('Ungespeicherte Änderungen verwerfen?'), __('Beim Öffnen des Verweises wird dieses Formular geschlossen.'), __('Verwerfen'))) navigate(target);
       }));
-      if (isWiki) {
+      // Rückverweise aus Markdown-Feldern aller Apps (ADR-0094); ohne eigene Markdown-Felder nur, wenn es welche gibt
+      {
         const box = el('div', 'field related wiki-backlinks');
         box.dataset.role = 'backlinks';
         box.append(el('span', 'field-label', __('Rückverweise')));
         const list = el('p', 'related-list', '…');
         box.append(list);
-        grid.append(box);
+        if (isWiki) grid.append(box);
         void api.wikiBacklinks(state.appId, t.id, record.id).then((bl) => {
           if (!bl.length) return void (list.textContent = __('Keine Seite verweist hierher.'));
-          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.label || __('(ohne Titel)'), 'link-button', () => wikiOpen(b.label, b))]));
+          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.place ? `${b.label || __('(ohne Titel)')} (${b.place})` : b.label || __('(ohne Titel)'), 'link-button', () => wikiOpen(b.label, b))]));
+          if (!box.isConnected) grid.append(box);
         });
+      }
+      // Literatur (ADR-0073): wie zitieren und wo die Quelle schon zitiert wird
+      if (sourcesTable && t.id === sourcesTable.id) {
+        const keyField = t.fields.find((f) => f.key === 'zitierschluessel' && !f.archived);
+        const key = keyField ? String(record.values[keyField.id] ?? '').trim() : '';
+        grid.append(citeUsagesBox(api, appId, record.id, key));
+      }
+      // ICM-Workflow (ADR-0075): Stage-Contracts dieses Workflows als CONTEXT.md-Dateien
+      if (def['x-cuong-icm'] === 1 && t.key === 'workflows') {
+        const box = el('div', 'field related');
+        box.dataset.role = 'icm-box';
+        box.append(el('span', 'field-label', __('Stage-Contracts')));
+        const open = button(__('Stage-Contracts …'), 'ghost', () => openIcmDialog(api, appId, record.id), __('CONTEXT.md des Workflows und je Stage als Dateien für einen Agenten'));
+        open.dataset.role = 'icm-open';
+        box.append(el('p', 'meta', __('Für Agenten wie Claude Code: Workflow und Stages als Ordner mit CONTEXT.md-Dateien.')), open);
+        grid.append(box);
       }
     }
     const meta = el('p', 'meta');
@@ -1056,7 +1325,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       // Wiki: Seite umbenannt → Verweise anderer Seiten mitändern (eigene Commands, je Seite rückgängig machbar)
       const oldT = record?.values[t.primaryFieldId];
       const newT = res.record?.values[t.primaryFieldId];
-      if (isWiki && typeof oldT === 'string' && typeof newT === 'string' && oldT !== newT) {
+      // Auch Verweise aus anderen Tabellen und Apps (ADR-0094) – daher für jede Tabelle, nicht nur Wiki-Tabellen
+      if (typeof oldT === 'string' && typeof newT === 'string' && oldT !== newT) {
         const n = await api.wikiReferrerCount(state.appId, t.id, oldT);
         if (n && (await confirmBox(__('Verweise mitändern?'), (n === 1 ? __('1 Seite verweist noch auf „{old}“. Auf „{new}“ ändern?', { old: oldT, new: newT }) : __('{n} Seiten verweisen noch auf „{old}“. Auf „{new}“ ändern?', { n, old: oldT, new: newT })), __('Verweise ändern')))) {
           const r = await api.wikiRelink(state.appId, t.id, oldT, newT);
@@ -1065,7 +1335,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         }
       }
     });
-    form.append(h, body, meta, formError, actions);
+    // Favorit (ADR-0085): nur für gespeicherte Einträge
+    const formHead = el('div', 'form-head');
+    formHead.append(h);
+    if (record) {
+      const fav = favoriteButton(api, favKeys, () => String(record.values[t.primaryFieldId] ?? '') || t.name);
+      fav.set({ kind: 'record', appId: state.appId, tableId: t.id, recordId: record.id });
+      formHead.append(fav.root);
+    }
+    form.append(formHead, body, meta, formError, actions);
     dialog.replaceChildren(form);
     dialog.showModal();
     (body.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
@@ -1078,6 +1356,11 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const rec = await api.getRecord(state.appId, initial.tableId, initial.recordId);
     if (rec) await openForm(rec);
     else toast(__('Eintrag nicht mehr vorhanden (gelöscht oder im Papierkorb)'), 'bad');
+  } else if (initial.create && initial.tableId && state.tableId === initial.tableId) {
+    // Befehlsmenü (ADR-0084): „Neu in …“ – Formular öffnen, Titel aus dem Menü vorbelegt
+    const t = def.tables.find((x) => x.id === initial.tableId)!;
+    const title = initial.create.title?.trim();
+    await openForm(null, title && ['text', 'email', 'phone', 'url'].includes(t.fields.find((f) => f.id === t.primaryFieldId)?.type ?? '') ? { [t.primaryFieldId]: title } : {});
   }
 }
 

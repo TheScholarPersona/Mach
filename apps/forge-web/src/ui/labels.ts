@@ -92,6 +92,16 @@ export function triggerText(a: AutomationDef, t: TableDef | undefined): string {
     const fields = (a.trigger.fields ?? []).map((id) => t?.fields.find((f) => f.id === id)?.label ?? id);
     return fields.length ? __('{fields} in {table} geändert', { fields: fields.map((x) => `„${x}“`).join(', '), table: name }) : __('Eintrag in {table} geändert', { table: name });
   }
+  if (a.trigger.kind === 'date_reached') {
+    const id = a.trigger.fieldId;
+    const field = `„${t?.fields.find((f) => f.id === id)?.label ?? id}“`;
+    const off = a.trigger.offsetDays ?? 0;
+    const time = a.trigger.at ?? '07:00';
+    if (off === 0) return __('{field} ist heute ({table}, ab {time})', { field, table: name, time });
+    const n = Math.abs(off);
+    if (off < 0) return n === 1 ? __('1 Tag vor {field} ({table}, ab {time})', { field, table: name, time }) : __('{n} Tage vor {field} ({table}, ab {time})', { n, field, table: name, time });
+    return n === 1 ? __('1 Tag nach {field} ({table}, ab {time})', { field, table: name, time }) : __('{n} Tage nach {field} ({table}, ab {time})', { n, field, table: name, time });
+  }
   return a.trigger.every === 'hour' ? __('Stündlich ({table})', { table: name }) : __('Täglich um {time} ({table})', { time: a.trigger.at ?? '07:00', table: name });
 }
 

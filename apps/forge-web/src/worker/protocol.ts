@@ -3,9 +3,9 @@
  * (BigInt eingeschlossen). Der Worker reicht an @forge/app-service durch; Fachlogik liegt NICHT hier.
  */
 import type { Result } from '@forge/foundation';
-import type { AppDefinition, AppTemplate, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
+import type { AppDefinition, AppTemplate, AutomationDef, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AgentProposal, DatabaseEntry, HandoverResult, HandoverSpec, AppSummary, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, WidgetOutcome } from '@forge/app-service';
+import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview, SpSchema } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -33,6 +33,8 @@ export interface RestApiSettings {
   token: string;
   enabled: boolean;
   grants: HtmlGrant[];
+  /** KI-Agenten dürfen neue Apps als Vorschlag einreichen (MCP, ADR-0080). */
+  appDrafts?: boolean;
 }
 
 /** Ergebnis von Vorschau bzw. Ausführung eines Imports (JSON und CSV). */
@@ -106,21 +108,46 @@ export interface ForgeApi {
   bulkEdit(appId: string, tableId: string, recordIds: string[], op: BulkOp, opts?: { dryRun?: boolean }): Promise<Result<BulkResult>>;
   /** Automationen (ADR-0051): Protokoll der Läufe; zeitgesteuerte von Hand starten (Designer). */
   automationRuns(appId?: string): Promise<AutomationRun[]>;
+  /** Hinweise aus Automationen (ADR-0071), neueste zuerst. */
+  automationNotices(appId?: string): Promise<AutomationNotice[]>;
+  /** Hinweise als gelesen markieren (ohne IDs: alle); liefert die Zahl der ungelesenen. */
+  markNoticesRead(ids?: string[]): Promise<number>;
+  /** Freigaben (ADR-0093): wartende Läufe, freigeben (führt aus) oder verwerfen. */
+  automationApprovals(appId?: string): Promise<AutomationApproval[]>;
+  approveAutomation(approvalId: string): Promise<Result<AutomationRun>>;
+  rejectAutomation(approvalId: string): Promise<Result<AutomationRun>>;
   /** Life OS (ADR-0059): Cockpit aus den Einträgen der Vorlage. */
   lifeOs(appId: string): Promise<Result<LifeOsOverview>>;
   /** Agenten-API (ADR-0060): Vorschläge von Agenten anzeigen und entscheiden. */
   listProposals(opts?: { pendingOnly?: boolean }): Promise<AgentProposal[]>;
   decideProposal(id: string, decision: 'approve' | 'reject', note?: string): Promise<Result<AgentProposal>>;
   runAutomationNow(appId: string, automationId: string): Promise<Result<AutomationRun>>;
+  /** Probelauf (ADR-0092): zeigt, was die Automation jetzt bewirken würde, ändert nichts. */
+  previewAutomation(appId: string, automation: AutomationDef): Promise<Result<AutomationPreview>>;
   exportMarkdown(appId: string, opts: { tableId?: string; query?: QuerySpec; recordIds?: string[]; columns?: string[]; layout: MarkdownLayout; frontmatter?: boolean; title?: string }): Promise<FileOut>;
   /** Wiki als Markdown (ADR-0063): Seite als ein Dokument; Ordner mit .md-Dateien (.zip) hinaus und herein. */
   getDocument(appId: string, tableId: string, recordId?: string, prefill?: FieldValues): Promise<Result<{ text: string; version: number | null }>>;
   saveDocument(appId: string, tableId: string, input: { recordId?: string; expectedVersion?: number; text: string; extra?: FieldValues; clientOpId?: string }): Promise<WriteResult & { ignored?: string[] }>;
   exportDocuments(appId: string, tableId: string, opts?: { folderField?: string }): Promise<FileOut & { count: number; attachments: number; missingFiles: number }>;
+  /** SharePoint-Paket (ADR-0095): Vorschau der Listen und Unterschiede; ZIP mit CSV, Schema, Anlagen und PnP-Skript. */
+  sharePointPlan(appId: string): Promise<SpSchema>;
+  exportSharePoint(appId: string): Promise<FileOut & { lists: number; records: number; files: number; missingFiles: number; losses: number }>;
   importDocuments(appId: string, tableId: string, files: { name: string; bytes: Uint8Array }[], opts: { mode: ImportOptions['mode']; dryRun?: boolean; confirmRemove?: boolean; folderField?: string }): Promise<Result<DocumentImportSummary>>;
+  /** Ordner verbinden (ADR-0072): Abgleich planen oder ausführen; Dateien schreibt die Oberfläche. */
+  folderSync(appId: string, tableId: string, input: FolderSyncInput): Promise<Result<FolderSyncResult>>;
+  /** Literatur (ADR-0073): BibTeX/RIS einlesen, Verzeichnis/Export, Zitate auflösen, Verwendungen. */
+  importBibliography(appId: string, input: BibImportInput): Promise<Result<BibImportResult>>;
+  exportBibliography(appId: string, input: BibExportInput): Promise<Result<BibExportResult>>;
+  citeResolve(keys: string[]): Promise<Record<string, CiteHit>>;
+  citeUsages(appId: string, recordId: string): Promise<CiteUsage[]>;
+  literatureInfo(appId: string): Promise<{ sourcesTableId: string; projects: { id: string; label: string }[] } | null>;
+  icmInfo(appId: string): Promise<{ workflowsTableId: string } | null>;
+  icmContracts(appId: string, workflowId: string): Promise<Result<IcmContracts>>;
   /** AI Handover (ADR-0062): Markdown für ein Sprachmodell; Vorlagen stehen in der App-Definition. */
   handover(appId: string, spec: HandoverSpec): Promise<HandoverResult>;
   saveHandovers(appId: string, handovers: HandoverDef[]): Promise<Result<{ revision: number }>>;
+  /** Rückweg (ADR-0069): Antwort prüfen, als Vorschläge anlegen oder sofort übernehmen. */
+  handoverReply(appId: string, text: string, mode: 'check' | 'propose' | 'apply', opts?: { only?: number[] }): Promise<Result<HandoverReplyResult>>;
   referenceInfo(p: ReferencePoint): Promise<{ label: string; parts: { id: string; label: string }[] } | null>;
   appReferences(p: ReferencePoint): Promise<{ source: ReferencePoint; target: ReferencePoint; incoming: boolean }[]>;
   editAppReference(source: ReferencePoint, target: ReferencePoint, remove: boolean): Promise<Result<boolean>>;
@@ -143,12 +170,30 @@ export interface ForgeApi {
   deleteConnection(id: string): Promise<Result<true>>;
   probeConnection(c: unknown): Promise<Result<{ status: number; listPaths: string[]; fields: string[]; count: number }>>;
   runConnection(id: string, opts?: { dryRun?: boolean; confirmRemove?: boolean }): Promise<Result<ImportSummary & { fetched: number }>>;
+  /** Synchronisation zwischen Geräten über einen eigenen Sync-Server (ADR-0082). */
+  syncSettings(): Promise<SyncSettingsView>;
+  setSyncSettings(s: { url: string; space: string; token?: string; enabled: boolean; runsAutomations?: boolean }): Promise<Result<SyncSettingsView>>;
+  syncNow(): Promise<Result<SyncReport>>;
+  syncConflicts(): Promise<SyncConflictView[]>;
+  resolveSyncConflict(id: string): Promise<Result<true>>;
+  /** „Diesen Wert übernehmen“: unterlegenen Wert als neue Änderung zurückschreiben (ADR-0083). */
+  adoptSyncConflict(id: string): Promise<Result<{ txId: string }>>;
+  /** Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076). */
+  localAiSettings(): Promise<LocalAiSettings>;
+  setLocalAiSettings(s: { url: string; model: string; enabled: boolean }): Promise<Result<LocalAiSettings>>;
+  localAiModels(url?: string): Promise<Result<string[]>>;
+  localAiChat(prompt: string): Promise<Result<LocalAiAnswer>>;
   /** Eigene REST-API über das lokale Relay (Stufe R2). */
   restApiSettings(): Promise<RestApiSettings>;
   /** App endgültig löschen (Stufe A2): Bestätigung durch den Namen, vorher Schnappschuss. */
   deleteApp(appId: string, opts: { confirmName: string }): Promise<Result<{ appId: string; key: string; name: string; tables: number; records: number; snapshot: string | null }>>;
   setRestApiSettings(s: RestApiSettings): Promise<Result<RestApiSettings>>;
   apiBridge(call: unknown): Promise<Result<unknown>>;
+  /** Neue App aus einem geprüften KI-Entwurf als Vorschlag (MCP, ADR-0080). */
+  /** Ergänzung einer bestehenden App (MCP, ADR-0081): Grundlage lesen und als Vorschlag einreichen. */
+  aiExtensionBase(appRef: string): Promise<Result<{ appId: string; definition: AppDefinition }>>;
+  proposeAiAppExtension(input: { appId: string; definition: AppDefinition; agent?: string; reason?: string; summary?: { art: string; name: string; detail?: string; hinweis?: string }[] }): Promise<Result<{ proposal: AgentProposal }>>;
+  proposeAiApp(input: { definition: AppDefinition; agent?: string; reason?: string; summary?: { art: string; name: string; detail?: string; hinweis?: string }[] }): Promise<Result<{ proposal: AgentProposal }>>;
   updateHtmlApp(id: string, input: { bytes: Uint8Array; fileName?: string }): Promise<Result<{ version: number; analysis: HtmlAnalysis }>>;
   restoreHtmlVersion(id: string, version: number): Promise<Result<{ version: number }>>;
   htmlVersions(id: string): Promise<HtmlVersionInfo[]>;
@@ -167,8 +212,12 @@ export interface ForgeApi {
   timeline(q: TimelineQuery): Promise<{ items: TimelineItem[]; next: number | null }>;
   recordHistory(appId: string, tableId: string, recordId: string): Promise<RecordHistory>;
   /** Wiki (Stufe G1): Titel auflösen, Rückverweise, Verweise beim Umbenennen mitändern. */
-  wikiResolve(appId: string, tableId: string, titles: string[]): Promise<Record<string, { id: string; label: string }>>;
-  wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]>;
+  /** Ziele mit App und Tabelle (ADR-0094: auch [[Tabelle/Titel]] und [[App/Tabelle/Titel]]). */
+  wikiResolve(appId: string, tableId: string, titles: string[]): Promise<Record<string, WikiTarget>>;
+  wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<WikiBacklink[]>;
+  wikiLinkPlace(appId: string, tableId: string, target: string): Promise<{ appId: string; tableId: string; title: string; place?: string }>;
+  /** Ungültige Verweise in Markdown-Feldern aller Apps (ADR-0094). */
+  wikiBrokenLinks(): Promise<WikiBrokenReport>;
   wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number>;
   wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }>;
   /** Stufe F1: Dateien ablegen (liefert kodierten Verweis), lesen (Hash geprüft), aufräumen (Designer). */
@@ -186,6 +235,30 @@ export interface ForgeApi {
   installTemplate(template: unknown, opts?: { name?: string; withData?: boolean }): Promise<Result<{ appId: string; records: number; dataError?: string }>>;
   /** Stufe E2: Startseite (Apps mit Kennzahlen, zuletzt bearbeitet) und Suche über alle Apps. */
   nexus(recentLimit?: number): Promise<NexusOverview>;
+  /** Befehlsmenü (ADR-0084): Apps, Tabellen, Dashboards; Schnellanlage nur mit Titel. */
+  commandTargets(): Promise<CommandTarget[]>;
+  quickCreate(appId: string, tableId: string, title: string): Promise<Result<{ recordId: string; txId: string }>>;
+  /** Direktbearbeitung in der Tabelle (ADR-0086): ein Feld als record.update mit erwarteter Version. */
+  updateCell(appId: string, tableId: string, recordId: string, fieldId: string, value: unknown, expectedVersion: number): Promise<CommandResult>;
+  /** Nexus persönlich (ADR-0085): Favoriten, Fälliges, Kartenanordnung – pro Gerät, nicht synchronisiert. */
+  nexusSettings(): Promise<NexusSettings>;
+  updateNexusSettings(patch: Partial<NexusSettings>): Promise<Result<NexusSettings>>;
+  toggleFavorite(f: NexusFavorite): Promise<Result<{ favorite: boolean }>>;
+  favorites(): Promise<FavoriteView[]>;
+  dueCandidates(): Promise<DueCandidate[]>;
+  dueItems(days?: number): Promise<DueOverview>;
+  completeDue(appId: string, tableId: string, recordId: string): Promise<Result<{ txId: string }>>;
+  /** Aufgaben zentral (ADR-0088): alle offenen Einträge der Aufgabenquellen. */
+  tasks(): Promise<TaskOverview>;
+  addTask(appId: string, tableId: string, title: string, day: string | null): Promise<Result<{ recordId: string; txId: string }>>;
+  /** Kalender über alle Apps (ADR-0089): Kalenderquellen (ohne eigene Auswahl die Aufgabenquellen) und Einträge im Zeitraum. */
+  calendarSources(): Promise<{ sources: CalendarSource[]; derived: boolean }>;
+  calendarEvents(from: string, to: string): Promise<Result<CalendarOverview>>;
+  /** Dokumente zentral (ADR-0090): alle Dateien aus Datei- und Bildfeldern aller Apps, mit Suche und Filtern. */
+  documents(q?: DocumentQuery): Promise<Result<DocumentOverview>>;
+  /** KI-Assistent mit Quellen (ADR-0091): erst passende Einträge suchen, dann nur die gewählten an die lokale KI senden. */
+  assistantSources(question: string, appIds?: string[]): Promise<Result<{ terms: string[]; sources: AssistantSource[] }>>;
+  askAssistant(question: string, picks: { appId: string; tableId: string; recordId: string }[]): Promise<Result<AssistantAnswer>>;
   searchAll(text: string, limitPerTable?: number): Promise<(SearchHit & { appId: string })[]>;
   /** Stufe E1: app-weite Volltextsuche (Treffer mit Auszug). */
   search(appId: string, text: string, limitPerTable?: number): Promise<SearchHit[]>;
@@ -203,6 +276,8 @@ export interface ForgeApi {
   planPublish(appId: string): Promise<Result<MigrationPlan>>;
   publish(appId: string, expectedDefinitionHash: string, confirmedSteps: string[]): Promise<Result<{ revision: number; migrationId: string }>>;
   createNewApp(definition: AppDefinition): Promise<Result<string>>;
+  /** KI-Entwurf (ADR-0078): neue App mit Herkunft „ai“. */
+  createAiApp(definition: AppDefinition): Promise<Result<string>>;
   listSnapshots(): Promise<SnapshotInfo[]>;
   downloadSnapshot(ref: string): Promise<FileOut | null>;
   restoreSnapshot(ref: string, opts?: { passphrase?: string }): Promise<{ preRestore: FileOut } | { error: string; code?: string }>;

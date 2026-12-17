@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { validateDefinition, type AppDefinition } from '@forge/definition';
 import { unwrap } from '@forge/foundation';
-import { addAutomation, removeAutomation, setAutomationEnabled, updateAutomation, type AutomationInput } from '../src/index.ts';
+import { addAutomation, compileAutomationFormula, removeAutomation, setAutomationEnabled, updateAutomation, type AutomationInput } from '../src/index.ts';
 
 const def = (): AppDefinition => JSON.parse(readFileSync(new URL('../../../schema/examples/fahrzeugverwaltung.forge.json', import.meta.url), 'utf8'));
 const FZ = 'tbl_8k2m4q7x1p';
@@ -30,5 +30,20 @@ describe('Automationen im Studio (ADR-0051)', () => {
     const r2 = addAutomation(def(), input({ trigger: { kind: 'schedule', every: 'hour' }, condition: undefined } as never));
     expect(!r2.ok && r2.error.message).toMatch(/brauchen eine Bedingung/);
     expect(updateAutomation(def(), 'aut_gibtsnicht0', input()).ok).toBe(false);
+  });
+
+  it('Datum erreicht und Werte rechnen (ADR-0071): Formeltext übersetzen, Versatz 0 weglassen, Typfehler ablehnen', () => {
+    const d = def();
+    const km = unwrap(compileAutomationFormula(d, FZ, '[Kilometerstand] + 1000'));
+    expect(km.ast).toEqual({ op: '+', args: [{ field: F.km }, { lit: '1000', kind: 'decimal' }] });
+    expect(compileAutomationFormula(d, FZ, '[Gibtsnicht] + 1').ok).toBe(false);
+    expect(compileAutomationFormula(d, FZ, '  ').ok).toBe(false);
+    const trigger = { kind: 'date_reached', fieldId: 'fld_1w3e5r7t9y', offsetDays: 0 } as const;
+    const r = unwrap(addAutomation(d, input({ trigger, condition: undefined, actions: [{ kind: 'set_fields', values: [{ fieldId: F.km, formula: km }] }, { kind: 'notify', message: 'Jahrestag' }] })));
+    expect(r.def.automations!.at(-1)!.trigger).toEqual({ kind: 'date_reached', fieldId: 'fld_1w3e5r7t9y', at: '07:00' });
+    expect(validateDefinition(r.def).issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const text = unwrap(compileAutomationFormula(d, FZ, '[Modell]'));
+    const bad = addAutomation(d, input({ actions: [{ kind: 'set_fields', values: [{ fieldId: F.km, formula: text }] }] }));
+    expect(!bad.ok && bad.error.message).toContain('„Kilometerstand“');
   });
 });

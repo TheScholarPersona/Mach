@@ -188,6 +188,7 @@ export async function relationDialog(
       ...(draft.automations ?? []).filter(uses).map((a) => __('Automation „{name}“', { name: a.name })),
       ...draft.tables.flatMap((t) => [
         ...t.fields.filter((f) => f.type === 'formula' && uses(f.options)).map((f) => __('Formel „{name}“', { name: t.name + ' · ' + f.label })),
+        ...t.fields.filter((f) => f.type === 'rollup' && uses(f.options)).map((f) => __('Zusammenfassung „{name}“', { name: t.name + ' · ' + f.label })),
         ...(t.indexes ?? []).filter(uses).map((i) => __('Index {id} in „{table}“', { id: i.id, table: t.name })),
       ]),
     ];
