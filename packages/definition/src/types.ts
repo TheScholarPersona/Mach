@@ -239,6 +239,8 @@ export interface AutomationDef extends Extensions {
   /** Bedingung über die Felder des auslösenden Eintrags (Filter-AST, relative Datumswerte erlaubt). */
   condition?: Filter;
   actions: AutomationAction[];
+  /** Freigabe (ADR-0093): Läufe warten auf Bestätigung, statt sofort zu wirken. Standard: aus. */
+  approval?: boolean;
 }
 
 // ---------- AI Handover (ADR-0062) ----------

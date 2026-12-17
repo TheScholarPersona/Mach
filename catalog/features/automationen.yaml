@@ -308,3 +308,60 @@ features:
         test: Probelauf hat einen Lauf protokolliert
         covers: [oberflaeche]
     comparisons: { studio-3.0: anders }
+
+  - id: automationen.freigaben
+    title: Freigaben
+    group: automationen.ablauf
+    summary: Mit „Vor dem Ausführen bestätigen (Freigabe)“ wirkt eine Automation nicht sofort; der Lauf wartet unter „Hinweise“ auf „Freigeben“ oder „Verwerfen“. Freigegeben wird die veröffentlichte Automation mit den aktuellen Einträgen; beides steht im Protokoll (ADR-0093).
+    usage:
+      - channel: studio
+        text: Studio → „Automationen“ → Automation bearbeiten → Häkchen „Vor dem Ausführen bestätigen (Freigabe)“ → „Veröffentlichen …“.
+      - channel: oberflaeche
+        text: Kopfzeile → „Hinweise“ → „Warten auf Freigabe“ → „Freigeben“ oder „Verwerfen“.
+      - channel: api
+        text: automationApprovals(appId?), approveAutomation(id), rejectAutomation(id).
+    rules:
+      - text: Ein Lauf, der nicht mehr wartet (schon freigegeben oder verworfen), wird abgelehnt.
+        code: automation.approval_missing
+      - Angelegt/geändert wartet je Eintrag ein Lauf; zeitgesteuert ein Lauf mit allen passenden Einträgen, der einen wartenden ersetzt.
+      - Einträge, auf die die Bedingung bei der Freigabe nicht mehr zutrifft, entfallen; „Jetzt ausführen“ wirkt sofort.
+      - Höchstens 100 wartende Läufe; nur Designer geben frei oder verwerfen.
+    technical:
+      components: [schema/forge-app-definition.v1.schema.json, packages/definition/src/types.ts, packages/studio-core/src/automations.ts, packages/app-service/src/automation-engine.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/studio-automations.ts, apps/forge-web/src/ui/notices.ts]
+      api: [automationApprovals, approveAutomation, rejectAutomation]
+    acceptance:
+      - id: wartet
+        kind: effekt
+        text: Mit Freigabe wirkt eine geänderte Aufgabe nicht; es wartet ein Lauf je Eintrag, Freigeben führt mit aktuellen Werten aus (nur Designer).
+      - id: verwerfen
+        kind: regel
+        code: automation.approval_missing
+        text: Verwerfen ändert nichts; trifft die Bedingung nicht mehr zu, entfällt der Eintrag; ein nicht mehr wartender Lauf wird abgelehnt.
+      - id: zeit
+        kind: effekt
+        text: Zeitgesteuert wartet ein Lauf mit allen passenden Einträgen; „Jetzt ausführen“ wirkt sofort.
+      - id: oberflaeche
+        kind: effekt
+        text: Im Studio lässt sich die Freigabe einschalten; der Lauf wartet unter „Hinweise“, „Freigeben“ führt ihn aus und das Protokoll vermerkt es.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/automation-approval.test.ts
+        test: 'geändert: Lauf wartet statt zu wirken, einmal je Eintrag; Freigeben führt mit aktuellen Werten aus'
+        covers: [wartet]
+      - kind: unit
+        file: packages/app-service/test/automation-approval.test.ts
+        test: 'Verwerfen ändert nichts; trifft die Bedingung nicht mehr zu, entfällt der Eintrag; unbekannte Freigabe abgelehnt'
+        covers: [verwerfen]
+      - kind: unit
+        file: packages/app-service/test/automation-approval.test.ts
+        test: 'zeitgesteuert: ein wartender Lauf mit allen passenden Einträgen, ersetzt den vorigen; „Jetzt ausführen“ wirkt sofort'
+        covers: [zeit]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Freigabe: Automation wirkte ohne Bestätigung'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Freigabe: Lauf fehlt im Protokoll'
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: anders }

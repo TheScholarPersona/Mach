@@ -28,7 +28,7 @@ import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
-import { addDays, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
+import { addDays, APPROVAL_LIMIT, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationApproval, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
 import { agentName, buildOpenApi, cleanAppSummary, KEEP_DECIDED, MAX_APP_PROPOSAL_CHARS, MAX_PENDING, type AgentProposal, type ApiGrantMode } from './agent-api.ts';
 import { BRIDGE_MAX_LIMIT, bridgeFields, findBridgeField, fromBridgeValue, fromBridgeValues, parseBridgeCall, toBridgeRecord, type BridgeCall, type BridgeRecord } from './html-bridge.ts';
@@ -2427,6 +2427,10 @@ export class SessionService {
       const before = e.kind === 'record.update' ? valuesBefore(t, after, (e.payload.before as Record<string, unknown> | undefined) ?? {}) : null;
       for (const a of autos) {
         if (!shouldFire(a, t, e.kind, after, before, changed, this.today())) continue;
+        if (a.approval) {
+          await this.requestApproval(model, a, a.trigger.kind, [after.id]);
+          continue;
+        }
         const r = await this.runAutomationActions(model, a, [after]);
         await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), ...r });
       }
@@ -2580,6 +2584,11 @@ export class SessionService {
     const where = whereOverride ?? a.condition;
     const res = await this.query(appId, { tableId: a.tableId, ...(where ? { where } : {}), limit: SCHEDULE_BATCH });
     if (!res.records.length && !logEmpty) return null;
+    // Freigabe (ADR-0093): der Zeitplan legt nur einen wartenden Lauf an; „Jetzt ausführen“ (manual) ist selbst die Bestätigung
+    if (a.approval && trigger !== 'manual') {
+      if (res.records.length) await this.requestApproval(model, a, trigger, res.records.map((x) => x.id));
+      return null;
+    }
     const r = res.records.length ? await this.runAutomationActions(model, a, res.records) : { ok: true, message: 'Kein Eintrag erfüllt die Bedingung', txIds: [] };
     return this.logAutomationRun({ appId, a, trigger, records: res.records.length, ...r });
   }
@@ -2638,6 +2647,91 @@ export class SessionService {
     if (notices.length) await this.addNotices(notices);
     const parts = [done.set && `${done.set}× Felder gesetzt`, done.created && `${done.created}× angelegt`, done.sent && `${done.sent}× Webhook gesendet`, done.noticed && `${done.noticed}× Hinweis`].filter(Boolean);
     return { ok: true, message: parts.join(', ') || 'Nichts zu tun', txIds };
+  }
+
+  // ================= Freigaben (ADR-0093) =================
+
+  /** Läufe, die auf Freigabe warten, neueste zuerst; optional nur einer App. */
+  async automationApprovals(appId?: string): Promise<AutomationApproval[]> {
+    const s = await getWorkspaceSettings(this.ws);
+    const list = Array.isArray(s.automationApprovals) ? (s.automationApprovals as AutomationApproval[]) : [];
+    return appId ? list.filter((x) => x.appId === appId) : list;
+  }
+
+  private async saveApprovals(list: readonly AutomationApproval[]): Promise<void> {
+    await updateWorkspaceSettings(this.ws, { automationApprovals: [...list] });
+  }
+
+  /**
+   * Wartenden Lauf anlegen statt auszuführen. Angelegt/geändert: wartet der Eintrag schon für diese Automation, bleibt es bei einem
+   * Lauf (er arbeitet bei der Freigabe mit den dann aktuellen Werten). Zeitgesteuert: der neue Lauf ersetzt einen wartenden derselben
+   * Automation. Über APPROVAL_LIMIT fallen die ältesten weg und stehen im Protokoll.
+   */
+  private async requestApproval(model: AppModel, a: AutomationDef, trigger: AutomationApproval['trigger'], recordIds: readonly string[]): Promise<void> {
+    const appId = model.def.app.id;
+    let list = await this.automationApprovals();
+    const single = recordIds.length === 1;
+    if (single && list.some((x) => x.automationId === a.id && x.recordIds.includes(recordIds[0]!))) return;
+    if (!single) list = list.filter((x) => x.automationId !== a.id);
+    const label = single ? await this.recordLabel(model, a.tableId, recordIds[0]!) : '';
+    const item: AutomationApproval = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId, automationId: a.id, name: a.name, trigger, tableId: a.tableId, recordIds: [...recordIds], ...(label ? { label } : {}) };
+    const next = [item, ...list];
+    const dropped = next.slice(APPROVAL_LIMIT);
+    await this.saveApprovals(next.slice(0, APPROVAL_LIMIT));
+    for (const d of dropped) await this.logApprovalOutcome(d, false, `Freigabe verfallen – mehr als ${APPROVAL_LIMIT} Läufe warteten`, []);
+  }
+
+  private async logApprovalOutcome(x: AutomationApproval, okFlag: boolean, message: string, txIds: string[], records = x.recordIds.length): Promise<AutomationRun> {
+    const run: AutomationRun = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: x.appId, automationId: x.automationId, name: x.name, trigger: x.trigger, records, ...(x.label ? { label: x.label } : {}), ok: okFlag, message, txIds };
+    const prev = await this.automationRuns();
+    await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
+    return run;
+  }
+
+  /**
+   * Wartenden Lauf freigeben: Er wird zuerst aus der Liste genommen (kein doppelter Lauf), dann mit der veröffentlichten Automation
+   * und den aktuellen Einträgen ausgeführt; Einträge, die es nicht mehr gibt oder deren Bedingung nicht mehr zutrifft, entfallen.
+   * Ist die Automation entfernt oder ausgeschaltet, läuft nichts (`automation.approval_stale`). Nur Designer.
+   */
+  async approveAutomation(approvalId: string): Promise<Result<AutomationRun>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const list = await this.automationApprovals();
+    const x = list.find((y) => y.id === approvalId);
+    if (!x) return err(forgeError('automation.approval_missing', 'Dieser Lauf wartet nicht mehr auf Freigabe'));
+    await this.saveApprovals(list.filter((y) => y.id !== approvalId));
+    let model: AppModel;
+    try {
+      model = await this.svc.model(x.appId);
+    } catch {
+      return err(forgeError('automation.approval_stale', 'Die App gibt es nicht mehr – nichts ausgeführt'));
+    }
+    const a = enabledAutomations(model.def).find((y) => y.id === x.automationId);
+    if (!a) {
+      await this.logApprovalOutcome(x, false, 'Nicht ausgeführt: Automation inzwischen entfernt oder ausgeschaltet', [], 0);
+      return err(forgeError('automation.approval_stale', `„${x.name}“ ist inzwischen entfernt oder ausgeschaltet – nichts ausgeführt`));
+    }
+    const t = model.def.tables.find((y) => y.id === a.tableId)!;
+    const today = this.today();
+    const records: RecordData[] = [];
+    for (const id of x.recordIds) {
+      const rec = await this.getRecord(x.appId, a.tableId, id);
+      if (rec && conditionMatches(a, t, rec.values, today)) records.push(rec);
+    }
+    if (!records.length) return ok(await this.logApprovalOutcome(x, true, 'Freigegeben – kein Eintrag erfüllt die Bedingung noch', [], 0));
+    const r = await this.runAutomationActions(model, a, records);
+    return ok(await this.logApprovalOutcome(x, r.ok, `Freigegeben: ${r.message}`, r.txIds, records.length));
+  }
+
+  /** Wartenden Lauf verwerfen: nichts wird ausgeführt, das Protokoll vermerkt es. Nur Designer. */
+  async rejectAutomation(approvalId: string): Promise<Result<AutomationRun>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const list = await this.automationApprovals();
+    const x = list.find((y) => y.id === approvalId);
+    if (!x) return err(forgeError('automation.approval_missing', 'Dieser Lauf wartet nicht mehr auf Freigabe'));
+    await this.saveApprovals(list.filter((y) => y.id !== approvalId));
+    return ok(await this.logApprovalOutcome(x, true, 'Verworfen – nicht ausgeführt', []));
   }
 
   /** Hinweise aus Automationen (ADR-0071), neueste zuerst; optional nur einer App. */

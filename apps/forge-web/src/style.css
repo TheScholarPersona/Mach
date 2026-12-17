@@ -1070,6 +1070,9 @@ dialog.sheet:has(.handover) { width: min(900px, calc(100vw - 32px)); }
 .notice-item.unread { border-color: var(--accent); }
 .notice-item:not(.unread) strong { font-weight: 500; }
 .notice-main { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.approval-item { flex-wrap: wrap; }
+.approvals { margin-bottom: 12px; }
+.approvals h3 { margin: 0 0 8px; font-size: 1rem; }
 .date-trigger-row { display: flex; gap: 8px; align-items: center; }
 .date-trigger-row input { width: 6em; }
 

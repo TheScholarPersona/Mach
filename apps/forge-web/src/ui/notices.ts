@@ -1,8 +1,9 @@
 /**
  * Hinweise aus Automationen (ADR-0071): Glocke in der Kopfzeile mit Zahl der ungelesenen, Liste mit „Öffnen“ und „Alle gelesen“.
  * Neue Hinweise meldet ein kurzer Toast; gelesen wird beim Öffnen eines Eintrags oder über „Alle als gelesen markieren“.
+ * Freigaben (ADR-0093): Läufe, die auf Bestätigung warten, stehen oben mit „Freigeben“ und „Verwerfen“ und zählen an der Glocke mit.
  */
-import type { AutomationNotice } from '@forge/app-service';
+import type { AutomationApproval, AutomationNotice } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { dialog } from './exchange.ts';
@@ -24,10 +25,13 @@ export function noticesButton(api: ForgeApi, open: (t: NoticeTarget) => void, ap
   b.append(badge);
   const refresh = async () => {
     const unread = (await api.automationNotices()).filter((n) => !n.read).length;
-    badge.textContent = unread ? String(unread) : '';
-    badge.hidden = !unread;
-    b.setAttribute('aria-label', unread ? __('Hinweise ({n})', { n: unread }) : __('Hinweise'));
-    b.title = unread ? (unread === 1 ? __('1 ungelesener Hinweis') : __('{n} ungelesene Hinweise', { n: unread })) : __('Keine neuen Hinweise');
+    const waiting = (await api.automationApprovals()).length;
+    const total = unread + waiting;
+    badge.textContent = total ? String(total) : '';
+    badge.hidden = !total;
+    b.setAttribute('aria-label', total ? __('Hinweise ({n})', { n: total }) : __('Hinweise'));
+    const parts = [unread ? (unread === 1 ? __('1 ungelesener Hinweis') : __('{n} ungelesene Hinweise', { n: unread })) : '', waiting ? (waiting === 1 ? __('1 Lauf wartet auf Freigabe') : __('{n} Läufe warten auf Freigabe', { n: waiting })) : ''].filter(Boolean);
+    b.title = parts.length ? parts.join(' · ') : __('Keine neuen Hinweise');
   };
   void refresh();
   return { root: b, refresh };
@@ -35,10 +39,15 @@ export function noticesButton(api: ForgeApi, open: (t: NoticeTarget) => void, ap
 
 /** Prüft auf neue ungelesene Hinweise und meldet sie mit einem Toast. `seen` merkt sich bereits gemeldete. */
 export async function announceNewNotices(api: ForgeApi, seen: Set<string>, first: boolean): Promise<boolean> {
+  const approvals = await api.automationApprovals();
+  const freshApprovals = approvals.filter((x) => !seen.has(x.id));
+  for (const x of freshApprovals) seen.add(x.id);
   const fresh = (await api.automationNotices()).filter((n) => !n.read && !seen.has(n.id));
   for (const n of fresh) seen.add(n.id);
   // Beim Start nicht melden – dafür gibt es die Zahl an der Glocke
-  if (first || !fresh.length) return fresh.length > 0;
+  if (first) return fresh.length > 0 || freshApprovals.length > 0;
+  if (freshApprovals.length) toast(freshApprovals.length === 1 ? __('„{name}“ wartet auf Freigabe', { name: freshApprovals[0]!.name }) : __('{n} Läufe warten auf Freigabe', { n: freshApprovals.length }));
+  if (!fresh.length) return freshApprovals.length > 0;
   const n = fresh[0]!;
   toast(fresh.length === 1 ? __('Hinweis: {text}', { text: n.label ? `${n.message} – „${n.label}“` : n.message }) : __('{n} neue Hinweise', { n: fresh.length }));
   return true;
@@ -60,10 +69,45 @@ function noticeItem(n: AutomationNotice, appName: string, onOpen: () => void): H
   return li;
 }
 
+function approvalItem(x: AutomationApproval, appName: string, act: (approve: boolean) => Promise<void>): HTMLElement {
+  const li = el('li', 'notice-item unread approval-item');
+  li.dataset.role = 'approval';
+  li.dataset.approvalId = x.id;
+  const when = new Date(x.at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+  const what = x.label ? __('„{label}“', { label: x.label }) : x.recordIds.length === 1 ? __('1 Eintrag') : __('{n} Einträge', { n: x.recordIds.length });
+  const text = el('div', 'notice-main');
+  text.append(el('strong', undefined, __('„{name}“ wartet auf Freigabe', { name: x.name })), el('span', 'meta', `${when} · ${appName} · ${what}`));
+  const yes = button(__('Freigeben'), 'primary small', () => act(true));
+  yes.dataset.role = 'approval-approve';
+  const no = button(__('Verwerfen'), 'ghost small', () => act(false));
+  no.dataset.role = 'approval-reject';
+  li.append(text, yes, no);
+  return li;
+}
+
 export function openNoticesDialog(api: ForgeApi, open: (t: NoticeTarget) => void, appName: (appId: string) => string, onChanged: () => Promise<void>): void {
   const { d, form } = dialog('notices-dialog');
   const list = el('ul', 'notice-list');
+  const waitingBox = el('section', 'approvals');
+  waitingBox.dataset.role = 'approvals';
   const render = async () => {
+    const approvals = await api.automationApprovals();
+    waitingBox.replaceChildren();
+    if (approvals.length) {
+      const ul = el('ul', 'notice-list');
+      for (const x of approvals) {
+        ul.append(
+          approvalItem(x, appName(x.appId), async (approve) => {
+            const r = approve ? await api.approveAutomation(x.id) : await api.rejectAutomation(x.id);
+            if (!r.ok) toast(r.error.message, 'bad');
+            else toast(`${x.name}: ${r.value.message}`, r.value.ok ? 'ok' : 'bad');
+            await onChanged();
+            await render();
+          }),
+        );
+      }
+      waitingBox.append(el('h3', undefined, __('Warten auf Freigabe')), ul, el('p', 'meta', __('„Freigeben“ führt die Automation mit den aktuellen Werten aus; Einträge, auf die die Bedingung nicht mehr zutrifft, entfallen.')));
+    }
     const all = await api.automationNotices();
     list.replaceChildren();
     if (!all.length) return void list.append(el('li', 'meta', __('Noch keine Hinweise. Automationen mit der Aktion „Hinweis anzeigen“ legen sie hier ab.')));
@@ -86,6 +130,6 @@ export function openNoticesDialog(api: ForgeApi, open: (t: NoticeTarget) => void
   readAll.dataset.role = 'notices-read-all';
   const bar = el('div', 'actions');
   bar.append(readAll, button(__('Schließen'), 'primary', () => d.close()));
-  form.append(el('h2', undefined, __('Hinweise')), list, bar);
+  form.append(el('h2', undefined, __('Hinweise')), waitingBox, list, bar);
   void render().then(() => d.showModal());
 }

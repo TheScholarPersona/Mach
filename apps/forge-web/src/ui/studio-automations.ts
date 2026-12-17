@@ -70,6 +70,7 @@ export function automationsPanel(ctx: AutomationContext): HTMLElement {
     const title = el('strong', undefined, a.name);
     main.append(title, el('span', 'meta', `${triggerText(a, t)}${a.condition ? __(' · mit Bedingung') : ''} → ${actionSummary(draft, a)}`));
     if (a.enabled === false) main.append(el('span', 'tag', 'aus'));
+    if (a.approval) main.append(el('span', 'tag', __('mit Freigabe')));
     const published = (active.automations ?? []).find((x) => x.id === a.id);
     if (!published) main.append(el('span', 'tag', 'neu'));
     else if (JSON.stringify(published) !== JSON.stringify(a)) main.append(el('span', 'tag', 'geändert'));
@@ -357,6 +358,8 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
   const tableSel = select(tables.map((t) => ({ value: t.id, label: t.name })), a?.tableId ?? tables[0]?.id, __('Tabelle'));
   const table = () => def.tables.find((t) => t.id === tableSel.value)!;
   const enabled = checkbox(__('Eingeschaltet'), a?.enabled !== false);
+  const approval = checkbox(__('Vor dem Ausführen bestätigen (Freigabe)'), a?.approval === true);
+  approval.box.dataset.role = 'automation-approval';
 
   // Auslöser
   const trig = el('fieldset', 'form-section');
@@ -475,7 +478,7 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
   save.type = 'submit';
   const bar = el('div', 'actions');
   bar.append(button(__('Abbrechen'), 'ghost', () => dialog.close()), save);
-  form.append(head, labeled(__('Name'), name), labeled(__('Tabelle'), tableSel), enabled.root, trig, condBox, actBox, errBox, bar);
+  form.append(head, labeled(__('Name'), name), labeled(__('Tabelle'), tableSel), enabled.root, approval.root, trig, condBox, actBox, errBox, bar);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errBox.textContent = '';
@@ -489,6 +492,7 @@ export function openAutomationDialog(ctx: AutomationContext, a: AutomationDef | 
         trigger: readTrigger(),
         ...(condition ? { condition } : {}),
         ...(enabled.box.checked ? {} : { enabled: false }),
+        ...(approval.box.checked ? { approval: true } : {}),
         ...(a?.description ? { description: a.description } : {}),
         actions: actions.filter((x): x is { read: () => AutomationAction } => !!x).map((x) => x.read()),
       };

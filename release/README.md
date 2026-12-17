@@ -76,6 +76,11 @@ bewirken würde – auch im Entwurf vor dem Veröffentlichen. Zeitgesteuert: all
 von heute; angelegt/geändert: die letzten 20 Einträge, die die Bedingung erfüllen. Je Eintrag: Feld alt → neu, neue Einträge,
 Webhook freigegeben oder nicht, und woran der echte Lauf scheitern würde. Nichts wird geändert, kein Webhook gesendet.
 
+**Freigaben für Automationen (ADR-0093):** Mit dem Häkchen „Vor dem Ausführen bestätigen (Freigabe)“ wirkt eine Automation
+nicht sofort: Der Lauf wartet unter „Hinweise“ (Glocke oben) auf „Freigeben“ oder „Verwerfen“. Freigegeben wird mit den dann
+aktuellen Werten; Einträge, auf die die Bedingung nicht mehr zutrifft, entfallen. Beides steht im Protokoll, „Jetzt ausführen“
+im Studio wirkt weiter sofort.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

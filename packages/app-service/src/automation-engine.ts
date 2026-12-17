@@ -19,6 +19,8 @@ export const PREVIEW_SHOW = 20;
 export const RUN_LOG_SIZE = 200;
 /** So viele Hinweise (ADR-0071) bleiben gespeichert. */
 export const NOTICE_LOG_SIZE = 200;
+/** Freigaben (ADR-0093): höchstens so viele warten gleichzeitig; ältere fallen weg und stehen als verworfen im Protokoll. */
+export const APPROVAL_LIMIT = 100;
 
 /** Hinweis einer Automation in CUONG OS (Aktion „Hinweis“, ADR-0071). */
 export interface AutomationNotice {
@@ -38,6 +40,22 @@ export interface AutomationNotice {
 
 /** „Datum erreicht“ holt höchstens so viele verpasste Tage nach (CUONG OS war geschlossen). */
 export const DATE_CATCH_UP_DAYS = 31;
+
+/** Lauf, der auf Freigabe wartet (ADR-0093). Gespeichert in den Arbeitsbereich-Einstellungen, nicht im Journal. */
+export interface AutomationApproval {
+  id: string;
+  at: string;
+  appId: string;
+  automationId: string;
+  /** Name der Automation zum Zeitpunkt des Auslösens. */
+  name: string;
+  trigger: AutomationDef['trigger']['kind'];
+  tableId: string;
+  /** Betroffene Einträge (zeitgesteuert: alle passenden, höchstens SCHEDULE_BATCH). */
+  recordIds: string[];
+  /** Anzeigename bei genau einem Eintrag. */
+  label?: string;
+}
 
 export interface AutomationRun {
   id: string;

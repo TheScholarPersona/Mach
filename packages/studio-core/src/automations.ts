@@ -15,6 +15,7 @@ function normalize(a: AutomationInput): AutomationInput {
   if (a.description?.trim()) out.description = a.description.trim();
   if (a.enabled === false) out.enabled = false;
   if (a.condition) out.condition = a.condition;
+  if (a.approval) out.approval = true;
   if (out.trigger.kind === 'record_updated' && !out.trigger.fields?.length) out.trigger = { kind: 'record_updated' };
   if (out.trigger.kind === 'schedule' && out.trigger.every === 'day' && !out.trigger.at) out.trigger = { ...out.trigger, at: '07:00' };
   if (out.trigger.kind === 'date_reached') {

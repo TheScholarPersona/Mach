@@ -2343,6 +2343,34 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   check(await appears(page, 'dialog[open] >> label:has-text("Kennzeichen") >> xpath=following-sibling::input[@value="HH-AU 2"]') || (await page.inputValue('dialog[open] >> label:has-text("Kennzeichen") >> xpath=following-sibling::input').catch(() => '')) === 'HH-AU 2', `${tag} Hinweise: „Öffnen“ zeigt den Eintrag nicht`);
   await page.keyboard.press('Escape');
   check(await page.locator('[data-role="notices-count"]').isHidden(), `${tag} Hinweise: nach dem Öffnen nicht gelesen`);
+
+  // ADR-0093: Freigabe – „Hersteller vorbelegen“ wartet nach dem Anlegen auf Bestätigung, „Freigeben“ führt aus
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  await page.click('[data-role="automations"] .field-row:has-text("Hersteller vorbelegen") button:has-text("Bearbeiten")');
+  await page.check('[data-role="automation-approval"]');
+  await page.click('form[data-role="automation-dialog"] button[type="submit"]');
+  check(await appears(page, '[data-role="automations"] .field-row:has-text("Hersteller vorbelegen"):has-text("mit Freigabe")'), `${tag} Freigabe: Automation nicht als „mit Freigabe“ markiert`);
+  await page.click('button:has-text("Veröffentlichen …")');
+  await page.click('dialog button:has-text("Jetzt veröffentlichen")');
+  check(await appears(page, '.toast:has-text("veröffentlicht")'), `${tag} Freigabe: nicht veröffentlicht`);
+  await page.click('[data-role="mode-data"]');
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog >> label:has-text("Kennzeichen") >> xpath=following-sibling::input', 'HH-AU 3');
+  await page.fill('dialog >> label:has-text("Hersteller") >> xpath=following-sibling::input', 'Opel');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 3"):has-text("Opel")'), `${tag} Freigabe: Automation wirkte ohne Bestätigung`);
+  await page.click('[data-role="notices"]');
+  check(await appears(page, 'dialog[data-role="notices-dialog"] [data-role="approval"]:has-text("Hersteller vorbelegen"):has-text("HH-AU 3")'), `${tag} Freigabe: wartender Lauf fehlt unter „Hinweise“`);
+  await page.click('dialog[data-role="notices-dialog"] [data-role="approval-approve"]');
+  check(await appears(page, '.toast:has-text("Freigegeben: 1× Felder gesetzt")'), `${tag} Freigabe: Lauf nicht ausgeführt`);
+  check(await appears(page, 'dialog[data-role="notices-dialog"]') && !(await page.$('dialog[data-role="notices-dialog"] [data-role="approval"]')), `${tag} Freigabe: Lauf wartet nach dem Freigeben noch`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="mode-studio"]');
+  await page.click('[data-role="studio-automations"]');
+  check(await appears(page, '[data-role="automation-runs"] .run.ok:has-text("Hersteller vorbelegen"):has-text("Freigegeben")'), `${tag} Freigabe: Lauf fehlt im Protokoll`);
+  await page.click('[data-role="mode-data"]');
+  check(await appears(page, '.grid tbody tr:has-text("HH-AU 3"):has-text("Automatisch")'), `${tag} Freigabe: Wert nach dem Freigeben nicht gesetzt`);
   await page.click('[data-role="nexus-link"]');
 
   // ADR-0058: Vorlage „Life OS“ aus der Galerie – zwölf Lebensbereiche, Scorecard, n:m-Lebensbereiche im Ziel, Good-Time-Abschnitt nur bei passendem Typ

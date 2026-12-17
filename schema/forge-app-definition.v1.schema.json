@@ -342,7 +342,8 @@
         "tableId": { "$ref": "#/$defs/tableId" },
         "trigger": { "$ref": "#/$defs/automationTrigger" },
         "condition": { "$ref": "#/$defs/filter" },
-        "actions": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/automationAction" } }
+        "actions": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "$ref": "#/$defs/automationAction" } },
+        "approval": { "type": "boolean", "default": false, "description": "Freigabe (ADR-0093): Läufe warten auf Bestätigung, statt sofort zu wirken" }
       }
     },
     "automationTrigger": {
