@@ -1883,6 +1883,32 @@ for (const colorScheme of ['light', 'dark']) {
   await page.fill('.toolbar input.search', 'Fundament');
   check(await appears(page, '.grid tbody tr:has-text("Gartenhaus 2027")'), `${tag} Suche im Wiki-Inhalt findet nichts`);
   await page.fill('.toolbar input.search', '');
+  // ADR-0094: Verweise über Apps – [[Tresor/Dokumente/…]], Rückverweis am Ziel, Prüfliste im Systemzustand, fehlendes Ziel dort anlegen
+  await page.click('.toolbar button:has-text("+ Neu")');
+  await page.fill('dialog textarea.md-input', '---\nbereich: Wissen\n---\n# Verträge\n\nSiehe [[Tresor/Dokumente/Mietvertrag|Mietvertrag]] und [[Tresor/Dokumente/Kaufvertrag|Kaufvertrag]].');
+  await page.click('dialog button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Angelegt")'), `${tag} Verweise über Apps: Seite nicht angelegt`);
+  await page.click('.grid tbody tr:has-text("Verträge")');
+  check(await appears(page, 'dialog .md a.wiki-link:not(.missing):has-text("Mietvertrag")'), `${tag} Verweise über Apps: Ziel in anderer App nicht aufgelöst`);
+  check(await appears(page, 'dialog .md a.wiki-link.missing:has-text("Kaufvertrag")'), `${tag} Verweise über Apps: fehlendes Ziel nicht markiert`);
+  await page.click('dialog .md a.wiki-link:has-text("Mietvertrag")');
+  check(await appears(page, '[data-role="app-link"].active:has-text("Tresor")') || await appears(page, 'dialog[open] input[value="Mietvertrag"]'), `${tag} Verweise über Apps: Sprung in die andere App fehlt`);
+  check(await appears(page, 'dialog[open] [data-role="backlinks"] button:has-text("Verträge (Wissen › Seiten)")'), `${tag} Verweise über Apps: Rückverweis aus dem Wiki fehlt`);
+  await page.keyboard.press('Escape');
+  await page.click('[data-role="health-link"]');
+  await page.click('[data-role="broken-links-check"]');
+  check(await appears(page, '[data-role="broken-links"] li:has-text("[[Tresor/Dokumente/Kaufvertrag]]"):has-text("Verträge")'), `${tag} Verweise über Apps: Prüfliste meldet fehlendes Ziel nicht`);
+  check(!(await page.$('[data-role="broken-links"] li:has-text("Mietvertrag")')), `${tag} Verweise über Apps: Prüfliste meldet vorhandenes Ziel`);
+  await page.click('[data-role="broken-links"] li:has-text("Kaufvertrag") button:has-text("Öffnen")');
+  check(await titleIs('Verträge'), `${tag} Verweise über Apps: „Öffnen“ zeigt die Seite nicht`);
+  await page.click('dialog .md a.wiki-link.missing:has-text("Kaufvertrag")');
+  check(await appears(page, 'dialog:has-text("„Kaufvertrag“ in „Tresor › Dokumente“ anlegen?")'), `${tag} Verweise über Apps: Anlegen im Ziel nicht angeboten`);
+  await page.click('dialog button:has-text("Anlegen")');
+  check(await appears(page, 'dialog[open] >> label:has-text("Titel") >> xpath=following-sibling::input[@value="Kaufvertrag"]') || (await page.inputValue('dialog[open] >> label:has-text("Titel") >> xpath=following-sibling::input').catch(() => '')) === 'Kaufvertrag', `${tag} Verweise über Apps: neuer Eintrag im Ziel nicht vorbelegt`);
+  await page.click('dialog[open] button[type="submit"]');
+  check(await appears(page, '.toast:has-text("Angelegt")'), `${tag} Verweise über Apps: Ziel nicht angelegt`);
+  await page.click('[data-role="app-link"]:has-text("Wissen")');
+  await page.waitForSelector('.grid tbody tr:has-text("Verträge")');
   // Ordner mit .md-Dateien (ADR-0063): Export als .zip, eine Datei wieder einlesen (Vorschau, dann neu)
   await page.click('[data-role="export"]');
   await page.check('dialog[data-role="export-dialog"] input[name="fmt"][value="mdfolder"]');

@@ -81,6 +81,11 @@ nicht sofort: Der Lauf wartet unter „Hinweise“ (Glocke oben) auf „Freigebe
 aktuellen Werten; Einträge, auf die die Bedingung nicht mehr zutrifft, entfallen. Beides steht im Protokoll, „Jetzt ausführen“
 im Studio wirkt weiter sofort.
 
+**Verweise über Tabellen und Apps (ADR-0094):** In Markdown-Feldern zeigen jetzt auch [[Tabelle/Titel]] und
+[[App/Tabelle/Titel]] auf Einträge, z. B. [[CRM/Kontakte/Anna Müller|Anna]]. Ein Klick springt in die andere App; fehlt das Ziel,
+lässt es sich dort anlegen. Am Ziel stehen die Rückverweise aus allen Apps, beim Umbenennen werden sie mitgeändert.
+„Systemzustand → Verweise prüfen“ listet Verweise, deren Ziel es nicht gibt.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

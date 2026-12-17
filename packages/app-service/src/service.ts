@@ -145,6 +145,7 @@ import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, shiftDay, doneValue, doneValues,
 import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
+import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
 
@@ -2228,82 +2229,194 @@ export class SessionService {
     return tm.table.fields.filter((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived).map((f) => f.id);
   }
 
-  /** Löst Seitentitel auf (Vergleich ohne Groß/klein und Leerraum). Ergebnis je Vergleichsform; fehlende Titel fehlen. */
-  async wikiResolve(appId: string, tableId: string, titles: readonly string[]): Promise<Record<string, { id: string; label: string }>> {
-    const tm = requireTable(await this.svc.model(appId), tableId);
+  /** Alle nicht archivierten Tabellen aller Apps als Verweisziele (ADR-0094) samt Modellen. */
+  private async linkTables(): Promise<{ tables: LinkTable[]; models: Map<string, AppModel> }> {
+    const tables: LinkTable[] = [];
+    const models = new Map<string, AppModel>();
+    for (const app of await this.listApps()) {
+      let model: AppModel;
+      try {
+        model = await this.svc.model(app.id);
+      } catch {
+        continue;
+      }
+      models.set(app.id, model);
+      for (const t of model.def.tables) if (!t.archived) tables.push({ appId: app.id, appName: model.def.app.name, tableId: t.id, tableName: t.name });
+    }
+    return { tables, models };
+  }
+
+  /** Eintrag mit genau diesem Titel im Hauptfeld; bei gleichen Titeln der älteste (stabile Reihenfolge der IDs, UUIDv7). */
+  private async findByTitle(tx: SqlTx, tm: TableModel, title: string): Promise<{ id: string; label: string } | null> {
+    const key = normalizeTitle(title);
+    if (!key) return null;
+    let ids: string[];
+    try {
+      ids = (await runQuery(tx, tm, { tableId: tm.table.id, where: { op: 'contains', field: tm.table.primaryFieldId, value: key }, limit: 50 })).records.map((r) => r.id);
+    } catch {
+      return null; // Hauptfeld ohne Textsuche (z. B. Zahl) → keine Auflösung
+    }
+    const labels = await recordLabels(tx, tm, ids);
+    const hit = ids.filter((id) => normalizeTitle(labels[id] ?? '') === key).sort()[0];
+    return hit ? { id: hit, label: labels[hit]! } : null;
+  }
+
+  /** Ein Ziel über seine Kandidaten auflösen (ADR-0094): erst Tabelle bzw. App/Tabelle aus dem Präfix, dann dieselbe Tabelle. */
+  private async resolveLink(tx: SqlTx, target: string, from: { appId: string; tableId: string }, ctx: { tables: LinkTable[]; models: Map<string, AppModel> }): Promise<WikiTarget | null> {
+    for (const c of linkCandidates(target, from, ctx.tables)) {
+      const model = ctx.models.get(c.appId);
+      const tm = model?.tables.get(c.tableId);
+      if (!tm || tm.table.archived) continue;
+      const hit = await this.findByTitle(tx, tm, c.title);
+      if (hit) return { appId: c.appId, tableId: c.tableId, ...hit };
+    }
+    return null;
+  }
+
+  /**
+   * Löst Verweisziele auf (Vergleich ohne Groß/klein und Leerraum). Ergebnis je Vergleichsform; fehlende Ziele fehlen.
+   * [[Titel]] sucht in derselben Tabelle (ADR-0030), [[Tabelle/Titel]] und [[App/Tabelle/Titel]] in anderen (ADR-0094).
+   */
+  async wikiResolve(appId: string, tableId: string, titles: readonly string[]): Promise<Record<string, WikiTarget>> {
     const wanted = [...new Set(titles.map(normalizeTitle).filter(Boolean))].slice(0, 500);
-    const out: Record<string, { id: string; label: string }> = {};
+    const out: Record<string, WikiTarget> = {};
     if (!wanted.length) return out;
+    const ctx = await this.linkTables();
     await this.ws.storage.transaction(async (tx) => {
       for (const key of wanted) {
-        let ids: string[];
-        try {
-          ids = (await runQuery(tx, tm, { tableId, where: { op: 'contains', field: tm.table.primaryFieldId, value: key }, limit: 50 })).records.map((r) => r.id);
-        } catch {
-          return; // Hauptfeld ohne Textsuche (z. B. Zahl) → keine Auflösung
-        }
-        const labels = await recordLabels(tx, tm, ids);
-        // Bei gleichen Titeln gewinnt der älteste Eintrag (stabile Reihenfolge der IDs, UUIDv7)
-        const hit = ids.filter((id) => normalizeTitle(labels[id] ?? '') === key).sort()[0];
-        if (hit) out[key] = { id: hit, label: labels[hit]! };
+        const hit = await this.resolveLink(tx, key, { appId, tableId }, ctx);
+        if (hit) out[key] = hit;
       }
     }, 'read');
     return out;
   }
 
-  /** Einträge derselben Tabelle, deren Markdown-Felder auf `title` verweisen. */
-  private async wikiReferrers(tm: TableModel, title: string): Promise<RecordData[]> {
-    const fields = this.wikiFields(tm);
-    const key = normalizeTitle(title);
-    if (!fields.length || !key) return [];
-    const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: title.trim() }));
-    // LIKE vergleicht nur ASCII ohne Groß/klein; die genaue Prüfung folgt über den Parser
-    const r = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId: tm.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 2000 }), 'read');
-    return r.records.filter((rec) => fields.some((f) => typeof rec.values[f] === 'string' && extractWikiLinks(rec.values[f] as string).some((t) => normalizeTitle(t) === key)));
+  /**
+   * Wohin zeigt ein (fehlendes) Ziel? Der erste Kandidat (ADR-0094): Tabelle aus dem Präfix oder dieselbe Tabelle. `place` nennt
+   * Tabelle bzw. „App › Tabelle“, wenn es nicht dieselbe ist (für „anlegen“ und Meldungen).
+   */
+  async wikiLinkPlace(appId: string, tableId: string, target: string): Promise<{ appId: string; tableId: string; title: string; place?: string }> {
+    const { tables } = await this.linkTables();
+    const c = linkCandidates(target, { appId, tableId }, tables)[0]!;
+    const t = tables.find((x) => x.appId === c.appId && x.tableId === c.tableId);
+    if (!t || (c.appId === appId && c.tableId === tableId)) return c;
+    return { ...c, place: c.appId === appId ? t.tableName : `${t.appName} › ${t.tableName}` };
   }
 
-  /** Rückverweise: Seiten, die auf diesen Eintrag verweisen (über seinen aktuellen Titel). */
-  async wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]> {
+  /** Einträge aller Apps, deren Markdown-Felder auf `title` in der Tabelle `tableId` verweisen, mit den passenden Präfixen. */
+  private async wikiReferrers(appId: string, tableId: string, title: string): Promise<{ appId: string; tm: TableModel; rec: RecordData; prefixes: string[] }[]> {
+    const { tables, models } = await this.linkTables();
+    const to = tables.find((t) => t.appId === appId && t.tableId === tableId);
+    if (!to || !normalizeTitle(title)) return [];
+    const out: { appId: string; tm: TableModel; rec: RecordData; prefixes: string[] }[] = [];
+    for (const [aid, model] of models) {
+      for (const tm of model.tables.values()) {
+        if (tm.table.archived) continue;
+        const fields = this.wikiFields(tm);
+        if (!fields.length) continue;
+        const from = { appId: aid, tableId: tm.table.id };
+        const leaves = fields.map((f) => ({ op: 'contains' as const, field: f, value: title.trim() }));
+        // LIKE vergleicht nur ASCII ohne Groß/klein; die genaue Prüfung folgt über den Parser
+        const r = await this.ws.storage.transaction((tx) => runQuery(tx, tm, { tableId: tm.table.id, where: leaves.length === 1 ? leaves[0]! : { op: 'or', args: leaves }, limit: 2000 }), 'read');
+        for (const rec of r.records) {
+          if (fields.some((f) => typeof rec.values[f] === 'string' && extractWikiLinks(rec.values[f] as string).some((w) => linkPointsTo(w, from, to, title)))) out.push({ appId: aid, tm, rec, prefixes: linkPrefixes(from, to) });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Rückverweise: Einträge aller Apps, die auf diesen Eintrag verweisen (über seinen aktuellen Titel). */
+  async wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<WikiBacklink[]> {
     const tm = requireTable(await this.svc.model(appId), tableId);
     const label = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [recordId]), 'read'))[recordId];
     if (!label) return [];
-    const refs = (await this.wikiReferrers(tm, label)).filter((r) => r.id !== recordId);
-    const labels = await this.ws.storage.transaction((tx) => recordLabels(tx, tm, refs.map((r) => r.id)), 'read');
-    return refs.map((r) => ({ id: r.id, label: labels[r.id] ?? '' })).sort((a, b) => a.label.localeCompare(b.label, 'de'));
+    const refs = (await this.wikiReferrers(appId, tableId, label)).filter((r) => r.rec.id !== recordId);
+    const out: WikiBacklink[] = [];
+    for (const r of refs) {
+      const l = (await this.ws.storage.transaction((tx) => recordLabels(tx, r.tm, [r.rec.id]), 'read'))[r.rec.id] ?? '';
+      const model = await this.svc.model(r.appId);
+      out.push({ appId: r.appId, tableId: r.tm.table.id, id: r.rec.id, label: l, ...(r.tm.table.id === tableId && r.appId === appId ? {} : { place: r.appId === appId ? r.tm.table.name : `${model.def.app.name} › ${r.tm.table.name}` }) });
+    }
+    return out.sort((a, b) => (a.place ?? '').localeCompare(b.place ?? '', 'de') || a.label.localeCompare(b.label, 'de'));
   }
 
   /** Wie viele Einträge verweisen auf `title`? (Vorschau vor dem Mitändern beim Umbenennen.) */
   async wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number> {
-    return (await this.wikiReferrers(requireTable(await this.svc.model(appId), tableId), title)).length;
+    return (await this.wikiReferrers(appId, tableId, title)).length;
   }
 
   /**
-   * Verweise nach dem Umbenennen einer Seite mitändern. Jede Seite wird über einen eigenen Command geändert
-   * (Journal, Rückgängig je Seite); Versionskonflikte werden gezählt, nicht überschrieben.
+   * Verweise nach dem Umbenennen mitändern – auch [[Tabelle/Titel]] und [[App/Tabelle/Titel]] in anderen Tabellen und Apps.
+   * Jede Seite wird über einen eigenen Command geändert (Journal, Rückgängig je Seite); Versionskonflikte werden gezählt, nicht
+   * überschrieben.
    */
   async wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }> {
-    const tm = requireTable(await this.svc.model(appId), tableId);
-    const fields = this.wikiFields(tm);
     let updated = 0;
     let conflicts = 0;
     const txIds: string[] = [];
     if (normalizeTitle(oldTitle) === normalizeTitle(newTitle) && oldTitle.trim() === newTitle.trim()) return { updated, conflicts, txIds };
-    for (const rec of await this.wikiReferrers(tm, oldTitle)) {
+    for (const ref of await this.wikiReferrers(appId, tableId, oldTitle)) {
       const patch: Record<string, string> = {};
-      for (const f of fields) {
-        const v = rec.values[f];
+      for (const f of this.wikiFields(ref.tm)) {
+        const v = ref.rec.values[f];
         if (typeof v !== 'string') continue;
-        const r = renameWikiLinks(v, oldTitle, newTitle);
-        if (r.count) patch[f] = r.text;
+        let text = v;
+        for (const p of ref.prefixes) text = renameWikiLinks(text, p + oldTitle, p + newTitle.trim()).text;
+        if (text !== v) patch[f] = text;
       }
       if (!Object.keys(patch).length) continue;
-      const res = await this.execute({ type: 'record.update', appId, tableId, recordId: rec.id, patch, expectedVersion: rec.version });
+      const res = await this.execute({ type: 'record.update', appId: ref.appId, tableId: ref.tm.table.id, recordId: ref.rec.id, patch, expectedVersion: ref.rec.version });
       if (res.ok) {
         updated++;
         txIds.push(res.txId);
       } else conflicts++;
     }
     return { updated, conflicts, txIds };
+  }
+
+  /**
+   * Ungültige Verweise (ADR-0094): alle [[…]] in Markdown-Feldern aller Apps, deren Ziel es nicht gibt. Je Tabelle höchstens
+   * WIKI_SCAN_ROWS Einträge (zuletzt geänderte zuerst), insgesamt höchstens WIKI_BROKEN_LIMIT Treffer.
+   */
+  async wikiBrokenLinks(): Promise<WikiBrokenReport> {
+    const ctx = await this.linkTables();
+    const links: WikiBrokenLink[] = [];
+    let scanned = 0;
+    let truncated = false;
+    const known = new Map<string, boolean>();
+    for (const [aid, model] of ctx.models) {
+      for (const tm of model.tables.values()) {
+        if (tm.table.archived || truncated) continue;
+        const fields = this.wikiFields(tm);
+        if (!fields.length) continue;
+        const from = { appId: aid, tableId: tm.table.id };
+        await this.ws.storage.transaction(async (tx) => {
+          const res = await runQuery(tx, tm, { tableId: tm.table.id, limit: WIKI_SCAN_ROWS });
+          if (res.records.length >= WIKI_SCAN_ROWS) truncated = true;
+          const broken: { rec: RecordData; target: string }[] = [];
+          for (const rec of res.records) {
+            scanned++;
+            const targets = new Map<string, string>();
+            for (const f of fields) if (typeof rec.values[f] === 'string') for (const w of extractWikiLinks(rec.values[f] as string)) targets.set(normalizeTitle(w), w);
+            for (const [key, written] of targets) {
+              const k = `${aid}\u0000${tm.table.id}\u0000${key}`;
+              if (!known.has(k)) known.set(k, (await this.resolveLink(tx, key, from, ctx)) !== null);
+              if (!known.get(k)) broken.push({ rec, target: written });
+            }
+          }
+          const labels = await recordLabels(tx, tm, [...new Set(broken.map((b) => b.rec.id))]);
+          for (const b of broken) {
+            if (links.length >= WIKI_BROKEN_LIMIT) {
+              truncated = true;
+              break;
+            }
+            links.push({ appId: aid, appName: model.def.app.name, tableId: tm.table.id, tableName: tm.table.name, recordId: b.rec.id, label: labels[b.rec.id] ?? '', target: b.target });
+          }
+        }, 'read');
+      }
+    }
+    return { links, scanned, truncated };
   }
 
   // ================= Runtime: Schreiben =================
@@ -4528,6 +4641,41 @@ export interface AssistantAnswer {
   unknown: number[];
   sources: AssistantSource[];
   promptChars: number;
+}
+
+/** Verweise im Markdown (ADR-0094). */
+const WIKI_SCAN_ROWS = 2000;
+const WIKI_BROKEN_LIMIT = 500;
+
+/** Aufgelöstes Verweisziel: Eintrag mit App und Tabelle (ADR-0094). */
+export interface WikiTarget {
+  appId: string;
+  tableId: string;
+  id: string;
+  label: string;
+}
+
+/** Rückverweis; `place` nennt Tabelle bzw. „App › Tabelle“, wenn der Verweis von anderswo kommt. */
+export interface WikiBacklink extends WikiTarget {
+  place?: string;
+}
+
+export interface WikiBrokenLink {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  /** Verweisziel wie geschrieben. */
+  target: string;
+}
+
+export interface WikiBrokenReport {
+  links: WikiBrokenLink[];
+  /** Geprüfte Einträge. */
+  scanned: number;
+  truncated: boolean;
 }
 
 /** Probelauf einer Automation (ADR-0092). */

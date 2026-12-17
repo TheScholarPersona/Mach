@@ -33,6 +33,8 @@ Geräten verlässlich.
   - Direktbearbeitung in der Tabelle (ADR-0086), Zusammenfassungen (Rollups, ADR-0087).
   - Aufgaben zentral (ADR-0088), Kalender über alle Apps (ADR-0089), Dokumente zentral (ADR-0090).
   - KI-Assistent mit Quellen über die lokale KI (ADR-0091).
+  - Automationen: Probelauf (ADR-0092) und Freigaben (ADR-0093) – Etappe 1.2 ohne Ausführung bei geschlossener App.
+  - Verweise im Markdown über Tabellen und Apps mit Rückverweisen, Umbenennen und Prüfliste (ADR-0094) – Teil von Etappe 0.9.
 - [OFFEN] **Noch nicht nachgewiesen:**
   - Manueller Gesamttest der Änderungen aus PR #11.
   - Durchgängiger Wiederherstellungstest auf den Zielgeräten.

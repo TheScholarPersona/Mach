@@ -11,6 +11,9 @@ import { __ } from './i18n.ts';
 export interface WikiHit {
   id: string;
   label: string;
+  /** Ziel in einer anderen Tabelle oder App (ADR-0094). */
+  appId?: string;
+  tableId?: string;
 }
 
 /** Aufgelöstes Zitat (ADR-0073): Quelle in einer Literatur-App. */

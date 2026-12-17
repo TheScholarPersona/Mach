@@ -86,6 +86,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   [__('Wiki in Markdown'), [
     __('• Eine Wiki-Seite ist ein einziger Markdown-Text: oben zwischen „---“ die Eigenschaften (z. B. „bereich: Projekt“), dann „# Titel“, darunter der Inhalt.'),
+    __('• Verweise auf andere Tabellen und Apps: [[Tabelle/Titel]] und [[App/Tabelle/Titel]], z. B. [[CRM/Kontakte/Anna Müller]]. Der Eintrag zeigt Rückverweise aus allen Apps; beim Umbenennen werden auch diese Verweise mitgeändert. „Systemzustand → Verweise prüfen“ listet Verweise, deren Ziel fehlt.'),
     __('• „Als Felder bearbeiten“ zeigt wieder das Formular, „Als Dokument bearbeiten“ den Text – die Wahl gilt je Tabelle.'),
     __('• „Export … → Markdown-Ordner (.zip)“ gibt jede Seite als .md-Datei aus, z. B. für Obsidian. „Import …“ nimmt .md-Dateien oder eine .zip wieder auf, mit Vorschau und Rückgängig.'),
   ]],

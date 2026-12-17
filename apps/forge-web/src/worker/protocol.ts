@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, AutomationDef, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview } from '@forge/app-service';
+import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -209,8 +209,12 @@ export interface ForgeApi {
   timeline(q: TimelineQuery): Promise<{ items: TimelineItem[]; next: number | null }>;
   recordHistory(appId: string, tableId: string, recordId: string): Promise<RecordHistory>;
   /** Wiki (Stufe G1): Titel auflösen, Rückverweise, Verweise beim Umbenennen mitändern. */
-  wikiResolve(appId: string, tableId: string, titles: string[]): Promise<Record<string, { id: string; label: string }>>;
-  wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<{ id: string; label: string }[]>;
+  /** Ziele mit App und Tabelle (ADR-0094: auch [[Tabelle/Titel]] und [[App/Tabelle/Titel]]). */
+  wikiResolve(appId: string, tableId: string, titles: string[]): Promise<Record<string, WikiTarget>>;
+  wikiBacklinks(appId: string, tableId: string, recordId: string): Promise<WikiBacklink[]>;
+  wikiLinkPlace(appId: string, tableId: string, target: string): Promise<{ appId: string; tableId: string; title: string; place?: string }>;
+  /** Ungültige Verweise in Markdown-Feldern aller Apps (ADR-0094). */
+  wikiBrokenLinks(): Promise<WikiBrokenReport>;
   wikiReferrerCount(appId: string, tableId: string, title: string): Promise<number>;
   wikiRelink(appId: string, tableId: string, oldTitle: string, newTitle: string): Promise<{ updated: number; conflicts: number; txIds: string[] }>;
   /** Stufe F1: Dateien ablegen (liefert kodierten Verweis), lesen (Hash geprüft), aufräumen (Designer). */

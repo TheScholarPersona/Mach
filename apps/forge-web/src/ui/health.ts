@@ -4,6 +4,7 @@
  */
 import type { BrowserFacts, HealthItem } from '@forge/app-service';
 import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
+import { OPEN_RECORD_EVENT } from './markdown.ts';
 import { button, el, toast } from './dom.ts';
 import { runBackup } from './backup.ts';
 import { __ } from './i18n.ts';
@@ -48,7 +49,7 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
   const list = el('ul', 'health-list');
   const refresh = button(__('Erneut prüfen'), 'ghost', () => void load());
   head.append(refresh);
-  page.append(head, list);
+  page.append(head, list, brokenLinksSection(api));
   root.replaceChildren(page);
 
   const act = async (i: HealthItem) => {
@@ -119,4 +120,30 @@ export async function healthSummaryCard(api: ForgeApi, info: InitInfo, selfTestF
   card.append(title, el('p', 'meta', h.overall === 'ok' ? __('Alles in Ordnung.') : n.map((i) => i.title).join(' · ')));
   card.append(button(__('Details'), 'ghost small', open));
   return card;
+}
+
+/** Ungültige Verweise im Markdown (ADR-0094): auf Knopfdruck prüfen, Treffer mit „Öffnen“. */
+function brokenLinksSection(api: ForgeApi): HTMLElement {
+  const box = el('section', 'health-links');
+  box.dataset.role = 'broken-links';
+  const out = el('div');
+  const check = button(__('Verweise prüfen'), 'ghost', async () => {
+    check.disabled = true;
+    out.replaceChildren(el('p', 'meta', __('Prüfe …')));
+    const r = await api.wikiBrokenLinks();
+    check.disabled = false;
+    if (!r.links.length) return void out.replaceChildren(el('p', 'meta', __('Keine ungültigen Verweise ({n} Einträge geprüft).', { n: r.scanned })));
+    const ul = el('ul', 'broken-links');
+    for (const l of r.links) {
+      const li = el('li');
+      li.dataset.recordId = l.recordId;
+      const open = button(__('Öffnen'), 'ghost small', () => document.dispatchEvent(new CustomEvent(OPEN_RECORD_EVENT, { detail: { appId: l.appId, tableId: l.tableId, recordId: l.recordId } })));
+      li.append(el('span', undefined, `[[${l.target}]]`), el('span', 'meta', ` ${__('in')} „${l.label || __('(ohne Titel)')}“ · ${l.appName} › ${l.tableName}`), open);
+      ul.append(li);
+    }
+    out.replaceChildren(el('p', undefined, r.links.length === 1 ? __('1 Verweis zeigt auf ein Ziel, das es nicht gibt.') : __('{n} Verweise zeigen auf Ziele, die es nicht gibt.', { n: r.links.length })), ul, ...(r.truncated ? [el('p', 'meta', __('Nicht alles geprüft – sehr viele Einträge oder Treffer.'))] : []));
+  });
+  check.dataset.role = 'broken-links-check';
+  box.append(el('h2', undefined, __('Verweise im Markdown')), el('p', 'meta', __('Findet [[…]]-Verweise in Markdown-Feldern aller Apps, deren Ziel fehlt – z. B. nach Umbenennen oder Löschen.')), check, out);
+  return box;
 }

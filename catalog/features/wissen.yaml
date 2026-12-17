@@ -687,3 +687,66 @@ features:
     dependsOn: [wissen.obsidian]
     comparisons: { studio-3.0: neu }
 
+  - id: wissen.verweise-apps
+    title: Verweise über Tabellen und Apps
+    group: wissen.wiki
+    summary: In Markdown-Feldern zeigen [[Tabelle/Titel]] und [[App/Tabelle/Titel]] auf Einträge anderer Tabellen und Apps. Der Klick springt dorthin, ein fehlendes Ziel lässt sich in der Zieltabelle anlegen. Rückverweise am Ziel kommen aus allen Apps, Umbenennen ändert sie mit, „Systemzustand → Verweise prüfen“ listet Verweise ohne Ziel (ADR-0094).
+    usage:
+      - channel: oberflaeche
+        text: Im Markdown z. B. [[CRM/Kontakte/Anna Müller|Anna]] schreiben; am Ziel unter „Rückverweise“; Systemzustand → „Verweise prüfen“.
+      - channel: api
+        text: wikiResolve (mit App und Tabelle), wikiBacklinks, wikiLinkPlace, wikiBrokenLinks.
+    rules:
+      - Ein Präfix zählt nur, wenn es eine vorhandene Tabelle (gleiche App) bzw. App und Tabelle benennt; sonst ist der ganze Text der Titel derselben Tabelle.
+      - Passt das Präfix, aber der Eintrag fehlt, wird noch der ganze Text als Titel derselben Tabelle versucht.
+      - Die Prüfliste sieht je Tabelle höchstens 2000 Einträge an und meldet höchstens 500 Verweise.
+    technical:
+      components: [packages/app-service/src/wiki-links.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/ui/markdown.ts, apps/forge-web/src/ui/health.ts]
+      api: [wikiLinkPlace, wikiBrokenLinks]
+    acceptance:
+      - id: kandidaten
+        kind: effekt
+        text: Präfixe gelten nur für vorhandene Tabellen bzw. Apps; Titel mit „/“ bleiben in derselben Tabelle.
+      - id: aufloesen
+        kind: effekt
+        text: Ziele in anderen Apps werden mit App und Tabelle aufgelöst; fehlende fehlen.
+      - id: rueckverweise
+        kind: effekt
+        text: Am Kontakt erscheint der Rückverweis aus dem Wiki mit Ort; Umbenennen ändert den Verweis in der anderen App mit, der Anzeigetext bleibt.
+      - id: pruefliste
+        kind: effekt
+        text: Die Prüfliste meldet Verweise ohne Ziel, vorhandene nicht.
+      - id: oberflaeche
+        kind: effekt
+        text: Klick springt in die andere App, Rückverweis am Ziel, Prüfliste im Systemzustand mit „Öffnen“, fehlendes Ziel in der Zieltabelle anlegen.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Kandidaten: Präfix nur, wenn es eine Tabelle bzw. App und Tabelle benennt; sonst ganzer Text als Titel derselben Tabelle'
+        covers: [kandidaten]
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Auflösen über Apps mit App und Tabelle; Titel mit „/“ in derselben Tabelle; fehlende Ziele fehlen'
+        covers: [aufloesen]
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Rückverweise am Kontakt aus dem Wiki; Umbenennen ändert den Verweis in der anderen App mit, Anzeigetext bleibt'
+        covers: [rueckverweise]
+      - kind: unit
+        file: packages/app-service/test/wiki-links.test.ts
+        test: 'Ungültige Verweise: Ziel fehlt in der anderen App; vorhandene Ziele nicht gemeldet'
+        covers: [pruefliste]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Verweise über Apps: Rückverweis aus dem Wiki fehlt'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Verweise über Apps: Prüfliste meldet fehlendes Ziel nicht'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Verweise über Apps: Ziel nicht angelegt'
+        covers: [oberflaeche]
+    dependsOn: [wissen.verweise, wissen.rueckverweise, wissen.umbenennen]
+    comparisons: { studio-3.0: neu }

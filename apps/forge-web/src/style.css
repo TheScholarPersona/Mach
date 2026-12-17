@@ -1158,3 +1158,8 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
 .assistant-list { padding-left: 1.4em; display: grid; gap: 4px; }
 .assistant-list .link { border: 0; background: none; color: var(--accent); padding: 2px 0; min-height: 24px; text-align: left; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .assistant-source summary { min-height: 24px; line-height: 24px; cursor: pointer; font-size: 0.85rem; }
+
+/* Verweise im Markdown (ADR-0094) */
+.health-links { margin-top: 24px; }
+.broken-links { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.broken-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }

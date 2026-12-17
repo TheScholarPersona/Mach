@@ -27,6 +27,7 @@ import type { ForgeApi, InitInfo } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
+import { OPEN_RECORD_EVENT, type WikiHit } from './markdown.ts';
 import { documentLayout, inlineEditProblem, nextCell, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
 import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
@@ -1006,8 +1007,20 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
     const isWiki = t.fields.some((f) => f.type === 'long_text' && f.options?.format === 'markdown' && !f.archived);
     let dirty = false;
     form.addEventListener('input', () => (dirty = true));
-    const wikiOpen = async (target: string, hit: { id: string; label: string } | null) => {
+    const wikiOpen = async (target: string, hit: WikiHit | null) => {
       if (dirty && !(await confirmBox(__('Ungespeicherte Änderungen verwerfen?'), __('Diese Seite wurde geändert. Beim Wechsel gehen die Änderungen verloren.'), __('Verwerfen')))) return;
+      // Ziel in einer anderen Tabelle oder App (ADR-0094): dorthin wechseln
+      if (hit?.tableId && (hit.tableId !== t.id || (hit.appId && hit.appId !== appId))) {
+        document.dispatchEvent(new CustomEvent(OPEN_RECORD_EVENT, { detail: { appId: hit.appId ?? appId, tableId: hit.tableId, recordId: hit.id } }));
+        return;
+      }
+      if (!hit) {
+        const place = await api.wikiLinkPlace(appId, t.id, target);
+        if (place.place) {
+          if (await confirmBox(__('„{title}“ in „{place}“ anlegen?', { title: place.title, place: place.place }), __('Diesen Eintrag gibt es noch nicht.'), __('Anlegen'))) document.dispatchEvent(new CustomEvent(OPEN_RECORD_EVENT, { detail: { appId: place.appId, tableId: place.tableId, create: { title: place.title } } }));
+          return;
+        }
+      }
       if (hit) {
         const rec = await api.getRecord(state.appId, t.id, hit.id);
         if (rec) return void (await openForm(rec));
@@ -1194,16 +1207,18 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       if (!record.deletedAt) body.append(referencePanel(api, { appId, tableId: t.id, recordId: record.id }, async target => {
         if (!dirty || await confirmBox(__('Ungespeicherte Änderungen verwerfen?'), __('Beim Öffnen des Verweises wird dieses Formular geschlossen.'), __('Verwerfen'))) navigate(target);
       }));
-      if (isWiki) {
+      // Rückverweise aus Markdown-Feldern aller Apps (ADR-0094); ohne eigene Markdown-Felder nur, wenn es welche gibt
+      {
         const box = el('div', 'field related wiki-backlinks');
         box.dataset.role = 'backlinks';
         box.append(el('span', 'field-label', __('Rückverweise')));
         const list = el('p', 'related-list', '…');
         box.append(list);
-        grid.append(box);
+        if (isWiki) grid.append(box);
         void api.wikiBacklinks(state.appId, t.id, record.id).then((bl) => {
           if (!bl.length) return void (list.textContent = __('Keine Seite verweist hierher.'));
-          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.label || __('(ohne Titel)'), 'link-button', () => wikiOpen(b.label, b))]));
+          list.replaceChildren(...bl.flatMap((b, i) => [...(i ? [document.createTextNode(', ')] : []), button(b.place ? `${b.label || __('(ohne Titel)')} (${b.place})` : b.label || __('(ohne Titel)'), 'link-button', () => wikiOpen(b.label, b))]));
+          if (!box.isConnected) grid.append(box);
         });
       }
       // Literatur (ADR-0073): wie zitieren und wo die Quelle schon zitiert wird
@@ -1310,7 +1325,8 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
       // Wiki: Seite umbenannt → Verweise anderer Seiten mitändern (eigene Commands, je Seite rückgängig machbar)
       const oldT = record?.values[t.primaryFieldId];
       const newT = res.record?.values[t.primaryFieldId];
-      if (isWiki && typeof oldT === 'string' && typeof newT === 'string' && oldT !== newT) {
+      // Auch Verweise aus anderen Tabellen und Apps (ADR-0094) – daher für jede Tabelle, nicht nur Wiki-Tabellen
+      if (typeof oldT === 'string' && typeof newT === 'string' && oldT !== newT) {
         const n = await api.wikiReferrerCount(state.appId, t.id, oldT);
         if (n && (await confirmBox(__('Verweise mitändern?'), (n === 1 ? __('1 Seite verweist noch auf „{old}“. Auf „{new}“ ändern?', { old: oldT, new: newT }) : __('{n} Seiten verweisen noch auf „{old}“. Auf „{new}“ ändern?', { n, old: oldT, new: newT })), __('Verweise ändern')))) {
           const r = await api.wikiRelink(state.appId, t.id, oldT, newT);
