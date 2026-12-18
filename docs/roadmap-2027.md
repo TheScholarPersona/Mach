@@ -39,10 +39,11 @@ Geräten verlässlich.
   - SharePoint-Paket: Apps als Listen in SharePoint Online (ADR-0095).
   - Planung für Tag und Woche mit Fokus und Verschieben (ADR-0096) – erster Schritt aus Etappe 2.0.
   - Jahresplanung: Ziele nach Quartal mit Fortschritt, Aufgaben je Monat, Zielquellen mit Vorschlag (ADR-0097).
+  - Offline-Start: Begleitdatei `cuong-os-sw.js` hält die Seite im Browser vor (ADR-0098); in Chromium nachgewiesen.
 - [OFFEN] **Noch nicht nachgewiesen:**
   - Manueller Gesamttest der Änderungen aus PR #11.
   - Durchgängiger Wiederherstellungstest auf den Zielgeräten.
-  - Kalter Offline-Start auf dem iPhone.
+  - Kalter Offline-Start auf dem iPhone (umgesetzt mit ADR-0098; Gerätetest Punkt 19 steht aus).
   - Sync im Alltag: iPhone und Mac über einen Mac mini im Tailscale-Netz, auch nach Offline-Arbeit.
 - Hinweis: Der Ordnerabgleich (ADR-0072) ist kein Gerätesync; dafür gibt es jetzt ADR-0082.
 

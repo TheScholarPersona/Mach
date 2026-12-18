@@ -1,4 +1,4 @@
-/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement, File, TextEncoder, TextDecoder, DOMException */
+/* global document, window, navigator, caches, location, setTimeout, getComputedStyle, fetch, SVGElement, HTMLElement, File, TextEncoder, TextDecoder, DOMException */
 // E2E: öffnet dist/cuong-os.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
@@ -84,8 +84,11 @@ const lmStudio = createServer((req, res) => {
 await new Promise((r) => lmStudio.once('listening', r));
 const LMSTUDIO_URL = `http://127.0.0.1:${lmStudio.address().port}`;
 
+// ADR-0098: Begleitdatei für den Offline-Start wie im Release – der ganze Durchlauf läuft mit aktivem Service Worker
+const swFile = readFileSync(new URL('../../release/cuong-os-sw.js', import.meta.url));
 const server = createServer((req, res) => {
   if (req.url === '/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+  else if (req.url === '/cuong-os-sw.js') res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }).end(swFile);
   else res.writeHead(404).end();
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -2809,6 +2812,58 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await a.c.close();
   await b.c.close();
   syncServer.close();
+}
+// ADR-0098: Offline-Start – eigener Server (eigene Herkunft) mit cuong-os-sw.js; „Netz weg“ = Server trennt jede Verbindung
+{
+  const state = { down: false, page: html };
+  const offSrv = createServer((req, res) => {
+    if (state.down) return void req.socket.destroy();
+    const path = req.url.split('?')[0];
+    if (path === '/app/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(state.page);
+    else if (path === '/app/cuong-os-sw.js') res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }).end(swFile);
+    else res.writeHead(404).end();
+  });
+  await new Promise((r) => offSrv.listen(0, '127.0.0.1', r));
+  const offUrl = `http://localhost:${offSrv.address().port}/app/cuong-os.html`;
+  const tag = '[offline]';
+  const offErrors = [];
+  const octx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const op = await octx.newPage();
+  op.on('pageerror', (e) => offErrors.push(String(e)));
+  op.on('console', (m) => m.type() === 'error' && !/ERR_EMPTY_RESPONSE|ERR_CONNECTION|Failed to load resource/.test(m.text()) && offErrors.push(m.text()));
+  await op.goto(offUrl);
+  await op.waitForSelector('body[data-ready="true"]');
+  const cached = await op.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    for (let i = 0; i < 50; i++) {
+      if (await caches.match(location.href.split('#')[0])) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  });
+  check(cached, `${tag} Offline-Start: Seite wird nicht im Browser vorgehalten`);
+  await op.click('[data-role="health-link"]');
+  check(await appears(op, '.health-item[data-health-id="offline"].s-ok'), `${tag} Offline-Start: Systemzustand meldet ihn nicht als bereit`);
+  // Eintrag anlegen, dann „Netz weg“: Seite startet aus der Kopie, Daten aus dem OPFS sind da
+  await op.click('[data-role="new-app"]');
+  const [opicker] = await Promise.all([op.waitForEvent('filechooser'), op.click('[data-role="template-file"]')]);
+  await opicker.setFiles({ name: 'fahrzeuge.forgetemplate.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'forge.template', formatVersion: 1, template: { name: 'Fahrzeugverwaltung', createdAt: '2026-12-06T00:00:00.000Z' }, definition: fahrzeugverwaltungTemplate() })) });
+  await op.waitForSelector('.tabs button:has-text("Fahrzeuge")');
+  state.down = true;
+  await op.reload();
+  const started = await op.waitForSelector('body[data-ready="true"]', { timeout: 15000 }).then(() => true, () => false);
+  check(started && (await appears(op, '[data-role="app-link"]:has-text("Fahrzeugverwaltung")')), `${tag} Offline-Start: startet ohne Netz nicht`);
+  // Netz wieder da: eine neue Datei ersetzt die Kopie beim nächsten Start (Updates wie bisher)
+  state.down = false;
+  state.page = Buffer.concat([html, Buffer.from('\n<!-- e2e-neue-version -->\n')]);
+  await op.reload();
+  await op.waitForSelector('body[data-ready="true"]');
+  const fresh = await op.evaluate(() => [...document.childNodes, ...document.documentElement.childNodes, ...document.body.childNodes].some((n) => n.nodeType === 8 && n.data.includes('e2e-neue-version')));
+  check(fresh, `${tag} Offline-Start: neue Version kommt mit Netz nicht an`);
+  if (offErrors.length) console.error(`${tag} Fehler: ${offErrors.join(' | ')}`);
+  check(!offErrors.length, `${tag} Offline-Start: Konsolen- oder Seitenfehler`);
+  await octx.close();
+  offSrv.close();
 }
 // ADR-0061: ohne dauerhaften Speicher (per Doppelklick geöffnet, file://) lässt sich die Datenbank trotzdem umbenennen – mit Hinweis
 {

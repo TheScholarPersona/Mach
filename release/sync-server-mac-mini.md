@@ -64,6 +64,25 @@ tailscale serve status
 über Neustarts erhalten. Voraussetzung in der Tailscale-Verwaltung: MagicDNS und HTTPS-Zertifikate eingeschaltet.
 https ist nötig, weil CUONG OS auf dem iPhone von einer https-Adresse läuft und Safari von dort kein http erlaubt.
 
+### CUONG OS selbst über den Mac mini ausliefern (für iPhone und iPad)
+
+Derselbe Mac mini kann auch die Seite liefern. `cuong-os.html` und `cuong-os-sw.js` (Offline-Start, ADR-0098) in
+einen eigenen Ordner legen und auf Port 443 freigeben:
+
+```sh
+mkdir -p ~/cuong-os/web
+cp cuong-os.html cuong-os-sw.js ~/cuong-os/web/
+tailscale serve --bg --https=443 ~/cuong-os/web
+```
+
+Auf dem iPhone (Tailscale-App verbunden) `https://mac-mini.tailnet-name.ts.net/cuong-os.html` in Safari öffnen und
+„Teilen → Zum Home-Bildschirm“ wählen. Ab jetzt nur noch über dieses Symbol starten: Die Daten hängen an genau dieser
+Adresse. Nach dem ersten Start mit Netz startet CUONG OS auch ohne Verbindung zum Mac mini; „Systemzustand →
+Offline-Start“ zeigt „In Ordnung“. Für ein Update nur die beiden Dateien im Ordner ersetzen.
+
+Liefert Tailscale den Ordner nicht aus (je nach Version darf die App aus dem App Store nicht jeden Ordner lesen), im
+Ordner `npx serve -l 3000` als Dienst starten und stattdessen `tailscale serve --bg --https=443 3000` verwenden.
+
 ## 4. In CUONG OS eintragen (auf jedem Gerät)
 
 1. „Integrationen → Netz-Freigaben“: die Adresse aus Schritt 3 hinzufügen.

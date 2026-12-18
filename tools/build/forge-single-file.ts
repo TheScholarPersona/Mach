@@ -42,13 +42,17 @@ export const RUNNER_CSP = [
 export function bootScript(strictCsp: string): string {
   // Netz-Freigaben (Stufe R1, ADR-0046): connect-src aus der Liste im localStorage – nur Einträge, die dem Muster genügen;
   // ohne Liste gelten die Standardfreigaben (localhost). Im Runner nie (HTML-Apps bleiben ohne Netz).
-  return `(function(){var S=${JSON.stringify(strictCsp)},R=${JSON.stringify(RUNNER_CSP)},P=new RegExp(${JSON.stringify(ORIGIN_PATTERN)}),D=${JSON.stringify(DEFAULT_NETWORK_ALLOW)};var r=location.hash==='#forge-runner'&&window.parent!==window&&self.origin==='null';if(!r){var a=D;try{var v=localStorage.getItem(${JSON.stringify(NETWORK_ALLOW_KEY)});if(v!==null){a=JSON.parse(v);if(!Array.isArray(a))a=[];}}catch(e){}var ok=[];for(var i=0;i<a.length&&i<50;i++){if(typeof a[i]==='string'&&P.test(a[i]))ok.push(a[i]);}if(ok.length)S=S.replace("connect-src 'none'","connect-src "+ok.join(' '));}var m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';m.content=r?R:S;document.head.appendChild(m);if(r)document.documentElement.setAttribute('data-forge-runner','');})();`;
+  // Offline-Start (ADR-0098): worker-src erlaubt zusätzlich genau die Datei cuong-os-sw.js im eigenen Ordner – nur unter
+  // https:// oder http://localhost (sonst gibt es keine Service Worker) und nie im Runner.
+  return `(function(){var S=${JSON.stringify(strictCsp)},R=${JSON.stringify(RUNNER_CSP)},P=new RegExp(${JSON.stringify(ORIGIN_PATTERN)}),D=${JSON.stringify(DEFAULT_NETWORK_ALLOW)};var r=location.hash==='#forge-runner'&&window.parent!==window&&self.origin==='null';if(!r){var a=D;try{var v=localStorage.getItem(${JSON.stringify(NETWORK_ALLOW_KEY)});if(v!==null){a=JSON.parse(v);if(!Array.isArray(a))a=[];}}catch(e){}var ok=[];for(var i=0;i<a.length&&i<50;i++){if(typeof a[i]==='string'&&P.test(a[i]))ok.push(a[i]);}if(ok.length)S=S.replace("connect-src 'none'","connect-src "+ok.join(' '));var h=location.hostname;if(location.protocol==='https:'||(location.protocol==='http:'&&(h==='localhost'||h==='127.0.0.1'||h==='[::1]'))){var w=location.href.split('#')[0].split('?')[0];w=w.slice(0,w.lastIndexOf('/')+1)+${JSON.stringify(OFFLINE_WORKER_FILE)};if(/^https?:\\/\\/[^\\s;,'"]+$/.test(w))S=S.replace('worker-src blob:','worker-src blob: '+w);}}var m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';m.content=r?R:S;document.head.appendChild(m);if(r)document.documentElement.setAttribute('data-forge-runner','');})();`;
 }
 
 /** Muster und Standard der Netz-Freigaben – identisch mit packages/app-service/src/connections.ts (Test gleicht ab). */
 export const ORIGIN_PATTERN = '^(https?)://(localhost|127\\.0\\.0\\.1|\\[::1\\]|[a-z0-9-]+(\\.[a-z0-9-]+)+)(:(\\*|[0-9]{1,5}))?$';
 export const DEFAULT_NETWORK_ALLOW = ['http://localhost:*', 'http://127.0.0.1:*'];
 export const NETWORK_ALLOW_KEY = 'forge:connect-src';
+/** Dateiname des Service Workers für den Offline-Start (ADR-0098) – identisch mit apps/forge-web/src/ui/offline.ts (Test gleicht ab). */
+export const OFFLINE_WORKER_FILE = 'cuong-os-sw.js';
 
 /**
  * Inhalte der <script>- und <style>-Elemente so, wie der HTML-Parser sie liest: Diese Elemente enthalten reinen Text,

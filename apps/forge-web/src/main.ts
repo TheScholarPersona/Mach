@@ -35,6 +35,7 @@ import type { ForgeApi, InitInfo } from './worker/protocol.ts';
 import { __, LANGS, lang, setLang, applyLang, type Lang } from './ui/i18n.ts';
 import { announceNewNotices, noticesButton } from './ui/notices.ts';
 import { openAiDraftDialog } from './ui/ai-draft.ts';
+import { startOffline } from './ui/offline.ts';
 import { commandMenuButton, installCommandShortcut, type CommandMenuContext } from './ui/command-menu.ts';
 
 const root = document.getElementById('app')!;
@@ -627,6 +628,8 @@ async function boot(): Promise<void> {
 
 async function main(): Promise<void> {
   applyLang();
+  // Offline-Start (ADR-0098): Seite im Browser vorhalten, sobald cuong-os-sw.js daneben liegt
+  startOffline();
   root.replaceChildren(el('p', 'loading', __('CUONG OS wird gestartet …')));
   const run = async () => {
     try {

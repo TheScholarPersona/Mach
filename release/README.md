@@ -11,7 +11,7 @@ Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“.
 
 **So nutzen:**
 - **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/cuong-os.html` in Safari öffnen.
-- **iPhone/iPad:** Datei auf einen HTTPS-Webspace legen, in Safari öffnen, „Teilen → Zum Home-Bildschirm“.
+- **iPhone/iPad:** `cuong-os.html` und `cuong-os-sw.js` gemeinsam in denselben Ordner eines HTTPS-Webspace legen (z. B. per `tailscale serve` auf dem Mac mini, siehe `sync-server-mac-mini.md`), in Safari öffnen, „Teilen → Zum Home-Bildschirm“. Mit `cuong-os-sw.js` startet CUONG OS danach auch ohne Netz.
 - Per Doppelklick (`file://`) läuft CUONG OS nur im Arbeitsspeicher – Daten gehen beim Schließen verloren.
 
 **Sicherung:** Oben rechts „Backup“ oder in der Seitenleiste „Daten & Sicherung“ → „Backup erstellen“. Auf iPhone/iPad öffnet sich
@@ -98,7 +98,8 @@ nebeneinander (auf dem iPhone untereinander) und „erledigt von geplant“.
 
 **Jahresplanung (ADR-0097):** In der Planung zeigt „Jahr“ die vier Quartale mit ihren Zielen und Fortschrittsbalken sowie je Monat, wie viele Aufgaben erledigt von geplant sind. „Zielquellen wählen“ schlägt Tabellen mit Zielen oder Meilensteinen vor (Zieltermin, Fortschritt, Status „Erreicht“). Ein Klick auf einen Monat öffnet seine Woche.
 
-**Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
+**Offline-Start (ADR-0098):** Die Begleitdatei `cuong-os-sw.js` gehört in denselben Ordner wie `cuong-os.html`. Nach dem ersten Öffnen mit Netz liegt die Seite als Kopie im Browser, und CUONG OS startet auch ohne Verbindung, etwa auf dem iPhone unterwegs. Mit Netz kommt bei jedem Start die aktuelle Datei; Updates also wie bisher durch Ersetzen von `cuong-os.html`. Ob alles bereit ist, zeigt „Systemzustand → Offline-Start“. Ohne die Datei läuft alles wie bisher, nur eben nicht ohne Netz.
+ In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.
 

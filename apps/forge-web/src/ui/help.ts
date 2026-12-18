@@ -140,6 +140,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   [__('Auf iPhone und iPad'), [
     __('• In Safari öffnen und „Teilen → Zum Home-Bildschirm“ wählen; dann startet CUONG OS wie eine App.'),
+    __('• Liegt cuong-os-sw.js neben cuong-os.html, startet CUONG OS nach dem ersten Öffnen auch ohne Netz. Ob das bereit ist, zeigt „Systemzustand → Offline-Start“.'),
     __('• Regelmäßig ein Backup in iCloud Drive sichern – Safari kann Browserdaten von Websites löschen, die lange nicht geöffnet wurden.'),
   ]],
 ];

@@ -35,6 +35,10 @@ else {
   // Netz-Freigaben (ADR-0046): Standard ist „connect-src 'none'“; das Boot-Skript ersetzt es nur durch geprüfte Einträge und nie im Runner
   if (!strict.includes("connect-src 'none'")) errors.push("strikte CSP muss standardmäßig connect-src 'none' enthalten");
   if (!/if\(!r\)\{var a=D;/.test(boot) || !boot.includes('P.test(a[i])')) errors.push('Boot-Skript übernimmt Netz-Freigaben ungeprüft oder auch im Runner');
+  // Offline-Start (ADR-0098): worker-src wird nur außerhalb des Runners und nur um die eine Worker-Datei erweitert
+  if (!strict.includes('worker-src blob:')) errors.push('strikte CSP: worker-src muss standardmäßig auf blob: begrenzt sein');
+  const ext = boot.indexOf("S.replace('worker-src blob:'");
+  if (ext >= 0 && (ext < boot.indexOf('if(!r){') || !boot.includes('"cuong-os-sw.js"'))) errors.push('Boot-Skript erweitert worker-src im Runner oder um mehr als cuong-os-sw.js');
   if (/<meta[^>]+http-equiv="Content-Security-Policy"/i.test(html)) errors.push('zusätzliche statische CSP gefunden – nur das Boot-Skript setzt sie');
   // Jeder echte <script>/<style>-Block (wie der Parser ihn liest) muss mit seinem Hash in der strikten CSP stehen
   const hash = (t) => `'sha256-${createHash('sha256').update(t, 'utf8').digest('base64')}'`;

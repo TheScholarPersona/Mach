@@ -34,6 +34,10 @@ Ergebnis je Punkt notieren: ✅ / ❌ mit kurzer Beschreibung, Gerät und iOS-Ve
 15. ☐ „HTML einlesen“: HTML-Datei samt Skripten und Bildern **gemeinsam** auswählen (Mehrfachauswahl in der Dateien-App).
 16. ☐ Knopf in der HTML-App drücken, neu laden: Zustand bleibt erhalten; Hinweis „läuft isoliert ohne Internet“ sichtbar.
 
+## F. Offline-Start (ADR-0098)
+
+19. ☐ `cuong-os.html` und `cuong-os-sw.js` gemeinsam bereitstellen, vom Home-Bildschirm starten; „Systemzustand → Offline-Start“ zeigt „In Ordnung“. Dann Flugmodus (bzw. Tailscale aus), CUONG OS ganz schließen und neu starten: Die App öffnet sich mit allen Daten.
+
 ## E. Tastatur und VoiceOver (iPad mit Tastatur, Mac)
 
 17. ☐ Mit Tabulator durch Nexus, Liste und Formular; der Fokus ist immer sichtbar; Escape schließt Dialoge.
