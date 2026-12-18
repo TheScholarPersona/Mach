@@ -2651,6 +2651,30 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await toastGone();
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0096: Planung – Tag mit Fokus, Einplanen ohne Datum, „Morgen“ mit Rückgängig, Woche, Tag aus der Woche öffnen
+  await page.click('[data-role="planning-link"]');
+  check(await appears(page, '[data-role="plan-day"] [data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")'), `${tag} Planung: heute fällige Aufgabe fehlt in der Tagesansicht`);
+  check(await appears(page, '[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile")') && await appears(page, '[data-role="planning-link"].active'), `${tag} Planung: Aufgabe ohne Datum oder Seitenleiste fehlt`);
+  await page.click('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig") [data-role="plan-focus-toggle"]');
+  check(await appears(page, '[data-role="plan-focus"] [data-role="plan-focus-item"]:has-text("E2E heute fällig")') && await appears(page, '[data-role="plan-focus"] h2:has-text("1 von 3")'), `${tag} Planung: Stern nimmt die Aufgabe nicht in den Fokus`);
+  await page.click('[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile") [data-role="plan-here"]');
+  check(await appears(page, '.toast:has-text("„E2E neue Zeile“ auf")') && await appears(page, '[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E neue Zeile")'), `${tag} Planung: Einplanen auf heute wirkt nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile")'), `${tag} Planung: Rückgängig nach dem Einplanen wirkt nicht`);
+  await toastGone();
+  await page.click('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig") [data-role="plan-tomorrow"]');
+  check(await appears(page, '.toast:has-text("„E2E heute fällig“ auf")') && await page.waitForSelector('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Planung: „Morgen“ verschiebt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")'), `${tag} Planung: Rückgängig nach „Morgen“ wirkt nicht`);
+  await toastGone();
+  await page.click('[data-role="plan-mode-week"]');
+  check(await appears(page, '[data-role="plan-week"] .plan-col.today [data-role="plan-task"]:has-text("E2E heute fällig")') && await appears(page, '[data-role="plan-week"] .plan-col.today .plan-chip.focus:has-text("E2E heute fällig")'), `${tag} Planung: Woche zeigt Aufgabe oder Fokus von heute nicht`);
+  check(await appears(page, '[data-role="plan-range"]:has-text("Woche")') && await appears(page, '[data-role="plan-progress"]'), `${tag} Planung: Wochenzeitraum oder Fortschritt fehlt`);
+  await page.click('[data-role="plan-week"] .plan-col.today [data-role="plan-open-day"]');
+  await page.click('[data-role="plan-focus"] [data-role="plan-focus-remove"]');
+  check(await appears(page, '[data-role="plan-focus"] h2:has-text("0 von 3")'), `${tag} Planung: Eintrag lässt sich nicht aus dem Fokus nehmen`);
+  await page.click('[data-role="nexus-link"]');
+
   // ADR-0090: Dokumente zentral – alle Dateien aus allen Apps, Filter nach Art, Suche, Vorschau, Eintrag öffnen
   await page.click('[data-role="documents-link"]');
   check(await appears(page, '[data-role="documents-page"] [data-role="doc-item"]:has-text("mv-scan-2026.txt")') && await appears(page, '[data-role="doc-item"][data-kind="image"]:has-text("auto.png")'), `${tag} Dokumente: Dateien aus mehreren Apps fehlen`);

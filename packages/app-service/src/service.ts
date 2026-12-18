@@ -146,6 +146,7 @@ import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBuck
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
 import { SHAREPOINT_SCRIPT, sharePointReadme, sharePointRows, sharePointSchema, type SpSchema } from './sharepoint-export.ts';
+import { FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -1077,6 +1078,117 @@ export class SessionService {
     const r = await this.execute({ type: 'record.create', appId, tableId, values: { [t.primaryFieldId]: text, ...(date ? { [dateField.id]: date } : {}) } as FieldValues });
     if (!r.ok) return err(r.fieldIssues?.length ? forgeError('quick.needs_form', `Bitte im Formular ausfüllen: ${r.error.message}`) : r.error);
     return ok({ recordId: r.record!.id, txId: r.txId });
+  }
+
+  // ================= Planung: Tag und Woche (ADR-0096) =================
+
+  private async planningSettings(): Promise<PlanningSettings> {
+    return readPlanning((await getWorkspaceSettings(this.ws)).planning);
+  }
+
+  /**
+   * Tag oder Woche planen: Termine (Kalenderquellen, die keine Aufgabenquellen sind), offene Aufgaben je Tag, Überfälliges,
+   * Aufgaben ohne Datum, Fokus je Tag und „erledigt / geplant“ für den Zeitraum. Nur lesen.
+   */
+  async planning(from: string, days: 1 | 7): Promise<Result<PlanOverview>> {
+    const bad = planRangeProblem(from, days);
+    if (bad) return err(forgeError('planning.range', bad));
+    const today = this.today();
+    const range = planDays(from, days);
+    const to = range[range.length - 1]!;
+    const tasks = await this.tasks();
+    const cal = await this.calendarEvents(from, to);
+    if (!cal.ok) return cal;
+    const settings = await this.nexusSettings();
+    const isTaskTable = (appId: string, tableId: string) => settings.due.some((d) => d.appId === appId && d.tableId === tableId);
+    const events = cal.value.events.filter((e) => !isTaskTable(e.appId, e.tableId));
+    const plan = await this.planningSettings();
+    const out: PlanDay[] = [];
+    for (const day of range) {
+      out.push({
+        day,
+        events: events.filter((e) => e.start <= day && e.end >= day),
+        tasks: tasks.items.filter((i) => i.day === day),
+        focus: await this.resolveFocus(plan.focus[day] ?? [], settings.due),
+      });
+    }
+    const done = await this.countDone(from, to, settings.due);
+    const open = tasks.items.filter((i) => i.day !== null && i.day >= from && i.day <= to).length;
+    return ok({
+      today, from, to, days: out,
+      overdue: tasks.items.filter((i) => i.day !== null && i.day < today),
+      unplanned: tasks.items.filter((i) => i.day === null),
+      progress: { done, planned: done + open },
+      sources: tasks.sources,
+      truncated: tasks.truncated || cal.value.truncated,
+    });
+  }
+
+  /** Fokus-Einträge mit Titel, Ort und Erledigt-Status; gelöschte Einträge entfallen. */
+  private async resolveFocus(refs: readonly PlanRef[], due: readonly DueSource[]): Promise<PlanFocusItem[]> {
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const out: PlanFocusItem[] = [];
+    for (const ref of refs) {
+      const appName = apps.get(ref.appId);
+      const tm = appName === undefined ? undefined : (await this.svc.model(ref.appId)).tables.get(ref.tableId);
+      if (!tm || tm.table.archived) continue;
+      const rec = await this.getRecord(ref.appId, ref.tableId, ref.recordId);
+      if (!rec) continue;
+      const label = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [rec.id]), 'read'))[rec.id] || '(ohne Namen)';
+      const src = due.find((d) => d.appId === ref.appId && d.tableId === ref.tableId);
+      const doneField = src?.doneFieldId ? tm.table.fields.find((f) => f.id === src.doneFieldId) : undefined;
+      out.push({ ...ref, appName: appName!, tableName: tm.table.name, label, done: !!doneField && isDone(doneField, rec.values[doneField.id]), canComplete: !!doneField });
+    }
+    return out;
+  }
+
+  /** Erledigte Einträge der Aufgabenquellen mit Fälligkeit im Zeitraum (nur Quellen mit Erledigt-Feld). */
+  private async countDone(from: string, to: string, due: readonly DueSource[]): Promise<number> {
+    let n = 0;
+    for (const s of due) {
+      const tm = (await this.svc.model(s.appId).catch(() => undefined))?.tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table) || !s.doneFieldId) continue;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const doneField = tm.table.fields.find((f) => f.id === s.doneFieldId);
+      if (!doneField) continue;
+      const type = dateField.type as 'date' | 'datetime';
+      const values = doneValues(doneField);
+      const doneFilter: Filter | null = doneField.type === 'boolean' ? { op: 'eq', field: doneField.id, value: true } : values.length ? { op: 'in', field: doneField.id, value: values } : null;
+      if (!doneFilter) continue;
+      const where: Filter = { op: 'and', args: [{ op: 'gte', field: dateField.id, value: dayBound(from, type) }, { op: 'lt', field: dateField.id, value: dayBound(shiftDay(to, 1), type) }, doneFilter] };
+      n += await this.ws.storage.transaction(async (tx) => (await runQuery(tx, tm, { tableId: s.tableId, where, limit: 1 })).total, 'read');
+    }
+    return n;
+  }
+
+  /** Fokus eines Tages setzen (höchstens drei Einträge; leere Liste entfernt ihn). Gerätebezogene Einstellung, kein Command. */
+  async setPlanFocus(day: string, refs: PlanRef[]): Promise<Result<PlanFocusItem[]>> {
+    if (!isDay(day)) return err(forgeError('planning.range', 'Ungültiger Tag'));
+    const list = Array.isArray(refs) ? refs : [];
+    if (list.length > FOCUS_MAX) return err(forgeError('planning.focus_max', `Höchstens ${FOCUS_MAX} Einträge im Fokus`));
+    for (const r of list) if (!r || !(await this.getRecord(String(r.appId), String(r.tableId), String(r.recordId)))) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+    const cur = await this.planningSettings();
+    const next = withFocus(cur, day, list, this.today());
+    // json_patch führt Objekte zusammen: weggefallene Tage ausdrücklich mit null entfernen
+    const patch: Record<string, PlanRef[] | null> = { ...next.focus };
+    for (const d of Object.keys(cur.focus)) if (!(d in next.focus)) patch[d] = null;
+    await updateWorkspaceSettings(this.ws, { planning: { focus: patch } });
+    return ok(await this.resolveFocus(next.focus[day] ?? [], (await this.nexusSettings()).due));
+  }
+
+  /** Aufgabe auf einen Tag verschieben oder das Datum entfernen (`record.update` mit Journal und Rückgängig). */
+  async rescheduleTask(appId: string, tableId: string, recordId: string, day: string | null): Promise<Result<{ txId: string }>> {
+    if (day !== null && !isDay(day)) return err(forgeError('tasks.date', `Ungültiges Datum: „${String(day)}“`));
+    const source = (await this.nexusSettings()).due.find((s) => s.appId === appId && s.tableId === tableId);
+    const t = source ? await this.tableDef(appId, tableId) : undefined;
+    if (!source || !t || dueSourceProblem(source, t)) return err(forgeError('tasks.no_source', 'Diese Tabelle ist keine Aufgabenquelle – bitte unter „Startseite anpassen“ wählen'));
+    const field = t.fields.find((f) => f.id === source.dateFieldId)!;
+    const cur = await this.getRecord(appId, tableId, recordId);
+    if (!cur) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+    const value = rescheduleValue(cur.values[field.id], day, field.type as 'date' | 'datetime');
+    const r = await this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [field.id]: value } as FieldValues, expectedVersion: cur.version });
+    if (!r.ok) return err(r.error);
+    return ok({ txId: r.txId });
   }
 
   // ================= Kalender über alle Apps (ADR-0089) =================
@@ -4791,6 +4903,39 @@ export interface TaskItem {
   day: string | null;
   bucket: TaskBucket;
   canComplete: boolean;
+}
+
+/** Planung (ADR-0096): ein Eintrag im Fokus des Tages. */
+export interface PlanFocusItem extends PlanRef {
+  appName: string;
+  tableName: string;
+  label: string;
+  done: boolean;
+  canComplete: boolean;
+}
+
+export interface PlanDay {
+  day: string;
+  /** Termine aus Kalenderquellen, die keine Aufgabenquellen sind (mehrtägige an jedem Tag). */
+  events: CalendarEvent[];
+  /** Offene Aufgaben mit Fälligkeit an diesem Tag. */
+  tasks: TaskItem[];
+  focus: PlanFocusItem[];
+}
+
+export interface PlanOverview {
+  today: string;
+  from: string;
+  to: string;
+  days: PlanDay[];
+  /** Offene Aufgaben vor heute. */
+  overdue: TaskItem[];
+  /** Offene Aufgaben ohne Datum – zum Einplanen. */
+  unplanned: TaskItem[];
+  /** Aufgaben mit Fälligkeit im Zeitraum: erledigt / insgesamt. */
+  progress: { done: number; planned: number };
+  sources: TaskSourceView[];
+  truncated: boolean;
 }
 
 export interface TaskSourceView {

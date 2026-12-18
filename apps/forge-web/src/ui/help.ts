@@ -46,6 +46,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• „Startseite anpassen“ wählt die Tabellen für „Fällig“ (Datumsfeld, optional Erledigt-Feld) und welche Karten in welcher Reihenfolge erscheinen. Der Haken erledigt einen Eintrag, „Rückgängig“ im Hinweis nimmt es zurück.'),
     __('• Diese Einstellungen gelten nur auf diesem Gerät; sie sind im Backup enthalten, werden aber nicht synchronisiert.'),
     __('• „Aufgaben“ in der Seitenleiste zeigt alle offenen Einträge dieser Tabellen aus allen Apps – auch später und ohne Datum. „Neue Aufgabe …“ legt mit optionalem Datum an, der Haken erledigt.'),
+    __('• „Planung“ zeigt Tag oder Woche über alle Apps: bis zu drei Einträge im Fokus (Stern), Termine, Aufgaben je Tag, Überfälliges und Aufgaben ohne Datum. „Heute“ plant ein, „Morgen“ oder ein Datum verschiebt – mit Rückgängig. Der Fokus gilt auf diesem Gerät.'),
     __('• „Kalender“ in der Seitenleiste zeigt einen Monat mit den Einträgen aller Apps; ein Tag listet darunter seine Einträge. Ohne eigene Wahl gelten die Aufgabenquellen, „Kalender anpassen“ wählt Tabellen mit Beginn und optional Ende.'),
     __('• „Dokumente“ in der Seitenleiste listet alle Dateien und Bilder aus allen Apps. Suche nach Dateiname oder Eintrag, Filter nach Art und App; ein Klick zeigt die Datei, der Pfeil öffnet den Eintrag.'),
   ]],

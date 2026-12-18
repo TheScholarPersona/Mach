@@ -453,3 +453,82 @@ features:
         test: 'Kalender: eigene Kalenderquellen werden nicht gespeichert'
         covers: [browser]
     comparisons: { studio-3.0: neu }
+
+  - id: suche.planung
+    title: Tages- und Wochenplanung
+    group: suche.planung
+    summary: 'Seite „Planung“ für Tag und Woche über alle Apps: Fokus des Tages (bis zu drei Einträge), Termine aus Kalenderquellen, offene Aufgaben je Tag, Überfälliges und Aufgaben ohne Datum zum Einplanen. Aufgaben lassen sich abhaken, auf „Morgen“ oder ein Datum verschieben und auf einen Tag einplanen, jeweils mit Rückgängig; „erledigt von geplant“ zeigt den Stand (ADR-0096).'
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste „Planung“ oder „Planung“ im Befehlsmenü. „Tag“ / „Woche“ umschalten, ‹ › blättern, „Heute“; Stern nimmt eine Aufgabe in den Fokus; „Morgen“, Datum oder „Heute“ verschiebt bzw. plant ein; ein Wochentag öffnet die Tagesansicht.'
+      - channel: api
+        text: 'planning(from, 1 | 7), setPlanFocus(day, refs), rescheduleTask(appId, tableId, recordId, day | null)'
+    rules:
+      - text: Ein Zeitraum beginnt an einem gültigen Tag und umfasst einen Tag oder eine Woche.
+        code: planning.range
+      - text: Höchstens drei Einträge im Fokus eines Tages.
+        code: planning.focus_max
+      - Termine kommen aus Kalenderquellen, die keine Aufgabenquellen sind; Aufgaben erscheinen nicht doppelt.
+      - Verschieben ändert das Fälligkeitsfeld als gewöhnlicher Command; Zeitpunkte behalten ihre Uhrzeit, ohne bisherigen Wert 9 Uhr.
+      - Der Fokus gilt pro Gerät (Workspace-Einstellung) und wird nach 14 Tagen verworfen.
+    dependsOn: [suche.aufgaben, suche.kalender]
+    technical:
+      components: [packages/app-service/src/planning.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/planning.ts, apps/forge-web/src/main.ts]
+      api: [planning, setPlanFocus, rescheduleTask]
+      routes: [planning]
+      notes: [ADR-0096]
+    acceptance:
+      - id: woche
+        kind: effekt
+        text: Die Woche zeigt Termine ohne Aufgaben-Doppel, Aufgaben je Tag, Überfälliges, Aufgaben ohne Datum und erledigt von geplant.
+      - id: verschieben
+        kind: effekt
+        text: Aufgaben lassen sich auf einen Tag verschieben und ohne Datum stellen, mit Rückgängig; nur in Aufgabenquellen.
+      - id: fokus
+        kind: effekt
+        text: Der Fokus nimmt bis zu drei Einträge auf, zeigt den Erledigt-Status und lässt gelöschte Einträge weg.
+      - id: zeitraum
+        kind: regel
+        code: planning.range
+        text: Ein Zeitraum, der weder Tag noch Woche ist, wird mit planning.range abgelehnt.
+      - id: fokus-max
+        kind: regel
+        code: planning.focus_max
+        text: Mehr als drei Einträge im Fokus werden mit planning.focus_max abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Browser nimmt der Stern in den Fokus, „Heute“ plant ein, „Morgen“ verschiebt (beides mit Rückgängig), die Woche zeigt Aufgabe und Fokus von heute und öffnet den Tag.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/planning.test.ts
+        test: 'Wochenbeginn Montag, auch über den Jahreswechsel; Verschieben behält die Uhrzeit'
+        covers: [verschieben]
+      - kind: unit
+        file: packages/app-service/test/planning.test.ts
+        test: 'Fokus: höchstens drei, ohne Doppelte; alte Tage fallen nach 14 Tagen weg; Ungültiges wird ignoriert'
+        covers: [fokus]
+      - kind: integration
+        file: packages/app-service/test/planning.test.ts
+        test: 'Woche: Termine ohne Aufgaben-Doppel, Aufgaben je Tag, Überfälliges, ohne Datum, erledigt/geplant'
+        covers: [woche, zeitraum]
+      - kind: integration
+        file: packages/app-service/test/planning.test.ts
+        test: 'Verschieben auf einen Tag und ohne Datum, mit Rückgängig; nur in Aufgabenquellen'
+        covers: [verschieben]
+      - kind: integration
+        file: packages/app-service/test/planning.test.ts
+        test: 'Fokus des Tages: höchstens drei, mit Erledigt-Status; gelöschte Einträge entfallen'
+        covers: [fokus, fokus-max]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Stern nimmt die Aufgabe nicht in den Fokus'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Rückgängig nach „Morgen“ wirkt nicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Woche zeigt Aufgabe oder Fokus von heute nicht'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }

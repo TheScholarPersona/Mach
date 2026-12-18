@@ -9,6 +9,7 @@ import { renderHealthPage } from './ui/health.ts';
 import { renderTimelinePage } from './ui/timeline.ts';
 import { renderTasksPage } from './ui/tasks.ts';
 import { renderCalendarPage } from './ui/calendar.ts';
+import { renderPlanningPage } from './ui/planning.ts';
 import { renderDocumentsPage } from './ui/documents.ts';
 import { renderAssistantPage } from './ui/assistant.ts';
 import { OPEN_RECORD_EVENT, setCiteProvider } from './ui/markdown.ts';
@@ -159,7 +160,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   return s;
 }
 
-type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'tasks' } | { kind: 'calendar' } | { kind: 'documents' } | { kind: 'assistant' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
+type Route = { kind: 'app'; appId: string; mode: 'data' | 'studio'; open?: NexusTarget } | { kind: 'settings' } | { kind: 'integrations' } | { kind: 'help' } | { kind: 'nexus' } | { kind: 'health' } | { kind: 'timeline' } | { kind: 'tasks' } | { kind: 'planning' } | { kind: 'calendar' } | { kind: 'documents' } | { kind: 'assistant' } | { kind: 'mind'; focus?: MindFocus } | { kind: 'html'; id: string };
 
 function snapshotPanel(api: ForgeApi, onRestored: () => Promise<void>): HTMLElement {
   const s = el('section', 'data-panel');
@@ -289,6 +290,7 @@ async function boot(): Promise<void> {
     commands: [
       { id: 'place:nexus', label: 'Nexus', group: 'place', keywords: [__('Start'), 'home', 'dashboard'], run: () => go({ kind: 'nexus' }) },
       { id: 'place:tasks', label: __('Aufgaben'), group: 'place', keywords: ['tasks', 'todo', __('Fällig'), __('Erledigen')], run: () => go({ kind: 'tasks' }) },
+      { id: 'place:planning', label: __('Planung'), group: 'place', keywords: ['planning', __('Tag'), __('Woche'), __('Fokus'), __('Tagesplan'), __('Wochenplan')], run: () => go({ kind: 'planning' }) },
       { id: 'place:calendar', label: __('Kalender'), group: 'place', keywords: ['calendar', __('Termine'), __('Monat')], run: () => go({ kind: 'calendar' }) },
       { id: 'place:documents', label: __('Dokumente'), group: 'place', keywords: ['documents', 'files', __('Dateien'), __('Bilder'), 'PDF'], run: () => go({ kind: 'documents' }) },
       { id: 'place:assistant', label: __('Assistent'), group: 'place', keywords: ['assistant', 'ai', __('KI'), __('Frage'), __('Lokale KI')], run: () => go({ kind: 'assistant' }) },
@@ -369,6 +371,7 @@ async function boot(): Promise<void> {
       navItem(info.database.name, 'data', 'nav-item db-switch', () => go({ kind: 'settings' }), 'db-switch'),
       navItem('Nexus', 'nexus', `nav-item nexus-link${route.kind === 'nexus' ? ' active' : ''}`, () => go({ kind: 'nexus' }), 'nexus-link'),
       navItem(__('Aufgaben'), 'check', `nav-item${route.kind === 'tasks' ? ' active' : ''}`, () => go({ kind: 'tasks' }), 'tasks-link'),
+      navItem(__('Planung'), 'gantt', `nav-item${route.kind === 'planning' ? ' active' : ''}`, () => go({ kind: 'planning' }), 'planning-link'),
       navItem(__('Kalender'), 'calendar', `nav-item${route.kind === 'calendar' ? ' active' : ''}`, () => go({ kind: 'calendar' }), 'calendar-link'),
       navItem(__('Dokumente'), 'file', `nav-item${route.kind === 'documents' ? ' active' : ''}`, () => go({ kind: 'documents' }), 'documents-link'),
       navItem(__('Assistent'), 'spark', `nav-item${route.kind === 'assistant' ? ' active' : ''}`, () => go({ kind: 'assistant' }), 'assistant-link'),
@@ -419,6 +422,7 @@ async function boot(): Promise<void> {
     if (route.kind === 'nexus') crumbs.push('Nexus');
     else if (route.kind === 'timeline') crumbs.push(__('Zeitstrahl'));
     else if (route.kind === 'tasks') crumbs.push(__('Aufgaben'));
+    else if (route.kind === 'planning') crumbs.push(__('Planung'));
     else if (route.kind === 'calendar') crumbs.push(__('Kalender'));
     else if (route.kind === 'documents') crumbs.push(__('Dokumente'));
     else if (route.kind === 'assistant') crumbs.push(__('Assistent'));
@@ -528,6 +532,10 @@ async function boot(): Promise<void> {
     }
     if (route.kind === 'documents') {
       await renderDocumentsPage(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }));
+      return;
+    }
+    if (route.kind === 'planning') {
+      await renderPlanningPage(content, api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: t }));
       return;
     }
     if (route.kind === 'calendar') {

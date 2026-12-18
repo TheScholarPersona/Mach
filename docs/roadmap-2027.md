@@ -35,6 +35,9 @@ Geräten verlässlich.
   - KI-Assistent mit Quellen über die lokale KI (ADR-0091).
   - Automationen: Probelauf (ADR-0092) und Freigaben (ADR-0093) – Etappe 1.2 ohne Ausführung bei geschlossener App.
   - Verweise im Markdown über Tabellen und Apps mit Rückverweisen, Umbenennen und Prüfliste (ADR-0094) – Teil von Etappe 0.9.
+- [FEST] **Nach PR #11 (main):**
+  - SharePoint-Paket: Apps als Listen in SharePoint Online (ADR-0095).
+  - Planung für Tag und Woche mit Fokus und Verschieben (ADR-0096) – erster Schritt aus Etappe 2.0; Jahresplanung offen.
 - [OFFEN] **Noch nicht nachgewiesen:**
   - Manueller Gesamttest der Änderungen aus PR #11.
   - Durchgängiger Wiederherstellungstest auf den Zielgeräten.

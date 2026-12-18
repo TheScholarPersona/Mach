@@ -91,6 +91,11 @@ Tabelle wird eine Liste, Verknüpfungen werden Lookups, Auswahlfelder Auswahlspa
 in SharePoint anders ist (z. B. Formeln als feste Werte, Beträge zusätzlich exakt als Text). Im Paket liegt ein PowerShell-Skript
 (PnP.PowerShell), das du mit deiner eigenen Anmeldung ausführst; erneut ausgeführt aktualisiert es die Einträge über „ForgeId“.
 
+**Planung (ADR-0096):** Die neue Seite „Planung“ zeigt Tag oder Woche über alle Apps. Im Fokus stehen bis zu drei Einträge
+(Stern an einer Aufgabe), darunter Termine, die fälligen Aufgaben des Tages, Überfälliges und Aufgaben ohne Datum. „Heute“ plant
+eine Aufgabe ein, „Morgen“ oder ein Datum verschiebt sie; beides lässt sich rückgängig machen. Die Woche zeigt sieben Tage
+nebeneinander (auf dem iPhone untereinander) und „erledigt von geplant“.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.
