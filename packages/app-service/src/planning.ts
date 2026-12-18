@@ -1,9 +1,10 @@
 /**
- * Planung (ADR-0096): Tag und Woche über Aufgaben- und Kalenderquellen, Fokus des Tages, Verschieben.
+ * Planung (ADR-0096, Jahr ADR-0097): Tag, Woche und Jahr über Aufgaben- und Kalenderquellen, Fokus des Tages, Verschieben.
  * Reine Logik ohne Speicher: Wochenbeginn, Zeiträume, gespeicherter Fokus und neuer Wert beim Verschieben.
  * Der Fokus liegt als Workspace-Einstellung `planning` (pro Gerät, in der Sicherung enthalten, nicht synchronisiert).
  */
-import { shiftDay } from './nexus-personal.ts';
+import type { FieldDef, TableDef } from '@forge/definition';
+import { isDoneLabel, shiftDay } from './nexus-personal.ts';
 
 /** Höchstens so viele Fokus-Einträge je Tag. */
 export const FOCUS_MAX = 3;
@@ -103,3 +104,90 @@ export function rescheduleValue(current: unknown, day: string | null, type: 'dat
   const at = new Date(y!, m! - 1, d!, ok ? prev.getHours() : 9, ok ? prev.getMinutes() : 0);
   return at.toISOString();
 }
+
+// ================= Jahresplanung: Zielquellen (ADR-0097) =================
+
+/** Eine Tabelle mit Zielen: Zieltermin, optional Fortschritt (0–100 bzw. Prozent) und Erreicht-Feld. */
+export interface GoalSource {
+  appId: string;
+  tableId: string;
+  dateFieldId: string;
+  progressFieldId?: string;
+  doneFieldId?: string;
+}
+
+export const MAX_GOAL_SOURCES = 10;
+/** Höchstens so viele Ziele je Quelle in einem Jahr. */
+export const GOALS_PER_SOURCE = 200;
+
+const GOAL_DONE_WORDS = new Set(['erreicht', 'achieved', 'reached']);
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+const isDateType = (f: FieldDef) => !f.archived && (f.type === 'date' || f.type === 'datetime');
+const isProgressType = (f: FieldDef) => !f.archived && (f.type === 'integer' || f.type === 'decimal' || f.type === 'percent');
+
+/** Auswahlwerte, die als erreicht gelten: „Erreicht“ und alle Erledigt-Wörter (ADR-0085). */
+export function goalDoneValues(f: FieldDef): (true | string)[] {
+  if (f.archived) return [];
+  if (f.type === 'boolean') return [true];
+  if (f.type === 'single_select') return (f.options?.choices ?? []).filter((c) => GOAL_DONE_WORDS.has(fold(c.label)) || isDoneLabel(c.label)).map((c) => c.id);
+  return [];
+}
+
+export function readGoalSources(raw: unknown): GoalSource[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GoalSource[] = [];
+  for (const x of raw) {
+    const r = (x ?? {}) as Record<string, unknown>;
+    const appId = str(r.appId), tableId = str(r.tableId), dateFieldId = str(r.dateFieldId);
+    if (!appId || !tableId || !dateFieldId || out.some((s) => s.appId === appId && s.tableId === tableId)) continue;
+    const progressFieldId = str(r.progressFieldId), doneFieldId = str(r.doneFieldId);
+    out.push({ appId, tableId, dateFieldId, ...(progressFieldId ? { progressFieldId } : {}), ...(doneFieldId ? { doneFieldId } : {}) });
+  }
+  return out.slice(0, MAX_GOAL_SOURCES);
+}
+
+export function goalSourceProblem(s: GoalSource, t: TableDef | undefined): { code: 'planning.goal_table' | 'planning.goal_date' | 'planning.goal_progress' | 'planning.goal_done'; message: string } | null {
+  if (!t || t.archived) return { code: 'planning.goal_table', message: 'Tabelle nicht gefunden' };
+  const date = t.fields.find((f) => f.id === s.dateFieldId);
+  if (!date || !isDateType(date)) return { code: 'planning.goal_date', message: `„${t.name}“: Der Zieltermin muss ein Datums- oder Zeitpunktfeld sein` };
+  if (s.progressFieldId) {
+    const p = t.fields.find((f) => f.id === s.progressFieldId);
+    if (!p || !isProgressType(p)) return { code: 'planning.goal_progress', message: `„${t.name}“: Fortschritt muss eine Zahl oder ein Prozentfeld sein` };
+  }
+  if (s.doneFieldId) {
+    const d = t.fields.find((f) => f.id === s.doneFieldId);
+    if (!d || !goalDoneValues(d).length) return { code: 'planning.goal_done', message: `„${t.name}“: Erreicht muss ein Ja/Nein-Feld oder eine Auswahl mit „erreicht“ bzw. „erledigt“ sein` };
+  }
+  return null;
+}
+
+/** Vorschlag für eine Tabelle: Zieltermin, Fortschritt und Erreicht-Feld; null ohne Datumsfeld. */
+export function suggestGoalSource(appId: string, t: TableDef): GoalSource | null {
+  if (t.archived) return null;
+  const dates = t.fields.filter(isDateType);
+  if (!dates.length) return null;
+  const date = dates.find((f) => /ziel|termin|f(a|ä)llig|deadline|due|ende|bis/i.test(f.label)) ?? dates[0]!;
+  const progress = t.fields.filter(isProgressType).find((f) => /fortschritt|progress|%|erreicht/i.test(f.label));
+  const done = t.fields.find((f) => f.type === 'single_select' && goalDoneValues(f).length) ?? t.fields.find((f) => f.type === 'boolean' && /erreicht|erledigt|done|abgeschlossen/i.test(f.label));
+  return { appId, tableId: t.id, dateFieldId: date.id, ...(progress ? { progressFieldId: progress.id } : {}), ...(done ? { doneFieldId: done.id } : {}) };
+}
+
+/** Sieht eine Tabelle nach Zielen aus (Name)? Dann wird sie im Dialog vorgeschlagen. */
+export const looksLikeGoals = (t: TableDef): boolean => /ziel|goal|meilenstein|milestone|okr|vorhaben/i.test(t.name);
+
+/**
+ * Fortschritt in ganzen Prozent (0–100) aus dem kanonischen Wert: Ganzzahl und Dezimalzahl als Prozentzahl,
+ * Prozentfeld als Anteil (skaliert). Ohne Gleitkomma; null bei leerem oder unpassendem Wert.
+ */
+export function progressPercent(value: unknown, type: string, scale: number): number | null {
+  const clamp = (n: number) => Math.max(0, Math.min(100, n));
+  if (value === null || value === undefined) return null;
+  if (type === 'integer') return typeof value === 'number' && Number.isFinite(value) ? clamp(Math.trunc(value)) : null;
+  if (typeof value !== 'bigint') return null;
+  const unit = 10n ** BigInt(Math.max(0, scale));
+  const pct = type === 'percent' ? (value * 100n) / unit : value / unit;
+  return clamp(Number(pct < -1n ? -1n : pct > 101n ? 101n : pct));
+}
+
+/** Quartal (1–4) eines Kalendertags. */
+export const quarterOf = (day: string): 1 | 2 | 3 | 4 => (Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1) as 1 | 2 | 3 | 4;

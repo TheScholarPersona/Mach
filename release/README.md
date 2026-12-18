@@ -96,6 +96,8 @@ in SharePoint anders ist (z. B. Formeln als feste Werte, Beträge zusätzlich ex
 eine Aufgabe ein, „Morgen“ oder ein Datum verschiebt sie; beides lässt sich rückgängig machen. Die Woche zeigt sieben Tage
 nebeneinander (auf dem iPhone untereinander) und „erledigt von geplant“.
 
+**Jahresplanung (ADR-0097):** In der Planung zeigt „Jahr“ die vier Quartale mit ihren Zielen und Fortschrittsbalken sowie je Monat, wie viele Aufgaben erledigt von geplant sind. „Zielquellen wählen“ schlägt Tabellen mit Zielen oder Meilensteinen vor (Zieltermin, Fortschritt, Status „Erreicht“). Ein Klick auf einen Monat öffnet seine Woche.
+
 **Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.

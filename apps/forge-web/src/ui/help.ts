@@ -47,6 +47,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Diese Einstellungen gelten nur auf diesem Gerät; sie sind im Backup enthalten, werden aber nicht synchronisiert.'),
     __('• „Aufgaben“ in der Seitenleiste zeigt alle offenen Einträge dieser Tabellen aus allen Apps – auch später und ohne Datum. „Neue Aufgabe …“ legt mit optionalem Datum an, der Haken erledigt.'),
     __('• „Planung“ zeigt Tag oder Woche über alle Apps: bis zu drei Einträge im Fokus (Stern), Termine, Aufgaben je Tag, Überfälliges und Aufgaben ohne Datum. „Heute“ plant ein, „Morgen“ oder ein Datum verschiebt – mit Rückgängig. Der Fokus gilt auf diesem Gerät.'),
+    __('• „Jahr“ in der Planung zeigt Ziele nach Quartal mit Fortschritt und je Monat erledigte von geplanten Aufgaben. „Zielquellen wählen“ legt fest, welche Tabellen Ziele oder Meilensteine enthalten; ein Monat öffnet seine Woche.'),
     __('• „Kalender“ in der Seitenleiste zeigt einen Monat mit den Einträgen aller Apps; ein Tag listet darunter seine Einträge. Ohne eigene Wahl gelten die Aufgabenquellen, „Kalender anpassen“ wählt Tabellen mit Beginn und optional Ende.'),
     __('• „Dokumente“ in der Seitenleiste listet alle Dateien und Bilder aus allen Apps. Suche nach Dateiname oder Eintrag, Filter nach Art und App; ein Klick zeigt die Datei, der Pfeil öffnet den Eintrag.'),
   ]],

@@ -2673,6 +2673,25 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="plan-week"] .plan-col.today [data-role="plan-open-day"]');
   await page.click('[data-role="plan-focus"] [data-role="plan-focus-remove"]');
   check(await appears(page, '[data-role="plan-focus"] h2:has-text("0 von 3")'), `${tag} Planung: Eintrag lässt sich nicht aus dem Fokus nehmen`);
+  // ADR-0097: Jahr – Zielquellen wählen (Meilensteine vorgeschlagen), Monatszahlen, Ziele nach Quartal, Monat öffnet die Woche
+  await page.click('[data-role="plan-mode-year"]');
+  check(await appears(page, '[data-role="plan-year"] [data-role="plan-quarter"][data-quarter="4"]'), `${tag} Jahresplanung: Quartale fehlen`);
+  check(await appears(page, '[data-role="plan-month"].today:has-text("Aufgaben erledigt")'), `${tag} Jahresplanung: Aufgaben im laufenden Monat fehlen`);
+  await page.click('[data-role="plan-goal-sources"]');
+  check(await appears(page, 'dialog[data-role="goal-sources-dialog"] .customize-due:has-text("Meilensteine") [data-role="goal-source"]:checked'), `${tag} Jahresplanung: Meilensteine nicht als Zielquelle vorgeschlagen`);
+  await page.click('[data-role="goal-sources-save"]');
+  check(await appears(page, '.toast:has-text("Zielquellen gespeichert")'), `${tag} Jahresplanung: Zielquellen werden nicht gespeichert`);
+  await toastGone();
+  const yearSteps = await page.evaluate(() => 2027 - new Date().getFullYear());
+  for (let i = 0; i < Math.abs(yearSteps); i++) {
+    await page.click(yearSteps > 0 ? '[data-role="plan-next"]' : '[data-role="plan-prev"]');
+    await page.waitForSelector(`[data-role="plan-range"]:text-is("${2027 - Math.sign(yearSteps) * (Math.abs(yearSteps) - i - 1)}")`, { timeout: 5000 }).catch(() => {});
+  }
+  check(await appears(page, '[data-role="plan-range"]:text-is("2027")') && await appears(page, '[data-role="plan-quarter"][data-quarter="1"] [data-role="plan-goal"]:has-text("Go-live Pilotkunden")'), `${tag} Jahresplanung: Meilenstein fehlt im ersten Quartal 2027`);
+  await page.click('[data-role="plan-quarter"][data-quarter="1"] [data-role="plan-month"][data-month="2"]');
+  check(await appears(page, '[data-role="plan-week"]') && await appears(page, '[data-role="plan-mode-week"][aria-pressed="true"]'), `${tag} Jahresplanung: Monat öffnet die Woche nicht`);
+  await page.click('[data-role="plan-mode-day"]');
+  await page.click('[data-role="plan-today"]');
   await page.click('[data-role="nexus-link"]');
 
   // ADR-0090: Dokumente zentral – alle Dateien aus allen Apps, Filter nach Art, Suche, Vorschau, Eintrag öffnen

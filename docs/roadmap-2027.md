@@ -37,7 +37,8 @@ Geräten verlässlich.
   - Verweise im Markdown über Tabellen und Apps mit Rückverweisen, Umbenennen und Prüfliste (ADR-0094) – Teil von Etappe 0.9.
 - [FEST] **Nach PR #11 (main):**
   - SharePoint-Paket: Apps als Listen in SharePoint Online (ADR-0095).
-  - Planung für Tag und Woche mit Fokus und Verschieben (ADR-0096) – erster Schritt aus Etappe 2.0; Jahresplanung offen.
+  - Planung für Tag und Woche mit Fokus und Verschieben (ADR-0096) – erster Schritt aus Etappe 2.0.
+  - Jahresplanung: Ziele nach Quartal mit Fortschritt, Aufgaben je Monat, Zielquellen mit Vorschlag (ADR-0097).
 - [OFFEN] **Noch nicht nachgewiesen:**
   - Manueller Gesamttest der Änderungen aus PR #11.
   - Durchgängiger Wiederherstellungstest auf den Zielgeräten.

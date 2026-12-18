@@ -7,7 +7,7 @@
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
-import { automationProblems, buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
+import { automationProblems, buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type FieldDef, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractCitations, extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
 import { compareEntries, duplicateKeys, formatApa, isCiteKey, parseBibliography, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type Run, type SourceKind } from './bibliography.ts';
@@ -146,7 +146,7 @@ import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBuck
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
 import { SHAREPOINT_SCRIPT, sharePointReadme, sharePointRows, sharePointSchema, type SpSchema } from './sharepoint-export.ts';
-import { FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
+import { goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, progressPercent, quarterOf, readGoalSources, suggestGoalSource, type GoalSource, FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -1189,6 +1189,120 @@ export class SessionService {
     const r = await this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [field.id]: value } as FieldValues, expectedVersion: cur.version });
     if (!r.ok) return err(r.error);
     return ok({ txId: r.txId });
+  }
+
+  // ================= Jahresplanung (ADR-0097) =================
+
+  /** Gewählte Zielquellen (pro Gerät, Workspace-Einstellung `planning.goals`). */
+  async goalSources(): Promise<GoalSource[]> {
+    return readGoalSources(((await getWorkspaceSettings(this.ws)).planning as { goals?: unknown } | undefined)?.goals);
+  }
+
+  /** Tabellen mit Datumsfeld als Kandidaten für Ziele, mit Vorschlag; `likely` = Name klingt nach Zielen. */
+  async goalCandidates(): Promise<GoalCandidate[]> {
+    const out: GoalCandidate[] = [];
+    for (const a of await this.listApps()) {
+      const def = (await this.svc.model(a.id)).def;
+      const tables: GoalCandidate['tables'] = [];
+      for (const t of def.tables) {
+        const suggestion = suggestGoalSource(a.id, t);
+        if (!suggestion) continue;
+        const pick = (ok: (f: FieldDef) => boolean) => t.fields.filter((f) => !f.archived && ok(f)).map((f) => ({ id: f.id, label: f.label }));
+        tables.push({
+          tableId: t.id,
+          name: t.name,
+          likely: looksLikeGoals(t),
+          dateFields: pick((f) => f.type === 'date' || f.type === 'datetime'),
+          progressFields: pick((f) => f.type === 'integer' || f.type === 'decimal' || f.type === 'percent'),
+          doneFields: pick((f) => goalDoneValues(f).length > 0),
+          suggestion,
+        });
+      }
+      if (tables.length) out.push({ appId: a.id, name: a.name, tables });
+    }
+    return out;
+  }
+
+  /** Zielquellen ersetzen; jede wird gegen ihre Tabelle geprüft (planning.goal_*). */
+  async setGoalSources(list: GoalSource[]): Promise<Result<GoalSource[]>> {
+    const next = readGoalSources(list);
+    for (const s of next) {
+      const t = await this.tableDef(s.appId, s.tableId).catch(() => undefined);
+      const bad = goalSourceProblem(s, t);
+      if (bad) return err(forgeError(bad.code, bad.message));
+    }
+    await updateWorkspaceSettings(this.ws, { planning: { goals: next } });
+    return ok(next);
+  }
+
+  /**
+   * Ein Jahr planen: Ziele der Zielquellen mit Zieltermin im Jahr (nach Quartal, mit Fortschritt und Erreicht), offene Ziele
+   * ohne Termin, und je Monat die Aufgaben der Aufgabenquellen (geplant / erledigt nach Fälligkeit). Nur lesen.
+   */
+  async planYear(year: number): Promise<Result<YearOverview>> {
+    const y = Math.trunc(Number(year));
+    if (!Number.isFinite(y) || y < 1900 || y > 2999) return err(forgeError('planning.range', 'Ungültiges Jahr'));
+    const from = `${y}-01-01`, to = `${y}-12-31`;
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const goals: YearGoal[] = [];
+    const undated: YearGoal[] = [];
+    const sources: YearOverview['sources'] = [];
+    let truncated = false;
+    for (const s of await this.goalSources()) {
+      const appName = apps.get(s.appId);
+      const tm = appName === undefined ? undefined : (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || goalSourceProblem(s, tm.table)) continue;
+      sources.push({ appId: s.appId, appName: appName!, tableId: s.tableId, tableName: tm.table.name });
+      const date = tm.fields.get(s.dateFieldId)!;
+      const type = date.field.type as 'date' | 'datetime';
+      const prog = s.progressFieldId ? tm.fields.get(s.progressFieldId) : undefined;
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      const doneVals = doneField ? goalDoneValues(doneField) : [];
+      const inYear: Filter = { op: 'and', args: [{ op: 'gte', field: date.field.id, value: dayBound(from, type) }, { op: 'lt', field: date.field.id, value: dayBound(`${y + 1}-01-01`, type) }] };
+      const noDate: Filter = { op: 'is_empty', field: date.field.id };
+      await this.ws.storage.transaction(async (tx) => {
+        for (const [where, target] of [[inYear, goals], [noDate, undated]] as const) {
+          const q = await runQuery(tx, tm, { tableId: s.tableId, where, orderBy: [{ fieldId: date.field.id, dir: 'asc' }], limit: GOALS_PER_SOURCE });
+          if (q.total > q.records.length) truncated = true;
+          const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+          for (const r of q.records) {
+            const v = doneField ? r.values[doneField.id] : undefined;
+            const done = doneField ? doneVals.includes(v as true | string) : false;
+            if (target === undated && done) continue;
+            const day = dayOf(r.values[date.field.id], type);
+            const progress = prog ? progressPercent(r.values[prog.field.id], prog.field.type, (prog.spec as { scale?: number }).scale ?? 0) : null;
+            target.push({ appId: s.appId, appName: appName!, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, quarter: day ? quarterOf(day) : null, progress: done && progress === null ? 100 : progress, done });
+          }
+        }
+      }, 'read');
+    }
+    goals.sort((a, b) => (a.day! < b.day! ? -1 : a.day! > b.day! ? 1 : a.label.localeCompare(b.label, 'de')));
+    // Aufgaben je Monat (nach Fälligkeit)
+    const months: YearMonth[] = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, planned: 0, done: 0 }));
+    const { due } = await this.nexusSettings();
+    let taskSources = 0;
+    for (const s of due) {
+      if (!apps.has(s.appId)) continue;
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table)) continue;
+      taskSources++;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const type = dateField.type as 'date' | 'datetime';
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      const where: Filter = { op: 'and', args: [{ op: 'gte', field: dateField.id, value: dayBound(from, type) }, { op: 'lt', field: dateField.id, value: dayBound(`${y + 1}-01-01`, type) }] };
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, where, limit: YEAR_TASKS_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        for (const r of q.records) {
+          const day = dayOf(r.values[dateField.id], type);
+          if (!day || day < from || day > to) continue;
+          const m = months[Number(day.slice(5, 7)) - 1]!;
+          m.planned++;
+          if (isDone(doneField, r.values[doneField?.id ?? ''])) m.done++;
+        }
+      }, 'read');
+    }
+    return ok({ year: y, today: this.today(), months, goals, undated, sources, taskSources, truncated });
   }
 
   // ================= Kalender über alle Apps (ADR-0089) =================
@@ -4956,6 +5070,46 @@ export interface TaskOverview {
 }
 
 /** Tabelle mit Datumsfeldern als Kandidat für „Fällig“. */
+/** Jahresplanung (ADR-0097): Kandidaten für Zielquellen. */
+export interface GoalCandidate {
+  appId: string;
+  name: string;
+  tables: { tableId: string; name: string; likely: boolean; dateFields: { id: string; label: string }[]; progressFields: { id: string; label: string }[]; doneFields: { id: string; label: string }[]; suggestion: GoalSource }[];
+}
+
+export interface YearGoal extends PlanRef {
+  appName: string;
+  tableName: string;
+  label: string;
+  day: string | null;
+  quarter: 1 | 2 | 3 | 4 | null;
+  /** Ganze Prozent 0–100; erreichte Ziele ohne Fortschrittsfeld zählen als 100. */
+  progress: number | null;
+  done: boolean;
+}
+
+export interface YearMonth {
+  month: number;
+  planned: number;
+  done: number;
+}
+
+export interface YearOverview {
+  year: number;
+  today: string;
+  months: YearMonth[];
+  /** Ziele mit Zieltermin im Jahr, nach Termin. */
+  goals: YearGoal[];
+  /** Offene Ziele ohne Zieltermin. */
+  undated: YearGoal[];
+  sources: { appId: string; appName: string; tableId: string; tableName: string }[];
+  taskSources: number;
+  truncated: boolean;
+}
+
+/** Höchstens so viele Aufgaben je Quelle für die Monatszahlen eines Jahres. */
+const YEAR_TASKS_PER_SOURCE = 5000;
+
 export interface DueCandidate {
   appId: string;
   name: string;

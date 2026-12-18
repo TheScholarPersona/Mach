@@ -34,7 +34,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Freigaben für Automationen | ADR-0093, `approveAutomation`/`rejectAutomation` in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/notices.ts` |
 | Verweise im Markdown über Tabellen und Apps | ADR-0094, `packages/app-service/src/wiki-links.ts`, Wiki-Abschnitt in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/health.ts` |
 | SharePoint-Paket (Apps als Listen) | ADR-0095, `packages/app-service/src/sharepoint-export.ts`, `exportSharePoint` in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/exchange.ts` |
-| Planung (Tag, Woche, Fokus) | ADR-0096, `packages/app-service/src/planning.ts`, Planungsabschnitt in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/planning.ts` |
+| Planung (Tag, Woche, Jahr, Fokus, Ziele) | ADR-0096, ADR-0097, `packages/app-service/src/planning.ts`, Planungsabschnitt in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/planning.ts` |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
 | Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |
