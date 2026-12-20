@@ -15,7 +15,8 @@
     "@forge/data-engine": "workspace:*",
     "@forge/vault": "workspace:*",
     "@forge/formula": "workspace:*",
-    "@forge/view-model": "workspace:*"
+    "@forge/view-model": "workspace:*",
+    "@forge/event-engine": "workspace:*"
   },
   "devDependencies": {
     "@forge/adapter-sqlite-wasm": "workspace:*",

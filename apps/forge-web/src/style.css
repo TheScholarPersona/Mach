@@ -1212,3 +1212,70 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
 .broken-links { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .broken-links li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .sharepoint-losses { margin: 4px 0 0; padding-left: 18px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
+
+/* EVENTFLOW – Leitstand (Experiment, ADR-0101). Plan hell (Theme), Live dunkel mit festen Leitstand-Farben. */
+.eventflow { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: start; }
+.eventflow > .ef-head, .eventflow > .notice, .eventflow > .ef-timeline, .eventflow > .ef-crew { grid-column: 1 / -1; }
+.ef-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.ef-head h2 { margin: 0; font-size: 1.2rem; }
+.ef-head p { margin: 2px 0 0; }
+.ef-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ef-modes .active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.ef-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+.ef-card h3 { margin: 0 0 8px; font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.ef-card summary { cursor: pointer; font-weight: 600; min-height: 24px; }
+.ef-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ef-alert { padding: 6px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
+.ef-alert.ef-conflict, .ef-alert.ef-missed_fixed { background: var(--bad-bg); color: var(--bad); }
+.ef-alert.ef-pending_request { background: var(--accent-soft); color: var(--accent); }
+.ef-blocker { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); }
+.ef-blocker .muted { color: inherit; opacity: 0.85; }
+.ef-decision > button.primary { margin: 4px 0 8px; }
+.ef-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 8px 0; }
+.ef-table th, .ef-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.ef-table .ef-to { font-weight: 600; }
+.ef-change.ef-dropped .ef-to { color: var(--bad); }
+.ef-change.ef-added .ef-to { color: var(--ok); }
+.ef-slack li { font-variant-numeric: tabular-nums; }
+.ef-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.ef-actions button, .ef-modes button { min-height: 28px; min-width: 28px; }
+.ef-rest { width: 5.5em; min-height: 28px; }
+.ef-check { display: flex; gap: 6px; align-items: center; min-height: 28px; }
+.ef-include { border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; padding: 6px 10px; }
+.ef-form { display: grid; gap: 8px; margin-top: 10px; }
+.ef-field { display: grid; gap: 4px; }
+.ef-field > span { font-size: 0.85rem; color: var(--muted); }
+.ef-item { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.ef-item-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.ef-time { font-variant-numeric: tabular-nums; min-width: 5.5em; }
+.ef-badge { font-size: 0.75rem; padding: 1px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
+.ef-badge-fixed { border-color: var(--accent); color: var(--accent); }
+.ef-item.ef-active .ef-badge:first-of-type { background: var(--ok-bg); color: var(--ok); }
+.ef-item.ef-cancelled { opacity: 0.6; }
+.ef-item.ef-cancelled strong { text-decoration: line-through; }
+.ef-sub { font-size: 0.85rem; }
+.ef-grid { display: grid; gap: 4px; overflow-x: auto; }
+.ef-row { display: grid; grid-template-columns: minmax(70px, 120px) 1fr; gap: 8px; align-items: center; min-width: 520px; }
+.ef-row-label { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ef-lane { position: relative; height: 26px; background: var(--panel-2); border-radius: 6px; }
+.ef-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 5px; background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent); font-size: 0.72rem; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 18px; }
+.ef-bar.ef-fixed { border-width: 2px; font-weight: 600; }
+.ef-bar.ef-active { background: var(--ok-bg); border-color: var(--ok); }
+.ef-bar.ef-done { opacity: 0.55; }
+.ef-bar.ef-moved { outline: 2px dashed var(--warn); outline-offset: 1px; }
+.ef-now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--bad); }
+.ef-big { font-size: 1.25rem; font-weight: 600; margin: 4px 0; }
+.ef-crew { display: grid; gap: 12px; max-width: 560px; }
+.ef-big-actions button { min-height: 44px; min-width: 44px; font-size: 1rem; }
+.ef-empty { max-width: 560px; }
+.ef-instr { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+/* Live: dunkler Leitstand, unabhängig vom Theme (Kontrast geprüft im E2E) */
+.eventflow.ef-live { background: #102723; color: #fff8ec; border-radius: var(--radius-lg); padding: 14px; }
+.eventflow.ef-live .ef-card { background: #203e37; border-color: #2d544b; color: #fff8ec; }
+.eventflow.ef-live .ef-card h3, .eventflow.ef-live .muted { color: #a5e6c7; }
+.eventflow.ef-live .ef-badge { background: #102723; border-color: #2d544b; color: #fff8ec; }
+.eventflow.ef-live .ef-badge-fixed { border-color: #ebc891; color: #ebc891; }
+.eventflow.ef-live .ef-modes .active { background: #ebc891; color: #102723; border-color: #ebc891; }
+.eventflow.ef-live .ef-table th, .eventflow.ef-live .ef-table td, .eventflow.ef-live .ef-item { border-color: #2d544b; }
+.eventflow.ef-live .ef-next { color: #fff8ec; margin: 2px 0; }
+.eventflow.ef-live button.ghost { color: #fff8ec; border-color: #a5e6c7; }

@@ -23,6 +23,7 @@ forge/
 │  ├─ (adapter-sqlite-node/)     [OFFEN] nur falls Server/CLI Dateien direkt öffnen müssen (node:sqlite)
 │  ├─ studio-core/               Reine Operationen auf Definitionsentwürfen (Tabellen/Felder/Auswahl anlegen, ändern, archivieren, löschen inkl. Verweisbereinigung); ohne DOM, property-getestet
 │  ├─ view-model/                Reine Ansichtslogik der Runtime (ohne DOM): Abfrage aus gespeicherter Ansicht, Kanban-Spalten, Kalenderraster, Zeitleiste (Stufe C)
+│  ├─ event-engine/              EVENTFLOW-Experiment (ADR-0101): Ablaufsteuerung für Veranstaltungen – Auftragszustände, Planer (Verzweigen und Beschränken), unabhängiger Prüfer, Erklärungen; ohne Abhängigkeiten, ohne DOM
 │  ├─ ui-kit/                    Design-Tokens, Grundkomponenten, Tastaturbedienung, a11y
 │  ├─ runtime-ui/                Renderer: Formular, Tabellenansicht, Detailansicht, Navigation
 │  ├─ studio-ui/                 Designer: Tabellen/Felder, Formulare, Ansichten, Publish-Dialog mit Migrationsplan
@@ -55,6 +56,8 @@ Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
 | adapter-* | ✓ | | | | ✓ (nur Typen) | | | | | |
 | runtime-ui / studio-ui | | ✓ | ✓ | ✓ (nur Anzeige/Parser) | | | | ✓ | ✓ | |
 | forge-web | alle | | | | | | | | | ✓ |
+
+`event-engine` (EVENTFLOW-Experiment, [ADR-0101](../adr/0101-eventflow-experiment.md)) importiert kein `@forge`-Paket; `app-service` und `forge-web` dürfen es importieren.
 
 Zusätzlich darf `app-service` das reine Paket `view-model` importieren (Markdown und Wiki-Verweise, Stufe G1, [ADR-0030](../adr/0030-wiki-markdown.md)); `view-model` selbst bleibt ohne Abhängigkeit zu `app-service` (kein Zyklus).
 

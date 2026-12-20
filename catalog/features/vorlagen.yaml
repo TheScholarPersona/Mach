@@ -673,3 +673,60 @@ features:
         covers: [oberflaeche]
     dependsOn: [vorlagen.galerie, vorlagen.literatur]
     comparisons: { studio-3.0: neu }
+
+  - id: vorlagen.eventflow
+    title: EVENTFLOW-Leitstand (Experiment)
+    group: vorlagen.fach
+    summary: Experiment auf eigenem Branch (ADR-0101, docs/experimente/eventflow.md) – Vorlage „Eventflow“ mit Veranstaltung, Ressourcen, Programm, Revisionen und Anweisungen; Reiter „Leitstand“ mit Plan, Live und Mitwirkenden; Meldungen, Anfragen, Vorschlag aus dem Planer (event-engine), Freigabe als eine Transaktion, Blocker mit Kette der Gründe.
+    usage:
+      - channel: oberflaeche
+        text: Nexus → „Neue App“ → Vorlage „Eventflow (Experiment)“ → Leitstand → „Beispiel Hochzeit laden“; melden, anfragen, „Vorschlag berechnen“, „Freigeben“.
+      - channel: api
+        text: eventflow, eventflowAct, eventflowRequest, eventflowPropose, eventflowApprove, eventflowAcknowledge, eventflowDemo.
+    rules:
+      - Feste Zeiten verschiebt der Planer nie; ist eine nicht haltbar, meldet er die Ursache mit frühestem Beginn und Kette.
+      - Eine Freigabe prüft Revision und Faktenstand in derselben Transaktion; veraltete Vorschläge schreiben nichts.
+      - Entfallen und Kürzen brauchen ausdrückliche Zustimmung; Rollen sind nur Ansichten.
+    technical:
+      components: [packages/event-engine/src/scheduler.ts, packages/event-engine/src/validate.ts, packages/event-engine/src/orders.ts, packages/event-engine/src/explain.ts, packages/app-service/src/eventflow.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/eventflow.ts, packages/studio-core/test/templates/eventflow.ts, schema/templates/eventflow.forgetemplate.json]
+      api: [eventflow, eventflowAct, eventflowRequest, eventflowPropose, eventflowApprove, eventflowAcknowledge, eventflowDemo]
+    acceptance:
+      - id: planer
+        kind: effekt
+        text: Referenzfall Hochzeit wie erwartet (Abendessen 18:00 fest, Spiel 19:55, Puffer vor dem Tanz 5 Min.); jeder Plan unabhängig geprüft.
+      - id: blocker
+        kind: effekt
+        text: Unlösbare Lage ergibt einen Blocker mit frühestem Beginn und Kette statt eines Plans.
+      - id: freigabe
+        kind: effekt
+        text: Freigabe schreibt Programmpunkte, Revision und Anweisungen in einer Transaktion; veralteter Stand und Wiederholung schreiben nichts.
+      - id: oberflaeche
+        kind: effekt
+        text: Leitstand ist Startseite der App; Vorführung von Meldung bis Bestätigung bei 390 px.
+    evidence:
+      - kind: unit
+        file: packages/event-engine/test/scheduler.test.ts
+        test: 'nach Verzug und zusätzlicher Rede: frühestes Optimum wie erwartet, unabhängig geprüft'
+        covers: [planer]
+      - kind: unit
+        file: packages/event-engine/test/scheduler.test.ts
+        test: '5 Minuten Übergang nach den Gruppenfotos: unlösbar, Abendessen frühestens 18:05'
+        covers: [blocker]
+      - kind: integration
+        file: packages/app-service/test/eventflow.test.ts
+        test: 'T04: Freigabe auf veraltetem Stand wird abgelehnt und schreibt nichts'
+        covers: [freigabe]
+      - kind: integration
+        file: packages/app-service/test/eventflow.test.ts
+        test: 'T01: Meldung „45 Min. Rest“ + weitere Rede → Vorschlag hält Abendessen und Tanz, Freigabe schreibt Revision 2 mit Anweisungen'
+        covers: [freigabe, planer]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Eventflow: Freigabe schreibt keine Revision'
+        covers: [oberflaeche, freigabe]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Eventflow: Blocker mit Kette fehlt'
+        covers: [oberflaeche, blocker]
+    dependsOn: [vorlagen.galerie]
+    comparisons: { studio-3.0: neu }

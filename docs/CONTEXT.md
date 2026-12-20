@@ -37,6 +37,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Planung (Tag, Woche, Jahr, Fokus, Ziele) | ADR-0096, ADR-0097, `packages/app-service/src/planning.ts`, Planungsabschnitt in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/planning.ts` |
 | Offline-Start (Service Worker) | ADR-0098, `tools/forge-offline/cuong-os-sw.js` (Kopie in `release/`), `apps/forge-web/src/ui/offline.ts`, `bootScript` in `tools/build/forge-single-file.ts`, `assessOffline` in `packages/app-service/src/health.ts` |
 | Versionsplan, Gerätetest, Freigabe 1.0 | ADR-0099, [`roadmap-2027.md`](roadmap-2027.md), [`geraetetest-0.7.md`](geraetetest-0.7.md); Sync-Verschlüsselung ADR-0100 (Vorschlag) |
+| EVENTFLOW-Experiment (Leitstand) | ADR-0101, `docs/experimente/eventflow.md`, `packages/event-engine`, `packages/app-service/src/eventflow.ts` |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
 | Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |

@@ -6,6 +6,7 @@ import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, AutomationDef, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
 import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview, SpSchema, PlanOverview, PlanFocusItem, PlanRef, GoalSource, GoalCandidate, YearOverview } from '@forge/app-service';
+import type { EventflowActInput, EventflowApproveInput, EventflowProposal, EventflowRequestInput, EventflowSnapshot } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -118,6 +119,14 @@ export interface ForgeApi {
   rejectAutomation(approvalId: string): Promise<Result<AutomationRun>>;
   /** Life OS (ADR-0059): Cockpit aus den Einträgen der Vorlage. */
   lifeOs(appId: string): Promise<Result<LifeOsOverview>>;
+  /** EVENTFLOW-Experiment (ADR-0101): Lagebild, Meldungen, Anfragen, Vorschlag, Freigabe, Bestätigung, Beispiel. */
+  eventflow(appId: string): Promise<Result<EventflowSnapshot>>;
+  eventflowAct(appId: string, input: EventflowActInput): Promise<Result<{ duplicate?: boolean }>>;
+  eventflowRequest(appId: string, input: EventflowRequestInput): Promise<Result<{ id: string }>>;
+  eventflowPropose(appId: string, input?: { include?: string[] }): Promise<Result<EventflowProposal>>;
+  eventflowApprove(appId: string, input: EventflowApproveInput): Promise<Result<{ revision: number; instructions: number }>>;
+  eventflowAcknowledge(appId: string, instructionId: string): Promise<Result<{ duplicate?: boolean }>>;
+  eventflowDemo(appId: string): Promise<Result<{ items: number }>>;
   /** Agenten-API (ADR-0060): Vorschläge von Agenten anzeigen und entscheiden. */
   listProposals(opts?: { pendingOnly?: boolean }): Promise<AgentProposal[]>;
   decideProposal(id: string, decision: 'approve' | 'reject', note?: string): Promise<Result<AgentProposal>>;

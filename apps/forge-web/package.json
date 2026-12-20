@@ -20,7 +20,8 @@
     "@forge/app-service": "workspace:*",
     "@forge/studio-core": "workspace:*",
     "@forge/formula": "workspace:*",
-    "@forge/view-model": "workspace:*"
+    "@forge/view-model": "workspace:*",
+    "@forge/event-engine": "workspace:*"
   },
   "devDependencies": {
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",

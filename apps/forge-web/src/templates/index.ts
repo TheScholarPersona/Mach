@@ -8,6 +8,7 @@ import crm from '../../../../schema/templates/crm.forgetemplate.json';
 import lifeos from '../../../../schema/templates/lifeos.forgetemplate.json';
 import literatur from '../../../../schema/templates/literatur.forgetemplate.json';
 import icm from '../../../../schema/templates/icm.forgetemplate.json';
+import eventflow from '../../../../schema/templates/eventflow.forgetemplate.json';
 
 export function builtinTemplates(): AppTemplate[] {
   return [
@@ -20,5 +21,6 @@ export function builtinTemplates(): AppTemplate[] {
     literatur as unknown as AppTemplate,
     icm as unknown as AppTemplate,
     leadership as unknown as AppTemplate,
+    eventflow as unknown as AppTemplate,
   ];
 }

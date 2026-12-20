@@ -150,6 +150,8 @@ import { goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, pr
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
+import { alertsFor, eventflowLayout, isoIn, itemViews, minuteIn, nowMinute, STATE_LABEL, stateOf, toActivities, toProblem, type EventflowActInput, type EventflowApproveInput, type EventflowData, type EventflowInstruction, type EventflowLayout, type EventflowProposal, type EventflowRequestInput, type EventflowSnapshot, type EventflowTableKey, type EventInfo, type ItemRow, type ResourceRow } from './eventflow.ts';
+import { cancelOrder, clock, comparePlan, completeOrder, extendOrder, forecastOrder, holdOrder, instructionsFor, isValidZone, parseClock, resumeOrder, solve, START_WINDOW_MINUTES, startOrder, validatePlan, type OrderError, type OrderState, type Slot, type Transition } from '@forge/event-engine';
 
 export interface ServiceOptions {
   forgeVersion: string;
@@ -3565,6 +3567,476 @@ export class SessionService {
       }),
     };
     return ok(lifeOsOverview(input));
+  }
+
+  // ================= EVENTFLOW (Experiment, ADR-0101) =================
+
+  /** Liest den ganzen Stand einer Eventflow-App in einer Transaktion (Lese- oder Schreibtransaktion des Aufrufers). */
+  private async eventflowRead(tx: SqlTx, model: AppModel, layout: EventflowLayout): Promise<Result<EventflowData>> {
+    const rows = async (k: EventflowTableKey) => (await runQuery(tx, requireTable(model, layout.t[k].id), { tableId: layout.t[k].id, orderBy: [{ fieldId: layout.t[k].primaryFieldId, dir: 'asc' }], scope: 'alive', limit: 5000, offset: 0 })).records;
+    const v = (r: RecordData, k: EventflowTableKey, key: string): unknown => {
+      const f = layout.f(k, key);
+      return f ? (r.values[f.id] ?? null) : null;
+    };
+    const str = (x: unknown) => (typeof x === 'string' && x ? x : null);
+    const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && /^-?\d+$/.test(x) ? Number(x) : null);
+    const ids = (x: unknown) => (Array.isArray(x) ? (x as string[]) : typeof x === 'string' ? [x] : []);
+    const [evs, res, prog, revs, ins] = await Promise.all((['veranstaltung', 'ressourcen', 'programm', 'revisionen', 'anweisungen'] as const).map(rows));
+    const e = evs![0];
+    if (!e) return err(forgeError('eventflow.no_event', 'Noch keine Veranstaltung angelegt'));
+    const date = str(v(e, 'veranstaltung', 'datum'));
+    const zone = str(v(e, 'veranstaltung', 'zeitzone')) ?? 'Europe/Berlin';
+    const endText = str(v(e, 'veranstaltung', 'ende'));
+    if (!date || !endText) return err(forgeError('eventflow.event_incomplete', 'Datum und Veranstaltungsende der Veranstaltung fehlen'));
+    if (!isValidZone(zone)) return err(forgeError('eventflow.zone', `Unbekannte Zeitzone „${zone}“`));
+    const now = nowMinute({ date, zone, simulated: str(v(e, 'veranstaltung', 'simuliert')) }, this.ws.nowIso());
+    const endMin = parseClock(endText.slice(0, 5)) ?? 1439;
+    const ev: EventInfo = {
+      recordId: e.id,
+      version: e.version,
+      name: String(v(e, 'veranstaltung', 'name') ?? ''),
+      date,
+      zone,
+      // Ende vor dem frühesten Beginn des Tages (z. B. 01:00) liegt am Folgetag
+      end: endMin < 360 ? endMin + 1440 : endMin,
+      now: now.minute,
+      simulated: now.simulated,
+      revision: num(v(e, 'veranstaltung', 'revision')) ?? 0,
+      facts: num(v(e, 'veranstaltung', 'fakten')) ?? 0,
+      live: v(e, 'veranstaltung', 'live') === true,
+    };
+    const items: ItemRow[] = prog!.map((r) => ({
+      id: r.id,
+      version: r.version,
+      title: String(v(r, 'programm', 'titel') ?? ''),
+      state: stateOf(layout.label('programm', 'status', v(r, 'programm', 'status'))),
+      published: str(v(r, 'programm', 'beginn')),
+      minutes: num(v(r, 'programm', 'dauer')) ?? 30,
+      minMinutes: num(v(r, 'programm', 'min_dauer')),
+      fixed: v(r, 'programm', 'fix') === true,
+      optional: v(r, 'programm', 'optional') === true,
+      resources: ids(v(r, 'programm', 'ressourcen')),
+      after: ids(v(r, 'programm', 'vorgaenger')),
+      before: ids(v(r, 'programm', 'vor')),
+      lag: num(v(r, 'programm', 'uebergang')) ?? 0,
+      zone: str(v(r, 'programm', 'ort')),
+      actualStart: str(v(r, 'programm', 'ist_beginn')),
+      actualEnd: str(v(r, 'programm', 'ist_ende')),
+      forecastEnd: str(v(r, 'programm', 'prognose_ende')),
+      baseline: str(v(r, 'programm', 'basis_beginn')),
+    }));
+    const resources: ResourceRow[] = res!.map((r) => ({ id: r.id, name: String(v(r, 'ressourcen', 'name') ?? ''), kind: layout.label('ressourcen', 'art', v(r, 'ressourcen', 'art')), capacity: Math.max(1, num(v(r, 'ressourcen', 'kapazitaet')) ?? 1), contact: str(v(r, 'ressourcen', 'kontakt')) }));
+    const revisions = revs!.map((r) => ({ id: r.id, number: num(v(r, 'revisionen', 'nummer')) ?? 0, releasedAt: str(v(r, 'revisionen', 'freigegeben')), summary: str(v(r, 'revisionen', 'zusammenfassung')) })).sort((a, b) => b.number - a.number);
+    const instructions: EventflowInstruction[] = ins!.map((r) => ({
+      id: r.id,
+      version: r.version,
+      title: String(v(r, 'anweisungen', 'titel') ?? ''),
+      resource: str(v(r, 'anweisungen', 'ressource')),
+      item: str(v(r, 'anweisungen', 'programmpunkt')),
+      revision: num(v(r, 'anweisungen', 'revision')) ?? 0,
+      from: minuteIn(ev, str(v(r, 'anweisungen', 'alt'))),
+      to: minuteIn(ev, str(v(r, 'anweisungen', 'neu'))),
+      status: (({ Offen: 'open', Bestätigt: 'acknowledged', Überholt: 'superseded' }) as const)[layout.label('anweisungen', 'status', v(r, 'anweisungen', 'status')) as 'Offen'] ?? 'open',
+      acknowledgedAt: minuteIn(ev, str(v(r, 'anweisungen', 'bestaetigt'))),
+    }));
+    return ok({ ev, items, resources, revisions, instructions });
+  }
+
+  private async eventflowOf(appId: string): Promise<Result<{ model: AppModel; layout: EventflowLayout }>> {
+    const model = await this.svc.model(appId);
+    const layout = eventflowLayout(model.def);
+    if (!layout) return err(forgeError('eventflow.not_eventflow', 'Keine Eventflow-App (Vorlage „Eventflow“) oder ihre Tabellen wurden verändert'));
+    return ok({ model, layout });
+  }
+
+  /** Zeitpunkt für „jetzt“: simulierte Uhr im Probelauf, sonst die echte Uhr. */
+  private eventflowNowIso(ev: EventInfo): string {
+    if (!ev.simulated) return this.ws.nowIso();
+    const r = isoIn(ev, ev.now);
+    return r.ok ? r.iso : this.ws.nowIso();
+  }
+
+  /** Lagebild für den Leitstand: Veranstaltung, Programm, Ressourcen, Warnungen, Anweisungen, letzte Revisionen. */
+  async eventflow(appId: string): Promise<Result<EventflowSnapshot>> {
+    const of = await this.eventflowOf(appId);
+    if (!of.ok) return of;
+    const { model, layout } = of.value;
+    const d = await this.ws.storage.transaction((tx) => this.eventflowRead(tx, model, layout), 'read');
+    if (!d.ok) return d;
+    const { ev, items, resources, revisions, instructions } = d.value;
+    const problem = toProblem(ev, items, resources);
+    const released = new Map(revisions.map((r) => [r.number, minuteIn(ev, r.releasedAt)]));
+    const alerts = alertsFor(problem);
+    const titles = new Map(items.map((i) => [i.id, i.title]));
+    for (const i of instructions) {
+      if (i.status !== 'open') continue;
+      const at = released.get(i.revision) ?? null;
+      // Eskalation nach zwei Minuten oder zum neuen Beginn, wenn das früher ist
+      if ((at !== null && ev.now - at >= 2) || (i.to !== null && ev.now >= i.to)) alerts.push({ kind: 'unacknowledged', ids: [i.id], message: `${titles.get(i.item ?? '') ?? i.title}` });
+    }
+    return ok({
+      event: { name: ev.name, date: ev.date, zone: ev.zone, end: ev.end, now: ev.now, simulated: ev.simulated, revision: ev.revision, facts: ev.facts, live: ev.live },
+      items: itemViews(ev, items),
+      resources,
+      alerts,
+      instructions: instructions.sort((a, b) => b.revision - a.revision || (a.title < b.title ? -1 : 1)),
+      revisions: revisions.slice(0, 20).map((r) => ({ number: r.number, releasedAt: minuteIn(ev, r.releasedAt), summary: r.summary })),
+    });
+  }
+
+  /** Führt eine Schreibaktion in EINER Transaktion aus, nachdem der Stand darin neu gelesen wurde; Faktenstand +1, falls verlangt. */
+  private async eventflowWrite<T>(appId: string, clientOpId: string | undefined, fn: (x: { tx: SqlTx; ctx: WriteContext; d: EventflowData; model: AppModel; layout: EventflowLayout; tm: (k: EventflowTableKey) => TableModel; bumpFacts: () => void }) => Promise<T>): Promise<Result<T | { duplicate: true }>> {
+    const of = await this.eventflowOf(appId);
+    if (!of.ok) return of;
+    const { model, layout } = of.value;
+    // Wiederholte gleiche Befehle (gleicher Schlüssel) liefern ihr ursprüngliches Ergebnis, ohne erneut zu wirken (T03)
+    if (clientOpId) {
+      const prev = await this.ws.storage.transaction((tx) => journalByClientOpId(tx, clientOpId), 'read');
+      if (prev) return ok({ duplicate: true as const });
+    }
+    const tm = (k: EventflowTableKey) => requireTable(model, layout.t[k].id);
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        const d = await this.eventflowRead(tx, model, layout);
+        if (!d.ok) fail(d.error);
+        const data = (d as { value: EventflowData }).value;
+        let bump = false;
+        const out = await fn({ tx, ctx, d: data, model, layout, tm, bumpFacts: () => void (bump = true) });
+        if (bump) {
+          const fakten = layout.f('veranstaltung', 'fakten')!.id;
+          const fresh = await getRecord(tx, tm('veranstaltung'), data.ev.recordId);
+          await updateRecord(tx, ctx, tm('veranstaltung'), data.ev.recordId, { [fakten]: data.ev.facts + 1 }, fresh!.version);
+        }
+        return out;
+      },
+      tm('programm'),
+      { txId, ...(clientOpId ? { clientOpId } : {}) },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(txId, this.session.origin);
+    return ok(r.value);
+  }
+
+  /**
+   * Meldungen und Zustandswechsel eines Programmpunkts (Mitwirkende und Koordination): Restzeit melden, verlängern, starten,
+   * beenden, anhalten, fortsetzen, absagen. Wächter aus @forge/event-engine, mit den Live-Daten in der Transaktion geprüft.
+   */
+  async eventflowAct(appId: string, input: EventflowActInput): Promise<Result<{ duplicate?: boolean }>> {
+    if (!input || typeof input.itemId !== 'string') return err(forgeError('eventflow.input', 'Programmpunkt fehlt'));
+    const ERR: Record<OrderError, string> = {
+      not_ready: 'Noch nicht bereit – Vorgänger sind nicht erledigt oder der Punkt läuft schon',
+      not_active: 'Der Programmpunkt läuft nicht',
+      terminal: 'Der Programmpunkt ist abgeschlossen',
+      resource_busy: 'Eine benötigte Person oder Ressource ist noch in einem laufenden Programmpunkt',
+      too_early: `Start erst ${START_WINDOW_MINUTES} Minuten vor dem veröffentlichten Beginn möglich`,
+      invalid_minutes: 'Bitte eine ganze Zahl von Minuten',
+      consent_required: 'Absagen braucht eine ausdrückliche Bestätigung',
+      not_pending: 'Nur offene Programmpunkte lassen sich anhalten oder absagen',
+      end_before_start: 'Ende vor dem Beginn',
+    };
+    return this.eventflowWrite(appId, input.clientOpId, async ({ tx, ctx, d, layout, tm, bumpFacts }) => {
+      const { ev, items, resources } = d;
+      const acts = toActivities(ev, items);
+      const a = acts.find((x) => x.id === input.itemId);
+      const row = items.find((x) => x.id === input.itemId);
+      if (!a || !row) fail(forgeError('eventflow.item', 'Programmpunkt nicht gefunden'));
+      const nowIso = this.eventflowNowIso(ev);
+      const F = (key: string) => layout.f('programm', key)?.id ?? null;
+      const status = (s: OrderState) => layout.choice('programm', 'status', STATE_LABEL[s]);
+      const patch: Record<string, CanonicalValue | null> = {};
+      const set = (key: string, value: CanonicalValue | null) => {
+        const id = F(key);
+        if (id) patch[id] = value;
+      };
+      const at = (minute: number) => {
+        const r = isoIn(ev, minute);
+        if (!r.ok) fail(forgeError('eventflow.time', r.message));
+        return (r as { iso: string }).iso;
+      };
+      const check = <T>(t: Transition<T>): T => {
+        if (!t.ok) fail(forgeError(`eventflow.${t.error}`, ERR[t.error]));
+        return (t as { value: T }).value;
+      };
+      switch (input.kind) {
+        case 'forecast':
+          set('prognose_ende', at(check(forecastOrder(a!, Number(input.minutes), ev.now)).forecastEnd));
+          break;
+        case 'extend':
+          set('prognose_ende', at(check(extendOrder(a!, Number(input.minutes), ev.now)).forecastEnd));
+          break;
+        case 'start': {
+          const v = check(startOrder(a!, { now: ev.now, all: acts, capacity: new Map(resources.map((r) => [r.id, r.capacity])) }));
+          set('status', status(v.state));
+          set('ist_beginn', nowIso);
+          break;
+        }
+        case 'complete':
+          check(completeOrder(a!, ev.now));
+          set('status', status('done'));
+          set('ist_ende', nowIso);
+          break;
+        case 'hold':
+          check(holdOrder(a!));
+          if (!input.reason?.trim()) fail(forgeError('eventflow.reason', 'Bitte einen Grund angeben'));
+          set('status', status('hold'));
+          set('grund', input.reason!.trim().slice(0, 500));
+          break;
+        case 'resume':
+          set('status', status(check(resumeOrder(a!)).state));
+          break;
+        case 'cancel':
+          check(cancelOrder(a!, acts, input.consent === true));
+          set('status', status('cancelled'));
+          if (input.reason?.trim()) set('grund', input.reason.trim().slice(0, 500));
+          break;
+        default:
+          fail(forgeError('eventflow.kind', 'Unbekannte Aktion'));
+      }
+      await updateRecord(tx, ctx, tm('programm'), row!.id, patch, row!.version);
+      bumpFacts();
+      return {};
+    });
+  }
+
+  /** Anfrage für einen neuen Programmpunkt (z. B. eine weitere Rede): bleibt „Angefragt“, bis eine Freigabe sie aufnimmt. */
+  async eventflowRequest(appId: string, input: EventflowRequestInput): Promise<Result<{ id: string }>> {
+    const title = typeof input?.title === 'string' ? input.title.trim() : '';
+    if (!title) return err(forgeError('eventflow.title', 'Titel fehlt'));
+    if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 1440) return err(forgeError('eventflow.minutes', 'Dauer: 1 bis 1440 Minuten'));
+    const r = await this.eventflowWrite(appId, input.clientOpId, async ({ tx, ctx, d, layout, tm, bumpFacts }) => {
+      const known = new Set(d.items.map((i) => i.id));
+      const knownRes = new Set(d.resources.map((x) => x.id));
+      const list = (xs: unknown, ok: Set<string>) => (Array.isArray(xs) ? [...new Set(xs.filter((x): x is string => typeof x === 'string' && ok.has(x)))] : []);
+      const F = (key: string) => layout.f('programm', key)!.id;
+      const values: Record<string, CanonicalValue | null> = {
+        [F('titel')]: title.slice(0, 200),
+        [F('dauer')]: input.minutes,
+        [F('status')]: layout.choice('programm', 'status', STATE_LABEL.requested),
+        [F('ressourcen')]: list(input.resourceIds, knownRes),
+        [F('vorgaenger')]: list(input.afterIds, known),
+      };
+      if (layout.f('programm', 'vor')) values[F('vor')] = list(input.beforeIds, known);
+      if (layout.f('programm', 'optional')) values[F('optional')] = input.optional === true;
+      const tmP = tm('programm');
+      const full = withDefaults(tmP, values);
+      const issues = validateValues(tmP, full, 'create');
+      if (issues.length) fail(forgeError('eventflow.invalid', issues.map((i) => i.message).join('; ')));
+      const rec = await createRecord(tx, ctx, tmP, full);
+      bumpFacts();
+      return { id: rec.id };
+    });
+    if (!r.ok) return r;
+    return 'duplicate' in r.value ? err(forgeError('eventflow.duplicate', 'Anfrage wurde bereits gesendet')) : ok(r.value);
+  }
+
+  /**
+   * Vorschlag berechnen (nichts wird geschrieben): bis zu drei zulässige Pläne mit Vergleich, Anweisungen und Ablaufzeit,
+   * oder bei Unlösbarkeit die nachgewiesenen Konflikte. `include` = Anfragen, die der Plan aufnehmen soll.
+   */
+  async eventflowPropose(appId: string, input: { include?: string[] } = {}): Promise<Result<EventflowProposal>> {
+    const of = await this.eventflowOf(appId);
+    if (!of.ok) return of;
+    const { model, layout } = of.value;
+    const d = await this.ws.storage.transaction((tx) => this.eventflowRead(tx, model, layout), 'read');
+    if (!d.ok) return d;
+    const { ev, items, resources } = d.value;
+    const requests = new Set(items.filter((i) => i.state === 'requested').map((i) => i.id));
+    const include = (input.include ?? []).filter((x) => requests.has(x));
+    const problem = toProblem(ev, items, resources, include);
+    const result = solve(problem, { budgetMs: 2000, alternatives: 3 });
+    const base = { baseRevision: ev.revision, factsVersion: ev.facts, include, now: ev.now, expiresAtMs: this.ws.clock.nowMs() + 120_000 };
+    if (result.status === 'optimal' || result.status === 'feasible') {
+      const plans = result.schedules.map((s) => {
+        const comparison = comparePlan(problem, s);
+        return { slots: Object.fromEntries(Object.entries(s.slots).map(([k, x]) => [k, { present: x.present, start: x.start, end: x.end }])), score: [...s.score], comparison, instructions: instructionsFor(comparison, problem.activities), violations: validatePlan(problem, s.slots).map((x) => x.message) };
+      });
+      // Ablauf vor dem nächsten betroffenen Beginn
+      const nextAffected = Math.min(...plans[0]!.comparison.changes.filter((c) => c.kind !== 'unchanged' && c.kind !== 'kept_fixed').map((c) => Math.min(c.from ?? Infinity, c.to ?? Infinity)));
+      return ok({ ...base, status: result.status, optimal: result.status === 'optimal', plans, conflicts: [], expiresAtMinute: Number.isFinite(nextAffected) ? nextAffected : null });
+    }
+    return ok({ ...base, status: result.status, optimal: false, plans: [], conflicts: result.status === 'infeasible' ? result.conflicts : [], expiresAtMinute: null });
+  }
+
+  /**
+   * Freigabe eines Vorschlags in EINER Transaktion: Revision und Faktenstand prüfen (sonst veraltet), Plan gegen die Live-Daten
+   * unabhängig prüfen, Zustimmung für Entfallen/Kürzen verlangen, Programmpunkte schreiben, Revision anhängen, offene Anweisungen
+   * überholen und je Empfänger und geändertem Punkt eine neue Anweisung anlegen. Scheitert etwas, wird nichts geschrieben.
+   */
+  async eventflowApprove(appId: string, input: EventflowApproveInput): Promise<Result<{ revision: number; instructions: number }>> {
+    if (!input || typeof input.slots !== 'object' || input.slots === null) return err(forgeError('eventflow.input', 'Plan fehlt'));
+    if (typeof input.expiresAtMs === 'number' && this.ws.clock.nowMs() > input.expiresAtMs) return err(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
+    const r = await this.eventflowWrite(appId, input.clientOpId, async ({ tx, ctx, d, layout, tm }) => {
+      const { ev, items, resources, instructions } = d;
+      if (ev.revision !== input.baseRevision || ev.facts !== input.factsVersion) fail(forgeError('eventflow.stale', 'Plan geändert. Bitte erneut prüfen.'));
+      if (input.expiresAtMinute != null && ev.now >= input.expiresAtMinute) fail(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
+      const requests = new Set(items.filter((i) => i.state === 'requested').map((i) => i.id));
+      const include = (input.include ?? []).filter((x) => requests.has(x));
+      const problem = toProblem(ev, items, resources, include);
+      const slots: Record<string, Slot> = {};
+      for (const [id, s] of Object.entries(input.slots)) {
+        if (!s || typeof s !== 'object' || !Number.isInteger(s.start) || !Number.isInteger(s.end)) fail(forgeError('eventflow.input', 'Ungültiger Plan'));
+        slots[id] = { id, present: s.present !== false, start: s.start, end: s.end, shortenedBy: 0, reason: { kind: 'published' } };
+      }
+      const violations = validatePlan(problem, slots);
+      if (violations.length) fail(forgeError('eventflow.invalid_plan', `Plan verletzt Regeln: ${violations.slice(0, 3).map((x) => x.message).join('; ')}`));
+      for (const a of problem.activities) if (slots[a.id]) slots[a.id]!.shortenedBy = Math.max(0, a.minutes - (slots[a.id]!.end - slots[a.id]!.start));
+      const comparison = comparePlan(problem, { slots, score: [0, 0, 0, 0, 0] });
+      const consents = new Set(input.consents ?? []);
+      const missing = comparison.changes.filter((c) => c.needsConsent && !consents.has(c.id));
+      if (missing.length) fail(forgeError('eventflow.consent', `Zustimmung fehlt für: ${missing.map((c) => c.title).join(', ')}`));
+      const n = ev.revision + 1;
+      const iso = (m: number | null) => {
+        if (m === null) return null;
+        const x = isoIn(ev, m);
+        if (!x.ok) fail(forgeError('eventflow.time', x.message));
+        return (x as { iso: string }).iso;
+      };
+      const P = (key: string) => layout.f('programm', key)?.id ?? null;
+      const byId = new Map(items.map((i) => [i.id, i]));
+      for (const c of comparison.changes) {
+        if (c.kind === 'unchanged' || c.kind === 'kept_fixed') continue;
+        const row = byId.get(c.id)!;
+        const patch: Record<string, CanonicalValue | null> = {};
+        if (c.kind === 'dropped') {
+          patch[P('status')!] = layout.choice('programm', 'status', STATE_LABEL.cancelled);
+          if (P('grund')) patch[P('grund')!] = `Entfällt mit Revision ${n}`;
+        } else {
+          patch[P('beginn')!] = iso(c.to);
+          if (c.kind === 'added') patch[P('status')!] = layout.choice('programm', 'status', STATE_LABEL.planned);
+          if (c.shortenedBy > 0) patch[P('dauer')!] = row.minutes - c.shortenedBy;
+        }
+        await updateRecord(tx, ctx, tm('programm'), row.id, patch, row.version);
+      }
+      const nowIso = this.eventflowNowIso(ev);
+      const summary = comparison.changes.filter((c) => c.kind !== 'unchanged' && c.kind !== 'kept_fixed').map((c) => `${c.title}: ${c.from === null ? 'neu' : clock(c.from)} → ${c.to === null ? 'entfällt' : clock(c.to)}`);
+      const R = (key: string) => layout.f('revisionen', key)?.id ?? null;
+      const tmR = tm('revisionen');
+      const rev: Record<string, CanonicalValue | null> = { [R('titel')!]: `Revision ${n}`, [R('nummer')!]: n };
+      if (R('freigegeben')) rev[R('freigegeben')!] = nowIso;
+      if (R('fakten')) rev[R('fakten')!] = ev.facts;
+      if (R('zusammenfassung')) rev[R('zusammenfassung')!] = summary.join('\n') || 'Keine Änderung der Zeiten';
+      await createRecord(tx, ctx, tmR, withDefaults(tmR, rev));
+      // Anweisungen: frühere offene für denselben Empfänger und Punkt sind überholt
+      const A = (key: string) => layout.f('anweisungen', key)?.id ?? null;
+      const tmA = tm('anweisungen');
+      const fresh = instructionsFor(comparison, problem.activities);
+      const affected = new Set(fresh.map((x) => `${x.recipient}|${x.activityId}`));
+      for (const old of instructions) {
+        if (old.status !== 'open' || !affected.has(`${old.resource}|${old.item}`)) continue;
+        await updateRecord(tx, ctx, tmA, old.id, { [A('status')!]: layout.choice('anweisungen', 'status', 'Überholt') }, old.version);
+      }
+      for (const x of fresh) {
+        const values: Record<string, CanonicalValue | null> = {
+          [A('titel')!]: `${x.title}: ${x.from === null ? 'neu' : clock(x.from)} → ${x.to === null ? 'entfällt' : clock(x.to)}`.slice(0, 200),
+          [A('ressource')!]: x.recipient,
+          [A('programmpunkt')!]: x.activityId,
+          [A('revision')!]: n,
+          [A('status')!]: layout.choice('anweisungen', 'status', 'Offen'),
+        };
+        if (A('alt')) values[A('alt')!] = iso(x.from);
+        if (A('neu')) values[A('neu')!] = iso(x.to);
+        await createRecord(tx, ctx, tmA, withDefaults(tmA, values));
+      }
+      const tmE = tm('veranstaltung');
+      const evRec = await getRecord(tx, tmE, ev.recordId);
+      await updateRecord(tx, ctx, tmE, ev.recordId, { [layout.f('veranstaltung', 'revision')!.id]: n }, evRec!.version);
+      return { revision: n, instructions: fresh.length };
+    });
+    if (!r.ok) return r;
+    if ('duplicate' in r.value) return err(forgeError('eventflow.duplicate', 'Diese Freigabe wurde bereits ausgeführt'));
+    return ok(r.value);
+  }
+
+  /** Anweisung bestätigen (nur offene). */
+  async eventflowAcknowledge(appId: string, instructionId: string): Promise<Result<{ duplicate?: boolean }>> {
+    return this.eventflowWrite(appId, undefined, async ({ tx, ctx, d, layout, tm }) => {
+      const x = d.instructions.find((i) => i.id === instructionId);
+      if (!x) fail(forgeError('eventflow.instruction', 'Anweisung nicht gefunden'));
+      if (x!.status !== 'open') fail(forgeError('eventflow.instruction_closed', 'Diese Anweisung ist nicht mehr offen'));
+      const A = (key: string) => layout.f('anweisungen', key)?.id ?? null;
+      const patch: Record<string, CanonicalValue | null> = { [A('status')!]: layout.choice('anweisungen', 'status', 'Bestätigt') };
+      if (A('bestaetigt')) patch[A('bestaetigt')!] = this.eventflowNowIso(d.ev);
+      await updateRecord(tx, ctx, tm('anweisungen'), x!.id, patch, x!.version);
+      return {};
+    });
+  }
+
+  /**
+   * Beispiel „Hochzeit“ (Referenzfall des EVENTFLOW-Kits, synthetische Personen): heute, Europe/Berlin, Probelauf mit
+   * simulierter Uhr 16:45, Porträts laufen seit 16:00, Revision 1 ist freigegeben. Nur in einer leeren Eventflow-App.
+   */
+  async eventflowDemo(appId: string): Promise<Result<{ items: number }>> {
+    const of = await this.eventflowOf(appId);
+    if (!of.ok) return of;
+    const { model, layout } = of.value;
+    const counts = await this.ws.storage.transaction(async (tx) => Promise.all((['veranstaltung', 'ressourcen', 'programm'] as const).map(async (k) => (await runQuery(tx, requireTable(model, layout.t[k].id), { tableId: layout.t[k].id, scope: 'alive', limit: 1, offset: 0 })).records.length)), 'read');
+    if (counts.some((c) => c > 0)) return err(forgeError('eventflow.not_empty', 'Das Beispiel lässt sich nur in eine leere Eventflow-App laden'));
+    const date = this.today();
+    const zone = 'Europe/Berlin';
+    const ev = { date, zone };
+    const t = (hhmm: string) => {
+      const r = isoIn(ev, parseClock(hhmm)!);
+      return r.ok ? r.iso : null;
+    };
+    const RES: [string, string, string][] = [['couple', 'Brautpaar', 'Person'], ['photo', 'Fotografin', 'Person'], ['dj', 'DJ', 'Person'], ['father', 'Brautvater', 'Person'], ['kitchen', 'Küche', 'Team'], ['bestman', 'Trauzeuge', 'Person']];
+    const resId = new Map(RES.map(([k]) => [k, this.ws.uuid.next()]));
+    const ITEMS: { k: string; title: string; at: string; min: number; res: string[]; after: string[]; fixed: boolean }[] = [
+      { k: 'shoot', title: 'Porträts', at: '16:00', min: 60, res: ['couple', 'photo'], after: [], fixed: false },
+      { k: 'group', title: 'Gruppenfotos', at: '17:00', min: 30, res: ['couple', 'photo'], after: ['shoot'], fixed: false },
+      { k: 'speech', title: 'Rede des Brautvaters', at: '17:30', min: 15, res: ['couple', 'dj', 'father'], after: ['group'], fixed: false },
+      { k: 'dinner', title: 'Abendessen', at: '18:00', min: 90, res: ['couple', 'kitchen'], after: ['group'], fixed: true },
+      { k: 'game', title: 'Spiel', at: '19:30', min: 30, res: ['couple', 'dj'], after: ['dinner', 'speech'], fixed: false },
+      { k: 'cake', title: 'Torte', at: '20:00', min: 30, res: ['couple', 'dj', 'kitchen'], after: ['game'], fixed: false },
+      { k: 'dance', title: 'Erster Tanz', at: '21:00', min: 15, res: ['couple', 'dj'], after: ['cake'], fixed: true },
+    ];
+    const itemId = new Map(ITEMS.map((i) => [i.k, this.ws.uuid.next()]));
+    const status = (s: OrderState) => layout.choice('programm', 'status', STATE_LABEL[s]);
+    const tm = (k: EventflowTableKey) => requireTable(model, layout.t[k].id);
+    const vals = (k: EventflowTableKey, o: Record<string, CanonicalValue | null>) => {
+      const out: Record<string, CanonicalValue | null> = {};
+      for (const [key, x] of Object.entries(o)) {
+        const f = layout.f(k, key);
+        if (f) out[f.id] = x;
+      }
+      return withDefaults(tm(k), out);
+    };
+    const txId = this.ws.uuid.next();
+    const r = await inWriteTransaction(
+      this.ws,
+      this.session.actor,
+      async (tx, ctx) => {
+        await createRecord(tx, ctx, tm('veranstaltung'), vals('veranstaltung', { name: 'Hochzeit (Beispiel)', datum: date, zeitzone: zone, ende: '21:15', simuliert: '16:45', revision: 1, fakten: 0, live: true }));
+        for (const [k, name, art] of RES) await createRecord(tx, ctx, tm('ressourcen'), vals('ressourcen', { name, art: layout.choice('ressourcen', 'art', art), kapazitaet: 1 }), { id: resId.get(k)! });
+        // Vorgänger zuerst anlegen (Verknüpfungen zeigen auf vorhandene Einträge)
+        for (const i of ITEMS)
+          await createRecord(
+            tx,
+            ctx,
+            tm('programm'),
+            vals('programm', {
+              titel: i.title,
+              beginn: t(i.at),
+              basis_beginn: t(i.at),
+              dauer: i.min,
+              fix: i.fixed,
+              status: status(i.k === 'shoot' ? 'active' : 'planned'),
+              ressourcen: i.res.map((x) => resId.get(x)!),
+              vorgaenger: i.after.length ? i.after.map((x) => itemId.get(x)!) : null,
+              ist_beginn: i.k === 'shoot' ? t('16:00') : null,
+            }),
+            { id: itemId.get(i.k)! },
+          );
+        await createRecord(tx, ctx, tm('revisionen'), vals('revisionen', { titel: 'Revision 1', nummer: 1, fakten: 0, zusammenfassung: 'Basisplan' }));
+      },
+      tm('programm'),
+      { txId },
+    );
+    if (!r.ok) return r;
+    await this.svc.emitTx(txId, this.session.origin);
+    return ok({ items: ITEMS.length });
   }
 
   // ================= Rückgängig =================

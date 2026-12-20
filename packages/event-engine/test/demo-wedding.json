@@ -1,0 +1,139 @@
+{
+  "date": "2027-06-12",
+  "zone": "Europe/Berlin",
+  "now": "16:45",
+  "end": "21:15",
+  "capacityPerResource": 1,
+  "transferMinutes": 0,
+  "active": "shoot",
+  "items": [
+    {
+      "id": "shoot",
+      "baseline": "16:00",
+      "minutes": 60,
+      "resources": [
+        "couple",
+        "photo"
+      ],
+      "after": [],
+      "fixed": false
+    },
+    {
+      "id": "group",
+      "baseline": "17:00",
+      "minutes": 30,
+      "resources": [
+        "couple",
+        "photo"
+      ],
+      "after": [
+        "shoot"
+      ],
+      "fixed": false
+    },
+    {
+      "id": "speech",
+      "baseline": "17:30",
+      "minutes": 15,
+      "resources": [
+        "couple",
+        "dj",
+        "father"
+      ],
+      "after": [
+        "group"
+      ],
+      "fixed": false
+    },
+    {
+      "id": "dinner",
+      "baseline": "18:00",
+      "minutes": 90,
+      "resources": [
+        "couple",
+        "kitchen"
+      ],
+      "after": [
+        "group"
+      ],
+      "fixed": true
+    },
+    {
+      "id": "game",
+      "baseline": "19:30",
+      "minutes": 30,
+      "resources": [
+        "couple",
+        "dj"
+      ],
+      "after": [
+        "dinner",
+        "speech"
+      ],
+      "fixed": false
+    },
+    {
+      "id": "cake",
+      "baseline": "20:00",
+      "minutes": 30,
+      "resources": [
+        "couple",
+        "dj",
+        "kitchen"
+      ],
+      "after": [
+        "game"
+      ],
+      "fixed": false
+    },
+    {
+      "id": "dance",
+      "baseline": "21:00",
+      "minutes": 15,
+      "resources": [
+        "couple",
+        "dj"
+      ],
+      "after": [
+        "cake"
+      ],
+      "fixed": true
+    },
+    {
+      "id": "extra",
+      "baseline": null,
+      "minutes": 10,
+      "resources": [
+        "couple",
+        "dj",
+        "bestman"
+      ],
+      "after": [
+        "speech"
+      ],
+      "fixed": false
+    }
+  ],
+  "changes": {
+    "remainingMinutes": 45,
+    "insert": "extra",
+    "before": "game"
+  },
+  "expectedStarts": {
+    "shoot": "16:00",
+    "group": "17:30",
+    "speech": "19:30",
+    "dinner": "18:00",
+    "game": "19:55",
+    "cake": "20:25",
+    "dance": "21:00",
+    "extra": "19:45"
+  },
+  "blockedVariant": {
+    "edge": [
+      "group",
+      "dinner"
+    ],
+    "lagMinutes": 5
+  }
+}

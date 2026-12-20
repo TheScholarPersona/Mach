@@ -15,6 +15,7 @@ import { exportRecordMarkdown, openExportDialog, openImportDialog, type Exchange
 import { openHandoverDialog } from './handover.ts';
 import { openBulkDialog } from './bulk-edit.ts';
 import { renderLifeOs } from './lifeos.ts';
+import { mountEventflow } from './eventflow.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
 import { openVersions } from './viewer.ts';
@@ -103,6 +104,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const LIFEOS = '__lifeos__';
   const isLifeOs = def['x-cuong-lifeos'] === 1;
   if (isLifeOs && !initial.tableId && !initial.dashboardId && !initial.recordId) state.dashboardId = LIFEOS;
+  // EVENTFLOW (Experiment, ADR-0101): Leitstand als eigener erster Reiter, Startseite der App
+  const EVENTFLOW = '__eventflow__';
+  const isEventflow = def['x-cuong-eventflow'] === 1;
+  if (isEventflow && !initial.tableId && !initial.dashboardId && !initial.recordId) state.dashboardId = EVENTFLOW;
   selectDefaultView();
   const TL_DAYS = 91;
 
@@ -386,7 +391,22 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           return [b];
         })()
       : [];
+    const eventTab = isEventflow
+      ? (() => {
+          const active = state.dashboardId === EVENTFLOW;
+          const b = button(__('Leitstand'), `tab dash-tab${active ? ' active' : ''}`, async () => {
+            state.dashboardId = EVENTFLOW;
+            renderTabs();
+            await refresh();
+          });
+          b.dataset.role = 'eventflow-tab';
+          b.prepend(icon('nexus', 'icon view-icon'));
+          b.setAttribute('aria-current', String(active));
+          return [b];
+        })()
+      : [];
     tabs.replaceChildren(
+      ...eventTab,
       ...lifeTab,
       ...dashTabs,
       ...def.tables
@@ -442,9 +462,25 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   async function refresh(): Promise<void> {
     const favDash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
-    favHead.set(state.dashboardId === LIFEOS ? null : favDash ? { kind: 'dashboard', appId: state.appId, dashboardId: favDash.id } : state.scope === 'trash' ? null : { kind: 'table', appId: state.appId, tableId: state.tableId });
+    favHead.set(state.dashboardId === LIFEOS || state.dashboardId === EVENTFLOW ? null : favDash ? { kind: 'dashboard', appId: state.appId, dashboardId: favDash.id } : state.scope === 'trash' ? null : { kind: 'table', appId: state.appId, tableId: state.tableId });
     void updateFolderBtn();
     updateLiteratureBtns();
+    if (state.dashboardId === EVENTFLOW) {
+      toolbar.hidden = true;
+      viewBar.hidden = true;
+      listWrap.className = 'list-wrap view-eventflow';
+      const id = state.appId;
+      await mountEventflow(listWrap, {
+        load: () => api.eventflow(id),
+        act: (input) => api.eventflowAct(id, { ...input, clientOpId: newOpId() }),
+        request: (input) => api.eventflowRequest(id, { ...input, clientOpId: newOpId() }),
+        propose: (include) => api.eventflowPropose(id, { include }),
+        approve: (p, plan, consents) => api.eventflowApprove(id, { baseRevision: p.baseRevision, factsVersion: p.factsVersion, include: p.include, slots: plan.slots, consents, expiresAtMs: p.expiresAtMs, expiresAtMinute: p.expiresAtMinute, clientOpId: newOpId() }),
+        acknowledge: (iid) => api.eventflowAcknowledge(id, iid),
+        demo: () => api.eventflowDemo(id),
+      });
+      return;
+    }
     if (state.dashboardId === LIFEOS) {
       toolbar.hidden = true;
       viewBar.hidden = true;

@@ -15,10 +15,12 @@ const ALLOWED = {
   '@forge/view-model': ['@forge/foundation', '@forge/field-types', '@forge/definition'],
   '@forge/data-engine': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula'],
   '@forge/vault': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/data-engine'],
-  '@forge/app-service': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula', '@forge/data-engine', '@forge/vault', '@forge/view-model'],
+  '@forge/app-service': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula', '@forge/data-engine', '@forge/vault', '@forge/view-model', '@forge/event-engine'],
   '@forge/studio-core': ['@forge/foundation', '@forge/field-types', '@forge/definition', '@forge/formula'],
+  // EVENTFLOW-Experiment (ADR-0101): reiner Planungs-Kern ohne Abhängigkeiten
+  '@forge/event-engine': [],
   // Die Hülle setzt alles zusammen (docs/architecture/05 §2: forge-web → alle). Die UI-Dateien selbst schreiben kein SQL.
-  '@forge/web': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula', '@forge/data-engine', '@forge/adapter-sqlite-wasm', '@forge/vault', '@forge/app-service', '@forge/studio-core', '@forge/view-model'],
+  '@forge/web': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula', '@forge/data-engine', '@forge/adapter-sqlite-wasm', '@forge/vault', '@forge/app-service', '@forge/studio-core', '@forge/view-model', '@forge/event-engine'],
 };
 
 /** Zusätzlich erlaubt, aber NUR in Testdateien (test/): konkrete Adapter für Integrationstests. */

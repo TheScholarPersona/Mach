@@ -1,0 +1,8 @@
+{
+  "name": "@forge/event-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "EVENTFLOW-Experiment (ADR-0101): Ablaufsteuerung für Veranstaltungen – Zustände, Planer, unabhängiger Prüfer, Erklärungen. Rein, ohne Speicher und Browser-APIs.",
+  "exports": { ".": "./src/index.ts" }
+}

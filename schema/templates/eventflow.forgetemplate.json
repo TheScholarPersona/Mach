@@ -1,0 +1,788 @@
+{
+  "format": "forge.template",
+  "formatVersion": 1,
+  "template": {
+    "name": "Eventflow (Experiment)",
+    "description": "Ablaufsteuerung für Veranstaltungen mit Leitstand: Verzug melden, Planvorschlag prüfen und freigeben, Anweisungen bestätigen lassen.",
+    "createdAt": "2026-12-20T00:00:00.000Z"
+  },
+  "definition": {
+    "format": "forge.app",
+    "formatVersion": 1,
+    "app": {
+      "id": "app_efeventflow1",
+      "key": "eventflow",
+      "name": "Eventflow",
+      "description": "Ablaufsteuerung für eine Veranstaltung: Verzug melden, Plan prüfen lassen, Änderung freigeben, Team informieren.",
+      "revision": 1
+    },
+    "tables": [
+      {
+        "id": "tbl_efve000000",
+        "key": "veranstaltung",
+        "name": "Veranstaltung",
+        "description": "Rahmen der Veranstaltung: Tag, Zeitzone, Ende, freigegebene Revision. Eine Veranstaltung je App.",
+        "primaryFieldId": "fld_efvename00",
+        "fields": [
+          {
+            "id": "fld_efvename00",
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_efvedatum0",
+            "key": "datum",
+            "label": "Datum",
+            "type": "date",
+            "required": true
+          },
+          {
+            "id": "fld_efvezeitzone",
+            "key": "zeitzone",
+            "label": "Zeitzone",
+            "type": "text",
+            "description": "IANA-Zeitzone, z. B. Europe/Berlin. Alle Zeiten werden in UTC gespeichert und in dieser Zone angezeigt.",
+            "required": true,
+            "default": "Europe/Berlin"
+          },
+          {
+            "id": "fld_efveende00",
+            "key": "ende",
+            "label": "Veranstaltungsende",
+            "type": "time",
+            "description": "Spätestes Ende des Programms (Ortszeit).",
+            "required": true
+          },
+          {
+            "id": "fld_efvesimuliert",
+            "key": "simuliert",
+            "label": "Simulierte Uhr (Probelauf)",
+            "type": "time",
+            "description": "Leer = echte Uhrzeit. Gesetzt: Der Leitstand rechnet mit dieser Uhrzeit (Probelauf, Vorführung)."
+          },
+          {
+            "id": "fld_efverevision",
+            "key": "revision",
+            "label": "Freigegebene Revision",
+            "type": "integer",
+            "description": "Wird nur vom Leitstand bei einer Freigabe erhöht.",
+            "default": 0
+          },
+          {
+            "id": "fld_efvefakten",
+            "key": "fakten",
+            "label": "Faktenstand",
+            "type": "integer",
+            "description": "Zählt jede planungsrelevante Meldung. Vorschläge auf älterem Stand sind veraltet.",
+            "default": 0
+          },
+          {
+            "id": "fld_efvelive00",
+            "key": "live",
+            "label": "Live",
+            "type": "boolean",
+            "description": "Ab „Live“ ist der Basisplan eingefroren.",
+            "default": false
+          },
+          {
+            "id": "fld_efvenotiz0",
+            "key": "notiz",
+            "label": "Interne Notiz",
+            "type": "long_text"
+          }
+        ]
+      },
+      {
+        "id": "tbl_efrs000000",
+        "key": "ressourcen",
+        "name": "Ressourcen",
+        "description": "Personen, Teams, Orte und Technik. Personen haben Kapazität 1.",
+        "primaryFieldId": "fld_efrsname00",
+        "fields": [
+          {
+            "id": "fld_efrsname00",
+            "key": "name",
+            "label": "Name",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "id": "fld_efrsart000",
+            "key": "art",
+            "label": "Art",
+            "type": "single_select",
+            "default": "opt_efartperson",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_efartperson",
+                  "label": "Person",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_efartteam0",
+                  "label": "Team",
+                  "color": "violet"
+                },
+                {
+                  "id": "opt_efartort00",
+                  "label": "Ort",
+                  "color": "teal"
+                },
+                {
+                  "id": "opt_efarttechnik",
+                  "label": "Technik",
+                  "color": "amber"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_efrskapazitaet",
+            "key": "kapazitaet",
+            "label": "Kapazität",
+            "type": "integer",
+            "description": "Wie viele Programmpunkte gleichzeitig möglich sind.",
+            "required": true,
+            "default": 1,
+            "validation": {
+              "min": 1,
+              "max": 1000,
+              "message": "Mindestens 1"
+            }
+          },
+          {
+            "id": "fld_efrskontakt",
+            "key": "kontakt",
+            "label": "Kontakt (intern)",
+            "type": "text",
+            "description": "Für Rückfragen bei fehlender Bestätigung. Für Beobachter verborgen."
+          },
+          {
+            "id": "fld_efrsippressourcen",
+            "key": "programmpunkte",
+            "label": "Programmpunkte",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_efppressourcen. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_efppressourcen"
+            }
+          },
+          {
+            "id": "fld_efrsianressource",
+            "key": "anweisungen",
+            "label": "Anweisungen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_efanressource. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_efanressource"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_efpp000000",
+        "key": "programm",
+        "name": "Programm",
+        "description": "Programmpunkte mit veröffentlichtem Beginn, Ist-Zeiten und Prognose.",
+        "primaryFieldId": "fld_efpptitel0",
+        "fields": [
+          {
+            "id": "fld_efpptitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_efppbeginn",
+            "key": "beginn",
+            "label": "Beginn",
+            "type": "datetime",
+            "description": "Veröffentlichter Beginn (aktuelle Anweisung). Ändert sich nur über eine Freigabe im Leitstand."
+          },
+          {
+            "id": "fld_efppdauer0",
+            "key": "dauer",
+            "label": "Dauer (Min.)",
+            "type": "integer",
+            "required": true,
+            "default": 30,
+            "validation": {
+              "min": 1,
+              "max": 1440,
+              "message": "Bitte 1 bis 1440 Minuten"
+            }
+          },
+          {
+            "id": "fld_efppmindauer",
+            "key": "min_dauer",
+            "label": "Mindestdauer (Min.)",
+            "type": "integer",
+            "description": "Leer = darf nicht gekürzt werden. Kürzen braucht Zustimmung.",
+            "validation": {
+              "min": 1,
+              "max": 1440,
+              "message": "Bitte 1 bis 1440 Minuten"
+            }
+          },
+          {
+            "id": "fld_efppfix000",
+            "key": "fix",
+            "label": "Fester Beginn",
+            "type": "boolean",
+            "description": "Der Beginn wird nie verschoben. Ist er nicht zu halten, zeigt der Leitstand einen Blocker.",
+            "default": false
+          },
+          {
+            "id": "fld_efppoptional",
+            "key": "optional",
+            "label": "Darf entfallen",
+            "type": "boolean",
+            "default": false
+          },
+          {
+            "id": "fld_efppstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_efstgeplant",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_efstgeplant",
+                  "label": "Geplant",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_efstaktiv0",
+                  "label": "Aktiv",
+                  "color": "blue"
+                },
+                {
+                  "id": "opt_efsterledigt",
+                  "label": "Erledigt",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_efstangehalten",
+                  "label": "Angehalten",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_efstabgesagt",
+                  "label": "Abgesagt",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_efstangefragt",
+                  "label": "Angefragt",
+                  "color": "violet"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_efppressourcen",
+            "key": "ressourcen",
+            "label": "Ressourcen",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_efppressourcen",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_efppvorgaenger",
+            "key": "vorgaenger",
+            "label": "Nach",
+            "type": "reference",
+            "description": "Beginnt erst nach dem Ende dieser Programmpunkte.",
+            "options": {
+              "relationId": "rel_efppvorgaenger",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_efppvor000",
+            "key": "vor",
+            "label": "Vor",
+            "type": "reference",
+            "description": "Muss vor diesen Programmpunkten enden, z. B. eine zusätzliche Rede vor dem Spiel.",
+            "options": {
+              "relationId": "rel_efppvor000",
+              "multiple": true
+            }
+          },
+          {
+            "id": "fld_efppuebergang",
+            "key": "uebergang",
+            "label": "Übergang (Min.)",
+            "type": "integer",
+            "description": "Zeit zwischen dem Ende der Vorgänger und dem Beginn.",
+            "validation": {
+              "min": 0,
+              "max": 1440,
+              "message": "Bitte 0 bis 1440 Minuten"
+            }
+          },
+          {
+            "id": "fld_efpport000",
+            "key": "ort",
+            "label": "Ort",
+            "type": "text"
+          },
+          {
+            "id": "fld_efppistbeginn",
+            "key": "ist_beginn",
+            "label": "Ist-Beginn",
+            "type": "datetime"
+          },
+          {
+            "id": "fld_efppistende",
+            "key": "ist_ende",
+            "label": "Ist-Ende",
+            "type": "datetime"
+          },
+          {
+            "id": "fld_efppprognoseende",
+            "key": "prognose_ende",
+            "label": "Prognose Ende",
+            "type": "datetime"
+          },
+          {
+            "id": "fld_efppbasisbeginn",
+            "key": "basis_beginn",
+            "label": "Basisplan",
+            "type": "datetime",
+            "description": "Beginn laut Basisplan; ab „Live“ unveränderlich."
+          },
+          {
+            "id": "fld_efppgrund0",
+            "key": "grund",
+            "label": "Grund (Anhalten, Absage)",
+            "type": "text"
+          },
+          {
+            "id": "fld_efppnotiz0",
+            "key": "notiz",
+            "label": "Interne Notiz",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_efppippvorgaenger",
+            "key": "nachfolger",
+            "label": "Davor nötig für",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_efppvorgaenger. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_efppvorgaenger"
+            }
+          },
+          {
+            "id": "fld_efppippvor",
+            "key": "erst_nach",
+            "label": "Erst nach",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_efppvor000. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_efppvor000"
+            }
+          },
+          {
+            "id": "fld_efppianprogrammpunkt",
+            "key": "anweisungen",
+            "label": "Anweisungen",
+            "type": "reference",
+            "description": "Rückwärtsseite von rel_efanprogrammpunkt. Wird nicht gespeichert, sondern abgefragt.",
+            "options": {
+              "relationId": "rel_efanprogrammpunkt"
+            }
+          }
+        ]
+      },
+      {
+        "id": "tbl_efrv000000",
+        "key": "revisionen",
+        "name": "Revisionen",
+        "description": "Freigegebene Pläne – werden nur angehängt, nie geändert.",
+        "primaryFieldId": "fld_efrvtitel0",
+        "fields": [
+          {
+            "id": "fld_efrvtitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_efrvnummer",
+            "key": "nummer",
+            "label": "Nummer",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "fld_efrvfreigegeben",
+            "key": "freigegeben",
+            "label": "Freigegeben am",
+            "type": "datetime"
+          },
+          {
+            "id": "fld_efrvfakten",
+            "key": "fakten",
+            "label": "Faktenstand",
+            "type": "integer"
+          },
+          {
+            "id": "fld_efrvzusammenfassung",
+            "key": "zusammenfassung",
+            "label": "Zusammenfassung",
+            "type": "long_text"
+          }
+        ]
+      },
+      {
+        "id": "tbl_efan000000",
+        "key": "anweisungen",
+        "name": "Anweisungen",
+        "description": "Je Empfänger, Programmpunkt und Revision eine Anweisung mit alter und neuer Zeit; Bestätigung getrennt.",
+        "primaryFieldId": "fld_efantitel0",
+        "fields": [
+          {
+            "id": "fld_efantitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_efanressource",
+            "key": "ressource",
+            "label": "Empfänger",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_efanressource"
+            }
+          },
+          {
+            "id": "fld_efanprogrammpunkt",
+            "key": "programmpunkt",
+            "label": "Programmpunkt",
+            "type": "reference",
+            "options": {
+              "relationId": "rel_efanprogrammpunkt"
+            }
+          },
+          {
+            "id": "fld_efanrevision",
+            "key": "revision",
+            "label": "Revision",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "fld_efanalt000",
+            "key": "alt",
+            "label": "Bisher",
+            "type": "datetime"
+          },
+          {
+            "id": "fld_efanneu000",
+            "key": "neu",
+            "label": "Neu",
+            "type": "datetime"
+          },
+          {
+            "id": "fld_efanstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_efanoffen0",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_efanoffen0",
+                  "label": "Offen",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_efanbestaetigt",
+                  "label": "Bestätigt",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_efanueberholt",
+                  "label": "Überholt",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_efanbestaetigt",
+            "key": "bestaetigt",
+            "label": "Bestätigt am",
+            "type": "datetime"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "id": "rel_efppressourcen",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_efpp000000",
+          "fieldId": "fld_efppressourcen"
+        },
+        "to": {
+          "tableId": "tbl_efrs000000",
+          "inverseFieldId": "fld_efrsippressourcen"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_efppvorgaenger",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_efpp000000",
+          "fieldId": "fld_efppvorgaenger"
+        },
+        "to": {
+          "tableId": "tbl_efpp000000",
+          "inverseFieldId": "fld_efppippvorgaenger"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_efppvor000",
+        "kind": "many_to_many",
+        "from": {
+          "tableId": "tbl_efpp000000",
+          "fieldId": "fld_efppvor000"
+        },
+        "to": {
+          "tableId": "tbl_efpp000000",
+          "inverseFieldId": "fld_efppippvor"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_efanressource",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_efan000000",
+          "fieldId": "fld_efanressource"
+        },
+        "to": {
+          "tableId": "tbl_efrs000000",
+          "inverseFieldId": "fld_efrsianressource"
+        },
+        "onDelete": "set_null"
+      },
+      {
+        "id": "rel_efanprogrammpunkt",
+        "kind": "many_to_one",
+        "from": {
+          "tableId": "tbl_efan000000",
+          "fieldId": "fld_efanprogrammpunkt"
+        },
+        "to": {
+          "tableId": "tbl_efpp000000",
+          "inverseFieldId": "fld_efppianprogrammpunkt"
+        },
+        "onDelete": "set_null"
+      }
+    ],
+    "x-cuong-eventflow": 1,
+    "views": [
+      {
+        "id": "viw_efppablauf",
+        "tableId": "tbl_efpp000000",
+        "name": "Ablauf",
+        "type": "table",
+        "config": {
+          "filter": {
+            "op": "neq",
+            "field": "fld_efppstatus",
+            "value": "opt_efstabgesagt"
+          },
+          "columns": [
+            {
+              "fieldId": "fld_efpptitel0"
+            },
+            {
+              "fieldId": "fld_efppbeginn"
+            },
+            {
+              "fieldId": "fld_efppdauer0"
+            },
+            {
+              "fieldId": "fld_efppfix000"
+            },
+            {
+              "fieldId": "fld_efppstatus"
+            },
+            {
+              "fieldId": "fld_efppressourcen"
+            },
+            {
+              "fieldId": "fld_efppvorgaenger"
+            },
+            {
+              "fieldId": "fld_efpport000"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_efppbeginn",
+              "dir": "asc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_efppstatus",
+        "tableId": "tbl_efpp000000",
+        "name": "Nach Status",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_efppstatus",
+          "columns": [
+            {
+              "fieldId": "fld_efpptitel0"
+            },
+            {
+              "fieldId": "fld_efppbeginn"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_efppkalender",
+        "tableId": "tbl_efpp000000",
+        "name": "Kalender",
+        "type": "calendar",
+        "config": {
+          "dateFieldId": "fld_efppbeginn"
+        }
+      },
+      {
+        "id": "viw_efrsalle00",
+        "tableId": "tbl_efrs000000",
+        "name": "Alle Ressourcen",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_efrsname00"
+            },
+            {
+              "fieldId": "fld_efrsart000"
+            },
+            {
+              "fieldId": "fld_efrskapazitaet"
+            },
+            {
+              "fieldId": "fld_efrskontakt"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_efrvalle00",
+        "tableId": "tbl_efrv000000",
+        "name": "Verlauf",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_efrvtitel0"
+            },
+            {
+              "fieldId": "fld_efrvnummer"
+            },
+            {
+              "fieldId": "fld_efrvfreigegeben"
+            },
+            {
+              "fieldId": "fld_efrvfakten"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_efrvnummer",
+              "dir": "desc"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_efanstatus",
+        "tableId": "tbl_efan000000",
+        "name": "Nach Status",
+        "type": "kanban",
+        "config": {
+          "groupFieldId": "fld_efanstatus",
+          "columns": [
+            {
+              "fieldId": "fld_efantitel0"
+            },
+            {
+              "fieldId": "fld_efanressource"
+            },
+            {
+              "fieldId": "fld_efanneu000"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_efanalle00",
+        "tableId": "tbl_efan000000",
+        "name": "Alle Anweisungen",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_efantitel0"
+            },
+            {
+              "fieldId": "fld_efanressource"
+            },
+            {
+              "fieldId": "fld_efanprogrammpunkt"
+            },
+            {
+              "fieldId": "fld_efanrevision"
+            },
+            {
+              "fieldId": "fld_efanalt000"
+            },
+            {
+              "fieldId": "fld_efanneu000"
+            },
+            {
+              "fieldId": "fld_efanstatus"
+            },
+            {
+              "fieldId": "fld_efanbestaetigt"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_efanrevision",
+              "dir": "desc"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

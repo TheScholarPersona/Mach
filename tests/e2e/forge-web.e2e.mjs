@@ -2454,6 +2454,50 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.keyboard.press('Escape');
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0101: EVENTFLOW (Experiment) – Leitstand: Beispiel Hochzeit, Restzeit melden, Rede anfragen, Vorschlag (feste Zeiten halten), Freigabe, Anweisung bestätigen, Blocker
+  await page.click('[data-role="new-app"]');
+  await page.click('dialog .template-card[data-template="Eventflow (Experiment)"] button:has-text("Verwenden")');
+  check(await appears(page, '[data-role="eventflow-tab"].active') && await appears(page, '[data-role="eventflow-empty"]'), `${tag} Eventflow: Leitstand nicht als Startseite`);
+  await page.click('[data-role="eventflow-demo"]');
+  check(await appears(page, '[data-role="eventflow-meta"]:has-text("Jetzt 16:45 · Revision 1")') && await appears(page, '[data-role="eventflow-alerts"]:has-text("Plan hält")'), `${tag} Eventflow: Beispiel Hochzeit nicht geladen`);
+  const efItem = (title) => `[data-role="eventflow-program"] li.ef-item:has(strong:text-is("${title}"))`;
+  await page.fill(`${efItem('Porträts')} [data-role="eventflow-rest"]`, '45');
+  await page.click(`${efItem('Porträts')} button[data-act="forecast"]`);
+  check(await appears(page, '[data-role="eventflow-alerts"] .ef-alert[data-kind="conflict"]') && await appears(page, `${efItem('Porträts')}:has-text("16:00–17:30")`), `${tag} Eventflow: Restzeit erzeugt keinen Konflikt`);
+  await page.click('[data-role="eventflow-request"] summary');
+  await page.fill('[data-role="eventflow-request-title"]', 'Rede des Trauzeugen');
+  await page.fill('[data-role="eventflow-request-minutes"]', '10');
+  await page.selectOption('[data-role="eventflow-request-after"]', { label: '17:30 Rede des Brautvaters' });
+  await page.selectOption('[data-role="eventflow-request-before"]', { label: '19:30 Spiel' });
+  for (const who of ['Brautpaar', 'DJ', 'Trauzeuge']) await page.check(`[data-role="eventflow-request"] label.ef-check:has-text("${who}") input`);
+  await page.click('[data-role="eventflow-request-send"]');
+  check(await appears(page, '[data-role="eventflow-alerts"] .ef-alert[data-kind="pending_request"]:has-text("Rede des Trauzeugen")'), `${tag} Eventflow: Anfrage nicht angelegt`);
+  await page.click('[data-role="eventflow-propose"]');
+  const efRow = (title) => `[data-role="eventflow-changes"] tr:has(td:text-is("${title}"))`;
+  check(await appears(page, `${efRow('Spiel')} .ef-to:text-is("19:55")`) && await appears(page, `${efRow('Rede des Trauzeugen')} .ef-to:text-is("19:45")`) && await appears(page, `${efRow('Abendessen')}:has-text("fest")`), `${tag} Eventflow: Vorschlag entspricht nicht dem Referenzfall`);
+  check(await appears(page, '[data-role="eventflow-slack"] li:has-text("Erster Tanz 21:00: Puffer 5 Min.")'), `${tag} Eventflow: Puffer vor dem festen Tanz fehlt`);
+  await page.click('[data-role="eventflow-approve"]');
+  check(await appears(page, '[data-role="eventflow-message"]:has-text("Revision 2 freigegeben")') && await appears(page, '[data-role="eventflow-meta"]:has-text("Revision 2")') && await appears(page, `${efItem('Spiel')}:has-text("19:55")`), `${tag} Eventflow: Freigabe schreibt keine Revision`);
+  check(await appears(page, '[data-role="eventflow-instructions"] li.ef-instr[data-status="open"]:has-text("DJ: Spiel 19:30 → 19:55")'), `${tag} Eventflow: Anweisungen fehlen`);
+  await page.click('.ef-modes button[data-mode="crew"]');
+  await page.selectOption('[data-role="eventflow-crew-who"]', { label: 'DJ' });
+  check(await appears(page, '[data-role="eventflow-crew"] .ef-task:has-text("Als Nächstes"):has-text("Rede des Brautvaters")'), `${tag} Eventflow: Ansicht für Mitwirkende zeigt die nächste Aufgabe nicht`);
+  const ackBefore = await page.locator('[data-role="eventflow-crew"] [data-role="eventflow-ack"]').count();
+  await page.click('[data-role="eventflow-crew"] [data-role="eventflow-ack"] >> nth=0');
+  check(await page.waitForFunction((n) => document.querySelectorAll('[data-role="eventflow-crew"] [data-role="eventflow-ack"]').length === n - 1, ackBefore, { timeout: 5000 }).then(() => true, () => false), `${tag} Eventflow: Anweisung lässt sich nicht bestätigen`);
+  const efSmall = await page.$$eval('[data-role="eventflow"] button, [data-role="eventflow"] select, [data-role="eventflow"] input', (es) => es.filter((e) => e.offsetParent && (e.getBoundingClientRect().width < 24 || e.getBoundingClientRect().height < 24)).map((e) => e.outerHTML.slice(0, 80)));
+  check(!efSmall.length, `${tag} Eventflow: Bedienziele kleiner als 24 px`);
+  if (efSmall.length) console.error(efSmall);
+  await page.click('.ef-modes button[data-mode="live"]');
+  check(await appears(page, '[data-role="eventflow"].ef-live [data-role="eventflow-live"]:has-text("Porträts")'), `${tag} Eventflow: Live-Ansicht fehlt`);
+  await page.fill(`${efItem('Porträts')} [data-role="eventflow-rest"]`, '100');
+  await page.click(`${efItem('Porträts')} button[data-act="forecast"]`);
+  await page.click('[data-role="eventflow-propose"]');
+  check(await appears(page, '[data-role="eventflow-blocker"]:has-text("Abendessen ist fest um 18:00, frühestens möglich 18:55")') && !(await page.$('[data-role="eventflow-approve"]')), `${tag} Eventflow: Blocker mit Kette fehlt`);
+  check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `${tag} Eventflow: horizontales Scrollen bei 390 px`);
+  await page.click('.ef-modes button[data-mode="plan"]');
+  await page.click('[data-role="nexus-link"]');
+
   // ADR-0073: Literatur – Vorlage, BibTeX einlesen (Dublette erkannt), Literaturverzeichnis (APA), Zitat [@schlüssel] im Wiki öffnet die Quelle
   await page.click('[data-role="new-app"]');
   await page.click('dialog .template-card[data-template="Literatur"] button:has-text("Verwenden")');
