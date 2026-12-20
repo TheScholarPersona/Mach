@@ -531,6 +531,41 @@
             "type": "datetime"
           }
         ]
+      },
+      {
+        "id": "tbl_efwg000000",
+        "key": "wege",
+        "name": "Wege",
+        "description": "Wegzeit zwischen zwei Orten (Feld „Ort“ im Programm), in beide Richtungen. Ohne Eintrag gilt: kein Weg möglich.",
+        "primaryFieldId": "fld_efwgvon000",
+        "fields": [
+          {
+            "id": "fld_efwgvon000",
+            "key": "von",
+            "label": "Von",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_efwgnach00",
+            "key": "nach",
+            "label": "Nach",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_efwgminuten",
+            "key": "minuten",
+            "label": "Minuten",
+            "type": "integer",
+            "required": true,
+            "validation": {
+              "min": 0,
+              "max": 600,
+              "message": "Bitte 0 bis 600 Minuten"
+            }
+          }
+        ]
       }
     ],
     "relations": [
@@ -739,6 +774,31 @@
             },
             {
               "fieldId": "fld_efanneu000"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_efwgalle00",
+        "tableId": "tbl_efwg000000",
+        "name": "Alle Wege",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_efwgvon000"
+            },
+            {
+              "fieldId": "fld_efwgnach00"
+            },
+            {
+              "fieldId": "fld_efwgminuten"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_efwgvon000",
+              "dir": "asc"
             }
           ]
         }

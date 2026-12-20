@@ -50,7 +50,7 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
 | Nachweis der Unlösbarkeit | Feste Zeiten einzeln lockern und den frühesten Beginn bestimmen → `fixed_late` mit Kette; danach Frist oder Kapazität | `scheduler.ts` (`explainInfeasible`) |
 | Unabhängige Prüfung | `validatePlan`, ohne Code des Planers | `packages/event-engine/src/validate.ts` |
 | Vorher/Nachher, Puffer, Anweisungen | `comparePlan`, `instructionsFor` | `packages/event-engine/src/explain.ts` |
-| Tabellen | Veranstaltung, Ressourcen, Programm, Revisionen, Anweisungen | `packages/studio-core/test/templates/eventflow.ts` → `schema/templates/eventflow.forgetemplate.json` |
+| Tabellen | Veranstaltung, Ressourcen, Programm, Revisionen, Anweisungen, Wege | `packages/studio-core/test/templates/eventflow.ts` → `schema/templates/eventflow.forgetemplate.json` |
 | API | `eventflow`, `eventflowAct`, `eventflowRequest`, `eventflowPropose`, `eventflowApprove`, `eventflowAcknowledge`, `eventflowDemo` | `packages/app-service/src/service.ts`, Zuordnung in `eventflow.ts` |
 | Outbox/Inbox, Idempotenz | Journal und `clientOpId`; eine wiederholte Meldung zählt einmal (T03) | `service.ts` (`eventflowWrite`) |
 | Optimistische Sperre | Revision und Faktenstand der Veranstaltung; die Freigabe prüft beide in derselben Transaktion (T04) | `service.ts` (`eventflowApprove`) |
@@ -69,6 +69,7 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
   - T03: Wiederholung einer Meldung und einer Freigabe;
   - T04: veralteter Stand;
   - T02: Übergang am Datensatz;
+  - Wege: Wegzeit verschiebt die Rede (Grund „Weg“), fehlender Weg ist ein Konflikt;
   - Wächter für Start, Absagen und Beispiel.
 - **E2E** (`tests/e2e/forge-web.e2e.mjs`, 390 px, hell und dunkel): die Vorführung von Anfang bis Ende, dazu:
   - Bestätigen einer Anweisung;
@@ -84,7 +85,7 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
 - [ANNAHME] **Startfenster 30 Min.** vor dem veröffentlichten Beginn. Der Bauplan nennt keinen Wert.
 - [ANNAHME] **Leistung.** Bei 50 Punkten und 15 Ressourcen endet die Suche meist am Zeitbudget mit „zulässig“, ohne Beweis des Optimums. CP-SAT wäre hier stärker; der Ersatz ohne Abhängigkeit ist bewusst gewählt.
 - [ANNAHME] **Symmetrie.** Gleiche Punkte mit gleichen Ressourcen werden nicht zusammengefasst. Die Alternativen können sich deshalb nur in der Reihenfolge solcher Punkte unterscheiden.
-- [OFFEN] **Wegzeiten zwischen Orten.** Der Kern rechnet sie (`transfers`). Die Vorlage hat dafür noch keine Tabelle, im Leitstand gilt also „kein Weg nötig“.
+- [FEST] **Wegzeiten zwischen Orten** stehen in der Tabelle „Wege“ (von, nach, Minuten) und gelten in beide Richtungen. Orte werden ohne Unterschied von Groß- und Kleinschreibung und Leerraum am Rand verglichen. Haben zwei Punkte derselben Person verschiedene Orte und gibt es keinen Weg, ist das ein Konflikt.
 - [OFFEN] **Basisplan.** „Basisbeginn“ wird beim Beispiel gesetzt und ab dann nicht mehr verändert. Ein Sperren ab „Live“ erzwingt die Datenbank nicht.
 - Nicht geprüft:
   - mehrere Geräte gleichzeitig über den Sync (Konflikte im Faktenstand löst der Sync nach „letzter gewinnt“ je Feld);
@@ -93,6 +94,7 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
 
 ## Nächste Schritte, falls das Experiment weitergeht
 
-1. Tabelle „Wege“ (von, nach, Minuten) und Übergabe an `transfers`.
-2. Vorschläge als Datensätze speichern, damit sie auf einem zweiten Gerät freigegeben werden können.
-3. Echte Rollen erst mit einem Rechtekonzept (nach 1.0, ADR-0099).
+1. Vorschläge als Datensätze speichern, damit sie auf einem zweiten Gerät freigegeben werden können.
+2. Echte Rollen erst mit einem Rechtekonzept (nach 1.0, ADR-0099).
+
+Erledigt: Tabelle „Wege“ mit Übergabe an den Planer; Feld „Ort“ im Anfrageformular (Vorschläge aus den bekannten Orten).

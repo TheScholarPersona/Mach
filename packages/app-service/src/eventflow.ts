@@ -20,6 +20,8 @@ const REQUIRED: Record<EventflowTableKey, string[]> = {
 
 export interface EventflowLayout {
   t: Record<EventflowTableKey, TableDef>;
+  /** Tabelle „Wege“ (optional; ältere Installationen haben sie nicht). */
+  wege: { table: TableDef; von: FieldDef; nach: FieldDef; minuten: FieldDef } | null;
   /** Feld einer Tabelle über den Schlüssel (nur vorhandene, nicht archivierte). */
   f: (table: EventflowTableKey, key: string) => FieldDef | null;
   /** Auswahl-ID zu einer Bezeichnung. */
@@ -40,9 +42,14 @@ export function eventflowLayout(def: AppDefinition): EventflowLayout | null {
   }
   const f = (table: EventflowTableKey, key: string) => t[table].fields.find((x) => x.key === key && !x.archived) ?? null;
   for (const k of TABLE_KEYS) if (REQUIRED[k].some((key) => !f(k, key))) return null;
+  const wt = def.tables.find((tb) => tb.key === 'wege' && !tb.archived);
+  const wf = (key: string) => wt?.fields.find((x) => x.key === key && !x.archived) ?? null;
+  const [von, nach, minuten] = [wf('von'), wf('nach'), wf('minuten')];
+  const wege = wt && von && nach && minuten ? { table: wt, von, nach, minuten } : null;
   const choices = (table: EventflowTableKey, key: string) => ((f(table, key)?.options?.choices ?? []) as { id: string; label: string }[]);
   return {
     t,
+    wege,
     f,
     choice: (table, key, label) => choices(table, key).find((c) => c.label === label)?.id ?? null,
     label: (table, key, id) => choices(table, key).find((c) => c.id === id)?.label ?? null,
@@ -134,13 +141,30 @@ export function toActivities(ev: EventInfo, items: readonly ItemRow[]): Activity
     actualStart: minuteIn(ev, it.actualStart),
     actualEnd: minuteIn(ev, it.actualEnd),
     forecastEnd: minuteIn(ev, it.forecastEnd),
-    zone: it.zone,
+    zone: placeKey(it.zone),
   }));
 }
 
-export function toProblem(ev: EventInfo, items: readonly ItemRow[], resources: readonly ResourceRow[], include: readonly string[] = []): Problem {
+/** Ort als Schlüssel: Groß-/Kleinschreibung und Leerraum am Rand zählen nicht („Saal“ = „ saal “). */
+export const placeKey = (s: string | null | undefined): string | null => {
+  const k = (s ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de-DE');
+  return k ? k : null;
+};
+
+export interface WayRow {
+  from: string;
+  to: string;
+  minutes: number;
+}
+
+export function toProblem(ev: EventInfo, items: readonly ItemRow[], resources: readonly ResourceRow[], include: readonly string[] = [], ways: readonly WayRow[] = []): Problem {
   const res: Resource[] = resources.map((r) => ({ id: r.id, name: r.name, capacity: Math.max(1, r.capacity) }));
-  return { now: ev.now, horizon: ev.end, activities: toActivities(ev, items), resources: res, include: [...include] };
+  const transfers = ways.flatMap((w) => {
+    const from = placeKey(w.from);
+    const to = placeKey(w.to);
+    return from && to && from !== to && Number.isInteger(w.minutes) && w.minutes >= 0 ? [{ from, to, minutes: w.minutes }] : [];
+  });
+  return { now: ev.now, horizon: ev.end, activities: toActivities(ev, items), resources: res, include: [...include], transfers };
 }
 
 /** Veröffentlichter Plan mit Ist-Zeiten und Prognosen – Grundlage der Warnungen im Leitstand. */
@@ -229,7 +253,7 @@ export function itemViews(ev: EventInfo, items: readonly ItemRow[]): EventflowIt
       actualEnd: a.actualEnd ?? null,
       forecastEnd: a.forecastEnd ?? null,
       baseline: minuteIn(ev, items[i]!.baseline),
-      zone: a.zone ?? null,
+      zone: items[i]!.zone,
     }))
     .sort((x, y) => (x.actualStart ?? x.start ?? 1e9) - (y.actualStart ?? y.start ?? 1e9) || (x.title < y.title ? -1 : 1));
 }
@@ -261,6 +285,7 @@ export interface EventflowData {
   resources: ResourceRow[];
   revisions: EventflowRevision[];
   instructions: EventflowInstruction[];
+  ways: WayRow[];
 }
 
 /** Lagebild für den Leitstand. */
@@ -289,6 +314,8 @@ export interface EventflowRequestInput {
   afterIds?: string[];
   beforeIds?: string[];
   optional?: boolean;
+  /** Ort (Feld „Ort“); Wegzeiten aus der Tabelle „Wege“. */
+  place?: string;
   clientOpId?: string;
 }
 

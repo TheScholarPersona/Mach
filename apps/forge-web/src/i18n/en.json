@@ -1238,6 +1238,7 @@
  "Ordner-Abgleich fehlgeschlagen: {message}": "Folder sync failed: {message}",
  "Ordner: {name}": "Folder: {name}",
  "Ordner: {name} ({n} Konflikte)": "Folder: {name} ({n} conflicts)",
+ "Ort (optional)": "Location (optional)",
  "PDF": "PDF",
  "PDF-Dateien öffnen sich im Systembetrachter („Öffnen / Teilen“). Auf iPhone/iPad erscheint die Vorschau direkt im Teilen-Dialog.": "PDF files open in the system viewer (“Open / Share”). On iPhone/iPad the preview appears directly in the share sheet.",
  "Papierkorb": "Trash",

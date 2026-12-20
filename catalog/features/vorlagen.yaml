@@ -677,7 +677,7 @@ features:
   - id: vorlagen.eventflow
     title: EVENTFLOW-Leitstand (Experiment)
     group: vorlagen.fach
-    summary: Experiment auf eigenem Branch (ADR-0101, docs/experimente/eventflow.md) – Vorlage „Eventflow“ mit Veranstaltung, Ressourcen, Programm, Revisionen und Anweisungen; Reiter „Leitstand“ mit Plan, Live und Mitwirkenden; Meldungen, Anfragen, Vorschlag aus dem Planer (event-engine), Freigabe als eine Transaktion, Blocker mit Kette der Gründe.
+    summary: Experiment auf eigenem Branch (ADR-0101, docs/experimente/eventflow.md) – Vorlage „Eventflow“ mit Veranstaltung, Ressourcen, Programm, Revisionen, Anweisungen und Wegen zwischen Orten; Reiter „Leitstand“ mit Plan, Live und Mitwirkenden; Meldungen, Anfragen, Vorschlag aus dem Planer (event-engine), Freigabe als eine Transaktion, Blocker mit Kette der Gründe.
     usage:
       - channel: oberflaeche
         text: Nexus → „Neue App“ → Vorlage „Eventflow (Experiment)“ → Leitstand → „Beispiel Hochzeit laden“; melden, anfragen, „Vorschlag berechnen“, „Freigeben“.
@@ -700,6 +700,9 @@ features:
       - id: freigabe
         kind: effekt
         text: Freigabe schreibt Programmpunkte, Revision und Anweisungen in einer Transaktion; veralteter Stand und Wiederholung schreiben nichts.
+      - id: wege
+        kind: effekt
+        text: Wegzeiten aus der Tabelle „Wege“ verschieben Punkte derselben Person an anderem Ort; ohne Weg entsteht ein Konflikt.
       - id: oberflaeche
         kind: effekt
         text: Leitstand ist Startseite der App; Vorführung von Meldung bis Bestätigung bei 390 px.
@@ -716,6 +719,10 @@ features:
         file: packages/app-service/test/eventflow.test.ts
         test: 'T04: Freigabe auf veraltetem Stand wird abgelehnt und schreibt nichts'
         covers: [freigabe]
+      - kind: integration
+        file: packages/app-service/test/eventflow.test.ts
+        test: 'Wege: Wegzeit zwischen Orten verschiebt den Punkt (Grund „Weg“); fehlender Weg ist ein Konflikt, kein stilles Ignorieren'
+        covers: [wege]
       - kind: integration
         file: packages/app-service/test/eventflow.test.ts
         test: 'T01: Meldung „45 Min. Rest“ + weitere Rede → Vorschlag hält Abendessen und Tanz, Freigabe schreibt Revision 2 mit Anweisungen'

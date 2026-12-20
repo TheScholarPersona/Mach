@@ -412,7 +412,7 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       const time = i.state === 'active' || i.state === 'done' ? `${t(i.actualStart)}–${t(i.state === 'done' ? i.actualEnd : (i.forecastEnd ?? (i.actualStart ?? 0) + i.minutes))}` : `${t(i.start)}`;
       const line = el('div', 'ef-item-line');
       line.append(el('span', 'ef-time', time), el('strong', undefined, i.title), el('span', 'ef-badge', STATE[i.state]), ...(i.fixed ? [el('span', 'ef-badge ef-badge-fixed', __('fest'))] : []));
-      const sub = el('div', 'muted ef-sub', `${i.minutes} ${__('Min.')} · ${i.resources.map((r) => resName.get(r) ?? '?').join(', ') || __('ohne Ressource')}${i.baseline !== null && i.start !== null && i.baseline !== i.start ? ` · ${__('Basis {zeit}', { zeit: t(i.baseline) })}` : ''}`);
+      const sub = el('div', 'muted ef-sub', `${i.minutes} ${__('Min.')} · ${i.resources.map((r) => resName.get(r) ?? '?').join(', ') || __('ohne Ressource')}${i.zone ? ` · ${i.zone}` : ''}${i.baseline !== null && i.start !== null && i.baseline !== i.start ? ` · ${__('Basis {zeit}', { zeit: t(i.baseline) })}` : ''}`);
       li.append(line, sub, itemButtons(i));
       ul.append(li);
     }
@@ -465,6 +465,17 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       who.append(l);
       return cb;
     });
+    const place = el('input');
+    place.maxLength = 200;
+    place.dataset.role = 'eventflow-request-place';
+    const known = el('datalist');
+    known.id = 'ef-places';
+    for (const z of [...new Set(s.items.map((i) => i.zone).filter((z): z is string => !!z))].sort()) {
+      const o = el('option');
+      o.value = z;
+      known.append(o);
+    }
+    place.setAttribute('list', known.id);
     const optional = el('input');
     optional.type = 'checkbox';
     const optLabel = el('label', 'ef-check');
@@ -472,7 +483,7 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
     const send = el('button', 'primary', __('Anfrage senden'));
     send.type = 'submit';
     send.dataset.role = 'eventflow-request-send';
-    form.append(field(__('Titel'), name), field(__('Dauer (Min.)'), minutes), field(__('Nach'), after), field(__('Vor'), before), who, optLabel, send);
+    form.append(field(__('Titel'), name), field(__('Dauer (Min.)'), minutes), field(__('Nach'), after), field(__('Vor'), before), field(__('Ort (optional)'), place), known, who, optLabel, send);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const input: EventflowRequestInput = {
@@ -482,6 +493,7 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
         afterIds: after.value ? [after.value] : [],
         beforeIds: before.value ? [before.value] : [],
         optional: optional.checked,
+        ...(place.value.trim() ? { place: place.value.trim() } : {}),
       };
       void run(api.request(input), __('Anfrage gesendet. Sie wird erst mit einer Freigabe Teil des Plans.'));
     });

@@ -21,7 +21,7 @@ describe('Vorlage „Eventflow“ (ADR-0101)', () => {
     expect(validateDefinition(parsed.value.definition).issues).toEqual([]);
     expect(checkDefinitionFormulas(parsed.value.definition)).toEqual([]);
     expect(validateDefinition(instantiateTemplate(parsed.value).definition).issues).toEqual([]);
-    expect(parsed.value.definition.tables.map((x) => x.key)).toEqual(['veranstaltung', 'ressourcen', 'programm', 'revisionen', 'anweisungen']);
+    expect(parsed.value.definition.tables.map((x) => x.key)).toEqual(['veranstaltung', 'ressourcen', 'programm', 'revisionen', 'anweisungen', 'wege']);
     expect(parsed.value.definition['x-cuong-eventflow']).toBe(1);
   });
 });

@@ -123,6 +123,14 @@ const TABLES: TableIn[] = [
       { k: 'bestaetigt', label: 'Bestätigt am', type: 'datetime' },
     ],
   },
+  {
+    code: 'wg', key: 'wege', name: 'Wege', description: 'Wegzeit zwischen zwei Orten (Feld „Ort“ im Programm), in beide Richtungen. Ohne Eintrag gilt: kein Weg möglich.',
+    fields: [
+      { k: 'von', label: 'Von', type: 'text', required: true },
+      { k: 'nach', label: 'Nach', type: 'text', required: true },
+      { k: 'minuten', label: 'Minuten', type: 'integer', required: true, validation: { min: 0, max: 600, message: 'Bitte 0 bis 600 Minuten' } },
+    ],
+  },
 ];
 
 const tableId = (code: string) => id('tbl', code);
@@ -183,6 +191,7 @@ function views(): ViewDef[] {
     view('rs', 'alle', 'Alle Ressourcen', 'table', { columns: cols('rs', 'name', 'art', 'kapazitaet', 'kontakt') }),
     view('rv', 'alle', 'Verlauf', 'table', { columns: cols('rv', 'titel', 'nummer', 'freigegeben', 'fakten'), sort: desc('rv', 'nummer') }),
     view('an', 'status', 'Nach Status', 'kanban', { groupFieldId: F('an', 'status'), columns: cols('an', 'titel', 'ressource', 'neu') }),
+    view('wg', 'alle', 'Alle Wege', 'table', { columns: cols('wg', 'von', 'nach', 'minuten'), sort: asc('wg', 'von') }),
     view('an', 'alle', 'Alle Anweisungen', 'table', { columns: cols('an', 'titel', 'ressource', 'programmpunkt', 'revision', 'alt', 'neu', 'status', 'bestaetigt'), sort: desc('an', 'revision') }),
   ];
 }

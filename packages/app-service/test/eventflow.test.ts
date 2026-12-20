@@ -130,6 +130,37 @@ describe('EVENTFLOW im Dienst (ADR-0101)', () => {
     expect(c.chain).toEqual([id('Porträts'), id('Gruppenfotos'), id('Abendessen')]);
   });
 
+  it('Wege: Wegzeit zwischen Orten verschiebt den Punkt (Grund „Weg“); fehlender Weg ist ein Konflikt, kein stilles Ignorieren', async () => {
+    const { user, appId, id, res } = await setup();
+    const def = await user.getDefinition(appId);
+    const tbl = (key: string) => def.tables.find((t) => t.key === key)!;
+    const fld = (t: string, k: string) => tbl(t).fields.find((f) => f.key === k)!.id;
+    const setPlace = async (title: string, place: string) => {
+      const rec = (await user.query(appId, { tableId: tbl('programm').id, limit: 50 })).records.find((r) => r.id === id(title))!;
+      expect((await user.execute({ type: 'record.update', appId, tableId: tbl('programm').id, recordId: rec.id, expectedVersion: rec.version, patch: { [fld('programm', 'ort')]: place } })).ok).toBe(true);
+    };
+    await setPlace('Abendessen', 'Saal');
+    await setPlace('Spiel', 'saal ');
+    await setPlace('Rede des Brautvaters', 'Terrasse');
+    unwrap(await user.eventflowAct(appId, { kind: 'forecast', itemId: id('Porträts'), minutes: 45 }));
+    // ohne Weg: Rede (Terrasse) und Abendessen/Spiel (Saal) teilen das Brautpaar → nicht planbar
+    const none = unwrap(await user.eventflowPropose(appId));
+    expect(none.status).toBe('infeasible');
+    const add = await user.execute({ type: 'record.create', appId, tableId: tbl('wege').id, values: { [fld('wege', 'von')]: 'Saal', [fld('wege', 'nach')]: 'Terrasse', [fld('wege', 'minuten')]: 5 } });
+    expect(add.ok).toBe(true);
+    const p = unwrap(await user.eventflowPropose(appId));
+    expect(p.status === 'optimal' || p.status === 'feasible').toBe(true);
+    const best = p.plans[0]!;
+    expect(best.violations).toEqual([]);
+    expect(clock(best.slots[id('Rede des Brautvaters')]!.start)).toBe('19:35');
+    expect(clock(best.slots[id('Spiel')]!.start)).toBe('19:55');
+    expect(best.comparison.changes.find((c) => c.id === id('Rede des Brautvaters'))!.reason.kind).toBe('travel');
+    expect(best.comparison.fixed.find((f) => f.id === id('Erster Tanz'))!.slack).toBe(5);
+    // Anfrage mit Ort
+    const q = unwrap(await user.eventflowRequest(appId, { title: 'Sektempfang', minutes: 10, resourceIds: [res('Brautpaar')], afterIds: [id('Torte')], beforeIds: [id('Erster Tanz')], optional: true, place: 'Terrasse' }));
+    expect((await user.eventflow(appId)).ok && unwrap(await user.eventflow(appId)).items.find((i) => i.id === q.id)!.zone).toBe('Terrasse');
+  });
+
   it('Wächter: Start erst nach den Vorgängern; Plan geändert ohne Freigabe nicht möglich; Absagen braucht Zustimmung', async () => {
     const { user, appId, snap, id } = await setup();
     const early = await user.eventflowAct(appId, { kind: 'start', itemId: id('Gruppenfotos') });

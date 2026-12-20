@@ -150,7 +150,7 @@ import { goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, pr
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
-import { alertsFor, eventflowLayout, isoIn, itemViews, minuteIn, nowMinute, STATE_LABEL, stateOf, toActivities, toProblem, type EventflowActInput, type EventflowApproveInput, type EventflowData, type EventflowInstruction, type EventflowLayout, type EventflowProposal, type EventflowRequestInput, type EventflowSnapshot, type EventflowTableKey, type EventInfo, type ItemRow, type ResourceRow } from './eventflow.ts';
+import { alertsFor, eventflowLayout, isoIn, itemViews, minuteIn, nowMinute, STATE_LABEL, stateOf, toActivities, toProblem, type EventflowActInput, type EventflowApproveInput, type EventflowData, type EventflowInstruction, type EventflowLayout, type EventflowProposal, type EventflowRequestInput, type EventflowSnapshot, type EventflowTableKey, type EventInfo, type ItemRow, type ResourceRow, type WayRow } from './eventflow.ts';
 import { cancelOrder, clock, comparePlan, completeOrder, extendOrder, forecastOrder, holdOrder, instructionsFor, isValidZone, parseClock, resumeOrder, solve, START_WINDOW_MINUTES, startOrder, validatePlan, type OrderError, type OrderState, type Slot, type Transition } from '@forge/event-engine';
 
 export interface ServiceOptions {
@@ -3639,7 +3639,18 @@ export class SessionService {
       status: (({ Offen: 'open', Bestätigt: 'acknowledged', Überholt: 'superseded' }) as const)[layout.label('anweisungen', 'status', v(r, 'anweisungen', 'status')) as 'Offen'] ?? 'open',
       acknowledgedAt: minuteIn(ev, str(v(r, 'anweisungen', 'bestaetigt'))),
     }));
-    return ok({ ev, items, resources, revisions, instructions });
+    const ways: WayRow[] = [];
+    if (layout.wege) {
+      const w = layout.wege;
+      const wtm = requireTable(model, w.table.id);
+      for (const r of (await runQuery(tx, wtm, { tableId: w.table.id, scope: 'alive', limit: 2000, offset: 0 })).records) {
+        const minutes = num(r.values[w.minuten.id]);
+        const from = str(r.values[w.von.id]);
+        const to = str(r.values[w.nach.id]);
+        if (from && to && minutes !== null) ways.push({ from, to, minutes });
+      }
+    }
+    return ok({ ev, items, resources, revisions, instructions, ways });
   }
 
   private async eventflowOf(appId: string): Promise<Result<{ model: AppModel; layout: EventflowLayout }>> {
@@ -3663,8 +3674,8 @@ export class SessionService {
     const { model, layout } = of.value;
     const d = await this.ws.storage.transaction((tx) => this.eventflowRead(tx, model, layout), 'read');
     if (!d.ok) return d;
-    const { ev, items, resources, revisions, instructions } = d.value;
-    const problem = toProblem(ev, items, resources);
+    const { ev, items, resources, revisions, instructions, ways } = d.value;
+    const problem = toProblem(ev, items, resources, [], ways);
     const released = new Map(revisions.map((r) => [r.number, minuteIn(ev, r.releasedAt)]));
     const alerts = alertsFor(problem);
     const titles = new Map(items.map((i) => [i.id, i.title]));
@@ -3820,6 +3831,7 @@ export class SessionService {
       };
       if (layout.f('programm', 'vor')) values[F('vor')] = list(input.beforeIds, known);
       if (layout.f('programm', 'optional')) values[F('optional')] = input.optional === true;
+      if (layout.f('programm', 'ort') && typeof input.place === 'string' && input.place.trim()) values[F('ort')] = input.place.trim().slice(0, 200);
       const tmP = tm('programm');
       const full = withDefaults(tmP, values);
       const issues = validateValues(tmP, full, 'create');
@@ -3842,10 +3854,10 @@ export class SessionService {
     const { model, layout } = of.value;
     const d = await this.ws.storage.transaction((tx) => this.eventflowRead(tx, model, layout), 'read');
     if (!d.ok) return d;
-    const { ev, items, resources } = d.value;
+    const { ev, items, resources, ways } = d.value;
     const requests = new Set(items.filter((i) => i.state === 'requested').map((i) => i.id));
     const include = (input.include ?? []).filter((x) => requests.has(x));
-    const problem = toProblem(ev, items, resources, include);
+    const problem = toProblem(ev, items, resources, include, ways);
     const result = solve(problem, { budgetMs: 2000, alternatives: 3 });
     const base = { baseRevision: ev.revision, factsVersion: ev.facts, include, now: ev.now, expiresAtMs: this.ws.clock.nowMs() + 120_000 };
     if (result.status === 'optimal' || result.status === 'feasible') {
@@ -3869,12 +3881,12 @@ export class SessionService {
     if (!input || typeof input.slots !== 'object' || input.slots === null) return err(forgeError('eventflow.input', 'Plan fehlt'));
     if (typeof input.expiresAtMs === 'number' && this.ws.clock.nowMs() > input.expiresAtMs) return err(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
     const r = await this.eventflowWrite(appId, input.clientOpId, async ({ tx, ctx, d, layout, tm }) => {
-      const { ev, items, resources, instructions } = d;
+      const { ev, items, resources, instructions, ways } = d;
       if (ev.revision !== input.baseRevision || ev.facts !== input.factsVersion) fail(forgeError('eventflow.stale', 'Plan geändert. Bitte erneut prüfen.'));
       if (input.expiresAtMinute != null && ev.now >= input.expiresAtMinute) fail(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
       const requests = new Set(items.filter((i) => i.state === 'requested').map((i) => i.id));
       const include = (input.include ?? []).filter((x) => requests.has(x));
-      const problem = toProblem(ev, items, resources, include);
+      const problem = toProblem(ev, items, resources, include, ways);
       const slots: Record<string, Slot> = {};
       for (const [id, s] of Object.entries(input.slots)) {
         if (!s || typeof s !== 'object' || !Number.isInteger(s.start) || !Number.isInteger(s.end)) fail(forgeError('eventflow.input', 'Ungültiger Plan'));
