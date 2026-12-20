@@ -123,7 +123,8 @@ export interface ForgeApi {
   eventflow(appId: string): Promise<Result<EventflowSnapshot>>;
   eventflowAct(appId: string, input: EventflowActInput): Promise<Result<{ duplicate?: boolean }>>;
   eventflowRequest(appId: string, input: EventflowRequestInput): Promise<Result<{ id: string }>>;
-  eventflowPropose(appId: string, input?: { include?: string[] }): Promise<Result<EventflowProposal>>;
+  eventflowPropose(appId: string, input?: { include?: string[]; pins?: Record<string, number> }): Promise<Result<EventflowProposal>>;
+  eventflowClock(appId: string, minute: number | null): Promise<Result<{ duplicate?: boolean }>>;
   eventflowApprove(appId: string, input: EventflowApproveInput): Promise<Result<{ revision: number; instructions: number }>>;
   eventflowAcknowledge(appId: string, instructionId: string): Promise<Result<{ duplicate?: boolean }>>;
   eventflowDemo(appId: string): Promise<Result<{ items: number }>>;

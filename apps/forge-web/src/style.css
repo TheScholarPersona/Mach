@@ -1257,8 +1257,22 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
 .ef-grid { display: grid; gap: 4px; overflow-x: auto; }
 .ef-row { display: grid; grid-template-columns: minmax(70px, 120px) 1fr; gap: 8px; align-items: center; min-width: 520px; }
 .ef-row-label { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ef-lane { position: relative; height: 26px; background: var(--panel-2); border-radius: 6px; }
-.ef-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 5px; background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent); font-size: 0.72rem; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 18px; }
+.ef-lane { position: relative; height: 34px; background: var(--panel-2); border-radius: 6px; }
+.ef-bar { position: absolute; top: 3px; bottom: 3px; min-width: 24px; min-height: 24px; margin: 0; border-radius: 5px; background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent); font: inherit; font-size: 0.72rem; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 26px; text-align: left; cursor: pointer; }
+.ef-bar.ef-movable { cursor: grab; touch-action: none; }
+.ef-bar.ef-movable:active { cursor: grabbing; z-index: 2; box-shadow: var(--shadow); }
+.ef-bar.ef-selected { outline: 2px solid var(--focus); outline-offset: 1px; z-index: 1; }
+.ef-bar.ef-pinned::after { content: " ⟶"; }
+.ef-hint { font-size: 0.8rem; margin: 0 0 8px; }
+.ef-focus { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel-2); }
+.ef-focus .ef-item-line > button { margin-left: auto; }
+.ef-clock { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ef-clock button { min-height: 28px; min-width: 32px; font-variant-numeric: tabular-nums; }
+.ef-clock button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.ef-countdown { font-size: 0.78rem; padding: 1px 8px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ef-countdown.ef-late { background: var(--bad-bg); color: var(--bad); }
+.ef-pins { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+.ef-pin { min-height: 28px; }
 .ef-bar.ef-fixed { border-width: 2px; font-weight: 600; }
 .ef-bar.ef-active { background: var(--ok-bg); border-color: var(--ok); }
 .ef-bar.ef-done { opacity: 0.55; }
@@ -1279,3 +1293,6 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
 .eventflow.ef-live .ef-table th, .eventflow.ef-live .ef-table td, .eventflow.ef-live .ef-item { border-color: #2d544b; }
 .eventflow.ef-live .ef-next { color: #fff8ec; margin: 2px 0; }
 .eventflow.ef-live button.ghost { color: #fff8ec; border-color: #a5e6c7; }
+.eventflow.ef-live .ef-countdown { background: #102723; color: #a5e6c7; border: 1px solid #2d544b; }
+.eventflow.ef-live .ef-countdown.ef-late { color: #ebc891; border-color: #ebc891; }
+.eventflow.ef-live .ef-big .ef-countdown { font-size: 0.9rem; vertical-align: middle; }

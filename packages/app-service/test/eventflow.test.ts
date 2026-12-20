@@ -161,6 +161,33 @@ describe('EVENTFLOW im Dienst (ADR-0101)', () => {
     expect((await user.eventflow(appId)).ok && unwrap(await user.eventflow(appId)).items.find((i) => i.id === q.id)!.zone).toBe('Terrasse');
   });
 
+  it('Simulierte Uhr: vorstellen verändert „jetzt“, nicht den Faktenstand; echte Uhr zurück', async () => {
+    const { user, appId, snap } = await setup();
+    const f = (await snap()).event.facts;
+    unwrap(await user.eventflowClock(appId, 17 * 60 + 5));
+    let s = await snap();
+    expect([clock(s.event.now), s.event.simulated, s.event.facts]).toEqual(['17:05', true, f]);
+    // Gruppenfotos (17:00) hätten schon beginnen sollen
+    expect(s.alerts.some((a) => a.kind === 'late_start')).toBe(true);
+    expect((await user.eventflowClock(appId, 1440)).ok).toBe(false);
+    unwrap(await user.eventflowClock(appId, null));
+    s = await snap();
+    expect(s.event.simulated).toBe(false);
+  });
+
+  it('Was-wäre-wenn: Wunsch „Spiel nicht vor 19:50“ verschiebt Spiel und Torte, feste Punkte bleiben; Wünsche für feste Punkte werden ignoriert', async () => {
+    const { user, appId, id } = await setup();
+    const p = unwrap(await user.eventflowPropose(appId, { pins: { [id('Spiel')]: 19 * 60 + 50, [id('Abendessen')]: 19 * 60 } }));
+    expect(p.pins).toEqual({ [id('Spiel')]: 19 * 60 + 50 });
+    const best = p.plans[0]!;
+    expect(best.violations).toEqual([]);
+    expect([clock(best.slots[id('Spiel')]!.start), clock(best.slots[id('Torte')]!.start), clock(best.slots[id('Abendessen')]!.start)]).toEqual(['19:50', '20:20', '18:00']);
+    expect(best.comparison.changes.find((c) => c.id === id('Spiel'))!.reason.kind).toBe('earliest');
+    // Wunsch zu spät für den festen Tanz → Blocker
+    const late = unwrap(await user.eventflowPropose(appId, { pins: { [id('Spiel')]: 20 * 60 + 10 } }));
+    expect(late.status).toBe('infeasible');
+  });
+
   it('Wächter: Start erst nach den Vorgängern; Plan geändert ohne Freigabe nicht möglich; Absagen braucht Zustimmung', async () => {
     const { user, appId, snap, id } = await setup();
     const early = await user.eventflowAct(appId, { kind: 'start', itemId: id('Gruppenfotos') });

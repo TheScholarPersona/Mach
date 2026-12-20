@@ -39,7 +39,13 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
    - „Ich bin …“ wählen;
    - aktuelle und nächste Aufgabe mit großen Knöpfen;
    - eigene Anweisungen **bestätigen**.
-8. Ansicht **Live**: dunkler Leitstand mit „Läuft“ und „Als Nächstes“; die Meldungen funktionieren dort wie in „Plan“.
+8. **Interaktiv** (Plan):
+   - Uhr im Probelauf vorstellen (+1, +5, +15), **▶ Abspielen** (1 Minute je 2 Sekunden) oder zurück zur echten Uhr;
+   - Countdowns an jedem Punkt („noch 30 Min.“, „in 15 Min.“, „überfällig seit 5 Min.“);
+   - Balken in der Zeitleiste antippen → Details mit Aktionen;
+   - offene Punkte nach rechts ziehen, mit Pfeiltasten verschieben oder in den Details +5/+15 wählen → Wunsch „nicht vor“; der Vorschlag rechnet sofort. Wünsche gelten nur für diesen Vorschlag und werden mit „Verwerfen“ gelöscht.
+   - Das Lagebild aktualisiert sich alle 10 s von selbst, wenn ein anderes Gerät oder ein anderer Tab etwas geändert hat (nicht während einer Eingabe).
+9. Ansicht **Live**: dunkler Leitstand mit „Läuft“ und „Als Nächstes“; die Meldungen funktionieren dort wie in „Plan“.
 
 ## Abbildung Bauplan → Stack
 
@@ -81,6 +87,7 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
 
 - [OFFEN] **Keine Rollensicherheit.** Koordination, Mitwirkende und Beobachter sind nur Ansichten. Wer die App öffnet, darf alles.
 - [OFFEN] **Vorschläge werden nicht gespeichert.** Sie leben nur in der Oberfläche. Ablauf nach 120 s (Uhr des Geräts) oder zum nächsten betroffenen Beginn.
+- [ANNAHME] **Aktualisieren** fragt den lokalen Worker alle 10 s ab (kein Push-Kanal vom Worker zur Oberfläche); neu gezeichnet wird nur bei Änderung.
 - [OFFEN] **Eskalation** heißt nur: eine Warnung im Lagebild, wenn eine Anweisung 2 Min. nach der Freigabe oder bis zum neuen Beginn nicht bestätigt ist. Es gibt keine Push-Nachricht und keinen Anruf.
 - [ANNAHME] **Startfenster 30 Min.** vor dem veröffentlichten Beginn. Der Bauplan nennt keinen Wert.
 - [ANNAHME] **Leistung.** Bei 50 Punkten und 15 Ressourcen endet die Suche meist am Zeitbudget mit „zulässig“, ohne Beweis des Optimums. CP-SAT wäre hier stärker; der Ersatz ohne Abhängigkeit ist bewusst gewählt.

@@ -3848,7 +3848,7 @@ export class SessionService {
    * Vorschlag berechnen (nichts wird geschrieben): bis zu drei zulässige Pläne mit Vergleich, Anweisungen und Ablaufzeit,
    * oder bei Unlösbarkeit die nachgewiesenen Konflikte. `include` = Anfragen, die der Plan aufnehmen soll.
    */
-  async eventflowPropose(appId: string, input: { include?: string[] } = {}): Promise<Result<EventflowProposal>> {
+  async eventflowPropose(appId: string, input: { include?: string[]; pins?: Record<string, number> } = {}): Promise<Result<EventflowProposal>> {
     const of = await this.eventflowOf(appId);
     if (!of.ok) return of;
     const { model, layout } = of.value;
@@ -3857,9 +3857,16 @@ export class SessionService {
     const { ev, items, resources, ways } = d.value;
     const requests = new Set(items.filter((i) => i.state === 'requested').map((i) => i.id));
     const include = (input.include ?? []).filter((x) => requests.has(x));
-    const problem = toProblem(ev, items, resources, include, ways);
+    const base0 = toProblem(ev, items, resources, include, ways);
+    // Wünsche „nicht vor“ (Was-wäre-wenn aus der Zeitleiste): nur für offene, nicht feste Punkte, ganze Minuten im Tag
+    const pins: Record<string, number> = {};
+    for (const [id, m] of Object.entries(input.pins ?? {})) {
+      const a = base0.activities.find((x) => x.id === id);
+      if (a && !a.fixed && (a.state === 'planned' || a.state === 'requested' || a.state === 'hold') && Number.isInteger(m) && m >= 0 && m < 2 * 1440) pins[id] = m;
+    }
+    const problem = { ...base0, activities: base0.activities.map((a) => (pins[a.id] !== undefined ? { ...a, earliest: Math.max(a.earliest ?? 0, pins[a.id]!) } : a)) };
     const result = solve(problem, { budgetMs: 2000, alternatives: 3 });
-    const base = { baseRevision: ev.revision, factsVersion: ev.facts, include, now: ev.now, expiresAtMs: this.ws.clock.nowMs() + 120_000 };
+    const base = { baseRevision: ev.revision, factsVersion: ev.facts, include, pins, now: ev.now, expiresAtMs: this.ws.clock.nowMs() + 120_000 };
     if (result.status === 'optimal' || result.status === 'feasible') {
       const plans = result.schedules.map((s) => {
         const comparison = comparePlan(problem, s);
@@ -3960,6 +3967,21 @@ export class SessionService {
     if (!r.ok) return r;
     if ('duplicate' in r.value) return err(forgeError('eventflow.duplicate', 'Diese Freigabe wurde bereits ausgeführt'));
     return ok(r.value);
+  }
+
+  /**
+   * Simulierte Uhr für Probelauf und Vorführung stellen (`minute` im Veranstaltungstag) oder mit `null` zur echten Uhr
+   * zurückkehren. Erhöht den Faktenstand nicht; Freigaben prüfen „nicht in der Vergangenheit“ ohnehin gegen die neue Zeit.
+   */
+  async eventflowClock(appId: string, minute: number | null): Promise<Result<{ duplicate?: boolean }>> {
+    if (minute !== null && (!Number.isInteger(minute) || minute < 0 || minute > 1439)) return err(forgeError('eventflow.clock', 'Uhrzeit 00:00 bis 23:59'));
+    return this.eventflowWrite(appId, undefined, async ({ tx, ctx, d, layout, tm }) => {
+      const f = layout.f('veranstaltung', 'simuliert');
+      if (!f) fail(forgeError('eventflow.clock', 'Die Vorlage hat kein Feld für die simulierte Uhr'));
+      const rec = await getRecord(tx, tm('veranstaltung'), d.ev.recordId);
+      await updateRecord(tx, ctx, tm('veranstaltung'), d.ev.recordId, { [f!.id]: minute === null ? null : clock(minute) }, rec!.version);
+      return {};
+    });
   }
 
   /** Anweisung bestätigen (nur offene). */

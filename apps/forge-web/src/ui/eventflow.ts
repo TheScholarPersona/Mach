@@ -14,7 +14,9 @@ export interface EventflowApi {
   load(): Promise<Result<EventflowSnapshot>>;
   act(input: EventflowActInput): Promise<Result<unknown>>;
   request(input: EventflowRequestInput): Promise<Result<{ id: string }>>;
-  propose(include: string[]): Promise<Result<EventflowProposal>>;
+  propose(include: string[], pins: Record<string, number>): Promise<Result<EventflowProposal>>;
+  /** Simulierte Uhr stellen (Minute) oder `null` = echte Uhr. */
+  clock(minute: number | null): Promise<Result<unknown>>;
   approve(p: EventflowProposal, plan: EventflowPlan, consents: string[]): Promise<Result<{ revision: number; instructions: number }>>;
   acknowledge(instructionId: string): Promise<Result<unknown>>;
   demo(): Promise<Result<unknown>>;
@@ -44,17 +46,57 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
   let message: { kind: 'ok' | 'warn'; text: string } | null = null;
   const include = new Set<string>();
   const consents = new Set<string>();
+  /** Wünsche „nicht vor“ aus der Zeitleiste (Was-wäre-wenn), nur in dieser Ansicht. */
+  const pins = new Map<string, number>();
+  let selected: string | null = null;
+  let snapshot: EventflowSnapshot | null = null;
+  let lastJson = '';
+  let dragging = false;
+  let busy = false;
+  let requestOpen = false;
+  let playTimer: number | null = null;
+  // Jede Einbindung bekommt eine Nummer; ältere Abfragen und Abspielen enden, sobald eine neuere läuft oder der Leitstand weg ist.
+  const gen = String(Number(root.dataset.efGen ?? '0') + 1);
+  root.dataset.efGen = gen;
+  const alive = () => root.isConnected && root.dataset.efGen === gen && !!root.querySelector('[data-role^="eventflow"]');
+  const stopPlay = () => {
+    if (playTimer !== null) window.clearInterval(playTimer);
+    playTimer = null;
+  };
 
   const run = async (r: Promise<Result<unknown>>, ok?: string, keepProposal = false) => {
-    const x = await r;
+    busy = true;
+    const x = await r.finally(() => (busy = false));
     message = x.ok ? (ok ? { kind: 'ok', text: ok } : null) : { kind: 'warn', text: x.error.message };
     if (x.ok && !keepProposal) proposal = null;
     await render();
   };
 
+  /** Vorschlag mit den aktuellen Anfragen und Wünschen berechnen. */
+  async function compute(): Promise<void> {
+    const requests = new Set((snapshot?.items ?? []).filter((i) => i.state === 'requested').map((i) => i.id));
+    busy = true;
+    const x = await api.propose([...include].filter((id) => requests.has(id)), Object.fromEntries(pins)).finally(() => (busy = false));
+    if (!x.ok) return run(Promise.resolve(x));
+    proposal = x.value;
+    planIndex = 0;
+    consents.clear();
+    message = null;
+    draw();
+  }
+
   async function render(): Promise<void> {
     const r = await api.load();
-    if (!r.ok) {
+    if (r.ok) {
+      snapshot = r.value;
+      lastJson = JSON.stringify(r.value);
+      draw();
+      return;
+    }
+    snapshot = null;
+    lastJson = '';
+    stopPlay();
+    {
       if (r.error.code === 'eventflow.no_event') {
         const box = el('div', 'ef-empty');
         box.dataset.role = 'eventflow-empty';
@@ -69,9 +111,12 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
         return;
       }
       root.replaceChildren(el('p', 'notice warn', r.error.message));
-      return;
     }
-    const s = r.value;
+  }
+
+  function draw(): void {
+    const s = snapshot;
+    if (!s) return;
     const title = new Map(s.items.map((i) => [i.id, i.title]));
     const resName = new Map(s.resources.map((x) => [x.id, x.name]));
     const wrap = el('div', `eventflow ef-${mode}`);
@@ -106,16 +151,80 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
     modes.setAttribute('role', 'group');
     modes.setAttribute('aria-label', __('Ansicht'));
     for (const [m, label] of [['plan', __('Plan')], ['live', __('Live')], ['crew', __('Mitwirkende')]] as const) {
-      const b = button(label, `ghost small${mode === m ? ' active' : ''}`, async () => {
+      const b = button(label, `ghost small${mode === m ? ' active' : ''}`, () => {
         mode = m;
-        await render();
+        draw();
       });
       b.dataset.mode = m;
       b.setAttribute('aria-pressed', String(mode === m));
       modes.append(b);
     }
-    h.append(info, modes);
+    h.append(info, clockBar(s), modes);
     return h;
+  }
+
+  function clockBar(s: EventflowSnapshot): HTMLElement {
+    const bar = el('div', 'ef-clock');
+    bar.dataset.role = 'eventflow-clock';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', __('Uhr'));
+    const set = (m: number | null) => run(api.clock(m), undefined, true);
+    if (!s.event.simulated) {
+      const b = button(__('Probelauf'), 'ghost small', () => set(Math.max(0, Math.min(1439, s.event.now))), __('Probelauf mit simulierter Uhr ab jetzt'));
+      b.dataset.role = 'eventflow-sim';
+      bar.append(b);
+      return bar;
+    }
+    for (const m of [1, 5, 15]) {
+      const b = button(`+${m}`, 'ghost small', () => set(Math.min(1439, s.event.now + m)), __('Uhr um {min} Min. vorstellen', { min: m }));
+      b.dataset.role = `eventflow-clock-${m}`;
+      bar.append(b);
+    }
+    const play = button(playTimer === null ? __('▶ Abspielen') : __('⏸ Pause'), 'ghost small', () => {
+      if (playTimer !== null) {
+        stopPlay();
+        draw();
+        return;
+      }
+      // 1 Minute je 2 Sekunden; endet mit dem Leitstand
+      playTimer = window.setInterval(() => {
+        if (!alive() || !snapshot) return stopPlay();
+        if (busy || dragging) return;
+        if (snapshot.event.now >= 1439) return stopPlay();
+        void set(snapshot.event.now + 1);
+      }, 2000);
+      draw();
+    });
+    play.dataset.role = 'eventflow-play';
+    play.setAttribute('aria-pressed', String(playTimer !== null));
+    const real = button(__('Echte Uhr'), 'ghost small', () => {
+      stopPlay();
+      return set(null);
+    }, __('Probelauf beenden, echte Uhr verwenden'));
+    bar.append(play, real);
+    return bar;
+  }
+
+  /** Countdown: läuft (noch/über Plan) oder beginnt bald (in/überfällig). */
+  function countdown(i: EventflowItemView, now: number): { text: string; late: boolean } | null {
+    if (i.state === 'active') {
+      const d = (i.forecastEnd ?? (i.actualStart ?? 0) + i.minutes) - now;
+      return d >= 0 ? { text: __('noch {min} Min.', { min: d }), late: false } : { text: __('{min} Min. über Plan', { min: -d }), late: true };
+    }
+    if (i.state === 'planned' && i.start !== null) {
+      const d = i.start - now;
+      if (d < 0) return { text: __('überfällig seit {min} Min.', { min: -d }), late: true };
+      if (d <= 120) return { text: __('in {min} Min.', { min: d }), late: false };
+    }
+    return null;
+  }
+
+  function countdownEl(i: EventflowItemView, now: number): HTMLElement[] {
+    const c = countdown(i, now);
+    if (!c) return [];
+    const x = el('span', `ef-countdown${c.late ? ' ef-late' : ''}`, c.text);
+    x.dataset.role = 'eventflow-countdown';
+    return [x];
   }
 
   function alertText(a: EventflowAlert, title: Map<string, string>): string {
@@ -217,15 +326,22 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       }
       box.append(fs);
     }
-    const calc = button(__('Vorschlag berechnen'), 'primary', async () => {
-      const x = await api.propose([...include].filter((id) => requests.some((q) => q.id === id)));
-      if (!x.ok) return run(Promise.resolve(x));
-      proposal = x.value;
-      planIndex = 0;
-      consents.clear();
-      message = null;
-      await render();
-    });
+    if (pins.size) {
+      const chips = el('div', 'ef-pins');
+      chips.dataset.role = 'eventflow-pins';
+      chips.append(el('span', 'muted', __('Wünsche:')));
+      for (const [id, m] of pins) {
+        const name = title.get(id) ?? id;
+        const b = button(`${__('{punkt} nicht vor {zeit}', { punkt: name, zeit: t(m) })} ×`, 'ghost small ef-pin', async () => {
+          pins.delete(id);
+          if (proposal) await compute();
+          else draw();
+        }, __('Wunsch entfernen: {punkt}', { punkt: name }));
+        chips.append(b);
+      }
+      box.append(chips);
+    }
+    const calc = button(__('Vorschlag berechnen'), 'primary', () => compute());
     calc.dataset.role = 'eventflow-propose';
     box.append(calc);
     if (!proposal) return box;
@@ -238,16 +354,22 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       const ul = el('ul', 'ef-list');
       for (const c of p.conflicts) ul.append(el('li', undefined, conflictText(c, title)));
       blk.append(ul, el('p', 'muted', __('Feste Zeiten verschiebt der Leitstand nie. Entscheide: Punkt kürzen, optional machen, absagen oder feste Zeit im Datensatz ändern.')));
-      box.append(blk);
+      const drop = button(pins.size ? __('Verwerfen (Wünsche löschen)') : __('Verwerfen'), 'ghost', () => {
+        proposal = null;
+        message = null;
+        pins.clear();
+        draw();
+      });
+      box.append(blk, drop);
       return box;
     }
     if (p.plans.length > 1) {
       const alts = el('div', 'ef-modes');
       p.plans.forEach((_, i) => {
-        const b = button(__('Alternative {n}', { n: i + 1 }), `ghost small${i === planIndex ? ' active' : ''}`, async () => {
+        const b = button(__('Alternative {n}', { n: i + 1 }), `ghost small${i === planIndex ? ' active' : ''}`, () => {
           planIndex = i;
           consents.clear();
-          await render();
+          draw();
         });
         b.setAttribute('aria-pressed', String(i === planIndex));
         alts.append(b);
@@ -296,10 +418,11 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
     const row = el('div', 'ef-actions');
     const go = button(__('Freigeben'), 'primary', () => run(api.approve(p, plan, [...consents]), __('Revision {rev} freigegeben.', { rev: p.baseRevision + 1 })));
     go.dataset.role = 'eventflow-approve';
-    const drop = button(__('Verwerfen'), 'ghost', async () => {
+    const drop = button(__('Verwerfen'), 'ghost', () => {
       proposal = null;
       message = null;
-      await render();
+      pins.clear();
+      draw();
     });
     row.append(go, drop);
     box.append(row);
@@ -313,10 +436,24 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
     return { from, to: Math.max(to, from + 60) };
   }
 
+  const movable = (i: EventflowItemView) => !i.fixed && (i.state === 'planned' || i.state === 'hold');
+
+  /** Wunsch „nicht vor“ setzen und den Vorschlag sofort neu rechnen (Was-wäre-wenn). */
+  async function pin(id: string, minute: number): Promise<void> {
+    const i = snapshot?.items.find((x) => x.id === id);
+    if (!i || !movable(i)) return;
+    const base = i.start ?? 0;
+    if (minute <= base) pins.delete(id);
+    else pins.set(id, minute);
+    selected = id;
+    await compute();
+  }
+
   function timeline(s: EventflowSnapshot, title: Map<string, string>): HTMLElement {
     const box = el('section', 'ef-card ef-timeline');
     box.dataset.role = 'eventflow-timeline';
     box.append(el('h3', undefined, __('Zeitleiste nach Ressource')));
+    box.append(el('p', 'muted ef-hint', __('Balken antippen für Details. Offene Punkte nach rechts ziehen (oder Pfeiltasten) = Wunsch „nicht vor“; der Vorschlag rechnet sofort.')));
     const { from, to } = span(s);
     const pct = (m: number) => `${(((m - from) / (to - from)) * 100).toFixed(2)}%`;
     const proposed = proposal?.plans[planIndex]?.slots ?? null;
@@ -330,11 +467,68 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
         const start = slot ? (slot.present ? slot.start : null) : (i.actualStart ?? i.start);
         if (start === null) continue;
         const end = slot ? slot.end : i.state === 'done' ? (i.actualEnd ?? start + i.minutes) : i.state === 'active' ? Math.max(i.forecastEnd ?? start + i.minutes, s.event.now) : start + i.minutes;
-        const bar = el('span', `ef-bar ef-${i.state}${i.fixed ? ' ef-fixed' : ''}${slot && slot.start !== i.start ? ' ef-moved' : ''}`);
+        const can = movable(i);
+        const bar = el('button', `ef-bar ef-${i.state}${i.fixed ? ' ef-fixed' : ''}${slot && slot.start !== i.start ? ' ef-moved' : ''}${selected === i.id ? ' ef-selected' : ''}${can ? ' ef-movable' : ''}${pins.has(i.id) ? ' ef-pinned' : ''}`);
+        bar.type = 'button';
+        bar.dataset.itemId = i.id;
         bar.style.left = pct(start);
         bar.style.width = pct(from + Math.max(1, end - start));
-        bar.title = `${title.get(i.id)} ${t(start)}–${t(end)}`;
         bar.textContent = i.title;
+        const label = `${title.get(i.id)} ${t(start)}–${t(end)}`;
+        bar.title = label;
+        bar.setAttribute('aria-label', can ? __('{text}. Pfeil rechts oder links verschiebt den Wunsch um 5 Min.', { text: label }) : label);
+        bar.setAttribute('aria-pressed', String(selected === i.id));
+        bar.addEventListener('click', (e) => {
+          if (bar.dataset.dragged) {
+            delete bar.dataset.dragged;
+            e.preventDefault();
+            return;
+          }
+          selected = selected === i.id ? null : i.id;
+          draw();
+        });
+        if (can) {
+          bar.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            e.preventDefault();
+            const cur = pins.get(i.id) ?? start;
+            void pin(i.id, cur + (e.key === 'ArrowRight' ? 5 : -5)).then(() => (root.querySelector(`.ef-bar[data-item-id="${i.id}"]`) as HTMLElement | null)?.focus());
+          });
+          let x0 = 0;
+          let width = 1;
+          let delta = 0;
+          bar.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            x0 = e.clientX;
+            width = lane.getBoundingClientRect().width || 1;
+            delta = 0;
+            dragging = true;
+            bar.setPointerCapture(e.pointerId);
+          });
+          bar.addEventListener('pointermove', (e) => {
+            if (!dragging || !bar.hasPointerCapture(e.pointerId)) return;
+            const minutes = Math.max(0, Math.round((((e.clientX - x0) / width) * (to - from)) / 5) * 5);
+            if (minutes === delta) return;
+            delta = minutes;
+            bar.style.transform = `translateX(${((delta / (to - from)) * width).toFixed(1)}px)`;
+            bar.textContent = delta ? `${i.title} → ${t(start + delta)}` : i.title;
+          });
+          const done = (e: PointerEvent) => {
+            if (!dragging) return;
+            dragging = false;
+            if (bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId);
+            if (delta >= 5) {
+              bar.dataset.dragged = '1';
+              void pin(i.id, start + delta);
+            }
+          };
+          bar.addEventListener('pointerup', done);
+          bar.addEventListener('pointercancel', (e) => {
+            dragging = false;
+            if (bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId);
+            draw();
+          });
+        }
         lane.append(bar);
       }
       const now = el('span', 'ef-now');
@@ -345,7 +539,46 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       grid.append(row);
     }
     box.append(grid, el('p', 'muted', `${t(from)} – ${t(to)}${proposed ? ` · ${__('zeigt den Vorschlag')}` : ''}`));
+    const focus = s.items.find((i) => i.id === selected);
+    if (focus) box.append(focusCard(s, focus));
     return box;
+  }
+
+  /** Details zum angetippten Balken: Zeiten, Countdown, Wunsch „nicht vor“ mit Stufen, Aktionen. */
+  function focusCard(s: EventflowSnapshot, i: EventflowItemView): HTMLElement {
+    const c = el('div', 'ef-focus');
+    c.dataset.role = 'eventflow-focus';
+    const head = el('div', 'ef-item-line');
+    head.append(el('strong', undefined, i.title), el('span', 'ef-badge', STATE[i.state]), ...(i.fixed ? [el('span', 'ef-badge ef-badge-fixed', __('fest'))] : []), ...countdownEl(i, s.event.now));
+    const close = button('×', 'ghost small', () => {
+      selected = null;
+      draw();
+    }, __('Details schließen'));
+    head.append(close);
+    c.append(head, el('p', 'muted', `${t(i.actualStart ?? i.start)} · ${i.minutes} ${__('Min.')}${i.zone ? ` · ${i.zone}` : ''}`));
+    if (movable(i)) {
+      const want = pins.get(i.id) ?? null;
+      const row = el('div', 'ef-actions');
+      row.dataset.role = 'eventflow-pin';
+      row.append(el('span', undefined, want === null ? __('Wunsch: wie geplant') : __('Wunsch: nicht vor {zeit}', { zeit: t(want) })));
+      const base = want ?? i.start ?? 0;
+      const minus = button('−5', 'ghost small', () => pin(i.id, base - 5), __('Wunsch 5 Min. früher: {punkt}', { punkt: i.title }));
+      minus.disabled = want === null;
+      const plus = button('+5', 'ghost small', () => pin(i.id, base + 5), __('Wunsch 5 Min. später: {punkt}', { punkt: i.title }));
+      plus.dataset.role = 'eventflow-pin-plus';
+      const plus15 = button('+15', 'ghost small', () => pin(i.id, base + 15), __('Wunsch 15 Min. später: {punkt}', { punkt: i.title }));
+      row.append(minus, plus, plus15);
+      if (want !== null)
+        row.append(
+          button(__('Wunsch entfernen'), 'ghost small', async () => {
+            pins.delete(i.id);
+            await compute();
+          }),
+        );
+      c.append(row);
+    }
+    c.append(itemButtons(i));
+    return c;
   }
 
   function liveBoard(s: EventflowSnapshot): HTMLElement {
@@ -357,10 +590,16 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
     if (!running.length) box.append(el('p', 'muted', __('Gerade läuft nichts.')));
     for (const i of running) {
       const end = i.forecastEnd ?? (i.actualStart ?? 0) + i.minutes;
-      box.append(el('p', 'ef-big', `${i.title} · ${__('bis {zeit}', { zeit: t(end) })}`));
+      const p = el('p', 'ef-big', `${i.title} · ${__('bis {zeit}', { zeit: t(end) })} `);
+      p.append(...countdownEl(i, s.event.now));
+      box.append(p);
     }
     box.append(el('h3', undefined, __('Als Nächstes')));
-    for (const i of next) box.append(el('p', 'ef-next', `${t(i.start)} ${i.title}${i.fixed ? ` · ${__('fest')}` : ''}`));
+    for (const i of next) {
+      const p = el('p', 'ef-next', `${t(i.start)} ${i.title}${i.fixed ? ` · ${__('fest')}` : ''} `);
+      p.append(...countdownEl(i, s.event.now));
+      box.append(p);
+    }
     return box;
   }
 
@@ -411,7 +650,7 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       li.dataset.state = i.state;
       const time = i.state === 'active' || i.state === 'done' ? `${t(i.actualStart)}–${t(i.state === 'done' ? i.actualEnd : (i.forecastEnd ?? (i.actualStart ?? 0) + i.minutes))}` : `${t(i.start)}`;
       const line = el('div', 'ef-item-line');
-      line.append(el('span', 'ef-time', time), el('strong', undefined, i.title), el('span', 'ef-badge', STATE[i.state]), ...(i.fixed ? [el('span', 'ef-badge ef-badge-fixed', __('fest'))] : []));
+      line.append(el('span', 'ef-time', time), el('strong', undefined, i.title), el('span', 'ef-badge', STATE[i.state]), ...(i.fixed ? [el('span', 'ef-badge ef-badge-fixed', __('fest'))] : []), ...countdownEl(i, s.event.now));
       const sub = el('div', 'muted ef-sub', `${i.minutes} ${__('Min.')} · ${i.resources.map((r) => resName.get(r) ?? '?').join(', ') || __('ohne Ressource')}${i.zone ? ` · ${i.zone}` : ''}${i.baseline !== null && i.start !== null && i.baseline !== i.start ? ` · ${__('Basis {zeit}', { zeit: t(i.baseline) })}` : ''}`);
       li.append(line, sub, itemButtons(i));
       ul.append(li);
@@ -423,6 +662,8 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
   function requestForm(s: EventflowSnapshot): HTMLElement {
     const box = el('details', 'ef-card ef-request');
     box.dataset.role = 'eventflow-request';
+    box.open = requestOpen;
+    box.addEventListener('toggle', () => (requestOpen = box.open));
     box.append(el('summary', undefined, __('Programmpunkt anfragen')));
     const form = el('form', 'ef-form');
     const field = (label: string, input: HTMLElement) => {
@@ -537,9 +778,9 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       o.selected = r.id === crewResource;
       sel.append(o);
     }
-    sel.addEventListener('change', async () => {
+    sel.addEventListener('change', () => {
       crewResource = sel.value;
-      await render();
+      draw();
     });
     const who = el('label', 'ef-field');
     who.append(el('span', undefined, __('Ich bin')), sel);
@@ -555,7 +796,7 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
         return c;
       }
       c.append(el('p', 'ef-big', i.title), el('p', 'muted', i.state === 'active' ? __('seit {zeit}, geplant bis {ende}', { zeit: t(i.actualStart), ende: t(i.forecastEnd ?? (i.actualStart ?? 0) + i.minutes) }) : __('Beginn {zeit}', { zeit: t(i.start) })));
-      c.append(itemButtons(i, true));
+      c.append(...countdownEl(i, s.event.now), itemButtons(i, true));
       return c;
     };
     box.append(card(__('Jetzt'), current), card(__('Als Nächstes'), next), instructionsView(s, title, resName, crewResource ?? undefined));
@@ -563,4 +804,24 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
   }
 
   await render();
+
+  // Änderungen anderer Geräte oder Tabs (Sync) erscheinen von selbst: alle 10 s lokal nachsehen, nur bei Änderung neu zeichnen
+  // und nie während einer Eingabe, eines Ziehens oder einer laufenden Aktion.
+  const poll = window.setInterval(async () => {
+    if (!alive()) {
+      window.clearInterval(poll);
+      stopPlay();
+      return;
+    }
+    if (document.hidden || dragging || busy || requestOpen) return;
+    const a = document.activeElement;
+    if (a && root.contains(a) && a.matches('input, select, textarea')) return;
+    const r = await api.load();
+    if (!r.ok || !alive()) return;
+    const j = JSON.stringify(r.value);
+    if (j === lastJson) return;
+    snapshot = r.value;
+    lastJson = j;
+    draw();
+  }, 10_000);
 }

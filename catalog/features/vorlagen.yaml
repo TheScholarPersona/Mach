@@ -682,14 +682,14 @@ features:
       - channel: oberflaeche
         text: Nexus → „Neue App“ → Vorlage „Eventflow (Experiment)“ → Leitstand → „Beispiel Hochzeit laden“; melden, anfragen, „Vorschlag berechnen“, „Freigeben“.
       - channel: api
-        text: eventflow, eventflowAct, eventflowRequest, eventflowPropose, eventflowApprove, eventflowAcknowledge, eventflowDemo.
+        text: eventflow, eventflowAct, eventflowRequest, eventflowPropose (mit Wünschen „nicht vor“), eventflowApprove, eventflowAcknowledge, eventflowDemo, eventflowClock.
     rules:
       - Feste Zeiten verschiebt der Planer nie; ist eine nicht haltbar, meldet er die Ursache mit frühestem Beginn und Kette.
       - Eine Freigabe prüft Revision und Faktenstand in derselben Transaktion; veraltete Vorschläge schreiben nichts.
       - Entfallen und Kürzen brauchen ausdrückliche Zustimmung; Rollen sind nur Ansichten.
     technical:
       components: [packages/event-engine/src/scheduler.ts, packages/event-engine/src/validate.ts, packages/event-engine/src/orders.ts, packages/event-engine/src/explain.ts, packages/app-service/src/eventflow.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/eventflow.ts, packages/studio-core/test/templates/eventflow.ts, schema/templates/eventflow.forgetemplate.json]
-      api: [eventflow, eventflowAct, eventflowRequest, eventflowPropose, eventflowApprove, eventflowAcknowledge, eventflowDemo]
+      api: [eventflow, eventflowAct, eventflowRequest, eventflowPropose, eventflowApprove, eventflowAcknowledge, eventflowDemo, eventflowClock]
     acceptance:
       - id: planer
         kind: effekt
@@ -703,6 +703,9 @@ features:
       - id: wege
         kind: effekt
         text: Wegzeiten aus der Tabelle „Wege“ verschieben Punkte derselben Person an anderem Ort; ohne Weg entsteht ein Konflikt.
+      - id: interaktiv
+        kind: effekt
+        text: Simulierte Uhr vorstellen und abspielen; Countdowns; Balken antippen für Details; ziehen oder Pfeiltasten setzen einen Wunsch „nicht vor“ und rechnen den Vorschlag sofort.
       - id: oberflaeche
         kind: effekt
         text: Leitstand ist Startseite der App; Vorführung von Meldung bis Bestätigung bei 390 px.
@@ -735,5 +738,17 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: 'Eventflow: Blocker mit Kette fehlt'
         covers: [oberflaeche, blocker]
+      - kind: integration
+        file: packages/app-service/test/eventflow.test.ts
+        test: 'Was-wäre-wenn: Wunsch „Spiel nicht vor 19:50“ verschiebt Spiel und Torte, feste Punkte bleiben; Wünsche für feste Punkte werden ignoriert'
+        covers: [interaktiv]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Eventflow: Balken lässt sich nicht ziehen'
+        covers: [interaktiv]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Eventflow: Uhr lässt sich nicht vorstellen'
+        covers: [interaktiv]
     dependsOn: [vorlagen.galerie]
     comparisons: { studio-3.0: neu }

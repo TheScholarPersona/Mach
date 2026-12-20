@@ -381,6 +381,7 @@ const api: ForgeApi = {
   eventflowApprove: (appId, input) => rt().eventflowApprove(appId, input),
   eventflowAcknowledge: (appId, id) => rt().eventflowAcknowledge(appId, id),
   eventflowDemo: (appId) => rt().eventflowDemo(appId),
+  eventflowClock: (appId, minute) => rt().eventflowClock(appId, minute),
   listProposals: (opts) => rt().listProposals(opts),
   decideProposal: (id, decision, note) => ds().decideProposal(id, decision, note), // Designer: auch neue Apps (ADR-0080)
   runAutomationNow: (appId, automationId) => ds().runAutomationNow(appId, automationId),

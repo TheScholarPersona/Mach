@@ -334,6 +334,8 @@ export interface EventflowProposal {
   baseRevision: number;
   factsVersion: number;
   include: string[];
+  /** Angewandte Wünsche „nicht vor“ (Minute je Programmpunkt). */
+  pins: Record<string, number>;
   now: number;
   /** Ablauf (Uhr des Geräts, ms) – 120 Sekunden nach der Berechnung. */
   expiresAtMs: number;

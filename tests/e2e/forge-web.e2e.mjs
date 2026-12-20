@@ -2479,6 +2479,26 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="eventflow-approve"]');
   check(await appears(page, '[data-role="eventflow-message"]:has-text("Revision 2 freigegeben")') && await appears(page, '[data-role="eventflow-meta"]:has-text("Revision 2")') && await appears(page, `${efItem('Spiel')}:has-text("19:55")`), `${tag} Eventflow: Freigabe schreibt keine Revision`);
   check(await appears(page, '[data-role="eventflow-instructions"] li.ef-instr[data-status="open"]:has-text("DJ: Spiel 19:30 → 19:55")'), `${tag} Eventflow: Anweisungen fehlen`);
+  // Interaktiv: Countdown, Uhr vorstellen, Balken antippen und Wunsch „nicht vor“, Balken ziehen, Verwerfen
+  check(await appears(page, `${efItem('Porträts')} [data-role="eventflow-countdown"]:has-text("noch 45 Min.")`), `${tag} Eventflow: Countdown fehlt`);
+  await page.click('[data-role="eventflow-clock-15"]');
+  check(await appears(page, '[data-role="eventflow-meta"]:has-text("Jetzt 17:00")') && await appears(page, `${efItem('Porträts')} [data-role="eventflow-countdown"]:has-text("noch 30 Min.")`), `${tag} Eventflow: Uhr lässt sich nicht vorstellen`);
+  await page.click('[data-role="eventflow-timeline"] .ef-bar:has-text("Spiel") >> nth=0');
+  check(await appears(page, '[data-role="eventflow-focus"]:has-text("Spiel")'), `${tag} Eventflow: Balken öffnet keine Details`);
+  await page.click('[data-role="eventflow-pin-plus"]');
+  check(await appears(page, '[data-role="eventflow-pins"]:has-text("Spiel nicht vor 20:00")') && await appears(page, `${efRow('Spiel')} .ef-to:text-is("20:00")`), `${tag} Eventflow: Wunsch „nicht vor“ rechnet keinen Vorschlag`);
+  const efBar = page.locator('[data-role="eventflow-timeline"] .ef-bar.ef-movable:has-text("Torte")').first();
+  await efBar.scrollIntoViewIfNeeded();
+  const efBox = await efBar.boundingBox();
+  if (efBox) {
+    await page.mouse.move(efBox.x + Math.min(12, efBox.width / 2), efBox.y + efBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(efBox.x + Math.min(12, efBox.width / 2) + 40, efBox.y + efBox.height / 2, { steps: 8 });
+    await page.mouse.up();
+  }
+  check(!!efBox && await appears(page, '[data-role="eventflow-pins"]:has-text("Torte nicht vor")'), `${tag} Eventflow: Balken lässt sich nicht ziehen`);
+  await page.click('[data-role="eventflow-decision"] button:has-text("Verwerfen")');
+  check(await page.waitForSelector('[data-role="eventflow-pins"]', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Eventflow: Verwerfen lässt Wünsche stehen`);
   await page.click('.ef-modes button[data-mode="crew"]');
   await page.selectOption('[data-role="eventflow-crew-who"]', { label: 'DJ' });
   check(await appears(page, '[data-role="eventflow-crew"] .ef-task:has-text("Als Nächstes"):has-text("Rede des Brautvaters")'), `${tag} Eventflow: Ansicht für Mitwirkende zeigt die nächste Aufgabe nicht`);
@@ -2493,7 +2513,7 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.fill(`${efItem('Porträts')} [data-role="eventflow-rest"]`, '100');
   await page.click(`${efItem('Porträts')} button[data-act="forecast"]`);
   await page.click('[data-role="eventflow-propose"]');
-  check(await appears(page, '[data-role="eventflow-blocker"]:has-text("Abendessen ist fest um 18:00, frühestens möglich 18:55")') && !(await page.$('[data-role="eventflow-approve"]')), `${tag} Eventflow: Blocker mit Kette fehlt`);
+  check(await appears(page, '[data-role="eventflow-blocker"]:has-text("Abendessen ist fest um 18:00, frühestens möglich 19:10")') && !(await page.$('[data-role="eventflow-approve"]')), `${tag} Eventflow: Blocker mit Kette fehlt`);
   check(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), `${tag} Eventflow: horizontales Scrollen bei 390 px`);
   await page.click('.ef-modes button[data-mode="plan"]');
   await page.click('[data-role="nexus-link"]');
