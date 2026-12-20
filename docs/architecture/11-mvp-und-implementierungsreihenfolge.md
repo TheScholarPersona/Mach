@@ -150,7 +150,7 @@ Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus A
 
 | Version | Richtwert | Inhalt |
 |---|---|---|
-| **0.7** | Januar 2027 | Konsolidierung: Gerätetest (`docs/geraetetest-0.1.md`) und Sync-Test auf den eigenen Geräten, Befunde beheben |
+| **0.7** | Januar 2027 | Konsolidierung: Gerätetest (`docs/geraetetest-0.7.md`) und Sync-Test auf den eigenen Geräten, Befunde beheben |
 | **0.8** | Februar | Ende-zu-Ende-Verschlüsselung des Syncs, Gerätebeitritt, Wiederherstellungstests |
 | **0.9** | März | Härtung: Updates mit alten Datenbanken, Integritätsprüfung, Benutzerhandbuch |
 | **1.0** | Ende März | Freigabe |

@@ -51,7 +51,7 @@ Bis 1.0 kommen neue Funktionen nur dazu, wenn sie ein Freigabekriterium erfülle
 
 | Version | Richtwert | Schwerpunkt und Ergebnis |
 | --- | --- | --- |
-| **0.7** | Januar | **Konsolidierung.** Entwicklungsbranch nach `main`. Gerätetest (`docs/geraetetest-0.1.md`, auch Punkt 19 Offline-Start) und Sync-Test auf iPhone, iPad, Mac und Mac mini, auch nach Offline-Arbeit. Befunde als Issues oder in `docs/feedback/`, dann beheben. |
+| **0.7** | Januar | **Konsolidierung.** Entwicklungsbranch nach `main`. Gerätetest nach [Checkliste 0.7](geraetetest-0.7.md) (mit kaltem Offline-Start) und Sync-Test auf iPhone, iPad, Mac und Mac mini, auch nach Offline-Arbeit. Befunde als Issues oder in `docs/feedback/`, dann beheben. |
 | **0.8** | Februar | **Verschlüsselter Sync.** Zuerst ein ADR: Bedrohungsmodell, Schlüssel je Datenbank, Gerätebeitritt per Schlüssel oder QR-Code, Schlüsselverlust und Wiederherstellung (offene Frage aus ADR-0082 Punkt 10). Dann Ende-zu-Ende-Verschlüsselung der Operationen und Dateien; der Server sieht nur Chiffrat. Wiederherstellungstests mit verschlüsseltem Server-Datenordner. |
 | **0.9** | März | **Härtung.** Updates mit alten Datenbanken (Kompatibilitäts-Fixtures, ADR-0049), Integritätsprüfung beim Start, Benutzerhandbuch und Aktualisierungsanleitung, Feature-Katalog nur mit nachgewiesenen Funktionen. |
 | **1.0** | Ende März | **Freigabe**, wenn die Kriterien unten erfüllt sind. Verschiebt sich 1.0, verschiebt sich Teil B mit. |
@@ -78,9 +78,9 @@ Ein zurückgestellter Punkt kommt nur über ein neues ADR in den Plan.
 
 ## Nächste Arbeitspakete
 
-1. Gerätetest und Sync-Test mit Mac mini, Mac, iPad und iPhone; Befunde als Issues oder in `docs/feedback/`.
+1. Gerätetest und Sync-Test nach [Checkliste 0.7](geraetetest-0.7.md); Befunde als Issues oder in `docs/feedback/`.
 2. Entwicklungsbranch (ADR-0095 bis ADR-0099) nach `main` bringen.
-3. ADR für die Ende-zu-Ende-Verschlüsselung des Syncs schreiben, bevor Code entsteht.
+3. Ende-zu-Ende-Verschlüsselung des Syncs: Entwurf [ADR-0100](adr/0100-sync-ende-zu-ende-verschluesselung.md) entscheiden, dann umsetzen.
 4. Liste der Härtungspunkte für 0.9 aus den Befunden ableiten.
 
 ## Freigabekriterien für 1.0
