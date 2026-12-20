@@ -1,6 +1,6 @@
 # ADR-0099: Versionsplan 2027 – erst verlässlich, dann iPhone und Alltag
 
-- **Status:** Akzeptiert
+- **Status:** Akzeptiert; Punkt 4 präzisiert durch [ADR-0100](0100-sync-ende-zu-ende-verschluesselung.md): Verschlüsselung des Syncs muss verfügbar und nachgewiesen sein, ist aber wählbar
 - **Kategorie:** [FEST] (Reihenfolge und Zurückgestelltes) / [EMPFEHLUNG] (Monate als Richtwerte)
 - **Datum:** 2026-12-20
 - **Löst ab:** ADR-0056 Punkt 1, nur den Versionsplan (0.7 Datenmodell · 0.8 Synchronisation · 0.9 Integrationen · 1.0 KI). Die Zählung nach erreichtem Umfang und ADR-0056 Punkt 2 bis 4 gelten weiter.

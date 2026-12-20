@@ -52,7 +52,7 @@ Bis 1.0 kommen neue Funktionen nur dazu, wenn sie ein Freigabekriterium erfülle
 | Version | Richtwert | Schwerpunkt und Ergebnis |
 | --- | --- | --- |
 | **0.7** | Januar | **Konsolidierung.** Entwicklungsbranch nach `main`. Gerätetest nach [Checkliste 0.7](geraetetest-0.7.md) (mit kaltem Offline-Start) und Sync-Test auf iPhone, iPad, Mac und Mac mini, auch nach Offline-Arbeit. Befunde als Issues oder in `docs/feedback/`, dann beheben. |
-| **0.8** | Februar | **Verschlüsselter Sync.** Zuerst ein ADR: Bedrohungsmodell, Schlüssel je Datenbank, Gerätebeitritt per Schlüssel oder QR-Code, Schlüsselverlust und Wiederherstellung (offene Frage aus ADR-0082 Punkt 10). Dann Ende-zu-Ende-Verschlüsselung der Operationen und Dateien; der Server sieht nur Chiffrat. Wiederherstellungstests mit verschlüsseltem Server-Datenordner. |
+| **0.8** | Februar | **Verschlüsselter Sync (wählbar).** Entwurf [ADR-0100](adr/0100-sync-ende-zu-ende-verschluesselung.md): Raumschlüssel, Gerätebeitritt, Schlüsselverlust und Wiederherstellung. Ende-zu-Ende-Verschlüsselung der Operationen und Dateien je Raum wählbar; in verschlüsselten Räumen sieht der Server nur Chiffrat, Klartext-Räume bleiben möglich. Wiederherstellungstests mit verschlüsseltem Server-Datenordner. |
 | **0.9** | März | **Härtung.** Updates mit alten Datenbanken (Kompatibilitäts-Fixtures, ADR-0049), Integritätsprüfung beim Start, Benutzerhandbuch und Aktualisierungsanleitung, Feature-Katalog nur mit nachgewiesenen Funktionen. |
 | **1.0** | Ende März | **Freigabe**, wenn die Kriterien unten erfüllt sind. Verschiebt sich 1.0, verschiebt sich Teil B mit. |
 
@@ -92,7 +92,7 @@ Ein zurückgestellter Punkt kommt nur über ein neues ADR in den Plan.
   - Zwei Geräte gleichen sich nach Offline-Arbeit ab, ohne stillen Datenverlust; überschriebene Werte erscheinen in der Konfliktliste.
   - Ein Plattform-Update mit Sync-Daten läuft durch.
   - Der Datenordner des Sync-Servers ist Teil des Backup-Konzepts.
-  - Der Sync ist Ende-zu-Ende-verschlüsselt; der Server sieht keine Inhalte.
+  - Ende-zu-Ende-Verschlüsselung ist verfügbar und nachgewiesen: In einem verschlüsselten Raum sieht der Server keine Inhalte. Sie ist wählbar, nicht Pflicht (ADR-0100).
 - Keine bekannten kritischen Datenverlustfehler. Single-File-HTML, Aktualisierungsanleitung und Benutzerhandbuch sind geprüft.
 - Die wichtigen Anwendungsfälle sind mit überprüfbaren Abnahmekriterien im Feature-Katalog belegt (ADR-0038). Der Umfang der deutschen und englischen Oberfläche ist dokumentiert.
 

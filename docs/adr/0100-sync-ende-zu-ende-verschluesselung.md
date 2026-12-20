@@ -1,6 +1,7 @@
 # ADR-0100: Ende-zu-Ende-Verschlüsselung des Syncs
 
-- **Status:** Vorgeschlagen (Entscheidung des Anwenders zu den Punkten unter „Zu entscheiden“ steht aus; Umsetzung in 0.8 nach ADR-0099)
+- **Status:** Vorgeschlagen (Anwender, 2026-12-20: Verschlüsselung ist **wählbar, nicht Pflicht**; Fragen 2 und 3 unter „Zu entscheiden“ stehen aus; Umsetzung in 0.8 nach ADR-0099)
+- **Präzisiert:** ADR-0099 Punkt 4 – „Der Sync ist Ende-zu-Ende-verschlüsselt“ heißt: Die Verschlüsselung ist verfügbar und nachgewiesen, nicht für jeden Raum vorgeschrieben
 - **Kategorie:** [EMPFEHLUNG]
 - **Datum:** 2026-12-20
 - **Ergänzt:** ADR-0082 (beantwortet dessen offenen Punkt 10, Teil „Ende-zu-Ende-Verschlüsselung“), ADR-0083
@@ -56,7 +57,9 @@ Der Sync-Server (ADR-0082) speichert heute die Operationen und Dateien im Klarte
    - Das erste Gerät lädt **alle** synchronisierten Journal-Einträge hoch, eigene und empfangene; der Server erkennt Doppeltes an der op_id.
    - Weitere Geräte wechseln mit dem Raumschlüssel auf den neuen Raum.
    - Der alte Klartext-Raum wird danach auf dem Server gelöscht. Der Server bekommt dafür ein Kommando `--raum-loeschen <raum>`, das nur am Server selbst läuft, nicht über das Netz.
-   - Klartext-Räume bleiben bis 1.0 nutzbar; der Systemzustand warnt dann „Sync unverschlüsselt“.
+   - [FEST] **Verschlüsselung ist wählbar** (Anwender, 2026-12-20). Klartext-Räume bleiben dauerhaft nutzbar, auch nach 1.0.
+   - Beim Einrichten eines neuen Raums ist „Ende-zu-Ende verschlüsseln“ vorausgewählt [EMPFEHLUNG] und lässt sich abwählen.
+   - Der Systemzustand zeigt bei einem Klartext-Raum einen Hinweis (Info, keine Warnung) „Sync unverschlüsselt – der Server sieht die Inhalte“.
 7. **Schlüsselverlust.**
    - Der Raumschlüssel liegt in den Arbeitsbereich-Einstellungen jedes beteiligten Geräts und damit in jedem Backup der Datenbank. Ein verschlüsseltes Backup (ADR-0029) schützt ihn mit.
    - Gehen alle Geräte und Backups verloren, ist der Serverinhalt unlesbar. Die Daten liegen aber ohnehin auf den Geräten (local-first); der Server ist nur Vermittler.
@@ -71,11 +74,11 @@ Der Sync-Server (ADR-0082) speichert heute die Operationen und Dateien im Klarte
 | Schlüssel aus einem Passwort (scrypt) | Passwörter sind schwächer als 256 Zufallsbits; scrypt 2¹⁸ auf dem iPhone bei jedem Start ist teuer |
 | Schlüssel je Gerät mit X25519-Austausch | Rechte je Gerät und Widerruf ohne Raumwechsel – deutlich mehr Protokoll; für einen Anwender mit wenigen Geräten nicht nötig |
 | Nur Server-Datenordner verschlüsseln (FileVault, verschlüsseltes Volume) | Schützt nicht gegen Zugangsschlüssel, laufenden Server oder Backups des Ordners |
-| Gar nicht verschlüsseln, nur Tailscale | Widerspricht dem Freigabekriterium aus ADR-0099 |
+| Gar nicht verschlüsseln, nur Tailscale | Schützt die Ablage auf dem Server nicht; bleibt als Wahl je Raum erhalten (Punkt 6) |
 
 ## Folgen
 
-- Automationen bei geschlossener App auf dem Server bleiben ausgeschlossen: Er sieht keine Inhalte (ADR-0099, zurückgestellt).
+- Automationen bei geschlossener App auf dem Server sind in verschlüsselten Räumen ausgeschlossen, weil er keine Inhalte sieht. Für Klartext-Räume wären sie denkbar, bleiben aber zurückgestellt (ADR-0099 Punkt 3).
 - [FEST] Fälschen, Vertauschen und Einschleusen von Operationen und Dateien werden erkannt. **Zurückhalten** und **Löschen** durch einen kompromittierten Server nicht; die Geräte behalten ihre Daten, ein Raumwechsel stellt den Abgleich wieder her.
 - [ANNAHME] Der Raumschlüssel ist Teil des Datenbank-Backups (Arbeitsbereich-Einstellungen). Ein Test bei der Umsetzung belegt das.
 - [ANNAHME] Bei Zufalls-Nonces von 96 Bit und weniger als 2³² Operationen je Raumschlüssel ist eine Kollision vernachlässigbar.
@@ -87,7 +90,7 @@ Der Sync-Server (ADR-0082) speichert heute die Operationen und Dateien im Klarte
 
 ## Zu entscheiden [OFFEN]
 
-1. **Verschlüsselung Pflicht ab 1.0?** Vorschlag: ja; neue Räume sind ab 0.8 immer verschlüsselt, Klartext-Räume nur noch zum Umstieg.
+1. ~~Verschlüsselung Pflicht ab 1.0?~~ **Entschieden (2026-12-20): nein, wählbar je Raum** (Punkt 6).
 2. **QR-Code beim Gerätebeitritt?**
    - Ein QR-Code braucht eine Bibliothek zum Erzeugen (≈ 20 KB).
    - Zum Einlesen reicht auf dem iPhone die Kamera-App mit Live-Text; ein eigener Scanner wäre deutlich größer.
