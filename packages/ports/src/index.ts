@@ -44,7 +44,7 @@ export interface BlobPort {
   delete(sha256: string): Promise<void>;
 }
 
-// ---------- Synchronisation (ab 0.7) ----------
+// ---------- Synchronisation (ADR-0082) ----------
 export interface JournalEntry {
   seq: number;
   opId: string;
