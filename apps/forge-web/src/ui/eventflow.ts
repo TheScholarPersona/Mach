@@ -5,7 +5,7 @@
  * Rollen sind hier nur Ansichten, keine Sicherheitsgrenze (offengelegte Einschränkung des Experiments).
  */
 import type { Result } from '@forge/foundation';
-import type { EventflowActInput, EventflowAlert, EventflowItemView, EventflowPlan, EventflowProposal, EventflowRequestInput, EventflowSnapshot } from '@forge/app-service';
+import type { EventflowActInput, EventflowAlert, EventflowItemView, EventflowPlan, EventflowProposal, EventflowRequestInput, EventflowSnapshot, EventflowStoredProposal } from '@forge/app-service';
 import { clock, type Conflict, type Reason } from '@forge/event-engine';
 import { button, confirmBox, el } from './dom.ts';
 import { __ } from './i18n.ts';
@@ -20,6 +20,10 @@ export interface EventflowApi {
   approve(p: EventflowProposal, plan: EventflowPlan, consents: string[]): Promise<Result<{ revision: number; instructions: number }>>;
   acknowledge(instructionId: string): Promise<Result<unknown>>;
   demo(): Promise<Result<unknown>>;
+  /** Vorschlag ablegen, damit ein anderes Gerät ihn freigeben kann. */
+  save(p: EventflowProposal, plan: EventflowPlan): Promise<Result<{ id: string }>>;
+  approveStored(id: string, consents: string[]): Promise<Result<{ revision: number; instructions: number }>>;
+  discardStored(id: string): Promise<Result<unknown>>;
 }
 
 type Mode = 'plan' | 'live' | 'crew';
@@ -309,6 +313,7 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
     const box = el('section', 'ef-card ef-decision');
     box.dataset.role = 'eventflow-decision';
     box.append(el('h3', undefined, __('Entscheidung')));
+    if (s.stored.length) box.append(storedList(s));
     const requests = s.items.filter((i) => i.state === 'requested');
     if (requests.length) {
       const fs = el('fieldset', 'ef-include');
@@ -424,9 +429,58 @@ export async function mountEventflow(root: HTMLElement, api: EventflowApi): Prom
       pins.clear();
       draw();
     });
-    row.append(go, drop);
+    const save = button(__('Zur Freigabe ablegen'), 'ghost', () => run(api.save(p, plan).then((r) => { if (r.ok) pins.clear(); return r; }), __('Vorschlag abgelegt. Er lässt sich auf jedem verbundenen Gerät unter „Abgelegte Vorschläge“ freigeben.')), __('Vorschlag ablegen, damit ein anderes Gerät ihn freigeben kann'));
+    save.dataset.role = 'eventflow-save';
+    row.append(go, save, drop);
     box.append(row);
     return box;
+  }
+
+  /** Abgelegte Vorschläge (von diesem oder einem anderen Gerät): Änderungen, Zustimmungen, Freigeben oder Verwerfen. */
+  function storedList(s: EventflowSnapshot): HTMLElement {
+    const wrap = el('div', 'ef-stored-list');
+    wrap.append(el('h4', undefined, __('Abgelegte Vorschläge')));
+    for (const x of s.stored) wrap.append(storedCard(x));
+    return wrap;
+  }
+
+  function storedCard(x: EventflowStoredProposal): HTMLElement {
+    const c = el('div', `ef-stored${x.stale ? ' ef-stale' : ''}`);
+    c.dataset.role = 'eventflow-stored';
+    c.dataset.stale = x.stale ?? '';
+    const head = el('div', 'ef-item-line');
+    head.append(el('strong', undefined, x.title));
+    const STALE: Record<NonNullable<EventflowStoredProposal['stale']>, string> = {
+      revision: __('veraltet: inzwischen neue Revision'),
+      facts: __('veraltet: neue Meldung seit dem Ablegen'),
+      expired: __('abgelaufen'),
+      broken: __('unlesbar'),
+    };
+    head.append(el('span', `ef-badge${x.stale ? ' ef-badge-stale' : ''}`, x.stale ? STALE[x.stale] : __('gültig bis {zeit}', { zeit: t(x.expires) })));
+    c.append(head);
+    const ul = el('ul', 'ef-list ef-stored-changes');
+    for (const ch of x.changes) ul.append(el('li', undefined, `${ch.title}: ${ch.from === null ? __('neu') : t(ch.from)} → ${ch.to === null ? __('entfällt') : t(ch.to)}`));
+    if (!x.changes.length) ul.append(el('li', 'muted', __('Keine Änderung der Zeiten')));
+    c.append(ul);
+    const agreed = new Set<string>();
+    for (const ch of x.changes.filter((y) => y.needsConsent)) {
+      const lab = el('label', 'ef-check');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.addEventListener('change', () => (cb.checked ? agreed.add(ch.id) : agreed.delete(ch.id)));
+      lab.append(cb, document.createTextNode(` ${ch.to === null ? __('Zustimmung: {punkt} entfällt', { punkt: ch.title }) : __('Zustimmung: {punkt} um {min} Min. gekürzt', { punkt: ch.title, min: ch.shortenedBy })}`));
+      c.append(lab);
+    }
+    const row = el('div', 'ef-actions');
+    const go = button(__('Freigeben'), 'primary', () => run(api.approveStored(x.id, [...agreed]), __('Revision {rev} freigegeben.', { rev: x.baseRevision + 1 })), __('Abgelegten Vorschlag freigeben: {titel}', { titel: x.title }));
+    go.dataset.role = 'eventflow-stored-approve';
+    go.disabled = !!x.stale;
+    const drop = button(__('Verwerfen'), 'ghost small', () => run(api.discardStored(x.id), undefined, true), __('Abgelegten Vorschlag verwerfen: {titel}', { titel: x.title }));
+    drop.dataset.role = 'eventflow-stored-discard';
+    row.append(go, drop);
+    if (x.stale) row.append(el('span', 'muted', __('Bitte neu berechnen.')));
+    c.append(row);
+    return c;
   }
 
   function span(s: EventflowSnapshot): { from: number; to: number } {

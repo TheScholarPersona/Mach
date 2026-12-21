@@ -682,14 +682,14 @@ features:
       - channel: oberflaeche
         text: Nexus → „Neue App“ → Vorlage „Eventflow (Experiment)“ → Leitstand → „Beispiel Hochzeit laden“; melden, anfragen, „Vorschlag berechnen“, „Freigeben“.
       - channel: api
-        text: eventflow, eventflowAct, eventflowRequest, eventflowPropose (mit Wünschen „nicht vor“), eventflowApprove, eventflowAcknowledge, eventflowDemo, eventflowClock.
+        text: eventflow, eventflowAct, eventflowRequest, eventflowPropose (mit Wünschen „nicht vor“), eventflowApprove, eventflowAcknowledge, eventflowDemo, eventflowClock, eventflowSaveProposal, eventflowApproveStored, eventflowDiscardProposal.
     rules:
       - Feste Zeiten verschiebt der Planer nie; ist eine nicht haltbar, meldet er die Ursache mit frühestem Beginn und Kette.
       - Eine Freigabe prüft Revision und Faktenstand in derselben Transaktion; veraltete Vorschläge schreiben nichts.
       - Entfallen und Kürzen brauchen ausdrückliche Zustimmung; Rollen sind nur Ansichten.
     technical:
       components: [packages/event-engine/src/scheduler.ts, packages/event-engine/src/validate.ts, packages/event-engine/src/orders.ts, packages/event-engine/src/explain.ts, packages/app-service/src/eventflow.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/eventflow.ts, packages/studio-core/test/templates/eventflow.ts, schema/templates/eventflow.forgetemplate.json]
-      api: [eventflow, eventflowAct, eventflowRequest, eventflowPropose, eventflowApprove, eventflowAcknowledge, eventflowDemo, eventflowClock]
+      api: [eventflow, eventflowAct, eventflowRequest, eventflowPropose, eventflowApprove, eventflowAcknowledge, eventflowDemo, eventflowClock, eventflowSaveProposal, eventflowApproveStored, eventflowDiscardProposal]
     acceptance:
       - id: planer
         kind: effekt
@@ -706,6 +706,9 @@ features:
       - id: interaktiv
         kind: effekt
         text: Simulierte Uhr vorstellen und abspielen; Countdowns; Balken antippen für Details; ziehen oder Pfeiltasten setzen einen Wunsch „nicht vor“ und rechnen den Vorschlag sofort.
+      - id: ablage
+        kind: effekt
+        text: Ein Vorschlag lässt sich ablegen und auf einem anderen Gerät freigeben; ein neuerer ersetzt ihn, neue Meldung, neue Revision oder Ablauf sperren die Freigabe; das Plan-JSON wird nur gelesen und geprüft.
       - id: oberflaeche
         kind: effekt
         text: Leitstand ist Startseite der App; Vorführung von Meldung bis Bestätigung bei 390 px.
@@ -750,5 +753,17 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: 'Eventflow: Uhr lässt sich nicht vorstellen'
         covers: [interaktiv]
+      - kind: integration
+        file: packages/app-service/test/eventflow.test.ts
+        test: 'Gespeicherte Vorschläge: auf einem Gerät ablegen, auf einem anderen freigeben; ersetzt, veraltet, verworfen, unlesbar'
+        covers: [ablage]
+      - kind: unit
+        file: packages/app-service/test/eventflow.test.ts
+        test: 'Plan-JSON wird nur gelesen, nie ausgeführt: fremde Felder und falsche Typen ergeben „unlesbar“'
+        covers: [ablage]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Eventflow: abgelegter Vorschlag lässt sich nicht freigeben'
+        covers: [ablage]
     dependsOn: [vorlagen.galerie]
     comparisons: { studio-3.0: neu }

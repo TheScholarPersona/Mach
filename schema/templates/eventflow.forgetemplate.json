@@ -533,6 +533,94 @@
         ]
       },
       {
+        "id": "tbl_efvs000000",
+        "key": "vorschlaege",
+        "name": "Vorschläge",
+        "description": "Gespeicherte Planvorschläge zur Freigabe auf einem beliebigen Gerät. Der Plan steht als JSON im Feld „Plan“; der Leitstand prüft ihn bei der Freigabe erneut.",
+        "primaryFieldId": "fld_efvstitel0",
+        "fields": [
+          {
+            "id": "fld_efvstitel0",
+            "key": "titel",
+            "label": "Titel",
+            "type": "text",
+            "required": true
+          },
+          {
+            "id": "fld_efvsstatus",
+            "key": "status",
+            "label": "Status",
+            "type": "single_select",
+            "required": true,
+            "default": "opt_efvsoffen0",
+            "options": {
+              "choices": [
+                {
+                  "id": "opt_efvsoffen0",
+                  "label": "Offen",
+                  "color": "amber"
+                },
+                {
+                  "id": "opt_efvsfreigegeben",
+                  "label": "Freigegeben",
+                  "color": "green"
+                },
+                {
+                  "id": "opt_efvsverworfen",
+                  "label": "Verworfen",
+                  "color": "slate"
+                },
+                {
+                  "id": "opt_efvsersetzt",
+                  "label": "Ersetzt",
+                  "color": "slate"
+                }
+              ]
+            }
+          },
+          {
+            "id": "fld_efvsrevision",
+            "key": "revision",
+            "label": "Basis-Revision",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "fld_efvsfakten",
+            "key": "fakten",
+            "label": "Faktenstand",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "id": "fld_efvserstellt",
+            "key": "erstellt",
+            "label": "Erstellt am",
+            "type": "datetime"
+          },
+          {
+            "id": "fld_efvsablauf",
+            "key": "ablauf",
+            "label": "Gültig bis",
+            "type": "datetime",
+            "description": "Danach nur noch neu berechnen."
+          },
+          {
+            "id": "fld_efvszusammenfassung",
+            "key": "zusammenfassung",
+            "label": "Zusammenfassung",
+            "type": "long_text"
+          },
+          {
+            "id": "fld_efvsplan00",
+            "key": "plan",
+            "label": "Plan (JSON)",
+            "type": "long_text",
+            "description": "Vom Leitstand geschrieben; nicht von Hand ändern."
+          }
+        ]
+      },
+      {
         "id": "tbl_efwg000000",
         "key": "wege",
         "name": "Wege",
@@ -774,6 +862,40 @@
             },
             {
               "fieldId": "fld_efanneu000"
+            }
+          ]
+        }
+      },
+      {
+        "id": "viw_efvsalle00",
+        "tableId": "tbl_efvs000000",
+        "name": "Alle Vorschläge",
+        "type": "table",
+        "config": {
+          "columns": [
+            {
+              "fieldId": "fld_efvstitel0"
+            },
+            {
+              "fieldId": "fld_efvsstatus"
+            },
+            {
+              "fieldId": "fld_efvsrevision"
+            },
+            {
+              "fieldId": "fld_efvsfakten"
+            },
+            {
+              "fieldId": "fld_efvserstellt"
+            },
+            {
+              "fieldId": "fld_efvsablauf"
+            }
+          ],
+          "sort": [
+            {
+              "fieldId": "fld_efvserstellt",
+              "dir": "desc"
             }
           ]
         }

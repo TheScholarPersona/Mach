@@ -2476,7 +2476,12 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   const efRow = (title) => `[data-role="eventflow-changes"] tr:has(td:text-is("${title}"))`;
   check(await appears(page, `${efRow('Spiel')} .ef-to:text-is("19:55")`) && await appears(page, `${efRow('Rede des Trauzeugen')} .ef-to:text-is("19:45")`) && await appears(page, `${efRow('Abendessen')}:has-text("fest")`), `${tag} Eventflow: Vorschlag entspricht nicht dem Referenzfall`);
   check(await appears(page, '[data-role="eventflow-slack"] li:has-text("Erster Tanz 21:00: Puffer 5 Min.")'), `${tag} Eventflow: Puffer vor dem festen Tanz fehlt`);
-  await page.click('[data-role="eventflow-approve"]');
+  // Ablegen statt sofort freigeben: der Vorschlag erscheint als Karte (wie auf einem zweiten Gerät) und wird dort freigegeben
+  await page.click('[data-role="eventflow-save"]');
+  const efStored = '[data-role="eventflow-stored"]';
+  check(await appears(page, `${efStored}:has-text("gültig bis")`) && await appears(page, `${efStored} li:has-text("Spiel: 19:30 → 19:55")`) && !(await page.$('[data-role="eventflow-approve"]')), `${tag} Eventflow: abgelegter Vorschlag fehlt`);
+  await page.click(`${efStored} [data-role="eventflow-stored-approve"]`);
+  check(await appears(page, '[data-role="eventflow-message"]:has-text("Revision 2 freigegeben")') && !(await page.$(efStored)), `${tag} Eventflow: abgelegter Vorschlag lässt sich nicht freigeben`);
   check(await appears(page, '[data-role="eventflow-message"]:has-text("Revision 2 freigegeben")') && await appears(page, '[data-role="eventflow-meta"]:has-text("Revision 2")') && await appears(page, `${efItem('Spiel')}:has-text("19:55")`), `${tag} Eventflow: Freigabe schreibt keine Revision`);
   check(await appears(page, '[data-role="eventflow-instructions"] li.ef-instr[data-status="open"]:has-text("DJ: Spiel 19:30 → 19:55")'), `${tag} Eventflow: Anweisungen fehlen`);
   // Interaktiv: Countdown, Uhr vorstellen, Balken antippen und Wunsch „nicht vor“, Balken ziehen, Verwerfen

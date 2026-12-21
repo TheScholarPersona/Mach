@@ -35,6 +35,7 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
 
    Lässt sich kein Plan finden, erscheint ein **Blocker** mit der Kette der Gründe, und es gibt keinen Knopf „Freigeben“.
 6. **Freigeben.** Das schreibt in einer Transaktion: Programmpunkte, Revision, Anweisungen je Empfänger.
+   Oder **Zur Freigabe ablegen**: Der Vorschlag wird als Datensatz in „Vorschläge“ gespeichert und erscheint auf jedem verbundenen Gerät unter **Abgelegte Vorschläge**. Dort zeigt er seine Änderungen, fragt die nötigen Zustimmungen ab und lässt sich freigeben oder verwerfen.
 7. Ansicht **Mitwirkende**:
    - „Ich bin …“ wählen;
    - aktuelle und nächste Aufgabe mit großen Knöpfen;
@@ -76,8 +77,11 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
   - T04: veralteter Stand;
   - T02: Übergang am Datensatz;
   - Wege: Wegzeit verschiebt die Rede (Grund „Weg“), fehlender Weg ist ein Konflikt;
+  - gespeicherte Vorschläge: ablegen, auf einem anderen Gerät freigeben, „Ersetzt“ durch einen neueren, gesperrt bei neuer Meldung, neuer Revision oder Ablauf, verwerfen;
+  - Plan-JSON mit fremden Feldern oder falschen Typen ergibt „unlesbar“;
   - Wächter für Start, Absagen und Beispiel.
 - **E2E** (`tests/e2e/forge-web.e2e.mjs`, 390 px, hell und dunkel): die Vorführung von Anfang bis Ende, dazu:
+  - Vorschlag ablegen und über die Karte „Abgelegte Vorschläge“ freigeben;
   - Bestätigen einer Anweisung;
   - Bedienziele ≥ 24 px;
   - Blocker „Abendessen frühestens 18:55“;
@@ -86,7 +90,9 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
 ## Abweichungen und Einschränkungen
 
 - [OFFEN] **Keine Rollensicherheit.** Koordination, Mitwirkende und Beobachter sind nur Ansichten. Wer die App öffnet, darf alles.
-- [OFFEN] **Vorschläge werden nicht gespeichert.** Sie leben nur in der Oberfläche. Ablauf nach 120 s (Uhr des Geräts) oder zum nächsten betroffenen Beginn.
+- [FEST] **Gespeicherte Vorschläge** stehen in der Tabelle „Vorschläge“ (Status Offen, Freigegeben, Verworfen, Ersetzt). Ein neuer Vorschlag setzt ältere offene auf „Ersetzt“. Die Freigabe läuft durch dieselbe Prüfung wie eine direkte Freigabe: Revision, Faktenstand und Plan gegen die aktuellen Daten.
+- [FEST] Das Plan-Feld ist JSON. Es wird nur mit `JSON.parse` gelesen und auf seine Form geprüft, nie ausgeführt; alles andere gilt als „unlesbar“.
+- [ANNAHME] **Gültigkeit** eines gespeicherten Vorschlags: 10 Min. nach dem Ablegen (Leitstand-Uhr, auch simuliert) oder bis zum nächsten betroffenen Beginn, je nachdem, was früher ist. Ein Vorschlag, der nur in der Oberfläche lebt, läuft weiter nach 120 s ab.
 - [ANNAHME] **Aktualisieren** fragt den lokalen Worker alle 10 s ab (kein Push-Kanal vom Worker zur Oberfläche); neu gezeichnet wird nur bei Änderung.
 - [OFFEN] **Eskalation** heißt nur: eine Warnung im Lagebild, wenn eine Anweisung 2 Min. nach der Freigabe oder bis zum neuen Beginn nicht bestätigt ist. Es gibt keine Push-Nachricht und keinen Anruf.
 - [ANNAHME] **Startfenster 30 Min.** vor dem veröffentlichten Beginn. Der Bauplan nennt keinen Wert.
@@ -101,7 +107,6 @@ Arbeitsvereinbarung aus dem Kit, eingehalten:
 
 ## Nächste Schritte, falls das Experiment weitergeht
 
-1. Vorschläge als Datensätze speichern, damit sie auf einem zweiten Gerät freigegeben werden können.
-2. Echte Rollen erst mit einem Rechtekonzept (nach 1.0, ADR-0099).
+1. Echte Rollen erst mit einem Rechtekonzept (nach 1.0, ADR-0099).
 
-Erledigt: Tabelle „Wege“ mit Übergabe an den Planer; Feld „Ort“ im Anfrageformular (Vorschläge aus den bekannten Orten).
+Erledigt: gespeicherte Vorschläge (ablegen auf einem Gerät, freigeben auf einem anderen); Tabelle „Wege“ mit Übergabe an den Planer; Feld „Ort“ im Anfrageformular (Vorschläge aus den bekannten Orten).

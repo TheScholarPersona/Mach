@@ -150,8 +150,19 @@ import { goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, pr
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
-import { alertsFor, eventflowLayout, isoIn, itemViews, minuteIn, nowMinute, STATE_LABEL, stateOf, toActivities, toProblem, type EventflowActInput, type EventflowApproveInput, type EventflowData, type EventflowInstruction, type EventflowLayout, type EventflowProposal, type EventflowRequestInput, type EventflowSnapshot, type EventflowTableKey, type EventInfo, type ItemRow, type ResourceRow, type WayRow } from './eventflow.ts';
+import { alertsFor, eventflowLayout, isoIn, itemViews, minuteIn, nowMinute, STATE_LABEL, stateOf, toActivities, toProblem, type EventflowActInput, type EventflowApproveInput, type EventflowData, type EventflowInstruction, type EventflowLayout, type EventflowProposal, type EventflowRequestInput, type EventflowSnapshot, type EventflowTableKey, type EventInfo, type ItemRow, type ResourceRow, type WayRow, type StoredRow, type StoredPlan, type EventflowStoredProposal, type EventflowSaveInput, parseStoredPlan } from './eventflow.ts';
 import { cancelOrder, clock, comparePlan, completeOrder, extendOrder, forecastOrder, holdOrder, instructionsFor, isValidZone, parseClock, resumeOrder, solve, START_WINDOW_MINUTES, startOrder, validatePlan, type OrderError, type OrderState, type Slot, type Transition } from '@forge/event-engine';
+
+/** Umgebung einer EVENTFLOW-Schreibaktion: Transaktion, frisch gelesener Stand, Layout. */
+interface EventflowWriteScope {
+  tx: SqlTx;
+  ctx: WriteContext;
+  d: EventflowData;
+  model: AppModel;
+  layout: EventflowLayout;
+  tm: (k: EventflowTableKey) => TableModel;
+  bumpFacts: () => void;
+}
 
 export interface ServiceOptions {
   forgeVersion: string;
@@ -3650,7 +3661,19 @@ export class SessionService {
         if (from && to && minutes !== null) ways.push({ from, to, minutes });
       }
     }
-    return ok({ ev, items, resources, revisions, instructions, ways });
+    const stored: StoredRow[] = [];
+    if (layout.vorschlaege) {
+      const v = layout.vorschlaege;
+      const val = (r: RecordData, key: string) => {
+        const f = v.f(key);
+        return f ? (r.values[f.id] ?? null) : null;
+      };
+      for (const r of (await runQuery(tx, requireTable(model, v.table.id), { tableId: v.table.id, scope: 'alive', limit: 200, offset: 0 })).records) {
+        if (v.label(val(r, 'status')) !== 'Offen') continue;
+        stored.push({ id: r.id, version: r.version, title: String(val(r, 'titel') ?? ''), baseRevision: num(val(r, 'revision')) ?? -1, factsVersion: num(val(r, 'fakten')) ?? -1, created: str(val(r, 'erstellt')), expires: str(val(r, 'ablauf')), summary: str(val(r, 'zusammenfassung')), plan: parseStoredPlan(val(r, 'plan')) });
+      }
+    }
+    return ok({ ev, items, resources, revisions, instructions, ways, stored });
   }
 
   private async eventflowOf(appId: string): Promise<Result<{ model: AppModel; layout: EventflowLayout }>> {
@@ -3674,7 +3697,7 @@ export class SessionService {
     const { model, layout } = of.value;
     const d = await this.ws.storage.transaction((tx) => this.eventflowRead(tx, model, layout), 'read');
     if (!d.ok) return d;
-    const { ev, items, resources, revisions, instructions, ways } = d.value;
+    const { ev, items, resources, revisions, instructions, ways, stored } = d.value;
     const problem = toProblem(ev, items, resources, [], ways);
     const released = new Map(revisions.map((r) => [r.number, minuteIn(ev, r.releasedAt)]));
     const alerts = alertsFor(problem);
@@ -3692,11 +3715,14 @@ export class SessionService {
       alerts,
       instructions: instructions.sort((a, b) => b.revision - a.revision || (a.title < b.title ? -1 : 1)),
       revisions: revisions.slice(0, 20).map((r) => ({ number: r.number, releasedAt: minuteIn(ev, r.releasedAt), summary: r.summary })),
+      stored: stored
+        .map((x) => ({ id: x.id, title: x.title, created: minuteIn(ev, x.created), expires: minuteIn(ev, x.expires), baseRevision: x.baseRevision, factsVersion: x.factsVersion, stale: storedStale(ev, x), changes: x.plan?.changes ?? [] }))
+        .sort((a, b) => (b.created ?? 0) - (a.created ?? 0)),
     });
   }
 
   /** Führt eine Schreibaktion in EINER Transaktion aus, nachdem der Stand darin neu gelesen wurde; Faktenstand +1, falls verlangt. */
-  private async eventflowWrite<T>(appId: string, clientOpId: string | undefined, fn: (x: { tx: SqlTx; ctx: WriteContext; d: EventflowData; model: AppModel; layout: EventflowLayout; tm: (k: EventflowTableKey) => TableModel; bumpFacts: () => void }) => Promise<T>): Promise<Result<T | { duplicate: true }>> {
+  private async eventflowWrite<T>(appId: string, clientOpId: string | undefined, fn: (x: EventflowWriteScope) => Promise<T>): Promise<Result<T | { duplicate: true }>> {
     const of = await this.eventflowOf(appId);
     if (!of.ok) return of;
     const { model, layout } = of.value;
@@ -3879,6 +3905,85 @@ export class SessionService {
     return ok({ ...base, status: result.status, optimal: false, plans: [], conflicts: result.status === 'infeasible' ? result.conflicts : [], expiresAtMinute: null });
   }
 
+  /** Freigabe-Kern (in der Schreibtransaktion des Aufrufers): prüfen und schreiben – siehe eventflowApprove. */
+  private async eventflowApplyPlan({ tx, ctx, d, layout, tm }: EventflowWriteScope, input: EventflowApproveInput): Promise<{ revision: number; instructions: number }> {
+    const { ev, items, resources, instructions, ways } = d;
+    if (ev.revision !== input.baseRevision || ev.facts !== input.factsVersion) fail(forgeError('eventflow.stale', 'Plan geändert. Bitte erneut prüfen.'));
+    if (input.expiresAtMinute != null && ev.now >= input.expiresAtMinute) fail(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
+    const requests = new Set(items.filter((i) => i.state === 'requested').map((i) => i.id));
+    const include = (input.include ?? []).filter((x) => requests.has(x));
+    const problem = toProblem(ev, items, resources, include, ways);
+    const slots: Record<string, Slot> = {};
+    for (const [id, s] of Object.entries(input.slots)) {
+      if (!s || typeof s !== 'object' || !Number.isInteger(s.start) || !Number.isInteger(s.end)) fail(forgeError('eventflow.input', 'Ungültiger Plan'));
+      slots[id] = { id, present: s.present !== false, start: s.start, end: s.end, shortenedBy: 0, reason: { kind: 'published' } };
+    }
+    const violations = validatePlan(problem, slots);
+    if (violations.length) fail(forgeError('eventflow.invalid_plan', `Plan verletzt Regeln: ${violations.slice(0, 3).map((x) => x.message).join('; ')}`));
+    for (const a of problem.activities) if (slots[a.id]) slots[a.id]!.shortenedBy = Math.max(0, a.minutes - (slots[a.id]!.end - slots[a.id]!.start));
+    const comparison = comparePlan(problem, { slots, score: [0, 0, 0, 0, 0] });
+    const consents = new Set(input.consents ?? []);
+    const missing = comparison.changes.filter((c) => c.needsConsent && !consents.has(c.id));
+    if (missing.length) fail(forgeError('eventflow.consent', `Zustimmung fehlt für: ${missing.map((c) => c.title).join(', ')}`));
+    const n = ev.revision + 1;
+    const iso = (m: number | null) => {
+      if (m === null) return null;
+      const x = isoIn(ev, m);
+      if (!x.ok) fail(forgeError('eventflow.time', x.message));
+      return (x as { iso: string }).iso;
+    };
+    const P = (key: string) => layout.f('programm', key)?.id ?? null;
+    const byId = new Map(items.map((i) => [i.id, i]));
+    for (const c of comparison.changes) {
+      if (c.kind === 'unchanged' || c.kind === 'kept_fixed') continue;
+      const row = byId.get(c.id)!;
+      const patch: Record<string, CanonicalValue | null> = {};
+      if (c.kind === 'dropped') {
+        patch[P('status')!] = layout.choice('programm', 'status', STATE_LABEL.cancelled);
+        if (P('grund')) patch[P('grund')!] = `Entfällt mit Revision ${n}`;
+      } else {
+        patch[P('beginn')!] = iso(c.to);
+        if (c.kind === 'added') patch[P('status')!] = layout.choice('programm', 'status', STATE_LABEL.planned);
+        if (c.shortenedBy > 0) patch[P('dauer')!] = row.minutes - c.shortenedBy;
+      }
+      await updateRecord(tx, ctx, tm('programm'), row.id, patch, row.version);
+    }
+    const nowIso = this.eventflowNowIso(ev);
+    const summary = comparison.changes.filter((c) => c.kind !== 'unchanged' && c.kind !== 'kept_fixed').map((c) => `${c.title}: ${c.from === null ? 'neu' : clock(c.from)} → ${c.to === null ? 'entfällt' : clock(c.to)}`);
+    const R = (key: string) => layout.f('revisionen', key)?.id ?? null;
+    const tmR = tm('revisionen');
+    const rev: Record<string, CanonicalValue | null> = { [R('titel')!]: `Revision ${n}`, [R('nummer')!]: n };
+    if (R('freigegeben')) rev[R('freigegeben')!] = nowIso;
+    if (R('fakten')) rev[R('fakten')!] = ev.facts;
+    if (R('zusammenfassung')) rev[R('zusammenfassung')!] = summary.join('\n') || 'Keine Änderung der Zeiten';
+    await createRecord(tx, ctx, tmR, withDefaults(tmR, rev));
+    // Anweisungen: frühere offene für denselben Empfänger und Punkt sind überholt
+    const A = (key: string) => layout.f('anweisungen', key)?.id ?? null;
+    const tmA = tm('anweisungen');
+    const fresh = instructionsFor(comparison, problem.activities);
+    const affected = new Set(fresh.map((x) => `${x.recipient}|${x.activityId}`));
+    for (const old of instructions) {
+      if (old.status !== 'open' || !affected.has(`${old.resource}|${old.item}`)) continue;
+      await updateRecord(tx, ctx, tmA, old.id, { [A('status')!]: layout.choice('anweisungen', 'status', 'Überholt') }, old.version);
+    }
+    for (const x of fresh) {
+      const values: Record<string, CanonicalValue | null> = {
+        [A('titel')!]: `${x.title}: ${x.from === null ? 'neu' : clock(x.from)} → ${x.to === null ? 'entfällt' : clock(x.to)}`.slice(0, 200),
+        [A('ressource')!]: x.recipient,
+        [A('programmpunkt')!]: x.activityId,
+        [A('revision')!]: n,
+        [A('status')!]: layout.choice('anweisungen', 'status', 'Offen'),
+      };
+      if (A('alt')) values[A('alt')!] = iso(x.from);
+      if (A('neu')) values[A('neu')!] = iso(x.to);
+      await createRecord(tx, ctx, tmA, withDefaults(tmA, values));
+    }
+    const tmE = tm('veranstaltung');
+    const evRec = await getRecord(tx, tmE, ev.recordId);
+    await updateRecord(tx, ctx, tmE, ev.recordId, { [layout.f('veranstaltung', 'revision')!.id]: n }, evRec!.version);
+    return { revision: n, instructions: fresh.length };
+  }
+
   /**
    * Freigabe eines Vorschlags in EINER Transaktion: Revision und Faktenstand prüfen (sonst veraltet), Plan gegen die Live-Daten
    * unabhängig prüfen, Zustimmung für Entfallen/Kürzen verlangen, Programmpunkte schreiben, Revision anhängen, offene Anweisungen
@@ -3887,86 +3992,99 @@ export class SessionService {
   async eventflowApprove(appId: string, input: EventflowApproveInput): Promise<Result<{ revision: number; instructions: number }>> {
     if (!input || typeof input.slots !== 'object' || input.slots === null) return err(forgeError('eventflow.input', 'Plan fehlt'));
     if (typeof input.expiresAtMs === 'number' && this.ws.clock.nowMs() > input.expiresAtMs) return err(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
-    const r = await this.eventflowWrite(appId, input.clientOpId, async ({ tx, ctx, d, layout, tm }) => {
-      const { ev, items, resources, instructions, ways } = d;
+    const r = await this.eventflowWrite(appId, input.clientOpId, (x) => this.eventflowApplyPlan(x, input));
+    if (!r.ok) return r;
+    if ('duplicate' in r.value) return err(forgeError('eventflow.duplicate', 'Diese Freigabe wurde bereits ausgeführt'));
+    return ok(r.value);
+  }
+
+  /**
+   * Vorschlag speichern (Tabelle „Vorschläge“), damit ein anderes Gerät ihn freigeben kann. Geprüft wie bei der Freigabe:
+   * Stand gleich, Plan gültig gegen die Live-Daten. Ältere offene Vorschläge werden „Ersetzt“. Gültig bis zum nächsten
+   * betroffenen Beginn, höchstens STORED_PROPOSAL_MINUTES.
+   */
+  async eventflowSaveProposal(appId: string, input: EventflowSaveInput): Promise<Result<{ id: string }>> {
+    if (!input || typeof input.slots !== 'object' || input.slots === null) return err(forgeError('eventflow.input', 'Plan fehlt'));
+    const r = await this.eventflowWrite(appId, input.clientOpId, async ({ tx, ctx, d, layout, model }) => {
+      const v = layout.vorschlaege;
+      if (!v) fail(forgeError('eventflow.no_proposals', 'Diese Eventflow-App hat keine Tabelle „Vorschläge“ (ältere Vorlage)'));
+      const { ev, items, resources, ways, stored } = d;
       if (ev.revision !== input.baseRevision || ev.facts !== input.factsVersion) fail(forgeError('eventflow.stale', 'Plan geändert. Bitte erneut prüfen.'));
-      if (input.expiresAtMinute != null && ev.now >= input.expiresAtMinute) fail(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
       const requests = new Set(items.filter((i) => i.state === 'requested').map((i) => i.id));
       const include = (input.include ?? []).filter((x) => requests.has(x));
       const problem = toProblem(ev, items, resources, include, ways);
       const slots: Record<string, Slot> = {};
-      for (const [id, s] of Object.entries(input.slots)) {
-        if (!s || typeof s !== 'object' || !Number.isInteger(s.start) || !Number.isInteger(s.end)) fail(forgeError('eventflow.input', 'Ungültiger Plan'));
-        slots[id] = { id, present: s.present !== false, start: s.start, end: s.end, shortenedBy: 0, reason: { kind: 'published' } };
+      for (const [id, x] of Object.entries(input.slots)) {
+        if (!x || !Number.isInteger(x.start) || !Number.isInteger(x.end)) fail(forgeError('eventflow.input', 'Ungültiger Plan'));
+        slots[id] = { id, present: x.present !== false, start: x.start, end: x.end, shortenedBy: 0, reason: { kind: 'published' } };
       }
       const violations = validatePlan(problem, slots);
       if (violations.length) fail(forgeError('eventflow.invalid_plan', `Plan verletzt Regeln: ${violations.slice(0, 3).map((x) => x.message).join('; ')}`));
       for (const a of problem.activities) if (slots[a.id]) slots[a.id]!.shortenedBy = Math.max(0, a.minutes - (slots[a.id]!.end - slots[a.id]!.start));
-      const comparison = comparePlan(problem, { slots, score: [0, 0, 0, 0, 0] });
-      const consents = new Set(input.consents ?? []);
-      const missing = comparison.changes.filter((c) => c.needsConsent && !consents.has(c.id));
-      if (missing.length) fail(forgeError('eventflow.consent', `Zustimmung fehlt für: ${missing.map((c) => c.title).join(', ')}`));
-      const n = ev.revision + 1;
-      const iso = (m: number | null) => {
-        if (m === null) return null;
+      const cmp = comparePlan(problem, { slots, score: [0, 0, 0, 0, 0] });
+      const changes = cmp.changes.filter((c) => c.kind !== 'unchanged' && c.kind !== 'kept_fixed');
+      const next = Math.min(...changes.map((c) => Math.min(c.from ?? Infinity, c.to ?? Infinity)));
+      const until = Math.min(ev.now + STORED_PROPOSAL_MINUTES, Number.isFinite(next) ? next : Infinity);
+      const iso = (m: number) => {
         const x = isoIn(ev, m);
-        if (!x.ok) fail(forgeError('eventflow.time', x.message));
-        return (x as { iso: string }).iso;
+        return x.ok ? x.iso : null;
       };
-      const P = (key: string) => layout.f('programm', key)?.id ?? null;
-      const byId = new Map(items.map((i) => [i.id, i]));
-      for (const c of comparison.changes) {
-        if (c.kind === 'unchanged' || c.kind === 'kept_fixed') continue;
-        const row = byId.get(c.id)!;
-        const patch: Record<string, CanonicalValue | null> = {};
-        if (c.kind === 'dropped') {
-          patch[P('status')!] = layout.choice('programm', 'status', STATE_LABEL.cancelled);
-          if (P('grund')) patch[P('grund')!] = `Entfällt mit Revision ${n}`;
-        } else {
-          patch[P('beginn')!] = iso(c.to);
-          if (c.kind === 'added') patch[P('status')!] = layout.choice('programm', 'status', STATE_LABEL.planned);
-          if (c.shortenedBy > 0) patch[P('dauer')!] = row.minutes - c.shortenedBy;
-        }
-        await updateRecord(tx, ctx, tm('programm'), row.id, patch, row.version);
-      }
-      const nowIso = this.eventflowNowIso(ev);
-      const summary = comparison.changes.filter((c) => c.kind !== 'unchanged' && c.kind !== 'kept_fixed').map((c) => `${c.title}: ${c.from === null ? 'neu' : clock(c.from)} → ${c.to === null ? 'entfällt' : clock(c.to)}`);
-      const R = (key: string) => layout.f('revisionen', key)?.id ?? null;
-      const tmR = tm('revisionen');
-      const rev: Record<string, CanonicalValue | null> = { [R('titel')!]: `Revision ${n}`, [R('nummer')!]: n };
-      if (R('freigegeben')) rev[R('freigegeben')!] = nowIso;
-      if (R('fakten')) rev[R('fakten')!] = ev.facts;
-      if (R('zusammenfassung')) rev[R('zusammenfassung')!] = summary.join('\n') || 'Keine Änderung der Zeiten';
-      await createRecord(tx, ctx, tmR, withDefaults(tmR, rev));
-      // Anweisungen: frühere offene für denselben Empfänger und Punkt sind überholt
-      const A = (key: string) => layout.f('anweisungen', key)?.id ?? null;
-      const tmA = tm('anweisungen');
-      const fresh = instructionsFor(comparison, problem.activities);
-      const affected = new Set(fresh.map((x) => `${x.recipient}|${x.activityId}`));
-      for (const old of instructions) {
-        if (old.status !== 'open' || !affected.has(`${old.resource}|${old.item}`)) continue;
-        await updateRecord(tx, ctx, tmA, old.id, { [A('status')!]: layout.choice('anweisungen', 'status', 'Überholt') }, old.version);
-      }
-      for (const x of fresh) {
-        const values: Record<string, CanonicalValue | null> = {
-          [A('titel')!]: `${x.title}: ${x.from === null ? 'neu' : clock(x.from)} → ${x.to === null ? 'entfällt' : clock(x.to)}`.slice(0, 200),
-          [A('ressource')!]: x.recipient,
-          [A('programmpunkt')!]: x.activityId,
-          [A('revision')!]: n,
-          [A('status')!]: layout.choice('anweisungen', 'status', 'Offen'),
-        };
-        if (A('alt')) values[A('alt')!] = iso(x.from);
-        if (A('neu')) values[A('neu')!] = iso(x.to);
-        await createRecord(tx, ctx, tmA, withDefaults(tmA, values));
-      }
-      const tmE = tm('veranstaltung');
-      const evRec = await getRecord(tx, tmE, ev.recordId);
-      await updateRecord(tx, ctx, tmE, ev.recordId, { [layout.f('veranstaltung', 'revision')!.id]: n }, evRec!.version);
-      return { revision: n, instructions: fresh.length };
+      const plan: StoredPlan = {
+        v: 1,
+        include,
+        pins: Object.fromEntries(Object.entries(input.pins ?? {}).filter(([, m]) => Number.isInteger(m))),
+        slots: Object.fromEntries(Object.entries(slots).map(([k, x]) => [k, { present: x.present, start: x.start, end: x.end }])),
+        changes: changes.map((c) => ({ id: c.id, title: c.title, kind: c.kind, from: c.from, to: c.to, shortenedBy: c.shortenedBy, needsConsent: c.needsConsent })),
+      };
+      const vtm = requireTable(model, v!.table.id);
+      const F = (key: string) => v!.f(key)?.id ?? null;
+      for (const o of stored) await updateRecord(tx, ctx, vtm, o.id, { [F('status')!]: v!.choice('Ersetzt') }, o.version);
+      const values: Record<string, CanonicalValue | null> = {
+        [F('titel')!]: `Vorschlag ${clock(ev.now)} (Rev. ${ev.revision} → ${ev.revision + 1})`,
+        [F('status')!]: v!.choice('Offen'),
+        [F('revision')!]: ev.revision,
+        [F('fakten')!]: ev.facts,
+        [F('plan')!]: JSON.stringify(plan),
+      };
+      if (F('erstellt')) values[F('erstellt')!] = this.eventflowNowIso(ev);
+      if (F('ablauf')) values[F('ablauf')!] = iso(until);
+      if (F('zusammenfassung')) values[F('zusammenfassung')!] = changes.map((c) => `${c.title}: ${c.from === null ? 'neu' : clock(c.from)} → ${c.to === null ? 'entfällt' : clock(c.to)}`).join('\n') || 'Keine Änderung der Zeiten';
+      const rec = await createRecord(tx, ctx, vtm, withDefaults(vtm, values));
+      return { id: rec.id };
     });
     if (!r.ok) return r;
-    if ('duplicate' in r.value) return err(forgeError('eventflow.duplicate', 'Diese Freigabe wurde bereits ausgeführt'));
-    return ok(r.value);
+    return 'duplicate' in r.value ? err(forgeError('eventflow.duplicate', 'Vorschlag wurde bereits gespeichert')) : ok(r.value);
+  }
+
+  /** Gespeicherten Vorschlag freigeben – dieselbe Prüfung und Transaktion wie eine direkte Freigabe; danach „Freigegeben“. */
+  async eventflowApproveStored(appId: string, input: { proposalId: string; consents?: string[]; clientOpId?: string }): Promise<Result<{ revision: number; instructions: number }>> {
+    const r = await this.eventflowWrite(appId, input?.clientOpId, async (x) => {
+      const v = x.layout.vorschlaege;
+      const p = x.d.stored.find((o) => o.id === input.proposalId);
+      if (!v || !p) fail(forgeError('eventflow.proposal', 'Vorschlag nicht gefunden oder nicht mehr offen'));
+      const why = storedStale(x.d.ev, p!);
+      if (why === 'broken') fail(forgeError('eventflow.proposal_broken', 'Der gespeicherte Plan ist unlesbar. Bitte neu berechnen.'));
+      if (why === 'expired') fail(forgeError('eventflow.expired', 'Der Vorschlag ist abgelaufen. Bitte neu berechnen.'));
+      if (why) fail(forgeError('eventflow.stale', 'Plan geändert. Bitte erneut prüfen.'));
+      const out = await this.eventflowApplyPlan(x, { baseRevision: p!.baseRevision, factsVersion: p!.factsVersion, include: p!.plan!.include, slots: p!.plan!.slots, consents: input.consents ?? [] });
+      const vtm = requireTable(x.model, v!.table.id);
+      const cur = await getRecord(x.tx, vtm, p!.id);
+      await updateRecord(x.tx, x.ctx, vtm, p!.id, { [v!.f('status')!.id]: v!.choice('Freigegeben') }, cur!.version);
+      return out;
+    });
+    if (!r.ok) return r;
+    return 'duplicate' in r.value ? err(forgeError('eventflow.duplicate', 'Diese Freigabe wurde bereits ausgeführt')) : ok(r.value);
+  }
+
+  /** Gespeicherten Vorschlag verwerfen. */
+  async eventflowDiscardProposal(appId: string, proposalId: string): Promise<Result<{ duplicate?: boolean }>> {
+    return this.eventflowWrite(appId, undefined, async ({ tx, ctx, d, layout, model }) => {
+      const v = layout.vorschlaege;
+      const p = d.stored.find((o) => o.id === proposalId);
+      if (!v || !p) fail(forgeError('eventflow.proposal', 'Vorschlag nicht gefunden oder nicht mehr offen'));
+      await updateRecord(tx, ctx, requireTable(model, v!.table.id), p!.id, { [v!.f('status')!.id]: v!.choice('Verworfen') }, p!.version);
+      return {};
+    });
   }
 
   /**
@@ -5870,3 +5988,16 @@ export interface HandoverReplyResult {
 function publicProposal(p: AgentProposal) {
   return { id: p.id, status: p.status, method: p.method, ...(p.method === 'app' || p.method === 'extend' ? { app: p.tableName } : { table: p.tableName }), createdAt: p.createdAt, ...(p.recordId ? { recordId: p.recordId } : {}), ...(p.values ? { values: p.values } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}), ...(p.message ? { message: p.message } : {}), ...(p.code ? { code: p.code } : {}), ...(p.resultId ? { resultId: p.resultId } : {}) };
 }
+
+/** Warum ein gespeicherter Vorschlag nicht mehr freigegeben werden kann (null = gültig). */
+function storedStale(ev: EventInfo, x: StoredRow): EventflowStoredProposal['stale'] {
+  if (!x.plan) return 'broken';
+  if (x.baseRevision !== ev.revision) return 'revision';
+  if (x.factsVersion !== ev.facts) return 'facts';
+  const exp = minuteIn(ev, x.expires);
+  if (exp !== null && ev.now >= exp) return 'expired';
+  return null;
+}
+
+/** [ANNAHME] Gültigkeit gespeicherter Vorschläge (Minuten, Uhr der Veranstaltung) – länger als 120 s, damit ein zweites Gerät reicht. */
+const STORED_PROPOSAL_MINUTES = 10;

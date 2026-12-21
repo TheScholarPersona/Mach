@@ -6,7 +6,7 @@ import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, AutomationDef, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
 import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview, SpSchema, PlanOverview, PlanFocusItem, PlanRef, GoalSource, GoalCandidate, YearOverview } from '@forge/app-service';
-import type { EventflowActInput, EventflowApproveInput, EventflowProposal, EventflowRequestInput, EventflowSnapshot } from '@forge/app-service';
+import type { EventflowSaveInput, EventflowActInput, EventflowApproveInput, EventflowProposal, EventflowRequestInput, EventflowSnapshot } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -125,6 +125,9 @@ export interface ForgeApi {
   eventflowRequest(appId: string, input: EventflowRequestInput): Promise<Result<{ id: string }>>;
   eventflowPropose(appId: string, input?: { include?: string[]; pins?: Record<string, number> }): Promise<Result<EventflowProposal>>;
   eventflowClock(appId: string, minute: number | null): Promise<Result<{ duplicate?: boolean }>>;
+  eventflowSaveProposal(appId: string, input: EventflowSaveInput): Promise<Result<{ id: string }>>;
+  eventflowApproveStored(appId: string, input: { proposalId: string; consents?: string[]; clientOpId?: string }): Promise<Result<{ revision: number; instructions: number }>>;
+  eventflowDiscardProposal(appId: string, proposalId: string): Promise<Result<{ duplicate?: boolean }>>;
   eventflowApprove(appId: string, input: EventflowApproveInput): Promise<Result<{ revision: number; instructions: number }>>;
   eventflowAcknowledge(appId: string, instructionId: string): Promise<Result<{ duplicate?: boolean }>>;
   eventflowDemo(appId: string): Promise<Result<{ items: number }>>;

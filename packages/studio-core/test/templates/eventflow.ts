@@ -29,6 +29,7 @@ const opt = (list: Choice[], label: string) => {
 export const EF_STATUS = choices('st', [['geplant', 'Geplant', 'slate'], ['aktiv', 'Aktiv', 'blue'], ['erledigt', 'Erledigt', 'green'], ['angehalten', 'Angehalten', 'amber'], ['abgesagt', 'Abgesagt', 'slate'], ['angefragt', 'Angefragt', 'violet']]);
 const ART = choices('art', [['person', 'Person', 'blue'], ['team', 'Team', 'violet'], ['ort', 'Ort', 'teal'], ['technik', 'Technik', 'amber']]);
 export const EF_ANW = choices('an', [['offen', 'Offen', 'amber'], ['bestaetigt', 'Bestätigt', 'green'], ['ueberholt', 'Überholt', 'slate']]);
+export const EF_VS = choices('vs', [['offen', 'Offen', 'amber'], ['freigegeben', 'Freigegeben', 'green'], ['verworfen', 'Verworfen', 'slate'], ['ersetzt', 'Ersetzt', 'slate']]);
 
 interface FieldIn {
   k: string;
@@ -124,6 +125,19 @@ const TABLES: TableIn[] = [
     ],
   },
   {
+    code: 'vs', key: 'vorschlaege', name: 'Vorschläge', description: 'Gespeicherte Planvorschläge zur Freigabe auf einem beliebigen Gerät. Der Plan steht als JSON im Feld „Plan“; der Leitstand prüft ihn bei der Freigabe erneut.',
+    fields: [
+      { k: 'titel', label: 'Titel', type: 'text', required: true },
+      { k: 'status', label: 'Status', type: 'single_select', ...sel(EF_VS), required: true, default: opt(EF_VS, 'Offen') },
+      { k: 'revision', label: 'Basis-Revision', type: 'integer', required: true },
+      { k: 'fakten', label: 'Faktenstand', type: 'integer', required: true },
+      { k: 'erstellt', label: 'Erstellt am', type: 'datetime' },
+      { k: 'ablauf', label: 'Gültig bis', type: 'datetime', description: 'Danach nur noch neu berechnen.' },
+      { k: 'zusammenfassung', label: 'Zusammenfassung', type: 'long_text' },
+      { k: 'plan', label: 'Plan (JSON)', type: 'long_text', description: 'Vom Leitstand geschrieben; nicht von Hand ändern.' },
+    ],
+  },
+  {
     code: 'wg', key: 'wege', name: 'Wege', description: 'Wegzeit zwischen zwei Orten (Feld „Ort“ im Programm), in beide Richtungen. Ohne Eintrag gilt: kein Weg möglich.',
     fields: [
       { k: 'von', label: 'Von', type: 'text', required: true },
@@ -191,6 +205,7 @@ function views(): ViewDef[] {
     view('rs', 'alle', 'Alle Ressourcen', 'table', { columns: cols('rs', 'name', 'art', 'kapazitaet', 'kontakt') }),
     view('rv', 'alle', 'Verlauf', 'table', { columns: cols('rv', 'titel', 'nummer', 'freigegeben', 'fakten'), sort: desc('rv', 'nummer') }),
     view('an', 'status', 'Nach Status', 'kanban', { groupFieldId: F('an', 'status'), columns: cols('an', 'titel', 'ressource', 'neu') }),
+    view('vs', 'alle', 'Alle Vorschläge', 'table', { columns: cols('vs', 'titel', 'status', 'revision', 'fakten', 'erstellt', 'ablauf'), sort: desc('vs', 'erstellt') }),
     view('wg', 'alle', 'Alle Wege', 'table', { columns: cols('wg', 'von', 'nach', 'minuten'), sort: asc('wg', 'von') }),
     view('an', 'alle', 'Alle Anweisungen', 'table', { columns: cols('an', 'titel', 'ressource', 'programmpunkt', 'revision', 'alt', 'neu', 'status', 'bestaetigt'), sort: desc('an', 'revision') }),
   ];

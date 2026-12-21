@@ -22,6 +22,8 @@ export interface EventflowLayout {
   t: Record<EventflowTableKey, TableDef>;
   /** Tabelle „Wege“ (optional; ältere Installationen haben sie nicht). */
   wege: { table: TableDef; von: FieldDef; nach: FieldDef; minuten: FieldDef } | null;
+  /** Tabelle „Vorschläge“ (optional): gespeicherte Vorschläge zur Freigabe auf einem anderen Gerät. */
+  vorschlaege: { table: TableDef; f: (key: string) => FieldDef | null; choice: (label: string) => string | null; label: (id: unknown) => string | null } | null;
   /** Feld einer Tabelle über den Schlüssel (nur vorhandene, nicht archivierte). */
   f: (table: EventflowTableKey, key: string) => FieldDef | null;
   /** Auswahl-ID zu einer Bezeichnung. */
@@ -46,10 +48,18 @@ export function eventflowLayout(def: AppDefinition): EventflowLayout | null {
   const wf = (key: string) => wt?.fields.find((x) => x.key === key && !x.archived) ?? null;
   const [von, nach, minuten] = [wf('von'), wf('nach'), wf('minuten')];
   const wege = wt && von && nach && minuten ? { table: wt, von, nach, minuten } : null;
+  const vt = def.tables.find((tb) => tb.key === 'vorschlaege' && !tb.archived);
+  const vf = (key: string) => vt?.fields.find((x) => x.key === key && !x.archived) ?? null;
+  const vchoices = () => ((vf('status')?.options?.choices ?? []) as { id: string; label: string }[]);
+  const vorschlaege =
+    vt && ['titel', 'status', 'revision', 'fakten', 'plan'].every((k) => vf(k))
+      ? { table: vt, f: vf, choice: (label: string) => vchoices().find((c) => c.label === label)?.id ?? null, label: (id: unknown) => vchoices().find((c) => c.id === id)?.label ?? null }
+      : null;
   const choices = (table: EventflowTableKey, key: string) => ((f(table, key)?.options?.choices ?? []) as { id: string; label: string }[]);
   return {
     t,
     wege,
+    vorschlaege,
     f,
     choice: (table, key, label) => choices(table, key).find((c) => c.label === label)?.id ?? null,
     label: (table, key, id) => choices(table, key).find((c) => c.id === id)?.label ?? null,
@@ -286,6 +296,71 @@ export interface EventflowData {
   revisions: EventflowRevision[];
   instructions: EventflowInstruction[];
   ways: WayRow[];
+  /** Offene gespeicherte Vorschläge (ohne Prüfung auf Aktualität). */
+  stored: StoredRow[];
+}
+
+/** Inhalt des Felds „Plan“ eines gespeicherten Vorschlags (Version 1). */
+export interface StoredPlan {
+  v: 1;
+  include: string[];
+  pins: Record<string, number>;
+  slots: Record<string, { present: boolean; start: number; end: number }>;
+  changes: { id: string; title: string; kind: string; from: number | null; to: number | null; shortenedBy: number; needsConsent: boolean }[];
+}
+
+export interface StoredRow {
+  id: string;
+  version: number;
+  title: string;
+  baseRevision: number;
+  factsVersion: number;
+  created: string | null;
+  expires: string | null;
+  summary: string | null;
+  plan: StoredPlan | null;
+}
+
+/** Plan-JSON prüfen (nie ausführen): nur bekannte Felder mit passenden Typen, sonst null. */
+export function parseStoredPlan(text: unknown): StoredPlan | null {
+  if (typeof text !== 'string' || text.length > 200_000) return null;
+  let x: unknown;
+  try {
+    x = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!x || typeof x !== 'object') return null;
+  const o = x as Record<string, unknown>;
+  if (o.v !== 1 || !Array.isArray(o.include) || !o.slots || typeof o.slots !== 'object' || !Array.isArray(o.changes)) return null;
+  const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n);
+  const slots: StoredPlan['slots'] = {};
+  for (const [id, v] of Object.entries(o.slots as Record<string, unknown>)) {
+    const sl = v as Record<string, unknown> | null;
+    if (!sl || !isInt(sl.start) || !isInt(sl.end) || typeof sl.present !== 'boolean') return null;
+    slots[id] = { present: sl.present, start: sl.start, end: sl.end };
+  }
+  const pins: Record<string, number> = {};
+  for (const [id, m] of Object.entries((o.pins ?? {}) as Record<string, unknown>)) if (isInt(m)) pins[id] = m;
+  const changes: StoredPlan['changes'] = [];
+  for (const c of o.changes as Record<string, unknown>[]) {
+    if (!c || typeof c.id !== 'string' || typeof c.title !== 'string' || typeof c.kind !== 'string') return null;
+    changes.push({ id: c.id, title: c.title, kind: c.kind, from: isInt(c.from) ? c.from : null, to: isInt(c.to) ? c.to : null, shortenedBy: isInt(c.shortenedBy) ? c.shortenedBy : 0, needsConsent: c.needsConsent === true });
+  }
+  return { v: 1, include: (o.include as unknown[]).filter((i): i is string => typeof i === 'string'), pins, slots, changes };
+}
+
+/** Gespeicherter Vorschlag im Lagebild, mit Aktualität gegen den jetzigen Stand. */
+export interface EventflowStoredProposal {
+  id: string;
+  title: string;
+  created: number | null;
+  expires: number | null;
+  baseRevision: number;
+  factsVersion: number;
+  /** null = gültig; sonst warum nicht mehr freigebbar. */
+  stale: 'revision' | 'facts' | 'expired' | 'broken' | null;
+  changes: StoredPlan['changes'];
 }
 
 /** Lagebild für den Leitstand. */
@@ -296,6 +371,7 @@ export interface EventflowSnapshot {
   alerts: EventflowAlert[];
   instructions: EventflowInstruction[];
   revisions: { number: number; releasedAt: number | null; summary: string | null }[];
+  stored: EventflowStoredProposal[];
 }
 
 export interface EventflowActInput {
@@ -353,5 +429,14 @@ export interface EventflowApproveInput {
   consents?: string[];
   expiresAtMs?: number;
   expiresAtMinute?: number | null;
+  clientOpId?: string;
+}
+
+export interface EventflowSaveInput {
+  baseRevision: number;
+  factsVersion: number;
+  include?: string[];
+  pins?: Record<string, number>;
+  slots: Record<string, { present?: boolean; start: number; end: number }>;
   clientOpId?: string;
 }

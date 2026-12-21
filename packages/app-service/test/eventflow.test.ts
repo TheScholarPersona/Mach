@@ -6,6 +6,7 @@ import { openWorkspace } from '@forge/data-engine';
 import type { AppTemplate } from '@forge/definition';
 import { clock } from '@forge/event-engine';
 import { ForgeService } from '../src/index.ts';
+import { parseStoredPlan } from '../src/eventflow.ts';
 
 async function setup() {
   const ws = unwrap(await openWorkspace(await createMemoryStorage()));
@@ -186,6 +187,58 @@ describe('EVENTFLOW im Dienst (ADR-0101)', () => {
     // Wunsch zu spät für den festen Tanz → Blocker
     const late = unwrap(await user.eventflowPropose(appId, { pins: { [id('Spiel')]: 20 * 60 + 10 } }));
     expect(late.status).toBe('infeasible');
+  });
+
+  it('Gespeicherte Vorschläge: auf einem Gerät ablegen, auf einem anderen freigeben; ersetzt, veraltet, verworfen, unlesbar', async () => {
+    const { user, appId, snap, id } = await setup();
+    unwrap(await user.eventflowAct(appId, { kind: 'forecast', itemId: id('Porträts'), minutes: 45 }));
+    const p = unwrap(await user.eventflowPropose(appId));
+    const plan = p.plans[0]!;
+    const save = () => user.eventflowSaveProposal(appId, { baseRevision: p.baseRevision, factsVersion: p.factsVersion, include: p.include, pins: p.pins, slots: plan.slots });
+    const first = unwrap(await save());
+    const second = unwrap(await save());
+    let s = await snap();
+    // der ältere ist ersetzt, nur der neue ist offen und gültig (bis zum nächsten betroffenen Beginn 17:00, höchstens 10 Min.)
+    expect(s.stored.map((x) => [x.id, x.stale, clock(x.expires!)])).toEqual([[second.id, null, '16:55']]);
+    expect(s.stored[0]!.changes.find((c) => c.title === 'Spiel')!.to).toBe(19 * 60 + 45);
+    // zweites Gerät: eigene Sitzung, nur die ID des Vorschlags
+    const r = unwrap(await user.eventflowApproveStored(appId, { proposalId: second.id }));
+    expect(r.revision).toBe(2);
+    s = await snap();
+    expect(s.event.revision).toBe(2);
+    expect(s.stored).toEqual([]);
+    expect(clock(s.items.find((i) => i.title === 'Spiel')!.start!)).toBe('19:45');
+    expect(first.id).not.toBe(second.id);
+    // veraltet: nach einer neuen Meldung nicht mehr freigebbar, aber sichtbar mit Grund
+    const p2 = unwrap(await user.eventflowPropose(appId));
+    const third = unwrap(await user.eventflowSaveProposal(appId, { baseRevision: p2.baseRevision, factsVersion: p2.factsVersion, slots: p2.plans[0]!.slots }));
+    unwrap(await user.eventflowRequest(appId, { title: 'Toast', minutes: 5, optional: true }));
+    s = await snap();
+    expect(s.stored.find((x) => x.id === third.id)!.stale).toBe('facts');
+    const stale = await user.eventflowApproveStored(appId, { proposalId: third.id });
+    expect(!stale.ok && stale.error.code).toBe('eventflow.stale');
+    expect((await snap()).event.revision).toBe(2);
+    // abgelaufen: Uhr über das Ende der Gültigkeit stellen
+    const p3 = unwrap(await user.eventflowPropose(appId));
+    const fourth = unwrap(await user.eventflowSaveProposal(appId, { baseRevision: p3.baseRevision, factsVersion: p3.factsVersion, slots: p3.plans[0]!.slots }));
+    unwrap(await user.eventflowClock(appId, 16 * 60 + 58));
+    expect((await snap()).stored.find((x) => x.id === fourth.id)!.stale).toBe('expired');
+    const exp = await user.eventflowApproveStored(appId, { proposalId: fourth.id });
+    expect(!exp.ok && exp.error.code).toBe('eventflow.expired');
+    // verwerfen
+    unwrap(await user.eventflowDiscardProposal(appId, fourth.id));
+    expect((await snap()).stored.some((x) => x.id === fourth.id)).toBe(false);
+    // ungültiger Plan wird nicht gespeichert
+    const bad = await user.eventflowSaveProposal(appId, { baseRevision: p3.baseRevision, factsVersion: p3.factsVersion, slots: { [id('Spiel')]: { start: 18 * 60, end: 18 * 60 + 30 } } });
+    expect(bad.ok).toBe(false);
+  });
+
+  it('Plan-JSON wird nur gelesen, nie ausgeführt: fremde Felder und falsche Typen ergeben „unlesbar“', () => {
+    expect(parseStoredPlan('{"v":1,"include":[],"slots":{"a":{"present":true,"start":1,"end":2}},"changes":[]}')).not.toBeNull();
+    expect(parseStoredPlan('{"v":2,"include":[],"slots":{},"changes":[]}')).toBeNull();
+    expect(parseStoredPlan('{"v":1,"include":[],"slots":{"a":{"present":"ja","start":1,"end":2}},"changes":[]}')).toBeNull();
+    expect(parseStoredPlan('kein json')).toBeNull();
+    expect(parseStoredPlan(42)).toBeNull();
   });
 
   it('Wächter: Start erst nach den Vorgängern; Plan geändert ohne Freigabe nicht möglich; Absagen braucht Zustimmung', async () => {

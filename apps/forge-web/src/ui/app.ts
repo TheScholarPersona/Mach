@@ -479,6 +479,9 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         approve: (p, plan, consents) => api.eventflowApprove(id, { baseRevision: p.baseRevision, factsVersion: p.factsVersion, include: p.include, slots: plan.slots, consents, expiresAtMs: p.expiresAtMs, expiresAtMinute: p.expiresAtMinute, clientOpId: newOpId() }),
         acknowledge: (iid) => api.eventflowAcknowledge(id, iid),
         demo: () => api.eventflowDemo(id),
+        save: (p, plan) => api.eventflowSaveProposal(id, { baseRevision: p.baseRevision, factsVersion: p.factsVersion, include: p.include, pins: p.pins, slots: plan.slots, clientOpId: newOpId() }),
+        approveStored: (pid, consents) => api.eventflowApproveStored(id, { proposalId: pid, consents, clientOpId: newOpId() }),
+        discardStored: (pid) => api.eventflowDiscardProposal(id, pid),
       });
       return;
     }
