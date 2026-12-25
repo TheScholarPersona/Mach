@@ -224,6 +224,81 @@ features:
         covers: [oberflaeche]
     comparisons: { studio-3.0: besser }
 
+  - id: html-apps.reiter
+    title: HTML-App als Reiter in einer App
+    group: html-apps.ausfuehren
+    summary: Eine HTML-App lässt sich als eigener Reiter in eine App einbetten. Dort läuft sie weiter isoliert ohne Internet und erreicht über window.forge alle Tabellen dieser App, auch später angelegte, mit „Lesen und schreiben“ oder „Nur lesen“.
+    usage:
+      - channel: oberflaeche
+        text: HTML-App → „In App einbetten …“ → App, Name des Reiters und Zugriff wählen → in der App den Reiter öffnen. Aufheben über „Einbettung …“ → „Nicht eingebettet“.
+      - channel: api
+        text: embedHtmlApp(id, { appId, label?, mode? } | null), embeddedHtmlApps(appId)
+    rules:
+      - Nur das Studio (Designer) darf einbetten und aufheben.
+      - text: Einbettung nur in eine vorhandene App.
+        code: app.missing
+      - text: Recht nur „read“ oder „write“.
+        code: html.embed_invalid
+      - text: Mit „Nur lesen“ kein Schreiben, außer bei ausdrücklicher Schreibfreigabe.
+        code: bridge.read_only
+      - Netz bleibt gesperrt; Schreiben nur über Commands mit Journal und Rückgängig.
+    dependsOn: [html-apps.bruecke]
+    technical:
+      components: [packages/data-engine/src/html-apps.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/html-app.ts, apps/forge-web/src/ui/app.ts]
+      api: [embedHtmlApp, embeddedHtmlApps]
+      notes: [ADR-0102]
+    acceptance:
+      - id: einbetten
+        kind: effekt
+        text: Einbetten mit Reiter-Name und Recht, im Journal; Aufheben entfernt den Reiter; nur Designer, nur vorhandene Apps.
+      - id: zugriff
+        kind: effekt
+        text: Eingebettet erreicht die HTML-App alle Tabellen ihrer App, auch neu angelegte; „Nur lesen“ sperrt Schreiben, eine ausdrückliche Schreibfreigabe bleibt.
+      - id: aufraeumen
+        kind: effekt
+        text: Wird die App gelöscht, ist die Einbettung aufgehoben.
+      - id: nur-vorhandene-app
+        kind: regel
+        text: Einbetten in eine App, die es nicht gibt, wird abgelehnt.
+        code: app.missing
+      - id: recht
+        kind: regel
+        text: Ein anderes Recht als „read“ oder „write“ wird abgelehnt.
+        code: html.embed_invalid
+      - id: nur-lesen
+        kind: regel
+        text: Bei „Nur lesen“ wird Schreiben abgelehnt.
+        code: bridge.read_only
+      - id: oberflaeche
+        kind: effekt
+        text: Nach dem Einbetten erscheint der Reiter in der App, die Seite liest dort die Tabellen der App; die Einbettung lässt sich wieder aufheben.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/html-embed.test.ts
+        test: 'Einbetten: nur Designer, nur vorhandene App; Reiter-Name; im Journal; aufheben'
+        covers: [einbetten, nur-vorhandene-app, recht]
+      - kind: integration
+        file: packages/app-service/test/html-embed.test.ts
+        test: 'Eingebettet erreicht die HTML-App alle Tabellen ihrer App über window.forge – auch neue; „Nur lesen“ sperrt Schreiben'
+        covers: [zugriff, nur-lesen]
+      - kind: integration
+        file: packages/app-service/test/html-embed.test.ts
+        test: 'App löschen hebt die Einbettung auf'
+        covers: [aufraeumen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: HTML-App erscheint nicht als Reiter der App
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: eingebettete HTML-App erreicht die Tabellen der App nicht
+        covers: [oberflaeche, zugriff]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Einbettung nicht aufgehoben
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
   - id: html-apps.ausfuehren
     title: Isoliert ausführen und Zustand speichern
     group: html-apps.ausfuehren

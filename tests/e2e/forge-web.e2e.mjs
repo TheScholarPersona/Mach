@@ -2137,6 +2137,28 @@ document.getElementById('add').onclick = () => forge.create('fahrzeuge', { kennz
   await page.click('.view-tab >> nth=0');
   check(await appears(page, '.grid tbody tr:has-text("HT-BR 1")'), `${tag} über die Datenbrücke angelegter Eintrag fehlt in CUONG OS`);
 
+  // ADR-0102: HTML-App als Reiter in einer App – erreicht die Tabellen der App ohne eigene Freigabe; Einbettung aufheben
+  const EMBED = `<!doctype html><title>Übersicht</title><p id="out">…</p><script>
+forge.tables().then((t) => { document.getElementById('out').textContent = 'Tabellen ' + t.length + ' ' + [...new Set(t.map((x) => x.mode))].join(','); }, (e) => { document.getElementById('out').textContent = 'Fehler ' + e.code; });
+</script>`;
+  const [chooserEm] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserEm.setFiles({ name: 'uebersicht.html', mimeType: 'text/html', buffer: Buffer.from(EMBED) });
+  check(await page.frameLocator('iframe.html-frame').locator('#out:text-is("Tabellen 0 ")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} HTML-App vor dem Einbetten hat Datenzugriff`);
+  await page.click('[data-role="html-embed"]');
+  await page.selectOption('[data-role="html-embed-app"]', { label: 'Fahrzeugverwaltung' });
+  await page.fill('[data-role="html-embed-label"]', 'Übersicht-Reiter');
+  await page.click('[data-role="html-embed-save"]');
+  check(await appears(page, '[data-role="html-tab"]:has-text("Übersicht-Reiter")'), `${tag} HTML-App erscheint nicht als Reiter der App`);
+  await page.click('[data-role="html-tab"]:has-text("Übersicht-Reiter")');
+  check(await page.frameLocator('.view-html iframe.html-frame').locator('#out:text-matches("^Tabellen [1-9][0-9]* write$")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} eingebettete HTML-App erreicht die Tabellen der App nicht`);
+  check(!(await page.$('.toolbar:not([hidden]) .search')), `${tag} Suchleiste im HTML-Reiter sichtbar`);
+  await page.click('[data-role="html-link"]:has-text("Übersicht")');
+  check(await appears(page, '[data-role="html-embedded"]:has-text("Fahrzeugverwaltung")'), `${tag} Hinweis auf die Einbettung fehlt`);
+  await page.click('[data-role="html-embed"]');
+  await page.selectOption('[data-role="html-embed-app"]', '');
+  await page.click('[data-role="html-embed-save"]');
+  check(await appears(page, '.toast:has-text("Einbettung aufgehoben")') && !(await page.$('[data-role="html-embedded"]')), `${tag} Einbettung nicht aufgehoben`);
+
   // Studio-3.0-Kompatibilität: Module erwarten synchron parent.ForgeLeadership (read/write)
   const STUDIO3 = `<!doctype html><title>Studio-Modul</title><p id="v"></p><button id="w" onclick="parent.ForgeLeadership.write({ n: (parent.ForgeLeadership.read() || { n: 0 }).n + 1 }, null); show()">+</button>
 <script>function show() { document.getElementById('v').textContent = String((parent.ForgeLeadership.read() || { n: 0 }).n); } show();</script>`;

@@ -820,6 +820,8 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .html-app-head .page-title, .html-app-head .meta { margin: 0; }
 .html-frame-box { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #fff; }
 .html-frame { display: block; width: 100%; height: max(480px, calc(100dvh - 220px)); border: 0; background: #fff; }
+.list-wrap.view-html { background: none; border: 0; overflow: visible; display: grid; gap: 8px; }
+.html-tab-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .notice-box { border: 1px solid var(--warn); background: var(--warn-bg); color: var(--text); border-radius: 8px; padding: 8px 12px; }
 .notice-box summary { cursor: pointer; font-weight: 600; min-height: 24px; }
 .notice-box p { margin: 6px 0 0; overflow-wrap: anywhere; }

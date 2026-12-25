@@ -6,7 +6,7 @@ export type { TimelineItem, TimelineQuery, RecordHistory, HistoryEntry, FieldCha
 export type { MindGraph, MindNode, MindEdge, MindQuery } from './mind.ts';
 export { analyzeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, type HtmlAnalysis, type StateDiff } from './html-apps.ts';
 export { parseBridgeCall, bridgeFields, toBridgeRecord, fromBridgeValues, BRIDGE_MAX_LIMIT, type BridgeCall, type BridgeField, type BridgeRecord } from './html-bridge.ts';
-export type { HtmlGrant } from '@forge/data-engine';
+export type { HtmlGrant, HtmlEmbed } from '@forge/data-engine';
 export { buildDataFile, parseImport, planTableImport, DATA_FORMAT, type DataFile, type ImportMode, type ImportOptions, type TablePlan } from './data-exchange.ts';
 export { toMarkdown, displayValue, type MarkdownLayout, type MarkdownOptions } from './markdown-export.ts';
 export { LOCAL_AI_DEFAULT, chatRequestBody, normalizeAiUrl, parseChatResponse, parseModels, stripReasoning, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';

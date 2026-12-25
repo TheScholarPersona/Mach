@@ -47,7 +47,10 @@ import {
   isHtmlAppArchived,
   htmlGrants,
   setHtmlGrants,
+  htmlEmbed,
+  setHtmlEmbed,
   type HtmlGrant,
+  type HtmlEmbed,
   deleteApp as deleteAppTx,
   type DeletedApp,
   type HtmlAppSummary,
@@ -485,6 +488,7 @@ export class SessionService {
     // Verweise anderer Bereiche auf die gelöschte App entfernen
     for (const h of await this.listHtmlApps()) {
       if (h.grants.some((g) => g.appId === appId)) await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlGrants(tx, ctx, h.id, h.grants.filter((g) => g.appId !== appId)));
+      if (h.embed?.appId === appId) await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlEmbed(tx, ctx, h.id, null));
     }
     const rest = await this.restApiSettings();
     if (rest.grants.some((g) => g.appId === appId)) await updateWorkspaceSettings(this.ws, { restApi: { ...rest, grants: rest.grants.filter((g) => g.appId !== appId) } });
@@ -1496,9 +1500,50 @@ export class SessionService {
    * als Akteur „html:<ID>“ mit Rolle „user“ (keine Strukturänderungen).
    */
   async htmlBridge(id: string, input: unknown): Promise<Result<unknown>> {
-    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
+    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), embed: await htmlEmbed(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
     if (!meta.grants) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
-    return this.bridgeCall(input, meta.grants, { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in CUONG OS bei der HTML-App unter „Datenzugriff …“ freigeben' });
+    return this.bridgeCall(input, await this.effectiveHtmlGrants(meta.grants, meta.embed ?? null), { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in CUONG OS bei der HTML-App unter „Datenzugriff …“ freigeben' });
+  }
+
+  /**
+   * Freigaben samt Einbettung (ADR-0102): Eine eingebettete HTML-App erreicht alle nicht archivierten Tabellen ihrer
+   * App mit dem Recht der Einbettung – auch später angelegte. Eine ausdrückliche Schreibfreigabe bleibt bestehen.
+   */
+  private async effectiveHtmlGrants(grants: HtmlGrant[], embed: HtmlEmbed | null): Promise<HtmlGrant[]> {
+    if (!embed || !(await this.listApps()).some((a) => a.id === embed.appId)) return grants;
+    const out = [...grants];
+    for (const t of (await this.svc.model(embed.appId)).def.tables.filter((x) => !x.archived)) {
+      const i = out.findIndex((g) => g.tableId === t.id);
+      if (i < 0) out.push({ appId: embed.appId, tableId: t.id, mode: embed.mode });
+      else if (out[i]!.mode === 'read' && embed.mode === 'write') out[i] = { ...out[i]!, mode: 'write' };
+    }
+    return out;
+  }
+
+  /**
+   * HTML-App als Reiter in eine CUONG-OS-App einbetten oder die Einbettung aufheben (ADR-0102, nur Designer).
+   * Die Seite läuft weiter isoliert im Runner; Daten erreicht sie nur über window.forge.
+   */
+  async embedHtmlApp(id: string, input: { appId: string; label?: string | null; mode?: 'read' | 'write' } | null): Promise<Result<HtmlEmbed | null>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    let embed: HtmlEmbed | null = null;
+    if (input !== null) {
+      if (!input || typeof input.appId !== 'string') return err(forgeError('html.embed_invalid', 'Einbettung ungültig'));
+      const mode = input.mode ?? 'write';
+      if (mode !== 'read' && mode !== 'write') return err(forgeError('html.embed_invalid', 'Recht muss „read“ oder „write“ sein'));
+      if (!(await this.listApps()).some((a) => a.id === input.appId)) return err(forgeError('app.missing', 'App nicht gefunden'));
+      const label = typeof input.label === 'string' ? input.label.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+      embed = { appId: input.appId, label: label || null, mode };
+    }
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlEmbed(tx, ctx, id, embed));
+    if (!r.ok) return r;
+    return r.value ? ok(embed) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  /** In eine App eingebettete HTML-Apps (Reiter, ADR-0102), nach Name sortiert; abgelöste nicht. */
+  async embeddedHtmlApps(appId: string): Promise<HtmlAppSummary[]> {
+    return (await this.listHtmlApps()).filter((h) => h.embed?.appId === appId && !h.archived);
   }
 
   // ================= Eigene REST-API über das lokale Relay (Stufe R2, ADR-0047) =================

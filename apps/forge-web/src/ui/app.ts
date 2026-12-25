@@ -33,6 +33,7 @@ import { loadObsidian, openInObsidian } from './obsidian.ts';
 import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
 import { __ } from './i18n.ts';
 import { favoriteButton, favoriteKeys } from './favorites.ts';
+import { diagBox, mountHtmlFrame } from './html-app.ts';
 
 /** Bis zu so vielen Eigenschaften öffnet eine Tabelle mit Markdown-Inhalt als Dokument (ADR-0063). */
 const DOC_DEFAULT_PROPS = 3;
@@ -103,6 +104,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const LIFEOS = '__lifeos__';
   const isLifeOs = def['x-cuong-lifeos'] === 1;
   if (isLifeOs && !initial.tableId && !initial.dashboardId && !initial.recordId) state.dashboardId = LIFEOS;
+  // Eingebettete HTML-Apps (ADR-0102): je eine als Reiter, Kennung „html:<ID>“ im Reiter-Zustand
+  const HTML_TAB = 'html:';
+  const embedded = await api.embeddedHtmlApps(appId);
+  let htmlMounted: string | null = null;
   selectDefaultView();
   const TL_DAYS = 91;
 
@@ -386,9 +391,25 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
           return [b];
         })()
       : [];
+    const htmlTabs = embedded.map((h) => {
+      const key = HTML_TAB + h.id;
+      const active = state.dashboardId === key;
+      const b = button(h.embed?.label ?? h.name, `tab dash-tab${active ? ' active' : ''}`, async () => {
+        state.dashboardId = key;
+        renderTabs();
+        await refresh();
+      });
+      b.dataset.role = 'html-tab';
+      b.dataset.htmlApp = h.id;
+      b.title = __('HTML-App · isoliert');
+      b.prepend(icon('html', 'icon view-icon'));
+      b.setAttribute('aria-current', String(active));
+      return b;
+    });
     tabs.replaceChildren(
       ...lifeTab,
       ...dashTabs,
+      ...htmlTabs,
       ...def.tables
         .filter((t) => !t.archived)
         .map((t) => {
@@ -442,9 +463,26 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
 
   async function refresh(): Promise<void> {
     const favDash = (def.dashboards ?? []).find((d) => d.id === state.dashboardId);
-    favHead.set(state.dashboardId === LIFEOS ? null : favDash ? { kind: 'dashboard', appId: state.appId, dashboardId: favDash.id } : state.scope === 'trash' ? null : { kind: 'table', appId: state.appId, tableId: state.tableId });
+    favHead.set(state.dashboardId === LIFEOS || state.dashboardId?.startsWith(HTML_TAB) ? null : favDash ? { kind: 'dashboard', appId: state.appId, dashboardId: favDash.id } : state.scope === 'trash' ? null : { kind: 'table', appId: state.appId, tableId: state.tableId });
     void updateFolderBtn();
     updateLiteratureBtns();
+    const html = state.dashboardId?.startsWith(HTML_TAB) ? embedded.find((h) => HTML_TAB + h.id === state.dashboardId) : undefined;
+    if (html) {
+      // HTML-Reiter (ADR-0102): läuft im Runner; bei weiteren Aktualisierungen nicht neu starten (Zustand der Seite bleibt)
+      toolbar.hidden = true;
+      viewBar.hidden = true;
+      if (htmlMounted === html.id && listWrap.querySelector('iframe.html-frame')) return;
+      listWrap.className = 'list-wrap view-html';
+      const diag = diagBox();
+      const frameBox = el('div', 'html-frame-box html-tab-frame');
+      const bar = el('div', 'html-tab-bar');
+      bar.append(el('span', 'meta', `${html.embed?.mode === 'read' ? __('Nur lesen') : __('Lesen und schreiben')} · ${__('läuft isoliert ohne Internet')}`), button(__('Neu starten'), 'ghost small', () => runner.restart()));
+      listWrap.replaceChildren(bar, diag.root, frameBox);
+      const runner = mountHtmlFrame(frameBox, api, html, diag);
+      htmlMounted = html.id;
+      return;
+    }
+    htmlMounted = null;
     if (state.dashboardId === LIFEOS) {
       toolbar.hidden = true;
       viewBar.hidden = true;
