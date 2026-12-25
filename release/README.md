@@ -6,12 +6,12 @@
 nicht der Datei – unter derselben Adresse (z. B. `http://localhost:3000/` oder derselbe Webspace) sind nach dem Umstieg alle Daten da.
 Zur Sicherheit vorher ein Backup erstellen. Die alte `forge.html` danach löschen und das Home-Bildschirm-Symbol neu anlegen.
 
-**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan: 0.7 Datenmodell, 0.8 Synchronisation, 0.9 Integrationen, 1.0 KI). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
+**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan nach ADR-0099: 0.7 Gerätetest, 0.8 verschlüsselter Sync, 0.9 Härtung, 1.0 Ende März 2027, danach iPhone und Alltag). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
 Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
 
 **So nutzen:**
 - **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/cuong-os.html` in Safari öffnen.
-- **iPhone/iPad:** Datei auf einen HTTPS-Webspace legen, in Safari öffnen, „Teilen → Zum Home-Bildschirm“.
+- **iPhone/iPad:** `cuong-os.html` und `cuong-os-sw.js` gemeinsam in denselben Ordner eines HTTPS-Webspace legen (z. B. per `tailscale serve` auf dem Mac mini, siehe `sync-server-mac-mini.md`), in Safari öffnen, „Teilen → Zum Home-Bildschirm“. Mit `cuong-os-sw.js` startet CUONG OS danach auch ohne Netz.
 - Per Doppelklick (`file://`) läuft CUONG OS nur im Arbeitsspeicher – Daten gehen beim Schließen verloren.
 
 **Sicherung:** Oben rechts „Backup“ oder in der Seitenleiste „Daten & Sicherung“ → „Backup erstellen“. Auf iPhone/iPad öffnet sich
@@ -91,7 +91,15 @@ Tabelle wird eine Liste, Verknüpfungen werden Lookups, Auswahlfelder Auswahlspa
 in SharePoint anders ist (z. B. Formeln als feste Werte, Beträge zusätzlich exakt als Text). Im Paket liegt ein PowerShell-Skript
 (PnP.PowerShell), das du mit deiner eigenen Anmeldung ausführst; erneut ausgeführt aktualisiert es die Einträge über „ForgeId“.
 
-**Export und Import:** In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
+**Planung (ADR-0096):** Die neue Seite „Planung“ zeigt Tag oder Woche über alle Apps. Im Fokus stehen bis zu drei Einträge
+(Stern an einer Aufgabe), darunter Termine, die fälligen Aufgaben des Tages, Überfälliges und Aufgaben ohne Datum. „Heute“ plant
+eine Aufgabe ein, „Morgen“ oder ein Datum verschiebt sie; beides lässt sich rückgängig machen. Die Woche zeigt sieben Tage
+nebeneinander (auf dem iPhone untereinander) und „erledigt von geplant“.
+
+**Jahresplanung (ADR-0097):** In der Planung zeigt „Jahr“ die vier Quartale mit ihren Zielen und Fortschrittsbalken sowie je Monat, wie viele Aufgaben erledigt von geplant sind. „Zielquellen wählen“ schlägt Tabellen mit Zielen oder Meilensteinen vor (Zieltermin, Fortschritt, Status „Erreicht“). Ein Klick auf einen Monat öffnet seine Woche.
+
+**Offline-Start (ADR-0098):** Die Begleitdatei `cuong-os-sw.js` gehört in denselben Ordner wie `cuong-os.html`. Nach dem ersten Öffnen mit Netz liegt die Seite als Kopie im Browser, und CUONG OS startet auch ohne Verbindung, etwa auf dem iPhone unterwegs. Mit Netz kommt bei jedem Start die aktuelle Datei; Updates also wie bisher durch Ersetzen von `cuong-os.html`. Ob alles bereit ist, zeigt „Systemzustand → Offline-Start“. Ohne die Datei läuft alles wie bisher, nur eben nicht ohne Netz.
+ In jeder App „Export …“ – als JSON (zum Wiedereinlesen), Markdown (Tabelle oder Abschnitte, optional
 mit YAML-Kopf für Obsidian) oder CSV; Umfang: aktuelle Ansicht, markierte Einträge, ganze Tabelle oder App. „Import …“ liest JSON oder CSV
 (auch aus Excel/Numbers; Verknüpfungen über Namen) mit Vorschau ein (nur hinzufügen, hinzufügen und aktualisieren, Abgleich) – als Ganzes rückgängig zu machen.
 

@@ -8,6 +8,7 @@ import { OPEN_RECORD_EVENT } from './markdown.ts';
 import { button, el, toast } from './dom.ts';
 import { runBackup } from './backup.ts';
 import { __ } from './i18n.ts';
+import { offlineState } from './offline.ts';
 
 export const STATUS_TEXT: Record<HealthItem['status'], { icon: string; label: string }> = {
   ok: { icon: '✓', label: __('In Ordnung') },
@@ -30,7 +31,7 @@ export async function browserFacts(info: InitInfo, selfTestFailures: string[]): 
   } catch {
     /* nicht verfügbar */
   }
-  return { opfs: info.persistent, persisted, usage, quota, selfTestFailures };
+  return { opfs: info.persistent, persisted, usage, quota, selfTestFailures, offline: await offlineState() };
 }
 
 export interface HealthNav {

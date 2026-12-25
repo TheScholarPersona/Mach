@@ -110,13 +110,13 @@ export const createdAt = systemTimestamp('created_at');
 export const updatedAt = systemTimestamp('updated_at');
 
 /** Typen, deren Speicherformat feststeht (docs/architecture/03 §4), deren Bearbeitung aber erst später kommt (Version laut Doku 11, ADR-0056). */
-export function notYetSupported(type: FieldType, column: ReturnType<FieldTypeModule['sqlColumn']>, since: string): FieldTypeModule {
+export function notYetSupported(type: FieldType, column: ReturnType<FieldTypeModule['sqlColumn']>, planned: string): FieldTypeModule {
   return defineType({
     type,
     supported: false,
     system: type === 'formula' || type === 'rollup' || type === 'autonumber',
     sqlColumn: () => column,
-    parse: () => invalid('unsupported', `Feldtyp ${type} wird ab CUONG OS ${since} unterstützt`),
+    parse: () => invalid('unsupported', `Feldtyp ${type} wird noch nicht unterstützt (geplant ${planned})`),
     toSql: () => null,
     fromSql: (v) => (v === null || v === undefined ? ok(null) : typeof v === 'string' || typeof v === 'number' ? ok(v) : invalid('sql', 'Unerwarteter Wert')),
     format: (v) => (v === null ? '' : String(v)),

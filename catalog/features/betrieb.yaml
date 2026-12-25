@@ -111,6 +111,62 @@ features:
         covers: [mobil]
     comparisons: { studio-3.0: anders }
 
+  - id: betrieb.offline-start
+    title: Offline-Start (Seite im Browser vorhalten)
+    group: betrieb.speicher
+    summary: 'Liegt die Begleitdatei cuong-os-sw.js neben cuong-os.html (https:// oder localhost), hält ein Service Worker die Seite als Kopie im Browser vor. CUONG OS startet dann auch ohne Netz – etwa auf dem iPhone ohne Verbindung zum Mac mini. Mit Netz kommt immer die aktuelle Datei (ADR-0098).'
+    usage:
+      - channel: oberflaeche
+        text: 'cuong-os-sw.js in denselben Ordner wie cuong-os.html legen und einmal mit Netz öffnen; „Systemzustand → Offline-Start“ zeigt, ob die Kopie bereit ist.'
+    rules:
+      - Der Worker behandelt nur HTML-Seiten derselben Herkunft im eigenen Ordner; Sync, Relay und Netz-Freigaben bleiben unberührt.
+      - 'Netz zuerst: Mit Verbindung wird die Kopie bei jedem Start ersetzt; ohne Netz, bei Fehlern oder nach 4 Sekunden ohne Antwort gilt die Kopie.'
+      - Die CSP erlaubt zusätzlich genau diese eine Worker-Datei, nur unter https:// oder localhost und nie im Runner der HTML-Apps.
+      - Fehlt die Datei, läuft alles wie bisher; der Systemzustand weist darauf hin.
+    dependsOn: [betrieb.start]
+    technical:
+      components: [tools/forge-offline/cuong-os-sw.js, apps/forge-web/src/ui/offline.ts, tools/build/forge-single-file.ts, packages/app-service/src/health.ts]
+      notes: [ADR-0098]
+    acceptance:
+      - id: zustand
+        kind: effekt
+        text: 'Der Systemzustand meldet „bereit“, „wird angelegt“, „Datei fehlt“ (Warnung) oder „keine https-Adresse“.'
+      - id: csp
+        kind: effekt
+        text: Das Boot-Skript erweitert worker-src nur um cuong-os-sw.js im eigenen Ordner, nur unter https/localhost und nie im Runner.
+      - id: offline
+        kind: effekt
+        text: Nach einem Start mit Netz startet CUONG OS ohne Netz aus der Kopie, mit allen Daten.
+      - id: update
+        kind: effekt
+        text: Mit Netz ersetzt eine neue Datei die Kopie beim nächsten Start.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/offline.test.ts
+        test: 'Systemzustand: bereit, wird angelegt, Datei fehlt, keine https-Adresse; ohne Angabe kein Punkt'
+        covers: [zustand]
+      - kind: unit
+        file: packages/app-service/test/offline.test.ts
+        test: Boot-Skript erlaubt genau die Worker-Datei im eigenen Ordner – nur unter https/localhost und nie im Runner
+        covers: [csp]
+      - kind: unit
+        file: packages/app-service/test/offline.test.ts
+        test: 'Service Worker: nur eigene Seiten, Netz zuerst mit Wartezeit, alte Kopien werden entfernt'
+        covers: [offline]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Offline-Start: Systemzustand meldet ihn nicht als bereit'
+        covers: [zustand]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Offline-Start: startet ohne Netz nicht'
+        covers: [offline]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Offline-Start: neue Version kommt mit Netz nicht an'
+        covers: [update]
+    comparisons: { studio-3.0: neu }
+
   - id: betrieb.barrierefreiheit
     title: Barrierefreiheit (automatisch geprüft)
     group: betrieb.speicher

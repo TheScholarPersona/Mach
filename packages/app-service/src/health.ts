@@ -28,7 +28,18 @@ export interface BrowserFacts {
   quota: number | null;
   /** Fehlgeschlagene Selbsttests (Namen). */
   selfTestFailures: string[];
+  /** Offline-Start (ADR-0098); fehlt → kein Punkt. */
+  offline?: OfflineState;
 }
+
+/** Dateiname des Service Workers neben cuong-os.html (ADR-0098) – identisch mit tools/build/forge-single-file.ts (Test gleicht ab). */
+export const OFFLINE_WORKER_FILE = 'cuong-os-sw.js';
+
+/**
+ * Offline-Start (ADR-0098): ready = Seite liegt als Kopie im Browser; pending = Worker angemeldet, Kopie folgt;
+ * missing = cuong-os-sw.js nicht gefunden oder abgelehnt; unavailable = keine https://-Adresse bzw. kein localhost.
+ */
+export type OfflineState = 'ready' | 'pending' | 'missing' | 'unavailable';
 
 /** Fakten aus dem Kern. */
 export interface CoreFacts {
@@ -74,6 +85,20 @@ const DAY = 86_400_000;
 const mb = (b: number) => `${(b / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: b < 10 * 1024 * 1024 ? 1 : 0 })} MB`;
 const days = (iso: string, now: number) => Math.floor((now - Date.parse(iso)) / DAY);
 
+export function assessOffline(state: OfflineState): HealthItem {
+  const title = 'Offline-Start';
+  switch (state) {
+    case 'ready':
+      return { id: 'offline', title, status: 'ok', detail: 'CUONG OS startet auch ohne Netz. Die Seite liegt als Kopie im Browser und wird bei jedem Start mit Netz aktualisiert.', action: null };
+    case 'pending':
+      return { id: 'offline', title, status: 'info', detail: 'Offline-Start ist eingerichtet; die Kopie der Seite wird gerade angelegt. Nach dem nächsten Start mit Netz ist sie da.', action: null };
+    case 'missing':
+      return { id: 'offline', title, status: 'warn', detail: `Ohne Netz startet CUONG OS hier nicht: Die Datei ${OFFLINE_WORKER_FILE} liegt nicht neben cuong-os.html (oder der Browser hat sie abgelehnt). Datei aus dem Release in denselben Ordner legen und neu laden.`, action: null };
+    case 'unavailable':
+      return { id: 'offline', title, status: 'info', detail: 'Offline-Start braucht eine https://-Adresse (oder http://localhost). Unter dieser Adresse lädt CUONG OS die Seite immer aus dem Netz bzw. der Datei.', action: null };
+  }
+}
+
 export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number): HealthItem[] {
   const items: HealthItem[] = [];
   const add = (i: HealthItem) => items.push(i);
@@ -82,6 +107,9 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
   if (!browser.opfs) add({ id: 'storage', title: 'Speicherung', status: 'bad', detail: 'Daten liegen nur im Arbeitsspeicher und gehen beim Schließen verloren. Bitte CUONG OS über eine https://-Adresse oder http://localhost öffnen.', action: null });
   else if (browser.persisted === false) add({ id: 'storage', title: 'Speicherung', status: 'warn', detail: 'Daten liegen dauerhaft im Browser, aber der Browser darf sie bei Platzmangel löschen. Dauerhaften Speicher anfordern (auf iPhone/iPad: Zum Home-Bildschirm hinzufügen).', action: 'persist' });
   else add({ id: 'storage', title: 'Speicherung', status: 'ok', detail: browser.persisted ? 'Dauerhaft im Browser gespeichert und vor automatischem Löschen geschützt.' : 'Dauerhaft im Browser gespeichert.', action: null });
+
+  // Offline-Start (ADR-0098)
+  if (browser.offline) add(assessOffline(browser.offline));
 
   // Speicherplatz
   if (browser.usage !== null && browser.quota) {

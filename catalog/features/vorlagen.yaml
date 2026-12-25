@@ -509,6 +509,74 @@ features:
         covers: [oberflaeche]
     comparisons: { studio-3.0: neu }
 
+  - id: vorlagen.lifeos-affirmationen
+    title: Affirmationen im Life-OS-Cockpit
+    group: vorlagen.fach
+    summary: Karte des Tages im Cockpit und Verlauf der gezogenen Karten; Karten und Verlauf sind gewöhnliche Tabellen der App, eine eingebettete HTML-Seite kann sie über window.forge mitnutzen (ADR-0103).
+    usage:
+      - channel: oberflaeche
+        text: Life-OS-App → Reiter „Cockpit“ → „Affirmationen einrichten“; danach „Tageskarte ziehen“, „Karten öffnen“ und „Verlauf öffnen“.
+      - channel: api
+        text: lifeOsSetupAffirmations(appId) ergänzt die Tabellen, lifeOsDrawCard(appId) zieht die Tageskarte; lifeOs(appId) liefert den Stand unter affirmations.
+    rules:
+      - Höchstens eine Tageskarte je Tag und Gerät; ziehen zwei Geräte vor dem Abgleich, gilt die zuerst gezogene.
+      - Jede aktive Karte war einmal Tageskarte, bevor sich eine wiederholt; inaktive Karten werden nicht gezogen.
+      - Einrichten ergänzt nur; vorhandene Tabellen und Daten bleiben unverändert.
+      - Wird eine Karte gelöscht, bleibt ihr Text im Verlauf.
+    technical:
+      components: [packages/app-service/src/affirmations.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/lifeos.ts, apps/forge-web/src/ui/app.ts]
+      api: [lifeOsSetupAffirmations, lifeOsDrawCard]
+    acceptance:
+      - id: auswahl
+        kind: effekt
+        text: Die Auswahl zieht jede aktive Karte einmal, bevor sich eine wiederholt; inaktive nie.
+      - id: verlauf
+        kind: effekt
+        text: Der Verlauf zeigt die letzten fünf Karten, neueste zuerst; bei zwei Tageskarten gilt die zuerst gezogene.
+      - id: einrichten
+        kind: effekt
+        text: Einrichten darf nur der Designer, es ist rein additiv und wiederholbar; ein offener Studio-Entwurf oder eine fremde Tabelle gleichen Namens sperrt es.
+      - id: ziehen
+        kind: effekt
+        text: Eine Tageskarte je Tag mit Rückgängig; eine über window.forge gezogene Tageskarte erscheint im Cockpit; der Verlauf überlebt das Löschen der Karte.
+      - id: oberflaeche
+        kind: effekt
+        text: Einrichten, Karten aus der eingebetteten Seite, Tageskarte im Cockpit und Eintrag im Verlauf funktionieren in der Oberfläche.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/affirmations.test.ts
+        test: 'Auswahl: jede aktive Karte kommt einmal, bevor sich eine wiederholt; inaktive nie'
+        covers: [auswahl]
+      - kind: unit
+        file: packages/app-service/test/affirmations.test.ts
+        test: 'Ansicht: zuerst gezogene Tageskarte gilt; Verlauf neueste zuerst, höchstens fünf; Übersetzung mit Rückfall auf Deutsch'
+        covers: [verlauf]
+      - kind: integration
+        file: packages/app-service/test/affirmations.test.ts
+        test: 'Einrichten: nur Designer, rein additiv, wiederholbar; Studio-Entwurf und fremde Tabelle „Affirmationen“ sperren'
+        covers: [einrichten]
+      - kind: integration
+        file: packages/app-service/test/affirmations.test.ts
+        test: 'Tageskarte: eine je Tag, am nächsten Tag eine andere; Rückgängig; Karten-Seite zieht über window.forge mit; Löschen einer Karte lässt den Verlauf stehen'
+        covers: [ziehen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Affirmationen nicht eingerichtet
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Karten-Seite schreibt keine Karten
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Tageskarte fehlt im Cockpit
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Tageskarte fehlt im Verlauf
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+
   - id: vorlagen.literatur
     title: Literaturverwaltung (Vorlage „Literatur“)
     group: vorlagen.fach

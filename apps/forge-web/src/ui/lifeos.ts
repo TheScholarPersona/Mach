@@ -2,7 +2,7 @@
  * Life OS – Cockpit (ADR-0059): Scorecard der zwölf Lebensbereiche, Fokus, Heute, Review-Rhythmus und Hinweise.
  * Nur Darstellung: Werte kommen fertig aus dem Dienst (lifeOs), Aktionen laufen über die übergebenen Rückrufe.
  */
-import { formatTenths, type AreaScore, type Cadence, type LifeOsOverview, type Mean } from '@forge/app-service';
+import { formatTenths, type AreaScore, type Cadence, type LifeOsOverview, type AffirmationsView, type Mean } from '@forge/app-service';
 import { button, el } from './dom.ts';
 import { __ } from './i18n.ts';
 
@@ -12,6 +12,11 @@ export interface LifeOsActions {
   checkHabit(habitId: string): Promise<void>;
   newReview(cadence: Cadence): void;
   openTable(key: string): void;
+  /** Affirmationen (ADR-0103) */
+  drawCard(): Promise<void>;
+  setupAffirmations(): Promise<void>;
+  /** Reiter mit der eingebetteten Karten-Seite, falls vorhanden. */
+  openCards: (() => void) | null;
 }
 
 const LOCALE = 'de-DE';
@@ -54,7 +59,50 @@ function card(title: string, role: string, ...children: (HTMLElement | null)[]):
   return c;
 }
 
-export function renderLifeOs(root: HTMLElement, o: LifeOsOverview, actions: LifeOsActions): void {
+/** Karte des Tages und Verlauf (ADR-0103). */
+function affirmationCard(a: AffirmationsView, actions: LifeOsActions): HTMLElement {
+  const once = (label: string, role: string, fn: () => Promise<void>) => {
+    const b = button(label, 'primary', async () => {
+      b.disabled = true;
+      await fn().finally(() => (b.disabled = false));
+    });
+    b.dataset.role = role;
+    return b;
+  };
+  if (a.state === 'missing') return card(__('Affirmationen'), 'lifeos-affirmations', el('p', 'meta', __('Jeden Tag eine Affirmationskarte im Cockpit, mit Verlauf. Dafür kommen zwei Tabellen in diese App: „Affirmationen“ und „Gezogene Karten“.')), once(__('Affirmationen einrichten'), 'lifeos-affirmations-setup', actions.setupAffirmations));
+  const row = el('div', 'lo-actions');
+  const body: HTMLElement[] = [];
+  if (a.today) {
+    const q = el('blockquote', 'lo-day-card', a.today.text);
+    q.dataset.role = 'lifeos-day-card';
+    body.push(q);
+    if (a.today.category) body.push(el('p', 'meta lo-day-category', a.today.category));
+  } else if (a.state === 'empty') body.push(el('p', 'meta', __('Noch keine aktive Karte. Trage Karten in „Affirmationen“ ein oder öffne deine eingebettete Karten-Seite – sie bringt ihre Karten mit.')));
+  else {
+    body.push(el('p', 'meta', __('Heute noch keine Karte gezogen.')));
+    row.append(once(__('Tageskarte ziehen'), 'lifeos-draw', actions.drawCard));
+  }
+  if (actions.openCards) row.append(button(__('Karten öffnen'), 'ghost small', actions.openCards));
+  if (a.state === 'empty') row.append(button(__('Affirmationen öffnen'), 'ghost small', () => actions.openTable('affirmationen')));
+  row.append(button(__('Verlauf öffnen'), 'ghost small', () => actions.openTable('gezogene_karten')));
+  body.push(row);
+  if (a.recent.length) {
+    const d = el('details', 'lo-history');
+    d.dataset.role = 'lifeos-card-history';
+    const ul = el('ul', 'lo-list');
+    for (const r of a.recent) {
+      const li = el('li');
+      li.append(el('span', 'meta', date(r.date)), el('span', undefined, r.text));
+      if (r.day) li.append(el('span', 'meta', __('Tageskarte')));
+      ul.append(li);
+    }
+    d.append(el('summary', undefined, __('Zuletzt gezogen')), ul);
+    body.push(d);
+  }
+  return card(__('Karte des Tages'), 'lifeos-affirmations', ...body);
+}
+
+export function renderLifeOs(root: HTMLElement, o: LifeOsOverview & { affirmations: AffirmationsView }, actions: LifeOsActions): void {
   const wrap = el('div', 'lifeos');
   wrap.dataset.role = 'lifeos';
 
@@ -127,6 +175,9 @@ export function renderLifeOs(root: HTMLElement, o: LifeOsOverview, actions: Life
   if (!o.hints.length) hl.append(el('li', 'meta', __('Keine Auffälligkeiten – alles im Einklang.')));
   const hints = card(__('Hinweise'), 'lifeos-hints', hl, el('p', 'meta', __('Aus deinen Daten abgeleitet, ohne KI. Fortschritt vor Perfektion: nicht jede Lücke muss geschlossen werden.')));
 
-  wrap.append(scorecard, today, focus, reviews, hints);
+  // Karte des Tages steht oben; das Angebot zum Einrichten drängt sich nicht vor
+  const aff = affirmationCard(o.affirmations, actions);
+  if (o.affirmations.state === 'missing') wrap.append(scorecard, today, focus, reviews, hints, aff);
+  else wrap.append(aff, scorecard, today, focus, reviews, hints);
   root.replaceChildren(wrap);
 }

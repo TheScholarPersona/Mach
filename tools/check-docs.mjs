@@ -2,7 +2,7 @@
 /**
  * Prüft Dokumentation und Auslieferung (ADR-0074, Feedback F-008) – was bisher nur als Regel in den Stage-Contracts stand:
  *  1. Jede ADR-Datei hat eine Zeile in docs/adr/README.md, und jeder Verweis dort führt zu einer vorhandenen ADR.
- *  2. release/SHA256SUMS nennt cuong-os.html, feature-katalog.html und cuong-os-relay.mjs mit den richtigen Prüfsummen.
+ *  2. release/SHA256SUMS nennt cuong-os.html, feature-katalog.html, cuong-os-relay.mjs und cuong-os-sw.js mit den richtigen Prüfsummen.
  *  3. Links und Pfadangaben in Einstieg, Workflows und Feedback (AGENTS.md, docs/CONTEXT.md, docs/workflows/, docs/feedback/)
  *     führen zu vorhandenen Dateien; Verweise in allen übrigen Markdown-Dateien unter docs/ ebenso.
  */
@@ -32,7 +32,7 @@ export function checkAdrIndex(files, readme) {
   return errors;
 }
 
-export const RELEASE_FILES = ['cuong-os.html', 'feature-katalog.html', 'cuong-os-relay.mjs'];
+export const RELEASE_FILES = ['cuong-os.html', 'feature-katalog.html', 'cuong-os-relay.mjs', 'cuong-os-sw.js'];
 
 /** Prüfsummendatei gegen die Dateien: `read(name)` liefert den Inhalt oder null. */
 export function checkChecksums(sums, read, expected = RELEASE_FILES) {

@@ -1,6 +1,6 @@
 # ADR-0056: Versionszählung nach Stand, Node-RED ohne Server, kein Referenzfall als App
 
-- **Status:** Akzeptiert
+- **Status:** Akzeptiert; der Versionsplan in Punkt 1 ist ersetzt durch [ADR-0099](0099-versionsplan-2027.md)
 - **Kategorie:** [FEST]
 - **Datum:** 2026-12-07
 - **Löst ab:** in ADR-0020 die Voraussetzung „Server aus 0.7“ für die Node-RED-Anbindung; in ADR-0013 den Zeitpunkt „Beginn von 0.7“ (jetzt: Beginn von 0.8)

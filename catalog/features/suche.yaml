@@ -453,3 +453,167 @@ features:
         test: 'Kalender: eigene Kalenderquellen werden nicht gespeichert'
         covers: [browser]
     comparisons: { studio-3.0: neu }
+
+  - id: suche.planung
+    title: Tages- und Wochenplanung
+    group: suche.planung
+    summary: 'Seite „Planung“ für Tag und Woche über alle Apps: Fokus des Tages (bis zu drei Einträge), Termine aus Kalenderquellen, offene Aufgaben je Tag, Überfälliges und Aufgaben ohne Datum zum Einplanen. Aufgaben lassen sich abhaken, auf „Morgen“ oder ein Datum verschieben und auf einen Tag einplanen, jeweils mit Rückgängig; „erledigt von geplant“ zeigt den Stand (ADR-0096).'
+    usage:
+      - channel: oberflaeche
+        text: 'Seitenleiste „Planung“ oder „Planung“ im Befehlsmenü. „Tag“ / „Woche“ umschalten, ‹ › blättern, „Heute“; Stern nimmt eine Aufgabe in den Fokus; „Morgen“, Datum oder „Heute“ verschiebt bzw. plant ein; ein Wochentag öffnet die Tagesansicht.'
+      - channel: api
+        text: 'planning(from, 1 | 7), setPlanFocus(day, refs), rescheduleTask(appId, tableId, recordId, day | null)'
+    rules:
+      - text: Ein Zeitraum beginnt an einem gültigen Tag und umfasst einen Tag oder eine Woche.
+        code: planning.range
+      - text: Höchstens drei Einträge im Fokus eines Tages.
+        code: planning.focus_max
+      - Termine kommen aus Kalenderquellen, die keine Aufgabenquellen sind; Aufgaben erscheinen nicht doppelt.
+      - Verschieben ändert das Fälligkeitsfeld als gewöhnlicher Command; Zeitpunkte behalten ihre Uhrzeit, ohne bisherigen Wert 9 Uhr.
+      - Der Fokus gilt pro Gerät (Workspace-Einstellung) und wird nach 14 Tagen verworfen.
+    dependsOn: [suche.aufgaben, suche.kalender]
+    technical:
+      components: [packages/app-service/src/planning.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/planning.ts, apps/forge-web/src/main.ts]
+      api: [planning, setPlanFocus, rescheduleTask]
+      routes: [planning]
+      notes: [ADR-0096]
+    acceptance:
+      - id: woche
+        kind: effekt
+        text: Die Woche zeigt Termine ohne Aufgaben-Doppel, Aufgaben je Tag, Überfälliges, Aufgaben ohne Datum und erledigt von geplant.
+      - id: verschieben
+        kind: effekt
+        text: Aufgaben lassen sich auf einen Tag verschieben und ohne Datum stellen, mit Rückgängig; nur in Aufgabenquellen.
+      - id: fokus
+        kind: effekt
+        text: Der Fokus nimmt bis zu drei Einträge auf, zeigt den Erledigt-Status und lässt gelöschte Einträge weg.
+      - id: zeitraum
+        kind: regel
+        code: planning.range
+        text: Ein Zeitraum, der weder Tag noch Woche ist, wird mit planning.range abgelehnt.
+      - id: fokus-max
+        kind: regel
+        code: planning.focus_max
+        text: Mehr als drei Einträge im Fokus werden mit planning.focus_max abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Browser nimmt der Stern in den Fokus, „Heute“ plant ein, „Morgen“ verschiebt (beides mit Rückgängig), die Woche zeigt Aufgabe und Fokus von heute und öffnet den Tag.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/planning.test.ts
+        test: 'Wochenbeginn Montag, auch über den Jahreswechsel; Verschieben behält die Uhrzeit'
+        covers: [verschieben]
+      - kind: unit
+        file: packages/app-service/test/planning.test.ts
+        test: 'Fokus: höchstens drei, ohne Doppelte; alte Tage fallen nach 14 Tagen weg; Ungültiges wird ignoriert'
+        covers: [fokus]
+      - kind: integration
+        file: packages/app-service/test/planning.test.ts
+        test: 'Woche: Termine ohne Aufgaben-Doppel, Aufgaben je Tag, Überfälliges, ohne Datum, erledigt/geplant'
+        covers: [woche, zeitraum]
+      - kind: integration
+        file: packages/app-service/test/planning.test.ts
+        test: 'Verschieben auf einen Tag und ohne Datum, mit Rückgängig; nur in Aufgabenquellen'
+        covers: [verschieben]
+      - kind: integration
+        file: packages/app-service/test/planning.test.ts
+        test: 'Fokus des Tages: höchstens drei, mit Erledigt-Status; gelöschte Einträge entfallen'
+        covers: [fokus, fokus-max]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Stern nimmt die Aufgabe nicht in den Fokus'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Rückgängig nach „Morgen“ wirkt nicht'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Woche zeigt Aufgabe oder Fokus von heute nicht'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }
+
+  - id: suche.jahresplanung
+    title: Jahresplanung mit Zielen
+    group: suche.planung
+    summary: 'Ansicht „Jahr“ in der Planung: Ziele aus wählbaren Zielquellen (Tabelle, Zieltermin, optional Fortschritt und „erreicht“) nach Quartal mit Fortschrittsbalken, offene Ziele ohne Termin, und je Monat „erledigt von geplant“ der Aufgabenquellen. Ein Monat öffnet die Woche (ADR-0097).'
+    usage:
+      - channel: oberflaeche
+        text: 'Planung → „Jahr“, ‹ › blättert, „Zielquellen wählen“ legt Tabellen mit Zielen oder Meilensteinen fest (Vorschlag nach Tabellenname); ein Monat öffnet die Wochenansicht.'
+      - channel: api
+        text: 'goalCandidates(), goalSources(), setGoalSources(list), planYear(year)'
+    rules:
+      - text: Eine Zielquelle braucht eine vorhandene Tabelle.
+        code: planning.goal_table
+      - text: Der Zieltermin muss ein Datums- oder Zeitpunktfeld sein.
+        code: planning.goal_date
+      - text: Fortschritt muss eine Ganzzahl, Dezimalzahl oder ein Prozentfeld sein.
+        code: planning.goal_progress
+      - text: Erreicht muss ein Ja/Nein-Feld oder eine Auswahl mit „erreicht“ bzw. „erledigt“ sein.
+        code: planning.goal_done
+      - Fortschritt in ganzen Prozent ohne Gleitkomma, begrenzt auf 0–100; Prozentfelder zählen als Anteil; erreichte Ziele ohne Fortschrittsfeld zählen als 100.
+      - Zielquellen gelten pro Gerät (Workspace-Einstellung `planning.goals`).
+    dependsOn: [suche.planung]
+    technical:
+      components: [packages/app-service/src/planning.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/planning.ts]
+      api: [goalSources, goalCandidates, setGoalSources, planYear]
+      notes: [ADR-0097]
+    acceptance:
+      - id: hilfen
+        kind: effekt
+        text: Fortschritt aus Ganzzahl, Dezimalzahl und Prozent ohne Gleitkomma; Quartal; „Erreicht“ zählt, „Aufgegeben“ nicht.
+      - id: jahr
+        kind: effekt
+        text: Das Jahr zeigt Ziele nach Quartal mit Fortschritt und Erreicht, offene Ziele ohne Termin und je Monat geplant/erledigt.
+      - id: vorschlag
+        kind: effekt
+        text: Tabellen mit Zielen werden mit Zieltermin, Fortschritt und Status vorgeschlagen.
+      - id: tabelle
+        kind: regel
+        code: planning.goal_table
+        text: Eine unbekannte Tabelle wird mit planning.goal_table abgelehnt.
+      - id: termin
+        kind: regel
+        code: planning.goal_date
+        text: Ein Zieltermin ohne Datumsfeld wird mit planning.goal_date abgelehnt.
+      - id: fortschritt
+        kind: regel
+        code: planning.goal_progress
+        text: Ein Fortschritt ohne Zahlfeld wird mit planning.goal_progress abgelehnt.
+      - id: erreicht
+        kind: regel
+        code: planning.goal_done
+        text: Ein Erreicht-Feld ohne passende Werte wird mit planning.goal_done abgelehnt.
+      - id: browser
+        kind: effekt
+        text: Im Browser schlägt der Dialog Meilensteine vor, das Jahr zeigt den Meilenstein im richtigen Quartal, und ein Monat öffnet die Woche.
+    evidence:
+      - kind: unit
+        file: packages/app-service/test/planning-year.test.ts
+        test: 'Fortschritt ohne Gleitkomma: Ganzzahl, Dezimalzahl, Prozent als Anteil, begrenzt auf 0–100; Quartal'
+        covers: [hilfen]
+      - kind: unit
+        file: packages/app-service/test/planning-year.test.ts
+        test: 'Erreicht-Werte: „Erreicht“ und Erledigt-Wörter, nicht „Aufgegeben“; Quellen tolerant lesen'
+        covers: [hilfen]
+      - kind: integration
+        file: packages/app-service/test/planning-year.test.ts
+        test: 'Kandidaten mit Vorschlag (Zieltermin, Fortschritt, Status); Prüfcodes beim Speichern'
+        covers: [vorschlag, tabelle, termin, fortschritt, erreicht]
+      - kind: integration
+        file: packages/app-service/test/planning-year.test.ts
+        test: 'Jahr: Ziele nach Quartal mit Fortschritt und Erreicht, offene ohne Termin, Aufgaben je Monat geplant/erledigt'
+        covers: [jahr]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Jahresplanung: Meilensteine nicht als Zielquelle vorgeschlagen'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Jahresplanung: Meilenstein fehlt im ersten Quartal 2027'
+        covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Jahresplanung: Monat öffnet die Woche nicht'
+        covers: [browser]
+    comparisons: { studio-3.0: neu }

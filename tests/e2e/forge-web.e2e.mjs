@@ -1,4 +1,4 @@
-/* global document, window, getComputedStyle, fetch, SVGElement, HTMLElement, File, TextEncoder, TextDecoder, DOMException */
+/* global document, window, navigator, caches, location, setTimeout, getComputedStyle, fetch, SVGElement, HTMLElement, File, TextEncoder, TextDecoder, DOMException */
 // E2E: öffnet dist/cuong-os.html in Chromium (über localhost) und prüft echte Bedienung:
 // Selbsttest, dauerhafte Speicherung (OPFS), Anlegen über das Formular, Pflichtfeld, Neuladen, zweiter Tab, Papierkorb,
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
@@ -84,8 +84,11 @@ const lmStudio = createServer((req, res) => {
 await new Promise((r) => lmStudio.once('listening', r));
 const LMSTUDIO_URL = `http://127.0.0.1:${lmStudio.address().port}`;
 
+// ADR-0098: Begleitdatei für den Offline-Start wie im Release – der ganze Durchlauf läuft mit aktivem Service Worker
+const swFile = readFileSync(new URL('../../release/cuong-os-sw.js', import.meta.url));
 const server = createServer((req, res) => {
   if (req.url === '/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+  else if (req.url === '/cuong-os-sw.js') res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }).end(swFile);
   else res.writeHead(404).end();
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -2134,6 +2137,28 @@ document.getElementById('add').onclick = () => forge.create('fahrzeuge', { kennz
   await page.click('.view-tab >> nth=0');
   check(await appears(page, '.grid tbody tr:has-text("HT-BR 1")'), `${tag} über die Datenbrücke angelegter Eintrag fehlt in CUONG OS`);
 
+  // ADR-0102: HTML-App als Reiter in einer App – erreicht die Tabellen der App ohne eigene Freigabe; Einbettung aufheben
+  const EMBED = `<!doctype html><title>Übersicht</title><p id="out">…</p><script>
+forge.tables().then((t) => { document.getElementById('out').textContent = 'Tabellen ' + t.length + ' ' + [...new Set(t.map((x) => x.mode))].join(','); }, (e) => { document.getElementById('out').textContent = 'Fehler ' + e.code; });
+</script>`;
+  const [chooserEm] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserEm.setFiles({ name: 'uebersicht.html', mimeType: 'text/html', buffer: Buffer.from(EMBED) });
+  check(await page.frameLocator('iframe.html-frame').locator('#out:text-is("Tabellen 0 ")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} HTML-App vor dem Einbetten hat Datenzugriff`);
+  await page.click('[data-role="html-embed"]');
+  await page.selectOption('[data-role="html-embed-app"]', { label: 'Fahrzeugverwaltung' });
+  await page.fill('[data-role="html-embed-label"]', 'Übersicht-Reiter');
+  await page.click('[data-role="html-embed-save"]');
+  check(await appears(page, '[data-role="html-tab"]:has-text("Übersicht-Reiter")'), `${tag} HTML-App erscheint nicht als Reiter der App`);
+  await page.click('[data-role="html-tab"]:has-text("Übersicht-Reiter")');
+  check(await page.frameLocator('.view-html iframe.html-frame').locator('#out:text-matches("^Tabellen [1-9][0-9]* write$")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} eingebettete HTML-App erreicht die Tabellen der App nicht`);
+  check(!(await page.$('.toolbar:not([hidden]) .search')), `${tag} Suchleiste im HTML-Reiter sichtbar`);
+  await page.click('[data-role="html-link"]:has-text("Übersicht")');
+  check(await appears(page, '[data-role="html-embedded"]:has-text("Fahrzeugverwaltung")'), `${tag} Hinweis auf die Einbettung fehlt`);
+  await page.click('[data-role="html-embed"]');
+  await page.selectOption('[data-role="html-embed-app"]', '');
+  await page.click('[data-role="html-embed-save"]');
+  check(await appears(page, '.toast:has-text("Einbettung aufgehoben")') && !(await page.$('[data-role="html-embedded"]')), `${tag} Einbettung nicht aufgehoben`);
+
   // Studio-3.0-Kompatibilität: Module erwarten synchron parent.ForgeLeadership (read/write)
   const STUDIO3 = `<!doctype html><title>Studio-Modul</title><p id="v"></p><button id="w" onclick="parent.ForgeLeadership.write({ n: (parent.ForgeLeadership.read() || { n: 0 }).n + 1 }, null); show()">+</button>
 <script>function show() { document.getElementById('v').textContent = String((parent.ForgeLeadership.read() || { n: 0 }).n); } show();</script>`;
@@ -2449,6 +2474,29 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.waitForSelector('dialog >> label:has-text("Titel")');
   check((await page.inputValue('dialog >> label:has-text("Titel") >> xpath=following-sibling::input')).startsWith('Wochenreview') && (await page.locator('dialog >> label:has-text("Rhythmus") >> xpath=following-sibling::select').evaluate((s) => s.selectedOptions[0]?.textContent)) === 'Wöchentlich', `${tag} Review aus dem Cockpit nicht vorbelegt`);
   await page.keyboard.press('Escape');
+  // ADR-0103: Affirmationen einrichten; eingebettete Karten-Seite liefert Karten und zieht die erste des Tages; Cockpit zeigt Tageskarte und Verlauf
+  await page.click('[data-role="lifeos-tab"]');
+  await page.click('[data-role="lifeos-affirmations-setup"]');
+  await page.click('dialog[open] button:has-text("Einrichten")');
+  check(await appears(page, '.tabs button:has-text("Gezogene Karten")') && await appears(page, '[data-role="lifeos-affirmations"]:has-text("Noch keine aktive Karte")'), `${tag} Affirmationen nicht eingerichtet`);
+  const CARDS = `<!doctype html><title>Affirmationen</title><p id="out">…</p><button id="seed">Karten</button><script>
+document.getElementById('seed').onclick = async () => { try {
+  for (const [nummer, affirmation] of [[1, 'Ich bin ruhig.'], [2, 'Ich wachse.']]) await forge.create('affirmationen', { nummer, affirmation, kategorie: 'Ruhe & Präsenz' });
+  document.getElementById('out').textContent = 'fertig'; } catch (e) { document.getElementById('out').textContent = e.message; } };
+</script>`;
+  const [chooserAf] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserAf.setFiles({ name: 'karten.html', mimeType: 'text/html', buffer: Buffer.from(CARDS) });
+  await page.click('[data-role="html-embed"]');
+  await page.selectOption('[data-role="html-embed-app"]', { label: 'Mein Leben' });
+  await page.click('[data-role="html-embed-save"]');
+  await page.click('[data-role="lifeos-affirmations"] button:has-text("Karten öffnen")');
+  await page.frameLocator('.view-html iframe.html-frame').locator('#seed').click();
+  check(await page.frameLocator('.view-html iframe.html-frame').locator('#out:text-is("fertig")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Karten-Seite schreibt keine Karten`);
+  await page.click('[data-role="lifeos-tab"]');
+  await page.click('[data-role="lifeos-draw"]');
+  check(await appears(page, '[data-role="lifeos-day-card"]:text-matches("^Ich (bin ruhig|wachse)\\\\.$")') && !(await page.$('[data-role="lifeos-draw"]')), `${tag} Tageskarte fehlt im Cockpit`);
+  await page.click('[data-role="lifeos-affirmations"] button:has-text("Verlauf öffnen")');
+  check(await appears(page, '.grid tbody tr:has-text("Tageskarte")') && (await page.locator('.grid tbody tr').count()) === 1, `${tag} Tageskarte fehlt im Verlauf`);
   await page.click('[data-role="nexus-link"]');
 
   // ADR-0073: Literatur – Vorlage, BibTeX einlesen (Dublette erkannt), Literaturverzeichnis (APA), Zitat [@schlüssel] im Wiki öffnet die Quelle
@@ -2651,6 +2699,49 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await toastGone();
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0096: Planung – Tag mit Fokus, Einplanen ohne Datum, „Morgen“ mit Rückgängig, Woche, Tag aus der Woche öffnen
+  await page.click('[data-role="planning-link"]');
+  check(await appears(page, '[data-role="plan-day"] [data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")'), `${tag} Planung: heute fällige Aufgabe fehlt in der Tagesansicht`);
+  check(await appears(page, '[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile")') && await appears(page, '[data-role="planning-link"].active'), `${tag} Planung: Aufgabe ohne Datum oder Seitenleiste fehlt`);
+  await page.click('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig") [data-role="plan-focus-toggle"]');
+  check(await appears(page, '[data-role="plan-focus"] [data-role="plan-focus-item"]:has-text("E2E heute fällig")') && await appears(page, '[data-role="plan-focus"] h2:has-text("1 von 3")'), `${tag} Planung: Stern nimmt die Aufgabe nicht in den Fokus`);
+  await page.click('[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile") [data-role="plan-here"]');
+  check(await appears(page, '.toast:has-text("„E2E neue Zeile“ auf")') && await appears(page, '[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E neue Zeile")'), `${tag} Planung: Einplanen auf heute wirkt nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile")'), `${tag} Planung: Rückgängig nach dem Einplanen wirkt nicht`);
+  await toastGone();
+  await page.click('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig") [data-role="plan-tomorrow"]');
+  check(await appears(page, '.toast:has-text("„E2E heute fällig“ auf")') && await page.waitForSelector('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Planung: „Morgen“ verschiebt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await appears(page, '[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")'), `${tag} Planung: Rückgängig nach „Morgen“ wirkt nicht`);
+  await toastGone();
+  await page.click('[data-role="plan-mode-week"]');
+  check(await appears(page, '[data-role="plan-week"] .plan-col.today [data-role="plan-task"]:has-text("E2E heute fällig")') && await appears(page, '[data-role="plan-week"] .plan-col.today .plan-chip.focus:has-text("E2E heute fällig")'), `${tag} Planung: Woche zeigt Aufgabe oder Fokus von heute nicht`);
+  check(await appears(page, '[data-role="plan-range"]:has-text("Woche")') && await appears(page, '[data-role="plan-progress"]'), `${tag} Planung: Wochenzeitraum oder Fortschritt fehlt`);
+  await page.click('[data-role="plan-week"] .plan-col.today [data-role="plan-open-day"]');
+  await page.click('[data-role="plan-focus"] [data-role="plan-focus-remove"]');
+  check(await appears(page, '[data-role="plan-focus"] h2:has-text("0 von 3")'), `${tag} Planung: Eintrag lässt sich nicht aus dem Fokus nehmen`);
+  // ADR-0097: Jahr – Zielquellen wählen (Meilensteine vorgeschlagen), Monatszahlen, Ziele nach Quartal, Monat öffnet die Woche
+  await page.click('[data-role="plan-mode-year"]');
+  check(await appears(page, '[data-role="plan-year"] [data-role="plan-quarter"][data-quarter="4"]'), `${tag} Jahresplanung: Quartale fehlen`);
+  check(await appears(page, '[data-role="plan-month"].today:has-text("Aufgaben erledigt")'), `${tag} Jahresplanung: Aufgaben im laufenden Monat fehlen`);
+  await page.click('[data-role="plan-goal-sources"]');
+  check(await appears(page, 'dialog[data-role="goal-sources-dialog"] .customize-due:has-text("Meilensteine") [data-role="goal-source"]:checked'), `${tag} Jahresplanung: Meilensteine nicht als Zielquelle vorgeschlagen`);
+  await page.click('[data-role="goal-sources-save"]');
+  check(await appears(page, '.toast:has-text("Zielquellen gespeichert")'), `${tag} Jahresplanung: Zielquellen werden nicht gespeichert`);
+  await toastGone();
+  const yearSteps = await page.evaluate(() => 2027 - new Date().getFullYear());
+  for (let i = 0; i < Math.abs(yearSteps); i++) {
+    await page.click(yearSteps > 0 ? '[data-role="plan-next"]' : '[data-role="plan-prev"]');
+    await page.waitForSelector(`[data-role="plan-range"]:text-is("${2027 - Math.sign(yearSteps) * (Math.abs(yearSteps) - i - 1)}")`, { timeout: 5000 }).catch(() => {});
+  }
+  check(await appears(page, '[data-role="plan-range"]:text-is("2027")') && await appears(page, '[data-role="plan-quarter"][data-quarter="1"] [data-role="plan-goal"]:has-text("Go-live Pilotkunden")'), `${tag} Jahresplanung: Meilenstein fehlt im ersten Quartal 2027`);
+  await page.click('[data-role="plan-quarter"][data-quarter="1"] [data-role="plan-month"][data-month="2"]');
+  check(await appears(page, '[data-role="plan-week"]') && await appears(page, '[data-role="plan-mode-week"][aria-pressed="true"]'), `${tag} Jahresplanung: Monat öffnet die Woche nicht`);
+  await page.click('[data-role="plan-mode-day"]');
+  await page.click('[data-role="plan-today"]');
+  await page.click('[data-role="nexus-link"]');
+
   // ADR-0090: Dokumente zentral – alle Dateien aus allen Apps, Filter nach Art, Suche, Vorschau, Eintrag öffnen
   await page.click('[data-role="documents-link"]');
   check(await appears(page, '[data-role="documents-page"] [data-role="doc-item"]:has-text("mv-scan-2026.txt")') && await appears(page, '[data-role="doc-item"][data-kind="image"]:has-text("auto.png")'), `${tag} Dokumente: Dateien aus mehreren Apps fehlen`);
@@ -2766,6 +2857,58 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await a.c.close();
   await b.c.close();
   syncServer.close();
+}
+// ADR-0098: Offline-Start – eigener Server (eigene Herkunft) mit cuong-os-sw.js; „Netz weg“ = Server trennt jede Verbindung
+{
+  const state = { down: false, page: html };
+  const offSrv = createServer((req, res) => {
+    if (state.down) return void req.socket.destroy();
+    const path = req.url.split('?')[0];
+    if (path === '/app/cuong-os.html') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(state.page);
+    else if (path === '/app/cuong-os-sw.js') res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }).end(swFile);
+    else res.writeHead(404).end();
+  });
+  await new Promise((r) => offSrv.listen(0, '127.0.0.1', r));
+  const offUrl = `http://localhost:${offSrv.address().port}/app/cuong-os.html`;
+  const tag = '[offline]';
+  const offErrors = [];
+  const octx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const op = await octx.newPage();
+  op.on('pageerror', (e) => offErrors.push(String(e)));
+  op.on('console', (m) => m.type() === 'error' && !/ERR_EMPTY_RESPONSE|ERR_CONNECTION|Failed to load resource/.test(m.text()) && offErrors.push(m.text()));
+  await op.goto(offUrl);
+  await op.waitForSelector('body[data-ready="true"]');
+  const cached = await op.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    for (let i = 0; i < 50; i++) {
+      if (await caches.match(location.href.split('#')[0])) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  });
+  check(cached, `${tag} Offline-Start: Seite wird nicht im Browser vorgehalten`);
+  await op.click('[data-role="health-link"]');
+  check(await appears(op, '.health-item[data-health-id="offline"].s-ok'), `${tag} Offline-Start: Systemzustand meldet ihn nicht als bereit`);
+  // Eintrag anlegen, dann „Netz weg“: Seite startet aus der Kopie, Daten aus dem OPFS sind da
+  await op.click('[data-role="new-app"]');
+  const [opicker] = await Promise.all([op.waitForEvent('filechooser'), op.click('[data-role="template-file"]')]);
+  await opicker.setFiles({ name: 'fahrzeuge.forgetemplate.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'forge.template', formatVersion: 1, template: { name: 'Fahrzeugverwaltung', createdAt: '2026-12-06T00:00:00.000Z' }, definition: fahrzeugverwaltungTemplate() })) });
+  await op.waitForSelector('.tabs button:has-text("Fahrzeuge")');
+  state.down = true;
+  await op.reload();
+  const started = await op.waitForSelector('body[data-ready="true"]', { timeout: 15000 }).then(() => true, () => false);
+  check(started && (await appears(op, '[data-role="app-link"]:has-text("Fahrzeugverwaltung")')), `${tag} Offline-Start: startet ohne Netz nicht`);
+  // Netz wieder da: eine neue Datei ersetzt die Kopie beim nächsten Start (Updates wie bisher)
+  state.down = false;
+  state.page = Buffer.concat([html, Buffer.from('\n<!-- e2e-neue-version -->\n')]);
+  await op.reload();
+  await op.waitForSelector('body[data-ready="true"]');
+  const fresh = await op.evaluate(() => [...document.childNodes, ...document.documentElement.childNodes, ...document.body.childNodes].some((n) => n.nodeType === 8 && n.data.includes('e2e-neue-version')));
+  check(fresh, `${tag} Offline-Start: neue Version kommt mit Netz nicht an`);
+  if (offErrors.length) console.error(`${tag} Fehler: ${offErrors.join(' | ')}`);
+  check(!offErrors.length, `${tag} Offline-Start: Konsolen- oder Seitenfehler`);
+  await octx.close();
+  offSrv.close();
 }
 // ADR-0061: ohne dauerhaften Speicher (per Doppelklick geöffnet, file://) lässt sich die Datenbank trotzdem umbenennen – mit Hinweis
 {

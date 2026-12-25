@@ -7,7 +7,7 @@
  */
 import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
-import { automationProblems, buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
+import { automationProblems, buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type FieldDef, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
 import { extractCitations, extractWikiLinks, normalizeTitle, renameWikiLinks, viewQuery } from '@forge/view-model';
 import { compareEntries, duplicateKeys, formatApa, isCiteKey, parseBibliography, runsMarkdown, runsText, shortCite, suggestCiteKey, toBibtex, toRis, type Run, type SourceKind } from './bibliography.ts';
@@ -27,6 +27,7 @@ import { ASSISTANT_MAX_SOURCES, assistantQuestionProblem, assistantTerms, buildA
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
+import { affirmationsView, affirmationTables, cardText, dayCardOf, pickDayCard, randomIndex, withAffirmations, DAY_CARD, type AffirmationCard, type AffirmationsView, type CardDraw } from './affirmations.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { addDays, APPROVAL_LIMIT, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationApproval, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
@@ -47,7 +48,10 @@ import {
   isHtmlAppArchived,
   htmlGrants,
   setHtmlGrants,
+  htmlEmbed,
+  setHtmlEmbed,
   type HtmlGrant,
+  type HtmlEmbed,
   deleteApp as deleteAppTx,
   type DeletedApp,
   type HtmlAppSummary,
@@ -146,6 +150,7 @@ import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBuck
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
 import { SHAREPOINT_SCRIPT, sharePointReadme, sharePointRows, sharePointSchema, type SpSchema } from './sharepoint-export.ts';
+import { goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, progressPercent, quarterOf, readGoalSources, suggestGoalSource, type GoalSource, FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -484,6 +489,7 @@ export class SessionService {
     // Verweise anderer Bereiche auf die gelöschte App entfernen
     for (const h of await this.listHtmlApps()) {
       if (h.grants.some((g) => g.appId === appId)) await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlGrants(tx, ctx, h.id, h.grants.filter((g) => g.appId !== appId)));
+      if (h.embed?.appId === appId) await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlEmbed(tx, ctx, h.id, null));
     }
     const rest = await this.restApiSettings();
     if (rest.grants.some((g) => g.appId === appId)) await updateWorkspaceSettings(this.ws, { restApi: { ...rest, grants: rest.grants.filter((g) => g.appId !== appId) } });
@@ -1079,6 +1085,231 @@ export class SessionService {
     return ok({ recordId: r.record!.id, txId: r.txId });
   }
 
+  // ================= Planung: Tag und Woche (ADR-0096) =================
+
+  private async planningSettings(): Promise<PlanningSettings> {
+    return readPlanning((await getWorkspaceSettings(this.ws)).planning);
+  }
+
+  /**
+   * Tag oder Woche planen: Termine (Kalenderquellen, die keine Aufgabenquellen sind), offene Aufgaben je Tag, Überfälliges,
+   * Aufgaben ohne Datum, Fokus je Tag und „erledigt / geplant“ für den Zeitraum. Nur lesen.
+   */
+  async planning(from: string, days: 1 | 7): Promise<Result<PlanOverview>> {
+    const bad = planRangeProblem(from, days);
+    if (bad) return err(forgeError('planning.range', bad));
+    const today = this.today();
+    const range = planDays(from, days);
+    const to = range[range.length - 1]!;
+    const tasks = await this.tasks();
+    const cal = await this.calendarEvents(from, to);
+    if (!cal.ok) return cal;
+    const settings = await this.nexusSettings();
+    const isTaskTable = (appId: string, tableId: string) => settings.due.some((d) => d.appId === appId && d.tableId === tableId);
+    const events = cal.value.events.filter((e) => !isTaskTable(e.appId, e.tableId));
+    const plan = await this.planningSettings();
+    const out: PlanDay[] = [];
+    for (const day of range) {
+      out.push({
+        day,
+        events: events.filter((e) => e.start <= day && e.end >= day),
+        tasks: tasks.items.filter((i) => i.day === day),
+        focus: await this.resolveFocus(plan.focus[day] ?? [], settings.due),
+      });
+    }
+    const done = await this.countDone(from, to, settings.due);
+    const open = tasks.items.filter((i) => i.day !== null && i.day >= from && i.day <= to).length;
+    return ok({
+      today, from, to, days: out,
+      overdue: tasks.items.filter((i) => i.day !== null && i.day < today),
+      unplanned: tasks.items.filter((i) => i.day === null),
+      progress: { done, planned: done + open },
+      sources: tasks.sources,
+      truncated: tasks.truncated || cal.value.truncated,
+    });
+  }
+
+  /** Fokus-Einträge mit Titel, Ort und Erledigt-Status; gelöschte Einträge entfallen. */
+  private async resolveFocus(refs: readonly PlanRef[], due: readonly DueSource[]): Promise<PlanFocusItem[]> {
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const out: PlanFocusItem[] = [];
+    for (const ref of refs) {
+      const appName = apps.get(ref.appId);
+      const tm = appName === undefined ? undefined : (await this.svc.model(ref.appId)).tables.get(ref.tableId);
+      if (!tm || tm.table.archived) continue;
+      const rec = await this.getRecord(ref.appId, ref.tableId, ref.recordId);
+      if (!rec) continue;
+      const label = (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [rec.id]), 'read'))[rec.id] || '(ohne Namen)';
+      const src = due.find((d) => d.appId === ref.appId && d.tableId === ref.tableId);
+      const doneField = src?.doneFieldId ? tm.table.fields.find((f) => f.id === src.doneFieldId) : undefined;
+      out.push({ ...ref, appName: appName!, tableName: tm.table.name, label, done: !!doneField && isDone(doneField, rec.values[doneField.id]), canComplete: !!doneField });
+    }
+    return out;
+  }
+
+  /** Erledigte Einträge der Aufgabenquellen mit Fälligkeit im Zeitraum (nur Quellen mit Erledigt-Feld). */
+  private async countDone(from: string, to: string, due: readonly DueSource[]): Promise<number> {
+    let n = 0;
+    for (const s of due) {
+      const tm = (await this.svc.model(s.appId).catch(() => undefined))?.tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table) || !s.doneFieldId) continue;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const doneField = tm.table.fields.find((f) => f.id === s.doneFieldId);
+      if (!doneField) continue;
+      const type = dateField.type as 'date' | 'datetime';
+      const values = doneValues(doneField);
+      const doneFilter: Filter | null = doneField.type === 'boolean' ? { op: 'eq', field: doneField.id, value: true } : values.length ? { op: 'in', field: doneField.id, value: values } : null;
+      if (!doneFilter) continue;
+      const where: Filter = { op: 'and', args: [{ op: 'gte', field: dateField.id, value: dayBound(from, type) }, { op: 'lt', field: dateField.id, value: dayBound(shiftDay(to, 1), type) }, doneFilter] };
+      n += await this.ws.storage.transaction(async (tx) => (await runQuery(tx, tm, { tableId: s.tableId, where, limit: 1 })).total, 'read');
+    }
+    return n;
+  }
+
+  /** Fokus eines Tages setzen (höchstens drei Einträge; leere Liste entfernt ihn). Gerätebezogene Einstellung, kein Command. */
+  async setPlanFocus(day: string, refs: PlanRef[]): Promise<Result<PlanFocusItem[]>> {
+    if (!isDay(day)) return err(forgeError('planning.range', 'Ungültiger Tag'));
+    const list = Array.isArray(refs) ? refs : [];
+    if (list.length > FOCUS_MAX) return err(forgeError('planning.focus_max', `Höchstens ${FOCUS_MAX} Einträge im Fokus`));
+    for (const r of list) if (!r || !(await this.getRecord(String(r.appId), String(r.tableId), String(r.recordId)))) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+    const cur = await this.planningSettings();
+    const next = withFocus(cur, day, list, this.today());
+    // json_patch führt Objekte zusammen: weggefallene Tage ausdrücklich mit null entfernen
+    const patch: Record<string, PlanRef[] | null> = { ...next.focus };
+    for (const d of Object.keys(cur.focus)) if (!(d in next.focus)) patch[d] = null;
+    await updateWorkspaceSettings(this.ws, { planning: { focus: patch } });
+    return ok(await this.resolveFocus(next.focus[day] ?? [], (await this.nexusSettings()).due));
+  }
+
+  /** Aufgabe auf einen Tag verschieben oder das Datum entfernen (`record.update` mit Journal und Rückgängig). */
+  async rescheduleTask(appId: string, tableId: string, recordId: string, day: string | null): Promise<Result<{ txId: string }>> {
+    if (day !== null && !isDay(day)) return err(forgeError('tasks.date', `Ungültiges Datum: „${String(day)}“`));
+    const source = (await this.nexusSettings()).due.find((s) => s.appId === appId && s.tableId === tableId);
+    const t = source ? await this.tableDef(appId, tableId) : undefined;
+    if (!source || !t || dueSourceProblem(source, t)) return err(forgeError('tasks.no_source', 'Diese Tabelle ist keine Aufgabenquelle – bitte unter „Startseite anpassen“ wählen'));
+    const field = t.fields.find((f) => f.id === source.dateFieldId)!;
+    const cur = await this.getRecord(appId, tableId, recordId);
+    if (!cur) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+    const value = rescheduleValue(cur.values[field.id], day, field.type as 'date' | 'datetime');
+    const r = await this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [field.id]: value } as FieldValues, expectedVersion: cur.version });
+    if (!r.ok) return err(r.error);
+    return ok({ txId: r.txId });
+  }
+
+  // ================= Jahresplanung (ADR-0097) =================
+
+  /** Gewählte Zielquellen (pro Gerät, Workspace-Einstellung `planning.goals`). */
+  async goalSources(): Promise<GoalSource[]> {
+    return readGoalSources(((await getWorkspaceSettings(this.ws)).planning as { goals?: unknown } | undefined)?.goals);
+  }
+
+  /** Tabellen mit Datumsfeld als Kandidaten für Ziele, mit Vorschlag; `likely` = Name klingt nach Zielen. */
+  async goalCandidates(): Promise<GoalCandidate[]> {
+    const out: GoalCandidate[] = [];
+    for (const a of await this.listApps()) {
+      const def = (await this.svc.model(a.id)).def;
+      const tables: GoalCandidate['tables'] = [];
+      for (const t of def.tables) {
+        const suggestion = suggestGoalSource(a.id, t);
+        if (!suggestion) continue;
+        const pick = (ok: (f: FieldDef) => boolean) => t.fields.filter((f) => !f.archived && ok(f)).map((f) => ({ id: f.id, label: f.label }));
+        tables.push({
+          tableId: t.id,
+          name: t.name,
+          likely: looksLikeGoals(t),
+          dateFields: pick((f) => f.type === 'date' || f.type === 'datetime'),
+          progressFields: pick((f) => f.type === 'integer' || f.type === 'decimal' || f.type === 'percent'),
+          doneFields: pick((f) => goalDoneValues(f).length > 0),
+          suggestion,
+        });
+      }
+      if (tables.length) out.push({ appId: a.id, name: a.name, tables });
+    }
+    return out;
+  }
+
+  /** Zielquellen ersetzen; jede wird gegen ihre Tabelle geprüft (planning.goal_*). */
+  async setGoalSources(list: GoalSource[]): Promise<Result<GoalSource[]>> {
+    const next = readGoalSources(list);
+    for (const s of next) {
+      const t = await this.tableDef(s.appId, s.tableId).catch(() => undefined);
+      const bad = goalSourceProblem(s, t);
+      if (bad) return err(forgeError(bad.code, bad.message));
+    }
+    await updateWorkspaceSettings(this.ws, { planning: { goals: next } });
+    return ok(next);
+  }
+
+  /**
+   * Ein Jahr planen: Ziele der Zielquellen mit Zieltermin im Jahr (nach Quartal, mit Fortschritt und Erreicht), offene Ziele
+   * ohne Termin, und je Monat die Aufgaben der Aufgabenquellen (geplant / erledigt nach Fälligkeit). Nur lesen.
+   */
+  async planYear(year: number): Promise<Result<YearOverview>> {
+    const y = Math.trunc(Number(year));
+    if (!Number.isFinite(y) || y < 1900 || y > 2999) return err(forgeError('planning.range', 'Ungültiges Jahr'));
+    const from = `${y}-01-01`, to = `${y}-12-31`;
+    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
+    const goals: YearGoal[] = [];
+    const undated: YearGoal[] = [];
+    const sources: YearOverview['sources'] = [];
+    let truncated = false;
+    for (const s of await this.goalSources()) {
+      const appName = apps.get(s.appId);
+      const tm = appName === undefined ? undefined : (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || goalSourceProblem(s, tm.table)) continue;
+      sources.push({ appId: s.appId, appName: appName!, tableId: s.tableId, tableName: tm.table.name });
+      const date = tm.fields.get(s.dateFieldId)!;
+      const type = date.field.type as 'date' | 'datetime';
+      const prog = s.progressFieldId ? tm.fields.get(s.progressFieldId) : undefined;
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      const doneVals = doneField ? goalDoneValues(doneField) : [];
+      const inYear: Filter = { op: 'and', args: [{ op: 'gte', field: date.field.id, value: dayBound(from, type) }, { op: 'lt', field: date.field.id, value: dayBound(`${y + 1}-01-01`, type) }] };
+      const noDate: Filter = { op: 'is_empty', field: date.field.id };
+      await this.ws.storage.transaction(async (tx) => {
+        for (const [where, target] of [[inYear, goals], [noDate, undated]] as const) {
+          const q = await runQuery(tx, tm, { tableId: s.tableId, where, orderBy: [{ fieldId: date.field.id, dir: 'asc' }], limit: GOALS_PER_SOURCE });
+          if (q.total > q.records.length) truncated = true;
+          const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+          for (const r of q.records) {
+            const v = doneField ? r.values[doneField.id] : undefined;
+            const done = doneField ? doneVals.includes(v as true | string) : false;
+            if (target === undated && done) continue;
+            const day = dayOf(r.values[date.field.id], type);
+            const progress = prog ? progressPercent(r.values[prog.field.id], prog.field.type, (prog.spec as { scale?: number }).scale ?? 0) : null;
+            target.push({ appId: s.appId, appName: appName!, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, quarter: day ? quarterOf(day) : null, progress: done && progress === null ? 100 : progress, done });
+          }
+        }
+      }, 'read');
+    }
+    goals.sort((a, b) => (a.day! < b.day! ? -1 : a.day! > b.day! ? 1 : a.label.localeCompare(b.label, 'de')));
+    // Aufgaben je Monat (nach Fälligkeit)
+    const months: YearMonth[] = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, planned: 0, done: 0 }));
+    const { due } = await this.nexusSettings();
+    let taskSources = 0;
+    for (const s of due) {
+      if (!apps.has(s.appId)) continue;
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
+      if (!tm || dueSourceProblem(s, tm.table)) continue;
+      taskSources++;
+      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
+      const type = dateField.type as 'date' | 'datetime';
+      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
+      const where: Filter = { op: 'and', args: [{ op: 'gte', field: dateField.id, value: dayBound(from, type) }, { op: 'lt', field: dateField.id, value: dayBound(`${y + 1}-01-01`, type) }] };
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: s.tableId, where, limit: YEAR_TASKS_PER_SOURCE });
+        if (q.total > q.records.length) truncated = true;
+        for (const r of q.records) {
+          const day = dayOf(r.values[dateField.id], type);
+          if (!day || day < from || day > to) continue;
+          const m = months[Number(day.slice(5, 7)) - 1]!;
+          m.planned++;
+          if (isDone(doneField, r.values[doneField?.id ?? ''])) m.done++;
+        }
+      }, 'read');
+    }
+    return ok({ year: y, today: this.today(), months, goals, undated, sources, taskSources, truncated });
+  }
+
   // ================= Kalender über alle Apps (ADR-0089) =================
 
   /** Wirksame Kalenderquellen: eigene Wahl, sonst die Aufgabenquellen (`derived`). */
@@ -1270,9 +1501,50 @@ export class SessionService {
    * als Akteur „html:<ID>“ mit Rolle „user“ (keine Strukturänderungen).
    */
   async htmlBridge(id: string, input: unknown): Promise<Result<unknown>> {
-    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
+    const meta = await this.ws.storage.transaction(async (tx) => ({ grants: await htmlGrants(tx, id), embed: await htmlEmbed(tx, id), archived: await isHtmlAppArchived(tx, id) }), 'read');
     if (!meta.grants) return err(forgeError('html.missing', 'HTML-App nicht gefunden'));
-    return this.bridgeCall(input, meta.grants, { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in CUONG OS bei der HTML-App unter „Datenzugriff …“ freigeben' });
+    return this.bridgeCall(input, await this.effectiveHtmlGrants(meta.grants, meta.embed ?? null), { actor: `html:${id}`, readOnlyReason: meta.archived ? 'Die HTML-App ist abgelöst und darf nichts mehr ändern' : null, grantHint: 'in CUONG OS bei der HTML-App unter „Datenzugriff …“ freigeben' });
+  }
+
+  /**
+   * Freigaben samt Einbettung (ADR-0102): Eine eingebettete HTML-App erreicht alle nicht archivierten Tabellen ihrer
+   * App mit dem Recht der Einbettung – auch später angelegte. Eine ausdrückliche Schreibfreigabe bleibt bestehen.
+   */
+  private async effectiveHtmlGrants(grants: HtmlGrant[], embed: HtmlEmbed | null): Promise<HtmlGrant[]> {
+    if (!embed || !(await this.listApps()).some((a) => a.id === embed.appId)) return grants;
+    const out = [...grants];
+    for (const t of (await this.svc.model(embed.appId)).def.tables.filter((x) => !x.archived)) {
+      const i = out.findIndex((g) => g.tableId === t.id);
+      if (i < 0) out.push({ appId: embed.appId, tableId: t.id, mode: embed.mode });
+      else if (out[i]!.mode === 'read' && embed.mode === 'write') out[i] = { ...out[i]!, mode: 'write' };
+    }
+    return out;
+  }
+
+  /**
+   * HTML-App als Reiter in eine CUONG-OS-App einbetten oder die Einbettung aufheben (ADR-0102, nur Designer).
+   * Die Seite läuft weiter isoliert im Runner; Daten erreicht sie nur über window.forge.
+   */
+  async embedHtmlApp(id: string, input: { appId: string; label?: string | null; mode?: 'read' | 'write' } | null): Promise<Result<HtmlEmbed | null>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    let embed: HtmlEmbed | null = null;
+    if (input !== null) {
+      if (!input || typeof input.appId !== 'string') return err(forgeError('html.embed_invalid', 'Einbettung ungültig'));
+      const mode = input.mode ?? 'write';
+      if (mode !== 'read' && mode !== 'write') return err(forgeError('html.embed_invalid', 'Recht muss „read“ oder „write“ sein'));
+      if (!(await this.listApps()).some((a) => a.id === input.appId)) return err(forgeError('app.missing', 'App nicht gefunden'));
+      const label = typeof input.label === 'string' ? input.label.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+      embed = { appId: input.appId, label: label || null, mode };
+    }
+    const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => setHtmlEmbed(tx, ctx, id, embed));
+    if (!r.ok) return r;
+    return r.value ? ok(embed) : err(forgeError('html.missing', 'HTML-App nicht gefunden'));
+  }
+
+  /** In eine App eingebettete HTML-Apps (Reiter, ADR-0102), nach Name sortiert; abgelöste nicht. */
+  async embeddedHtmlApps(appId: string): Promise<HtmlAppSummary[]> {
+    return (await this.listHtmlApps()).filter((h) => h.embed?.appId === appId && !h.archived);
   }
 
   // ================= Eigene REST-API über das lokale Relay (Stufe R2, ADR-0047) =================
@@ -3282,7 +3554,7 @@ export class SessionService {
    * Cockpit für Apps aus der Vorlage „Life OS“ (Kennzeichen `x-cuong-lifeos`): Scorecard, Fokus, Heute, Review-Rhythmus, Hinweise.
    * Tabellen und Felder werden über ihre Schlüssel gefunden, Auswahlwerte über ihre Bezeichnung; fehlt etwas, gibt es kein Cockpit.
    */
-  async lifeOs(appId: string): Promise<Result<LifeOsOverview>> {
+  async lifeOs(appId: string): Promise<Result<LifeOsOverview & { affirmations: AffirmationsView }>> {
     const model = await this.svc.model(appId);
     const def = model.def;
     if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
@@ -3338,7 +3610,79 @@ export class SessionService {
         return c && date ? [{ cadence: c, date }] : [];
       }),
     };
-    return ok(lifeOsOverview(input));
+    const aff = await this.affirmationData(model);
+    return ok({ ...lifeOsOverview(input), affirmations: aff ? affirmationsView(aff.cards, aff.draws, this.today()) : { state: 'missing', today: null, recent: [] } });
+  }
+
+  /** Karten und Verlauf (ADR-0103); null, wenn die Tabellen fehlen oder umgebaut wurden. */
+  private async affirmationData(model: AppModel): Promise<{ cards: AffirmationCard[]; draws: CardDraw[]; tables: { cards: TableDef; draws: TableDef } } | null> {
+    const tables = affirmationTables(model.def);
+    if (!tables) return null;
+    const read = (t: TableDef, r: RecordData, key: string): unknown => {
+      const f = t.fields.find((x) => x.key === key && !x.archived)!;
+      const v = r.values[f.id] ?? null;
+      return f.type === 'single_select' ? (f.options?.choices?.find((c) => c.id === v)?.label ?? null) : v;
+    };
+    const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+    const cards = (await this.allRecords(model, requireTable(model, tables.cards.id))).map((r) => {
+      const v = (k: string) => read(tables.cards, r, k);
+      return { id: r.id, text: text(v('affirmation')) ?? '', english: text(v('englisch')), vietnamese: text(v('vietnamesisch')), category: text(v('kategorie')), active: v('aktiv') !== false };
+    });
+    const draws = (await this.allRecords(model, requireTable(model, tables.draws.id))).flatMap((r) => {
+      const v = (k: string) => read(tables.draws, r, k);
+      const date = text(v('datum'));
+      return date ? [{ id: r.id, date, text: text(v('affirmation')) ?? '', card: text(v('karte')), day: v('art') === DAY_CARD, language: text(v('sprache')), createdAt: r.createdAt }] : [];
+    });
+    return { cards, draws, tables };
+  }
+
+  /**
+   * Tabellen „Affirmationen“ und „Gezogene Karten“ in einer Life-OS-App ergänzen (ADR-0103, nur Designer): rein additive
+   * Veröffentlichung mit Schnappschuss. Schon eingerichtet → ohne Änderung ok; offener Studio-Entwurf → abgelehnt.
+   */
+  async lifeOsSetupAffirmations(appId: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const def = (await this.svc.model(appId)).def;
+    if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
+    if (affirmationTables(def)) return ok(true);
+    if (await loadDraft(this.ws, appId)) return err(forgeError('lifeos.draft_open', 'Für diese App liegt ein Entwurf im Studio – bitte zuerst veröffentlichen oder verwerfen'));
+    const next = withAffirmations(def, { random: this.ws.random, nowIso: this.ws.nowIso() });
+    if (!next) return err(forgeError('lifeos.affirmations_taken', 'Es gibt schon eine Tabelle „Affirmationen“ oder „Gezogene Karten“ mit anderem Aufbau – bitte im Studio umbenennen oder archivieren und entfernen'));
+    const p = await planMigration(this.ws, appId, next);
+    if (!p.ok) return p;
+    if (p.value.plan.severity !== 'safe') return err(forgeError('lifeos.affirmations_unsafe', 'Die Ergänzung wäre keine reine Erweiterung'));
+    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: p.value.plan.definitionHash, source: 'studio', ...this.migrationSnapshot() });
+    if (!r.ok) return r;
+    this.svc.invalidate(appId);
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok(true);
+  }
+
+  /** Tageskarte ziehen (ADR-0103): höchstens eine je Tag; ist sie schon gezogen, kommt sie unverändert zurück (`txId` null). */
+  async lifeOsDrawCard(appId: string, clientOpId?: string): Promise<Result<{ text: string; txId: string | null }>> {
+    const model = await this.svc.model(appId);
+    const data = model.def['x-cuong-lifeos'] === 1 ? await this.affirmationData(model) : null;
+    if (!data) return err(forgeError('lifeos.no_affirmations', 'Affirmationen sind in dieser App nicht eingerichtet'));
+    const existing = dayCardOf(data.draws, this.today());
+    if (existing) return ok({ text: existing.text, txId: null });
+    const card = pickDayCard(data.cards, data.draws, (n) => randomIndex(this.ws.random, n));
+    if (!card) return err(forgeError('lifeos.no_cards', 'Noch keine aktive Karte vorhanden'));
+    // Sprache wie beim letzten Ziehen
+    const last = data.draws.reduce<CardDraw | null>((m, d) => (d.language && (!m || d.createdAt > m.createdAt) ? d : m), null)?.language ?? 'Deutsch';
+    const t = data.tables.draws;
+    const f = (key: string) => t.fields.find((x) => x.key === key && !x.archived)!;
+    const choice = (key: string, label: string) => f(key).options?.choices?.find((c) => c.label === label && !c.archived)?.id ?? null;
+    const text = cardText(card, last);
+    const r = await this.execute({
+      type: 'record.create',
+      appId,
+      tableId: t.id,
+      values: { [f('affirmation').id]: text, [f('datum').id]: this.today(), [f('karte').id]: card.id, [f('art').id]: choice('art', DAY_CARD), [f('sprache').id]: choice('sprache', last) },
+      ...(clientOpId ? { clientOpId } : {}),
+    });
+    return r.ok ? ok({ text, txId: r.txId }) : err(r.error);
   }
 
   // ================= Rückgängig =================
@@ -4793,6 +5137,39 @@ export interface TaskItem {
   canComplete: boolean;
 }
 
+/** Planung (ADR-0096): ein Eintrag im Fokus des Tages. */
+export interface PlanFocusItem extends PlanRef {
+  appName: string;
+  tableName: string;
+  label: string;
+  done: boolean;
+  canComplete: boolean;
+}
+
+export interface PlanDay {
+  day: string;
+  /** Termine aus Kalenderquellen, die keine Aufgabenquellen sind (mehrtägige an jedem Tag). */
+  events: CalendarEvent[];
+  /** Offene Aufgaben mit Fälligkeit an diesem Tag. */
+  tasks: TaskItem[];
+  focus: PlanFocusItem[];
+}
+
+export interface PlanOverview {
+  today: string;
+  from: string;
+  to: string;
+  days: PlanDay[];
+  /** Offene Aufgaben vor heute. */
+  overdue: TaskItem[];
+  /** Offene Aufgaben ohne Datum – zum Einplanen. */
+  unplanned: TaskItem[];
+  /** Aufgaben mit Fälligkeit im Zeitraum: erledigt / insgesamt. */
+  progress: { done: number; planned: number };
+  sources: TaskSourceView[];
+  truncated: boolean;
+}
+
 export interface TaskSourceView {
   appId: string;
   appName: string;
@@ -4811,6 +5188,46 @@ export interface TaskOverview {
 }
 
 /** Tabelle mit Datumsfeldern als Kandidat für „Fällig“. */
+/** Jahresplanung (ADR-0097): Kandidaten für Zielquellen. */
+export interface GoalCandidate {
+  appId: string;
+  name: string;
+  tables: { tableId: string; name: string; likely: boolean; dateFields: { id: string; label: string }[]; progressFields: { id: string; label: string }[]; doneFields: { id: string; label: string }[]; suggestion: GoalSource }[];
+}
+
+export interface YearGoal extends PlanRef {
+  appName: string;
+  tableName: string;
+  label: string;
+  day: string | null;
+  quarter: 1 | 2 | 3 | 4 | null;
+  /** Ganze Prozent 0–100; erreichte Ziele ohne Fortschrittsfeld zählen als 100. */
+  progress: number | null;
+  done: boolean;
+}
+
+export interface YearMonth {
+  month: number;
+  planned: number;
+  done: number;
+}
+
+export interface YearOverview {
+  year: number;
+  today: string;
+  months: YearMonth[];
+  /** Ziele mit Zieltermin im Jahr, nach Termin. */
+  goals: YearGoal[];
+  /** Offene Ziele ohne Zieltermin. */
+  undated: YearGoal[];
+  sources: { appId: string; appName: string; tableId: string; tableName: string }[];
+  taskSources: number;
+  truncated: boolean;
+}
+
+/** Höchstens so viele Aufgaben je Quelle für die Monatszahlen eines Jahres. */
+const YEAR_TASKS_PER_SOURCE = 5000;
+
 export interface DueCandidate {
   appId: string;
   name: string;

@@ -24,6 +24,8 @@ export interface HtmlAppSummary {
   /** Datenbrücke (Stufe K2b): freigegebene CUONG-OS-Tabellen. */
   grants: HtmlGrant[];
   replacedBy: string | null;
+  /** Als Reiter in eine CUONG-OS-App eingebettet (ADR-0102); null = eigenständig. */
+  embed: HtmlEmbed | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,6 +36,17 @@ export interface HtmlGrant {
   tableId: string;
   /** „propose“ nur bei der REST-API (Agenten-Vorschläge, ADR-0060). */
   mode: 'read' | 'write' | 'propose';
+}
+
+/**
+ * Einbettung einer HTML-App als Reiter in eine CUONG-OS-App (ADR-0102). Die Tabellen dieser App sind für die
+ * HTML-App mit `mode` erreichbar – auch Tabellen, die später dazukommen.
+ */
+export interface HtmlEmbed {
+  appId: string;
+  /** Name des Reiters; null = Name der HTML-App. */
+  label: string | null;
+  mode: 'read' | 'write';
 }
 
 export interface HtmlVersionInfo {
@@ -65,6 +78,7 @@ export async function listHtmlApps(tx: SqlTx): Promise<HtmlAppSummary[]> {
     archived: (JSON.parse(r.settings) as { archived?: boolean }).archived === true,
     replacedBy: (JSON.parse(r.settings) as { replacedBy?: string }).replacedBy ?? null,
     grants: grantsOf(r.settings),
+    embed: embedOf(r.settings),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }));
@@ -166,6 +180,28 @@ export async function setHtmlGrants(tx: SqlTx, ctx: WriteContext, id: string, gr
   const settings = { ...(JSON.parse(a.settings) as Record<string, unknown>), grants };
   await tx.run('UPDATE _forge_html_app SET settings = ?, updated_at = ? WHERE id = ?', [JSON.stringify(settings), ctx.ws.nowIso(), id]);
   await writeJournal(tx, ctx, { kind: 'html.grant', payload: { htmlAppId: id, grants } });
+  return true;
+}
+
+const embedOf = (settings: string): HtmlEmbed | null => {
+  const e = (JSON.parse(settings) as { embed?: Partial<HtmlEmbed> | null }).embed;
+  if (!e || typeof e.appId !== 'string' || (e.mode !== 'read' && e.mode !== 'write')) return null;
+  return { appId: e.appId, label: typeof e.label === 'string' && e.label.trim() ? e.label : null, mode: e.mode };
+};
+
+/** Einbettung einer HTML-App; undefined = App fehlt. */
+export async function htmlEmbed(tx: SqlTx, id: string): Promise<HtmlEmbed | null | undefined> {
+  const [a] = await tx.all<{ settings: string }>('SELECT settings FROM _forge_html_app WHERE id = ?', [id]);
+  return a ? embedOf(a.settings) : undefined;
+}
+
+/** Einbettung setzen oder aufheben (ADR-0102); im Journal nur App, Name und Recht. false = App fehlt. */
+export async function setHtmlEmbed(tx: SqlTx, ctx: WriteContext, id: string, embed: HtmlEmbed | null): Promise<boolean> {
+  const [a] = await tx.all<{ settings: string }>('SELECT settings FROM _forge_html_app WHERE id = ?', [id]);
+  if (!a) return false;
+  const settings = { ...(JSON.parse(a.settings) as Record<string, unknown>), embed };
+  await tx.run('UPDATE _forge_html_app SET settings = ?, updated_at = ? WHERE id = ?', [JSON.stringify(settings), ctx.ws.nowIso(), id]);
+  await writeJournal(tx, ctx, { kind: 'html.embed', payload: { htmlAppId: id, embed } });
   return true;
 }
 

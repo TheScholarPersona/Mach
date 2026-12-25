@@ -1,12 +1,12 @@
-export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome, type NexusOverview, type CommandTarget, type FavoriteView, type DueItem, type DueOverview, type DueCandidate, type TaskItem, type TaskOverview, type TaskSourceView, type CalendarEvent, type CalendarOverview, type CalendarSourceView, type DocumentItem, type DocumentOverview, type AssistantAnswer, type AutomationPreview, type WikiTarget, type WikiBacklink, type WikiBrokenLink, type WikiBrokenReport, type AutomationPreviewEffect, type AutomationPreviewRecord, quickCreateProblem, type BackupProtectionSetting, type BulkOp, type BulkResult, MAX_BULK, HANDOVER_AGENT, type HandoverReplyItem, type HandoverReplyResult, type RestApiSettings } from './service.ts';
+export { ForgeService, SessionService, validateValues, withDefaults, type ServiceOptions, type AppSummary, type IntegrityReport, type WidgetOutcome, type NexusOverview, type CommandTarget, type FavoriteView, type DueItem, type DueOverview, type DueCandidate, type TaskItem, type TaskOverview, type PlanOverview, type PlanDay, type PlanFocusItem, type GoalCandidate, type YearGoal, type YearMonth, type YearOverview, type TaskSourceView, type CalendarEvent, type CalendarOverview, type CalendarSourceView, type DocumentItem, type DocumentOverview, type AssistantAnswer, type AutomationPreview, type WikiTarget, type WikiBacklink, type WikiBrokenLink, type WikiBrokenReport, type AutomationPreviewEffect, type AutomationPreviewRecord, quickCreateProblem, type BackupProtectionSetting, type BulkOp, type BulkResult, MAX_BULK, HANDOVER_AGENT, type HandoverReplyItem, type HandoverReplyResult, type RestApiSettings } from './service.ts';
 export { EventBus, eventsFromJournal } from './events.ts';
 export * from './types.ts';
-export { assessHealth, assessSync, overallHealth, SYNC_STALE_MS, type BrowserFacts, type CoreFacts, type HealthItem, type HealthStatus, type HealthAction, type SyncFacts } from './health.ts';
+export { assessHealth, assessOffline, assessSync, OFFLINE_WORKER_FILE, type OfflineState, overallHealth, SYNC_STALE_MS, type BrowserFacts, type CoreFacts, type HealthItem, type HealthStatus, type HealthAction, type SyncFacts } from './health.ts';
 export type { TimelineItem, TimelineQuery, RecordHistory, HistoryEntry, FieldChange, RecordState } from './timeline.ts';
 export type { MindGraph, MindNode, MindEdge, MindQuery } from './mind.ts';
 export { analyzeHtml, MAX_HTML_BYTES, MAX_HTML_STATE_BYTES, type HtmlAnalysis, type StateDiff } from './html-apps.ts';
 export { parseBridgeCall, bridgeFields, toBridgeRecord, fromBridgeValues, BRIDGE_MAX_LIMIT, type BridgeCall, type BridgeField, type BridgeRecord } from './html-bridge.ts';
-export type { HtmlGrant } from '@forge/data-engine';
+export type { HtmlGrant, HtmlEmbed } from '@forge/data-engine';
 export { buildDataFile, parseImport, planTableImport, DATA_FORMAT, type DataFile, type ImportMode, type ImportOptions, type TablePlan } from './data-exchange.ts';
 export { toMarkdown, displayValue, type MarkdownLayout, type MarkdownOptions } from './markdown-export.ts';
 export { LOCAL_AI_DEFAULT, chatRequestBody, normalizeAiUrl, parseChatResponse, parseModels, stripReasoning, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
@@ -19,6 +19,7 @@ export type { ConversionPreview, DocumentImportResult } from './service.ts';
 export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, dateReachedWhere, computeFormula, addDays, DATE_CATCH_UP_DAYS, NOTICE_LOG_SIZE, APPROVAL_LIMIT, type AutomationRun, type AutomationNotice, type AutomationApproval } from './automation-engine.ts';
 
 export { newTableCsv } from './csv-import.ts';
+export { affirmationsView, pickDayCard, dayCardOf, cardText, withAffirmations, affirmationTables, type AffirmationsView, type AffirmationCard, type CardDraw } from './affirmations.ts';
 export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';
 export { agentName, buildOpenApi, type AgentProposal, type AppProposalItem, type ApiGrantMode } from './agent-api.ts';
 export { activateDatabase, addDatabase, databaseFileName, databaseLocations, newDatabaseId, parseRegistry, removeDatabase, renameDatabase, serializeRegistry, DEFAULT_DATABASE_ID, DEFAULT_DATABASE_NAME, MAX_DATABASES, type DatabaseEntry, type DatabaseRegistry } from './database-registry.ts';
@@ -38,6 +39,7 @@ export { cardOrder, dayOf, doneValue, doneValues, dueBucket, dueSourceProblem, d
 export { INLINE_TYPES, inlineEditProblem, nextCell } from './cell-edit.ts';
 export { taskBucket, taskDateValue, TASK_BUCKETS, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
 export { calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, CALENDAR_LIMIT, CALENDAR_PER_SOURCE, CALENDAR_SPAN_MAX, MAX_CALENDAR_SOURCES, type CalendarSource } from './calendar.ts';
+export { goalDoneValues, goalSourceProblem, looksLikeGoals, progressPercent, quarterOf, readGoalSources, suggestGoalSource, MAX_GOAL_SOURCES, type GoalSource, FOCUS_MAX, FOCUS_KEEP_DAYS, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, weekStart, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
 export { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
 export { ASSISTANT_INSTRUCTIONS, ASSISTANT_MAX_SOURCES, ASSISTANT_MAX_TERMS, ASSISTANT_QUESTION_MAX, ASSISTANT_SOURCE_CHARS, assistantQuestionProblem, assistantTerms, buildAssistantPrompt, clipSource, parseCitedAnswer, rankHits, type AnswerPart, type AssistantSource } from './assistant.ts';
 export { linkCandidates, linkPrefixes, linkPointsTo, type LinkTable, type LinkCandidate } from './wiki-links.ts';

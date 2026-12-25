@@ -820,6 +820,8 @@ dialog.sheet.viewer { padding: 16px; display: grid; gap: 10px; }
 .html-app-head .page-title, .html-app-head .meta { margin: 0; }
 .html-frame-box { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #fff; }
 .html-frame { display: block; width: 100%; height: max(480px, calc(100dvh - 220px)); border: 0; background: #fff; }
+.list-wrap.view-html { background: none; border: 0; overflow: visible; display: grid; gap: 8px; }
+.html-tab-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .notice-box { border: 1px solid var(--warn); background: var(--warn-bg); color: var(--text); border-radius: 8px; padding: 8px 12px; }
 .notice-box summary { cursor: pointer; font-weight: 600; min-height: 24px; }
 .notice-box p { margin: 6px 0 0; overflow-wrap: anywhere; }
@@ -1019,6 +1021,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .lo-warnings li { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: 6px 10px; margin: 8px 0 0; }
 .lo-overdue > span:first-child { color: var(--bad); font-weight: 600; }
 .lo-done > span:first-child { text-decoration: line-through; color: var(--muted); }
+.lo-card[data-role="lifeos-affirmations"] { grid-column: 1 / -1; }
+.lo-day-card { margin: 4px 0; font-family: Georgia, 'Times New Roman', serif; font-size: 1.45rem; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.lo-day-category { text-align: center; }
+.lo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.lo-history { margin-top: 10px; }
+.lo-history summary { cursor: pointer; min-height: 24px; }
 button.lo-due { border-color: var(--accent); color: var(--accent); }
 
 /* Vorschläge von Agenten (ADR-0060) */
@@ -1110,6 +1118,54 @@ dialog.sheet.command-menu { width: min(640px, calc(100vw - 32px)); margin-top: m
 .tasks-add input[type="text"] { flex: 1 1 220px; min-width: 0; }
 .tasks-add select, .tasks-add input[type="date"] { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .tasks-add button svg { width: 16px; height: 16px; }
+/* Planung (ADR-0096) */
+.plan-tools { align-items: center; }
+.plan-tools .segmented { display: inline-flex; gap: 2px; }
+.plan-tools .segmented .active { font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.plan-range { flex: 1 1 200px; min-width: 0; }
+.plan-body { display: grid; gap: 14px; }
+.plan-day, .plan-week-wrap { display: grid; gap: 14px; }
+.plan-item { flex-wrap: wrap; }
+.plan-acts { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.plan-acts svg { width: 16px; height: 16px; }
+.plan-star { min-width: 32px; }
+.plan-star svg { opacity: 0.35; }
+.plan-star.on svg { opacity: 1; }
+.plan-date { min-height: 32px; max-width: 150px; }
+.plan-time { flex: none; min-width: 64px; align-self: center; font-variant-numeric: tabular-nums; opacity: 0.75; }
+.plan-focus-item.done .recent-title { text-decoration: line-through; opacity: 0.7; }
+.plan-done-mark { flex: none; min-width: 44px; display: grid; place-items: center; }
+.plan-progress { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0; }
+.plan-progress meter { flex: 1 1 160px; max-width: 320px; height: 10px; }
+.plan-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.plan-col { min-width: 0; display: grid; align-content: start; gap: 6px; padding: 6px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.plan-col.today { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.plan-col-head { display: flex; gap: 6px; align-items: baseline; justify-content: space-between; min-height: 32px; background: none; border: 0; padding: 2px 4px; color: inherit; font: inherit; cursor: pointer; }
+.plan-col-head .plan-wd { font-weight: 600; }
+.plan-col .plan-item .recent-meta { display: none; }
+.plan-col .plan-date { max-width: 100%; }
+.plan-chip { display: flex; gap: 6px; align-items: center; overflow-wrap: anywhere; font-weight: 600; }
+.plan-chip svg { width: 14px; height: 14px; flex: none; }
+.plan-chip.done span { text-decoration: line-through; opacity: 0.7; }
+.plan-year { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.plan-quarter { min-width: 0; display: grid; align-content: start; gap: 8px; padding: 8px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.plan-quarter.current { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.plan-months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.plan-month { display: grid; gap: 4px; min-height: 44px; min-width: 0; text-align: left; padding: 6px 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: none; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.plan-month.today { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.plan-month-name { font-weight: 600; }
+.plan-month-count { font-size: 0.85em; opacity: 0.8; }
+.plan-month meter { width: 100%; height: 8px; }
+.plan-goal-progress { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.plan-goal-progress meter { width: 80px; height: 8px; }
+.plan-goal.done .recent-title { text-decoration: line-through; opacity: 0.7; }
+@media (max-width: 700px) {
+  .plan-year { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .plan-week { grid-template-columns: minmax(0, 1fr); }
+  .plan-col .plan-item .recent-meta { display: inline; }
+}
 .tasks-body { display: grid; gap: 4px; }
 .tasks-group h2 { font-size: 0.95rem; margin: 14px 0 6px; color: var(--muted); }
 .tasks-group.due-overdue h2 { color: var(--bad, #b42318); }

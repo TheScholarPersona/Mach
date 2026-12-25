@@ -137,21 +137,27 @@ Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus A
 |---|---|---|
 | Gerätetest iPhone/iPad/Mac (Abnahme 0.1 Nr. 2, 4, 5, 6; Spikes S2, S4b) | Checkliste `docs/geraetetest-0.1.md` | 0.6.x |
 | ~~Verknüpfungen n:m~~ | ✅ vorgezogen für Life OS (ADR-0057): Lesen, Schreiben, Filter, Studio, Formular, Import/Export | erledigt |
-| Feldtyp Rollup | gesperrt (`notYetSupported`, „ab 0.7“) | 0.7 |
+| Feldtyp Rollup | gesperrt (`notYetSupported`, „ab 0.7“) – inzwischen umgesetzt (ADR-0087) | 0.7 |
 | Feldtyp Autonummer | gesperrt („ab 0.7“) | 0.7 |
 | Feldtypen Adresse und Geo, Kartenansicht | Speicherformat vorhanden, gesperrt („ab 0.7“) | 0.7 |
 | `forge-cli` (Backup prüfen, Export ohne Browser) | fehlt | 0.9 |
 | Analyse des Grist-Formats | kein Spike-Bericht | entfällt [EMPFEHLUNG]: Datenmodell hat sich bewährt |
 
-### 4.4 Versionsplan ab 0.6 [EMPFEHLUNG]
+### 4.4 Versionsplan ab 0.6 (seit 2026-12-20, ADR-0099)
 
-| Version | Inhalt | Voraussetzung |
+[FEST] Der Plan aus ADR-0056 (0.7 Datenmodell, 0.8 Synchronisation, 0.9 Integrationen, 1.0 KI) ist durch
+[ADR-0099](../adr/0099-versionsplan-2027.md) ersetzt. Ausführlich mit Freigabekriterien: [Roadmap 2027](../roadmap-2027.md).
+
+| Version | Richtwert | Inhalt |
 |---|---|---|
-| **0.6.x** | Gerätetest auf iPhone, iPad und Mac; Befunde beheben | Anwender führt `docs/geraetetest-0.1.md` aus |
-| **0.7** | Datenmodell vervollständigen: Rollup, Autonummer, Adresse und Geo mit Kartenansicht (n:m erledigt, ADR-0057); Life OS: Vorlage und Cockpit erledigt (ADR-0058, ADR-0059); KI-Agenten über die REST-API erledigt (ADR-0060) | – |
-| **0.8** | Mehrere Geräte: Synchronisation über einen selbst betriebenen Server (bisher „0.7 Multi-Device“) | Spike S5, Entscheidung ADR-0013, Gerätetest |
-| **0.9** | Integrationen ausbauen: `forge-cli`, Node-RED-Baustein und Beispielabläufe, Integrations-API auf dem Sync-Server (Zugriff auch bei geschlossenem CUONG OS) | 0.8 |
-| **1.0** | KI als austauschbarer Baustein (ADR-0018): Fragen an die eigenen Daten mit lokalem Modell, App-Entwürfe aus einer Beschreibung; Stabilisierung für 1.0 | 0.8 |
+| **0.7** | Januar 2027 | Konsolidierung: Gerätetest (`docs/geraetetest-0.7.md`) und Sync-Test auf den eigenen Geräten, Befunde beheben |
+| **0.8** | Februar | Ende-zu-Ende-Verschlüsselung des Syncs, Gerätebeitritt, Wiederherstellungstests |
+| **0.9** | März | Härtung: Updates mit alten Datenbanken, Integritätsprüfung, Benutzerhandbuch |
+| **1.0** | Ende März | Freigabe |
+| **1.1–2.0** | April–Dezember | iPhone und Alltag: Bedienung mit dem Daumen, Erinnerungen, Inhalte aus anderen Apps, Rückblicke |
+
+[FEST] Zurückgestellt ohne Termin: Autonummer, Adresse und Geo (Meldung „geplant nach 1.0“), `forge-cli`, Node-RED-Baustein,
+Integrations-API auf dem Sync-Server, KI-Ausbau. Die Spalte „Ziel“ in §4.3 zeigt den Stand vor ADR-0099.
 
 [FEST] Es gibt **keinen Referenzfall** als App mehr (die frühere „Immobilienverwaltung“ entfällt, ADR-0056). Abnahme jeder Version sind der Feature-Katalog mit seinen Nachweisen,
 die Kompatibilitäts-Fixtures (ADR-0049) und der Gerätetest. Die Fahrzeugverwaltung unter `schema/examples/` bleibt ausschließlich **Testdatensatz**.

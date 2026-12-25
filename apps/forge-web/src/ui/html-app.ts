@@ -99,6 +99,16 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   head.append(el('p', 'eyebrow', __('HTML-App · isoliert')), title, meta, actions);
   page.append(head, notes, frameBox);
   root.replaceChildren(page);
+  if (info.embed) {
+    // Eingebettet (ADR-0102): Hinweis mit Sprung zur App
+    const host = (await api.listApps()).find((a) => a.id === info.embed!.appId);
+    if (host) {
+      const box = el('p', 'notice-text');
+      box.dataset.role = 'html-embedded';
+      box.append(__('Als Reiter „{tab}“ in der App „{app}“ eingebettet ({mode}). ', { tab: info.embed.label ?? info.name, app: host.name, mode: info.embed.mode === 'write' ? __('lesen und schreiben') : __('nur lesen') }), button(__('Zur App'), 'ghost small', () => nav.openApp(host.id)));
+      notes.append(box);
+    }
+  }
 
   if (info.archived) {
     // Abgelöst (Stufe K1b): läuft weiter zum Nachsehen, speichert aber nichts mehr
@@ -127,24 +137,98 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
   }
 
   // Probleme beim Ausführen (Stufe K2a): gesammelt und mit Abhilfe angezeigt
-  const diagBox = el('details', 'notice-box diag-box');
-  diagBox.dataset.role = 'html-diag';
-  diagBox.hidden = true;
-  const diagSummary = el('summary');
-  const diagList = el('ul', 'diag-list');
-  diagBox.append(diagSummary, diagList);
-  notes.append(diagBox);
-  const seen = new Set<string>();
-  const addDiag = (text: string) => {
-    if (seen.has(text) || seen.size >= 30) return;
-    seen.add(text);
-    diagList.append(el('li', undefined, text));
-    diagBox.hidden = false;
-    diagSummary.textContent = (seen.size === 1 ? __('1 Problem beim Ausführen') : __('{n} Probleme beim Ausführen', { n: seen.size }));
-    if (seen.size === 1) diagBox.open = true;
-  };
-  let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  const diag = diagBox();
+  notes.append(diag.root);
+  const runner = mountHtmlFrame(frameBox, api, info, diag);
+  const { inspect } = runner;
+  const mount = runner.restart;
 
+  if (!info.archived) {
+    const conv = button(__('In CUONG-OS-App umwandeln …'), 'primary small', async () => openConversion(api, id, nav, await inspect()));
+    conv.dataset.role = 'html-convert';
+    actions.append(conv);
+  }
+  const embedBtn = button(info.embed ? __('Einbettung …') : __('In App einbetten …'), 'ghost small', () => openEmbed(api, info, nav));
+  embedBtn.title = __('Diese HTML-App als Reiter in einer App zeigen; sie erreicht dann die Tabellen dieser App');
+  embedBtn.dataset.role = 'html-embed';
+  actions.append(
+    button(__('Neu starten'), 'ghost small', () => mount()),
+    button(__('Neue Fassung einlesen …'), 'ghost small', async () => {
+      const f = await pickFile(HTML_ACCEPT);
+      if (!f) return;
+      const r = await api.updateHtmlApp(id, { bytes: new Uint8Array(await f.arrayBuffer()), fileName: f.name });
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      toast(__('Fassung {v} eingelesen – gespeicherter Zustand bleibt erhalten', { v: r.value.version }));
+      await nav.onChanged();
+    }),
+    embedBtn,
+    Object.assign(button(__('Datenzugriff …'), 'ghost small', () => openGrants(api, info, nav)), { title: __('CUONG-OS-Tabellen für diese HTML-App freigeben (window.forge)') }),
+    Object.assign(button(__('Dateien ergänzen …'), 'ghost small', async () => {
+      const files = await pickFiles(RESOURCE_ACCEPT);
+      if (!files.length) return;
+      const r = await api.addHtmlResources(id, await toBundle(files));
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      if (!r.value.inlined.length) return void toast(__('Keine der gewählten Dateien wird von der HTML-App verwendet') + (r.value.missing.length ? __(' – erwartet z. B. {list}', { list: r.value.missing.slice(0, 2).join(', ') }) : ''), 'bad');
+      toast((r.value.inlined.length === 1 ? __('1 Datei eingebettet – Fassung {v}', { v: String(r.value.version) }) : __('{n} Dateien eingebettet – Fassung {v}', { n: r.value.inlined.length, v: String(r.value.version) })) + (r.value.missing.length ? __(' · noch {n} offen', { n: r.value.missing.length }) : ''));
+      await nav.onChanged();
+    }), { title: __('Begleitdateien (Skripte, Stile, Bilder) oder heruntergeladene Bibliotheken einbetten') }),
+    button(__('Fassungen …'), 'ghost small', () => openVersions(api, id, nav)),
+    button(__('Herunterladen'), 'ghost small', async () => {
+      const f = await api.htmlFile(id);
+      if (f) await deliver(f);
+    }),
+    button(__('Umbenennen'), 'ghost small', async () => {
+      const name = prompt(__('Neuer Name'), info.name);
+      if (!name) return;
+      const r = await api.renameHtmlApp(id, name);
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      await nav.onChanged();
+    }),
+    button(__('Löschen'), 'ghost small danger', async () => {
+      if (!(await confirmBox(__('„{name}“ löschen?', { name: info.name }), __('Die HTML-App, alle Fassungen und ihr gespeicherter Zustand werden entfernt. Ein Backup davor ist empfehlenswert.'), __('Löschen')))) return;
+      const r = await api.deleteHtmlApp(id);
+      if (!r.ok) return void toast(r.error.message, 'bad');
+      toast(__('„{name}“ gelöscht', { name: info.name }));
+      await nav.onDeleted();
+    }),
+  );
+}
+
+/** Kasten „Probleme beim Ausführen“ (Stufe K2a): gesammelt, ohne Doppel, höchstens 30. */
+export function diagBox(): { root: HTMLElement; add: (text: string) => void; clear: () => void } {
+  const root = el('details', 'notice-box diag-box');
+  root.dataset.role = 'html-diag';
+  root.hidden = true;
+  const summary = el('summary');
+  const list = el('ul', 'diag-list');
+  root.append(summary, list);
+  const seen = new Set<string>();
+  return {
+    root,
+    add: (text) => {
+      if (seen.has(text) || seen.size >= 30) return;
+      seen.add(text);
+      list.append(el('li', undefined, text));
+      root.hidden = false;
+      summary.textContent = seen.size === 1 ? __('1 Problem beim Ausführen') : __('{n} Probleme beim Ausführen', { n: seen.size });
+      if (seen.size === 1) root.open = true;
+    },
+    clear: () => {
+      seen.clear();
+      list.replaceChildren();
+      root.hidden = true;
+    },
+  };
+}
+
+/**
+ * HTML-App im Runner-Iframe starten (ADR-0035): Laden, Zustand speichern, Datenbrücke, Problemmeldungen.
+ * Genutzt von der eigenen Seite der HTML-App und vom Reiter in einer App (ADR-0102).
+ */
+export function mountHtmlFrame(frameBox: HTMLElement, api: ForgeApi, info: HtmlAppSummary, diag: { add: (text: string) => void; clear: () => void }): { restart: () => void; inspect: () => Promise<unknown> } {
+  const id = info.id;
+  const addDiag = diag.add;
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
   let frame: HTMLIFrameElement | null = null;
   let saving: Promise<unknown> = Promise.resolve();
   const onMessage = (e: MessageEvent) => {
@@ -208,60 +292,90 @@ export async function renderHtmlAppPage(root: HTMLElement, api: ForgeApi, id: st
     frame.title = info.name;
     frame.src = runnerUrl();
     frameBox.replaceChildren(frame);
-    seen.clear();
-    diagList.replaceChildren();
-    diagBox.hidden = true;
+    diag.clear();
     clearTimeout(readyTimer);
     readyTimer = setTimeout(() => addDiag(__('Der Runner hat nicht geantwortet. Wird CUONG OS in einem eingebetteten Rahmen oder mit einer Erweiterung geöffnet, die Skripte blockiert? CUONG OS direkt über http(s) oder localhost öffnen.')), 8000);
   };
   window.addEventListener('message', onMessage);
-
-  if (!info.archived) {
-    const conv = button(__('In CUONG-OS-App umwandeln …'), 'primary small', async () => openConversion(api, id, nav, await inspect()));
-    conv.dataset.role = 'html-convert';
-    actions.append(conv);
-  }
-  actions.append(
-    button(__('Neu starten'), 'ghost small', () => mount()),
-    button(__('Neue Fassung einlesen …'), 'ghost small', async () => {
-      const f = await pickFile(HTML_ACCEPT);
-      if (!f) return;
-      const r = await api.updateHtmlApp(id, { bytes: new Uint8Array(await f.arrayBuffer()), fileName: f.name });
-      if (!r.ok) return void toast(r.error.message, 'bad');
-      toast(__('Fassung {v} eingelesen – gespeicherter Zustand bleibt erhalten', { v: r.value.version }));
-      await nav.onChanged();
-    }),
-    Object.assign(button(__('Datenzugriff …'), 'ghost small', () => openGrants(api, info, nav)), { title: __('CUONG-OS-Tabellen für diese HTML-App freigeben (window.forge)') }),
-    Object.assign(button(__('Dateien ergänzen …'), 'ghost small', async () => {
-      const files = await pickFiles(RESOURCE_ACCEPT);
-      if (!files.length) return;
-      const r = await api.addHtmlResources(id, await toBundle(files));
-      if (!r.ok) return void toast(r.error.message, 'bad');
-      if (!r.value.inlined.length) return void toast(__('Keine der gewählten Dateien wird von der HTML-App verwendet') + (r.value.missing.length ? __(' – erwartet z. B. {list}', { list: r.value.missing.slice(0, 2).join(', ') }) : ''), 'bad');
-      toast((r.value.inlined.length === 1 ? __('1 Datei eingebettet – Fassung {v}', { v: String(r.value.version) }) : __('{n} Dateien eingebettet – Fassung {v}', { n: r.value.inlined.length, v: String(r.value.version) })) + (r.value.missing.length ? __(' · noch {n} offen', { n: r.value.missing.length }) : ''));
-      await nav.onChanged();
-    }), { title: __('Begleitdateien (Skripte, Stile, Bilder) oder heruntergeladene Bibliotheken einbetten') }),
-    button(__('Fassungen …'), 'ghost small', () => openVersions(api, id, nav)),
-    button(__('Herunterladen'), 'ghost small', async () => {
-      const f = await api.htmlFile(id);
-      if (f) await deliver(f);
-    }),
-    button(__('Umbenennen'), 'ghost small', async () => {
-      const name = prompt(__('Neuer Name'), info.name);
-      if (!name) return;
-      const r = await api.renameHtmlApp(id, name);
-      if (!r.ok) return void toast(r.error.message, 'bad');
-      await nav.onChanged();
-    }),
-    button(__('Löschen'), 'ghost small danger', async () => {
-      if (!(await confirmBox(__('„{name}“ löschen?', { name: info.name }), __('Die HTML-App, alle Fassungen und ihr gespeicherter Zustand werden entfernt. Ein Backup davor ist empfehlenswert.'), __('Löschen')))) return;
-      const r = await api.deleteHtmlApp(id);
-      if (!r.ok) return void toast(r.error.message, 'bad');
-      toast(__('„{name}“ gelöscht', { name: info.name }));
-      await nav.onDeleted();
-    }),
-  );
   mount();
+  return { restart: mount, inspect };
+}
+
+/** Einbettung (ADR-0102): App wählen, Name des Reiters, Recht auf die Tabellen dieser App. */
+async function openEmbed(api: ForgeApi, info: HtmlAppSummary, nav: HtmlAppNav): Promise<void> {
+  const d = el('dialog', 'sheet');
+  d.dataset.role = 'html-embed-dialog';
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  const form = el('form', 'form');
+  form.noValidate = true;
+  form.append(
+    el('h2', undefined, __('„{name}“ in eine App einbetten', { name: info.name })),
+    el('p', 'meta', __('Die HTML-App erscheint als eigener Reiter neben den Tabellen. Sie läuft weiter isoliert ohne Internet und erreicht über window.forge alle Tabellen dieser App – auch solche, die später dazukommen. Jede Änderung läuft über das Journal und lässt sich rückgängig machen.')),
+  );
+  const field = (label: string, input: HTMLElement & { id: string }) => {
+    const w = el('div', 'field');
+    const l = el('label', 'field-label', label);
+    l.htmlFor = input.id;
+    w.append(l, input);
+    form.append(w);
+  };
+  const appSel = el('select');
+  appSel.id = 'embed-app';
+  appSel.dataset.role = 'html-embed-app';
+  const none = el('option', undefined, __('Nicht eingebettet'));
+  none.value = '';
+  appSel.append(none);
+  for (const a of await api.listApps()) {
+    const o = el('option', undefined, a.name);
+    o.value = a.id;
+    appSel.append(o);
+  }
+  appSel.value = info.embed?.appId ?? '';
+  field(__('App'), appSel);
+  const label = el('input');
+  label.id = 'embed-label';
+  label.dataset.role = 'html-embed-label';
+  label.maxLength = 60;
+  label.placeholder = info.name;
+  label.value = info.embed?.label ?? '';
+  field(__('Name des Reiters'), label);
+  const mode = el('select');
+  mode.id = 'embed-mode';
+  for (const [v, l] of [['write', __('Lesen und schreiben')], ['read', __('Nur lesen')]] as const) {
+    const o = el('option', undefined, l);
+    o.value = v;
+    mode.append(o);
+  }
+  mode.value = info.embed?.mode ?? 'write';
+  field(__('Zugriff auf die Tabellen der App'), mode);
+  const sync = () => {
+    label.disabled = mode.disabled = !appSel.value;
+  };
+  appSel.addEventListener('change', sync);
+  sync();
+  const err = el('div', 'form-error');
+  err.setAttribute('role', 'alert');
+  const actions = el('div', 'form-actions');
+  const save = el('button', 'primary', __('Speichern'));
+  save.type = 'submit';
+  save.dataset.role = 'html-embed-save';
+  actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => d.close()), save);
+  form.append(err, actions);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const target = appSel.value;
+    const r = await api.embedHtmlApp(info.id, target ? { appId: target, label: label.value, mode: mode.value as 'read' | 'write' } : null);
+    if (!r.ok) return void (err.textContent = r.error.message);
+    d.close();
+    const host = appSel.selectedOptions[0]?.textContent ?? '';
+    toast(target ? __('Als Reiter in „{app}“ eingebettet', { app: host }) : __('Einbettung aufgehoben'));
+    if (target) await nav.openApp(target);
+    else await nav.onChanged();
+  });
+  d.append(form);
+  d.showModal();
+  appSel.focus();
 }
 
 /** Datenzugriff (Stufe K2b): je CUONG-OS-Tabelle kein Zugriff, Lesen oder Lesen und Schreiben. */
