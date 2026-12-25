@@ -34,6 +34,18 @@ Vier Säulen mit je drei Bereichen; sie liegen bei der Installation als Einträg
 | Habit | Gewohnheiten + Abhakliste | Art (unterstützend/erhaltend), Häufigkeit, Zielwert, Auslöser, Aktiv; Abhakliste: Datum, Menge | Ziel oder Lebensbereich |
 | Review | Reviews | Rhythmus (täglich … jährlich), Zeitraum, Kennzahlen, Reflexion, Verantwortlichkeit, Anpassungen | mehrere Ziele, mehrere Lebensbereiche |
 
+### Zusatz: Affirmationen (ADR-0103)
+
+[FEST] Auf Wunsch ergänzt „Affirmationen einrichten“ im Cockpit zwei Tabellen, auch in schon bestehenden Life-OS-Apps:
+
+| Tabelle | Wesentliche Felder | Bezüge |
+|---|---|---|
+| Affirmationen | Affirmation, Nummer, Kategorie, Englisch, Vietnamesisch, Aktiv | – |
+| Gezogene Karten | Affirmation (Text beim Ziehen), Datum, Art (Tageskarte/Gezogen), Sprache | Karte |
+
+Das Cockpit zeigt die Karte des Tages und die zuletzt gezogenen Karten. Die Karten trägt man selbst ein, oder eine eingebettete
+HTML-Seite (ADR-0102) legt sie an. CUONG OS liefert keine Karten mit.
+
 ## 3. Ablauf (Design → Explore → Plan → Act → Reflect)
 
 | Schritt | Wo |

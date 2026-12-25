@@ -1021,6 +1021,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .lo-warnings li { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: 6px 10px; margin: 8px 0 0; }
 .lo-overdue > span:first-child { color: var(--bad); font-weight: 600; }
 .lo-done > span:first-child { text-decoration: line-through; color: var(--muted); }
+.lo-card[data-role="lifeos-affirmations"] { grid-column: 1 / -1; }
+.lo-day-card { margin: 4px 0; font-family: Georgia, 'Times New Roman', serif; font-size: 1.45rem; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.lo-day-category { text-align: center; }
+.lo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.lo-history { margin-top: 10px; }
+.lo-history summary { cursor: pointer; min-height: 24px; }
 button.lo-due { border-color: var(--accent); color: var(--accent); }
 
 /* Vorschläge von Agenten (ADR-0060) */

@@ -1020,6 +1020,31 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         else toast(r.error.message, 'bad');
         await refresh();
       },
+      drawCard: async () => {
+        const r = await api.lifeOsDrawCard(state.appId, newOpId());
+        if (!r.ok) toast(r.error.message, 'bad');
+        else if (r.value.txId) toast(__('Tageskarte gezogen'), 'ok', undoAction(r.value.txId));
+        await refresh();
+      },
+      setupAffirmations: async () => {
+        if (!(await confirmBox(__('Affirmationen einrichten?'), __('Die App bekommt zwei neue Tabellen: „Affirmationen“ und „Gezogene Karten“. Vorhandene Tabellen und Daten bleiben unverändert; vorher entsteht ein Schnappschuss.'), __('Einrichten')))) return;
+        const r = await api.lifeOsSetupAffirmations(state.appId);
+        if (!r.ok) return void toast(r.error.message, 'bad');
+        toast(__('Affirmationen eingerichtet'));
+        // Neue Tabellen: App mit der neuen Definition neu aufbauen
+        await startApp(root, api, appId, _info, below, headerExtras, {}, navigate);
+      },
+      // [ANNAHME] Die Karten-Seite ist die eingebettete HTML-App mit „Affirmation“ im Namen (ADR-0103)
+      openCards: (() => {
+        const page = embedded.find((h) => /affirmation/i.test(`${h.embed?.label ?? ''} ${h.name}`));
+        return page
+          ? () => {
+              state.dashboardId = HTML_TAB + page.id;
+              renderTabs();
+              void refresh();
+            }
+          : null;
+      })(),
     };
   }
 

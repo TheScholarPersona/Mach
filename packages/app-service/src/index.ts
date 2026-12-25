@@ -19,6 +19,7 @@ export type { ConversionPreview, DocumentImportResult } from './service.ts';
 export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMatches, dateReachedWhere, computeFormula, addDays, DATE_CATCH_UP_DAYS, NOTICE_LOG_SIZE, APPROVAL_LIMIT, type AutomationRun, type AutomationNotice, type AutomationApproval } from './automation-engine.ts';
 
 export { newTableCsv } from './csv-import.ts';
+export { affirmationsView, pickDayCard, dayCardOf, cardText, withAffirmations, affirmationTables, type AffirmationsView, type AffirmationCard, type CardDraw } from './affirmations.ts';
 export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';
 export { agentName, buildOpenApi, type AgentProposal, type AppProposalItem, type ApiGrantMode } from './agent-api.ts';
 export { activateDatabase, addDatabase, databaseFileName, databaseLocations, newDatabaseId, parseRegistry, removeDatabase, renameDatabase, serializeRegistry, DEFAULT_DATABASE_ID, DEFAULT_DATABASE_NAME, MAX_DATABASES, type DatabaseEntry, type DatabaseRegistry } from './database-registry.ts';

@@ -27,6 +27,7 @@ import { ASSISTANT_MAX_SOURCES, assistantQuestionProblem, assistantTerms, buildA
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
+import { affirmationsView, affirmationTables, cardText, dayCardOf, pickDayCard, randomIndex, withAffirmations, DAY_CARD, type AffirmationCard, type AffirmationsView, type CardDraw } from './affirmations.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { addDays, APPROVAL_LIMIT, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationApproval, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
@@ -3553,7 +3554,7 @@ export class SessionService {
    * Cockpit für Apps aus der Vorlage „Life OS“ (Kennzeichen `x-cuong-lifeos`): Scorecard, Fokus, Heute, Review-Rhythmus, Hinweise.
    * Tabellen und Felder werden über ihre Schlüssel gefunden, Auswahlwerte über ihre Bezeichnung; fehlt etwas, gibt es kein Cockpit.
    */
-  async lifeOs(appId: string): Promise<Result<LifeOsOverview>> {
+  async lifeOs(appId: string): Promise<Result<LifeOsOverview & { affirmations: AffirmationsView }>> {
     const model = await this.svc.model(appId);
     const def = model.def;
     if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
@@ -3609,7 +3610,79 @@ export class SessionService {
         return c && date ? [{ cadence: c, date }] : [];
       }),
     };
-    return ok(lifeOsOverview(input));
+    const aff = await this.affirmationData(model);
+    return ok({ ...lifeOsOverview(input), affirmations: aff ? affirmationsView(aff.cards, aff.draws, this.today()) : { state: 'missing', today: null, recent: [] } });
+  }
+
+  /** Karten und Verlauf (ADR-0103); null, wenn die Tabellen fehlen oder umgebaut wurden. */
+  private async affirmationData(model: AppModel): Promise<{ cards: AffirmationCard[]; draws: CardDraw[]; tables: { cards: TableDef; draws: TableDef } } | null> {
+    const tables = affirmationTables(model.def);
+    if (!tables) return null;
+    const read = (t: TableDef, r: RecordData, key: string): unknown => {
+      const f = t.fields.find((x) => x.key === key && !x.archived)!;
+      const v = r.values[f.id] ?? null;
+      return f.type === 'single_select' ? (f.options?.choices?.find((c) => c.id === v)?.label ?? null) : v;
+    };
+    const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+    const cards = (await this.allRecords(model, requireTable(model, tables.cards.id))).map((r) => {
+      const v = (k: string) => read(tables.cards, r, k);
+      return { id: r.id, text: text(v('affirmation')) ?? '', english: text(v('englisch')), vietnamese: text(v('vietnamesisch')), category: text(v('kategorie')), active: v('aktiv') !== false };
+    });
+    const draws = (await this.allRecords(model, requireTable(model, tables.draws.id))).flatMap((r) => {
+      const v = (k: string) => read(tables.draws, r, k);
+      const date = text(v('datum'));
+      return date ? [{ id: r.id, date, text: text(v('affirmation')) ?? '', card: text(v('karte')), day: v('art') === DAY_CARD, language: text(v('sprache')), createdAt: r.createdAt }] : [];
+    });
+    return { cards, draws, tables };
+  }
+
+  /**
+   * Tabellen „Affirmationen“ und „Gezogene Karten“ in einer Life-OS-App ergänzen (ADR-0103, nur Designer): rein additive
+   * Veröffentlichung mit Schnappschuss. Schon eingerichtet → ohne Änderung ok; offener Studio-Entwurf → abgelehnt.
+   */
+  async lifeOsSetupAffirmations(appId: string): Promise<Result<true>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const def = (await this.svc.model(appId)).def;
+    if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
+    if (affirmationTables(def)) return ok(true);
+    if (await loadDraft(this.ws, appId)) return err(forgeError('lifeos.draft_open', 'Für diese App liegt ein Entwurf im Studio – bitte zuerst veröffentlichen oder verwerfen'));
+    const next = withAffirmations(def, { random: this.ws.random, nowIso: this.ws.nowIso() });
+    if (!next) return err(forgeError('lifeos.affirmations_taken', 'Es gibt schon eine Tabelle „Affirmationen“ oder „Gezogene Karten“ mit anderem Aufbau – bitte im Studio umbenennen oder archivieren und entfernen'));
+    const p = await planMigration(this.ws, appId, next);
+    if (!p.ok) return p;
+    if (p.value.plan.severity !== 'safe') return err(forgeError('lifeos.affirmations_unsafe', 'Die Ergänzung wäre keine reine Erweiterung'));
+    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: p.value.plan.definitionHash, source: 'studio', ...this.migrationSnapshot() });
+    if (!r.ok) return r;
+    this.svc.invalidate(appId);
+    const txId = await this.lastTx();
+    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    return ok(true);
+  }
+
+  /** Tageskarte ziehen (ADR-0103): höchstens eine je Tag; ist sie schon gezogen, kommt sie unverändert zurück (`txId` null). */
+  async lifeOsDrawCard(appId: string, clientOpId?: string): Promise<Result<{ text: string; txId: string | null }>> {
+    const model = await this.svc.model(appId);
+    const data = model.def['x-cuong-lifeos'] === 1 ? await this.affirmationData(model) : null;
+    if (!data) return err(forgeError('lifeos.no_affirmations', 'Affirmationen sind in dieser App nicht eingerichtet'));
+    const existing = dayCardOf(data.draws, this.today());
+    if (existing) return ok({ text: existing.text, txId: null });
+    const card = pickDayCard(data.cards, data.draws, (n) => randomIndex(this.ws.random, n));
+    if (!card) return err(forgeError('lifeos.no_cards', 'Noch keine aktive Karte vorhanden'));
+    // Sprache wie beim letzten Ziehen
+    const last = data.draws.reduce<CardDraw | null>((m, d) => (d.language && (!m || d.createdAt > m.createdAt) ? d : m), null)?.language ?? 'Deutsch';
+    const t = data.tables.draws;
+    const f = (key: string) => t.fields.find((x) => x.key === key && !x.archived)!;
+    const choice = (key: string, label: string) => f(key).options?.choices?.find((c) => c.label === label && !c.archived)?.id ?? null;
+    const text = cardText(card, last);
+    const r = await this.execute({
+      type: 'record.create',
+      appId,
+      tableId: t.id,
+      values: { [f('affirmation').id]: text, [f('datum').id]: this.today(), [f('karte').id]: card.id, [f('art').id]: choice('art', DAY_CARD), [f('sprache').id]: choice('sprache', last) },
+      ...(clientOpId ? { clientOpId } : {}),
+    });
+    return r.ok ? ok({ text, txId: r.txId }) : err(r.error);
   }
 
   // ================= Rückgängig =================

@@ -2474,6 +2474,29 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.waitForSelector('dialog >> label:has-text("Titel")');
   check((await page.inputValue('dialog >> label:has-text("Titel") >> xpath=following-sibling::input')).startsWith('Wochenreview') && (await page.locator('dialog >> label:has-text("Rhythmus") >> xpath=following-sibling::select').evaluate((s) => s.selectedOptions[0]?.textContent)) === 'Wöchentlich', `${tag} Review aus dem Cockpit nicht vorbelegt`);
   await page.keyboard.press('Escape');
+  // ADR-0103: Affirmationen einrichten; eingebettete Karten-Seite liefert Karten und zieht die erste des Tages; Cockpit zeigt Tageskarte und Verlauf
+  await page.click('[data-role="lifeos-tab"]');
+  await page.click('[data-role="lifeos-affirmations-setup"]');
+  await page.click('dialog[open] button:has-text("Einrichten")');
+  check(await appears(page, '.tabs button:has-text("Gezogene Karten")') && await appears(page, '[data-role="lifeos-affirmations"]:has-text("Noch keine aktive Karte")'), `${tag} Affirmationen nicht eingerichtet`);
+  const CARDS = `<!doctype html><title>Affirmationen</title><p id="out">…</p><button id="seed">Karten</button><script>
+document.getElementById('seed').onclick = async () => { try {
+  for (const [nummer, affirmation] of [[1, 'Ich bin ruhig.'], [2, 'Ich wachse.']]) await forge.create('affirmationen', { nummer, affirmation, kategorie: 'Ruhe & Präsenz' });
+  document.getElementById('out').textContent = 'fertig'; } catch (e) { document.getElementById('out').textContent = e.message; } };
+</script>`;
+  const [chooserAf] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="html-import"]')]);
+  await chooserAf.setFiles({ name: 'karten.html', mimeType: 'text/html', buffer: Buffer.from(CARDS) });
+  await page.click('[data-role="html-embed"]');
+  await page.selectOption('[data-role="html-embed-app"]', { label: 'Mein Leben' });
+  await page.click('[data-role="html-embed-save"]');
+  await page.click('[data-role="lifeos-affirmations"] button:has-text("Karten öffnen")');
+  await page.frameLocator('.view-html iframe.html-frame').locator('#seed').click();
+  check(await page.frameLocator('.view-html iframe.html-frame').locator('#out:text-is("fertig")').waitFor({ timeout: 5000 }).then(() => true, () => false), `${tag} Karten-Seite schreibt keine Karten`);
+  await page.click('[data-role="lifeos-tab"]');
+  await page.click('[data-role="lifeos-draw"]');
+  check(await appears(page, '[data-role="lifeos-day-card"]:text-matches("^Ich (bin ruhig|wachse)\\\\.$")') && !(await page.$('[data-role="lifeos-draw"]')), `${tag} Tageskarte fehlt im Cockpit`);
+  await page.click('[data-role="lifeos-affirmations"] button:has-text("Verlauf öffnen")');
+  check(await appears(page, '.grid tbody tr:has-text("Tageskarte")') && (await page.locator('.grid tbody tr').count()) === 1, `${tag} Tageskarte fehlt im Verlauf`);
   await page.click('[data-role="nexus-link"]');
 
   // ADR-0073: Literatur – Vorlage, BibTeX einlesen (Dublette erkannt), Literaturverzeichnis (APA), Zitat [@schlüssel] im Wiki öffnet die Quelle
