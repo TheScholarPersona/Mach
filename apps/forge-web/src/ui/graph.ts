@@ -88,8 +88,8 @@ export function relationGraph(def: AppDefinition, onSelect: (tableId: string) =>
     const p = pos.get(t.id)!;
     const g = svg('g', { class: `rel-card${t.id === selected ? ' selected' : ''}`, tabindex: 0, role: 'button' });
     g.setAttribute('aria-label', __('Tabelle {name} öffnen', { name: t.name }));
-    g.append(svg('rect', { x: p.x, y: p.y, width: W, height: p.h, rx: 10, class: 'rel-box' }));
-    g.append(svg('rect', { x: p.x, y: p.y, width: W, height: HEAD - 6, rx: 10, class: 'rel-head' }));
+    g.append(svg('rect', { x: p.x, y: p.y, width: W, height: p.h, class: 'rel-box' }));
+    g.append(svg('rect', { x: p.x, y: p.y, width: W, height: HEAD - 6, class: 'rel-head' }));
     g.append(svg('text', { x: p.x + 12, y: p.y + 21, class: 'rel-title' }, t.name.length > 26 ? `${t.name.slice(0, 25)}…` : t.name));
     const fields = shown(t);
     fields.slice(0, MAX_ROWS).forEach((f) => {
