@@ -2,6 +2,7 @@
  * Nexus-Startseite (Stufe E2): Suche über alle Apps, zuletzt bearbeitete Einträge, Apps mit Kennzahlen.
  * Trefferauszüge kommen mit Steuerzeichen-Markierung aus dem Kern und werden als Textknoten + <mark> gezeichnet (kein innerHTML).
  */
+import { lineMotif } from './motif.ts';
 import type { DueItem, NexusCardId, NexusOverview, NexusSettings } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { onboardingComplete, onboardingSteps, type OnboardingAction, type OnboardingStep } from '@forge/view-model';
@@ -90,13 +91,17 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
 
   // Kopfbereich wie in Studio 3.0 (Stufe U1): Leitsatz, Kennzeichen des Arbeitsbereichs, Suche über alle Apps
   const head = el('header', 'nexus-head nexus-hero');
-  const chips = el('div', 'hero-chips');
-  chips.append(
-    el('span', 'hero-chip', __('Einzelplatz · lokal')),
-    el('span', `hero-chip ${ctx.info.persistent ? 'ok' : 'warn'}`, ctx.info.persistent ? __('SQLite · OPFS dauerhaft') : __('Nur Arbeitsspeicher')),
-    el('span', 'hero-chip', (overview.apps.length === 1 ? __('1 App') : __('{n} Apps', { n: overview.apps.length.toLocaleString(LOCALE) }))),
-    el('span', 'hero-chip', (totalRecords === 1 ? __('1 Eintrag') : __('{n} Einträge', { n: totalRecords.toLocaleString(LOCALE) }))),
-  );
+  // Kennzahlen des Arbeitsbereichs als ruhige Leiste unter dem Kopf
+  const facts = el('dl', 'hero-facts');
+  const fact = (label: string, value: string, cls = '') => {
+    const d = el('div', `hero-fact ${cls}`.trim());
+    d.append(el('dt', undefined, label), el('dd', undefined, value));
+    facts.append(d);
+  };
+  fact(__('Apps'), overview.apps.length.toLocaleString(LOCALE), 'figure');
+  fact(__('Einträge'), totalRecords.toLocaleString(LOCALE), 'figure');
+  fact(__('Speicher'), ctx.info.persistent ? __('SQLite · OPFS dauerhaft') : __('Nur Arbeitsspeicher'), ctx.info.persistent ? 'ok' : 'warn');
+  fact(__('Betrieb'), __('Einzelplatz · lokal'));
   const searchLabel = el('label', 'hero-label', __('Suche über alle Apps · lokal'));
   searchLabel.htmlFor = 'nexus-search';
   const searchRow = el('div', 'hero-search');
@@ -108,15 +113,18 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   searchRow.append(icon('search', 'icon hero-search-icon'), search);
   const results = el('div', 'nexus-results');
   results.setAttribute('aria-live', 'polite');
-  head.append(
+  const { art, toggle } = lineMotif();
+  const intro = el('div', 'hero-text');
+  intro.append(
     el('p', 'eyebrow', __('CUONG OS · Persönlicher Arbeitsbereich')),
     el('h1', 'hero-title', __('Dein persönliches Command Center.')),
     el('p', 'hero-sub', __('Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.')),
-    chips,
     searchLabel,
     searchRow,
-    results,
   );
+  const stage = el('div', 'hero-stage');
+  stage.append(art, intro, toggle);
+  head.append(stage, results, facts);
   page.append(head);
 
   // Schnellaktionen

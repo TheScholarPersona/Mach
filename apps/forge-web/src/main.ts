@@ -240,8 +240,11 @@ async function boot(): Promise<void> {
   // Startseite ist Nexus (Stufe E2) – wie in Studio 3.0
   let route: Route = { kind: 'nexus' };
 
+  /** Nur beim Seitenwechsel blendet der Inhalt ein, nicht beim Neuzeichnen derselben Seite. */
+  let entering = true;
   const go = async (r: Route) => {
     route = r;
+    entering = true;
     await render();
   };
   // „Im Graph zeigen“ aus einem Eintrag (Stufe G3): Formular schließen, Umgebung im Wissensgraph öffnen
@@ -479,6 +482,11 @@ async function boot(): Promise<void> {
   async function render(): Promise<void> {
     // Späte Antworten einer früheren Seite dürfen eine neuere Navigation nicht überschreiben.
     const content = el('section', 'content');
+    if (entering) {
+      entering = false;
+      content.classList.add('enter');
+      setTimeout(() => content.classList.remove('enter'), 1_200);
+    }
     workspace.replaceChildren(topbar, content);
     await renderSidebar();
     if (!content.isConnected) return;

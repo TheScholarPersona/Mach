@@ -775,6 +775,18 @@ for (const colorScheme of ['light', 'dark']) {
   // Startseite ist Nexus (Stufe E2)
   await page.waitForSelector('.nexus');
   check(await page.locator('.nexus .app-card').count() === 0, `${tag} Neuer Arbeitsbereich enthält vorinstallierte Apps`);
+  // ADR-0105: Linienmotiv bewegt sich und lässt sich anhalten
+  const motifLine = () => page.getAttribute('.hero-motif path', 'd');
+  const motifMoves = async () => {
+    const before = await motifLine();
+    await page.waitForTimeout(400);
+    return before !== await motifLine();
+  };
+  check(await motifMoves(), `${tag} Linienmotiv bewegt sich nicht`);
+  await page.click('[data-role="motif-toggle"]');
+  await page.waitForTimeout(100);
+  check(!(await motifMoves()), `${tag} Linienmotiv lässt sich nicht anhalten`);
+  await page.click('[data-role="motif-toggle"]');
   await page.click('[data-role="new-app"]');
   check(await page.locator('[data-template="Fahrzeugverwaltung"]').count() === 0, `${tag} Fahrzeugverwaltung in der Vorlagengalerie`);
   const [fixturePicker] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="template-file"]')]);
