@@ -36,9 +36,11 @@ function statusText(s: SyncSettingsView): string {
   return parts.join(' · ');
 }
 
-/** Bereich „Synchronisation“ unter „Daten & Sicherung“. */
-export async function syncPanel(api: ForgeApi, onChanged: () => Promise<void>): Promise<HTMLElement> {
-  const s = await api.syncSettings();
+/**
+ * Bereich „Synchronisation“ unter „Daten & Sicherung“. Das Formular wird nur am Anfang und nach dem Speichern gefüllt:
+ * Ein Durchgang kann enden, während jemand tippt. `onApplied` läuft nach jedem Durchgang (Seitenleiste).
+ */
+export async function syncPanel(api: ForgeApi, onApplied: () => Promise<void>): Promise<HTMLElement> {
   const panel = el('section', 'data-panel');
   panel.dataset.role = 'sync-panel';
   panel.append(
@@ -47,24 +49,21 @@ export async function syncPanel(api: ForgeApi, onChanged: () => Promise<void>): 
     el('p', 'muted', __('Auf einem weiteren Gerät am besten eine neue, leere Datenbank anlegen und dort denselben Server und Raum eintragen. Die Adresse des Servers muss unter „Integrationen → Netz-Freigaben“ stehen.')),
   );
   const form = el('form', 'rest-form');
-  const input = (value: string, label: string, type = 'text') => {
-    const i = Object.assign(el('input'), { type, value });
+  const input = (label: string, type = 'text') => {
+    const i = Object.assign(el('input'), { type });
     i.setAttribute('aria-label', label);
     return i;
   };
-  const url = input(s.url, __('Adresse des Sync-Servers'));
+  const url = input(__('Adresse des Sync-Servers'));
   url.placeholder = 'http://localhost:8788';
-  const space = input(s.space, __('Raum'));
+  const space = input(__('Raum'));
   space.placeholder = __('z. B. familie');
-  const token = input('', __('Zugangsschlüssel'), 'password');
+  const token = input(__('Zugangsschlüssel'), 'password');
   token.autocomplete = 'off';
-  token.placeholder = s.hasToken ? __('gespeichert – leer lassen zum Behalten') : __('vom Sync-Server beim Start ausgegeben');
-  const enabled = Object.assign(el('input'), { type: 'checkbox', checked: s.enabled });
-  enabled.setAttribute('aria-label', __('Synchronisation eingeschaltet'));
-  const autos = Object.assign(el('input'), { type: 'checkbox', checked: s.runsAutomations });
-  autos.setAttribute('aria-label', __('Zeitgesteuerte Automationen auf diesem Gerät ausführen'));
+  const enabled = input(__('Synchronisation eingeschaltet'), 'checkbox');
+  const autos = input(__('Zeitgesteuerte Automationen auf diesem Gerät ausführen'), 'checkbox');
   // Beim ersten Einrichten entscheidet der Dienst (Gerät ohne Apps tritt bei → aus), sofern das Häkchen nicht bewusst gesetzt wurde
-  let autosTouched = !!s.url;
+  let autosTouched = false;
   autos.addEventListener('change', () => (autosTouched = true));
   const labeled = (label: string, i: HTMLElement) => {
     const w = el('label', 'field');
@@ -78,21 +77,21 @@ export async function syncPanel(api: ForgeApi, onChanged: () => Promise<void>): 
   };
   const grid = el('div', 'form-grid');
   grid.append(labeled(__('Adresse des Sync-Servers'), url), labeled(__('Raum'), space), labeled(__('Zugangsschlüssel'), token));
-  const status = el('p', 'meta', statusText(s));
+  const status = el('p', 'meta');
   status.dataset.role = 'sync-status';
   status.setAttribute('aria-live', 'polite');
-  const error = el('p', 'form-error', s.lastError ?? '');
-  error.hidden = !s.lastError;
-  const device = el('p', 'meta', __('Dieses Gerät: {id}', { id: s.deviceId }));
+  const error = el('p', 'form-error');
+  const device = el('p', 'meta');
+  let running = false;
 
   const save = el('button', 'primary', __('Speichern'));
   save.type = 'submit';
   save.dataset.role = 'sync-save';
   const now = button(__('Jetzt synchronisieren'), 'ghost', async () => {
-    now.disabled = true;
+    running = now.disabled = true;
     status.textContent = __('Synchronisiere …');
     const r = await api.syncNow();
-    now.disabled = false;
+    running = false;
     if (!r.ok) {
       toast(r.error.message, 'bad');
     } else {
@@ -102,10 +101,10 @@ export async function syncPanel(api: ForgeApi, onChanged: () => Promise<void>): 
           : __('Synchronisiert – nichts Neues'),
       );
     }
-    await onChanged();
+    await refresh();
+    await onApplied();
   });
   now.dataset.role = 'sync-now';
-  now.disabled = !s.enabled;
   const actions = el('div', 'form-actions');
   actions.append(now, save);
   form.append(grid, check(enabled, __('Eingeschaltet (alle 30 Sekunden und beim Öffnen abgleichen)')), check(autos, __('Zeitgesteuerte Automationen auf diesem Gerät ausführen (nur auf einem Gerät einschalten)')), actions, status, error, device);
@@ -113,15 +112,37 @@ export async function syncPanel(api: ForgeApi, onChanged: () => Promise<void>): 
     e.preventDefault();
     const r = await api.setSyncSettings({ url: url.value.trim(), space: space.value.trim(), ...(token.value.trim() ? { token: token.value.trim() } : {}), enabled: enabled.checked, ...(autosTouched ? { runsAutomations: autos.checked } : {}) });
     if (!r.ok) return void toast(r.error.message, 'bad');
+    fill(r.value);
     toast(r.value.enabled ? __('Synchronisation gespeichert') : __('Synchronisation ausgeschaltet'));
     restartSyncLoop(api);
-    await onChanged();
+    await refresh();
   });
   panel.append(form);
 
+  function fill(s: SyncSettingsView): void {
+    url.value = s.url;
+    space.value = s.space;
+    token.value = '';
+    token.placeholder = s.hasToken ? __('gespeichert – leer lassen zum Behalten') : __('vom Sync-Server beim Start ausgegeben');
+    enabled.checked = s.enabled;
+    autos.checked = s.runsAutomations;
+    autosTouched = !!s.url;
+  }
+
+  /** Frischt Zustand und Konflikte auf; das Formular bleibt, wie es ist. */
+  async function refresh(): Promise<void> {
+    const [s, conflicts] = await Promise.all([api.syncSettings(), api.syncConflicts()]);
+    if (!running) status.textContent = statusText(s);
+    error.textContent = s.lastError ?? '';
+    error.hidden = !s.lastError;
+    device.textContent = __('Dieses Gerät: {id}', { id: s.deviceId });
+    now.disabled = running || !s.enabled;
+    while (form.nextSibling) form.nextSibling.remove();
+    if (conflicts.length) panel.append(conflictBox(conflicts));
+  }
+
   // Konflikte: der unterlegene Wert bleibt hier sichtbar, bis er als erledigt markiert ist
-  const conflicts = await api.syncConflicts();
-  if (conflicts.length) {
+  function conflictBox(conflicts: readonly SyncConflictView[]): HTMLElement {
     const box = el('div', 'sync-conflicts');
     box.dataset.role = 'sync-conflicts';
     box.append(el('h3', undefined, __('Konflikte')), el('p', 'muted', __('Wurde dasselbe Feld auf zwei Geräten geändert, gilt die spätere Änderung. Der überschriebene Wert steht hier – „Diesen Wert übernehmen“ schreibt ihn als neue Änderung zurück (rückgängig machbar, wird an alle Geräte gesendet).')));
@@ -137,21 +158,24 @@ export async function syncPanel(api: ForgeApi, onChanged: () => Promise<void>): 
                 const r = await api.adoptSyncConflict(c.id);
                 if (!r.ok) toast(r.error.message, 'bad');
                 else toast(__('Wert übernommen – wird beim nächsten Abgleich an die anderen Geräte gesendet'));
-                await onChanged();
+                await refresh();
               }),
             ]
           : []),
         button(__('Erledigt'), 'ghost', async () => {
           const r = await api.resolveSyncConflict(c.id);
           if (!r.ok) toast(r.error.message, 'bad');
-          await onChanged();
+          await refresh();
         }),
       );
       ul.append(li);
     }
     box.append(ul);
-    panel.append(box);
+    return box;
   }
+
+  fill(await api.syncSettings());
+  await refresh();
   return panel;
 }
 

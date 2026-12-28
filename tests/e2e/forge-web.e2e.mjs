@@ -351,8 +351,18 @@ for (const colorScheme of ['light', 'dark']) {
   );
   await lab.click('[data-role="mode-studio"]');
   await lab.click('[data-role="relations"]');
+  // Auswahl im Augenblick ihres Erscheinens: Sie muss schon dann reagieren
+  await lab.evaluate(() => {
+    const seen = new globalThis.MutationObserver(() => {
+      const t = [...document.querySelectorAll('dialog[open] select')].find((x) => [...x.options].some((o) => o.text === 'Neue Ziele'));
+      if (!t) return;
+      seen.disconnect();
+      t.value = [...t.options].find((o) => o.text === 'Neue Ziele').value;
+      t.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  });
   await labButton('Zieltabelle ändern').click();
-  await lab.getByLabel('Neue Zieltabelle').selectOption({ label: 'Neue Ziele' });
   const mapping = lab.getByLabel(/^Alter Wert/);
   await mapping.waitFor();
   check(
@@ -3010,6 +3020,22 @@ document.getElementById('seed').onclick = async () => { try {
   await syncNow(a.p);
   await a.p.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   check(await appears(a.p, '.grid tbody tr:has-text("Von Gerät B")'), `${tag} Gerät A: Änderung von Gerät B nicht übernommen`);
+
+  // Endet ein Durchgang, während jemand im Formular arbeitet, bleiben die Eingaben stehen (der Server antwortet hier erst danach)
+  await a.p.click('[data-role="settings-link"]');
+  const syncOn = '[data-role="sync-panel"] input[aria-label="Synchronisation eingeschaltet"]';
+  const [handle] = syncServer.listeners('request');
+  let answer;
+  const held = new Promise((r) => (answer = r));
+  syncServer.removeAllListeners('request').on('request', async (req, res) => (await held, handle(req, res)));
+  await a.p.click('[data-role="sync-panel"] [data-role="sync-now"]');
+  await a.p.waitForSelector('[data-role="sync-status"]:has-text("Synchronisiere …")');
+  await a.p.uncheck(syncOn);
+  answer();
+  await a.p.waitForSelector('[data-role="sync-status"]:has-text("Zuletzt synchronisiert")');
+  check(!(await a.p.isChecked(syncOn)), `${tag} Durchgang verwirft Eingaben im Formular`);
+  await a.p.click('[data-role="sync-panel"] [data-role="sync-save"]');
+  check(await appears(a.p, '.toast:has-text("Synchronisation ausgeschaltet")') && await appears(a.p, '[data-role="sync-now"][disabled]'), `${tag} Synchronisation lässt sich nicht ausschalten`);
   if (syncErrors.length) console.error(`${tag} Fehler: ${syncErrors.join(' | ')}`);
   check(!syncErrors.length, `${tag} Konsolen- oder Seitenfehler`);
   await a.c.close();

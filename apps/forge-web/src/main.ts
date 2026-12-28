@@ -609,7 +609,7 @@ async function boot(): Promise<void> {
         await render();
       };
       const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
-      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, render), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, renderSidebar), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;

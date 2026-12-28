@@ -144,7 +144,7 @@ export async function relationDialog(
     if (retarget) {
       target.add(new Option(__('Bitte auswählen'), ''));
       for (const t of draft.tables.filter((t) => t.id !== old.id && !t.archived)) target.add(new Option(t.name, t.id));
-      ui.box.append(labeled(__('Neue Zieltabelle'), target), mappings);
+      // Erst laden, dann zeigen: Eine Auswahl, die vor target.onchange kommt, bliebe ohne Zuordnungen
       const oldLabels = usage.count ? await recordLabels(api, active.app.id, old, true) : new Map<string, string>();
       const validate = () => {
         add.disabled = !target.value || controls.size !== usage.targets.length || [...controls.values()].some((c) => !c.value);
@@ -168,6 +168,7 @@ export async function relationDialog(
         validate();
       };
       validate();
+      ui.box.append(labeled(__('Neue Zieltabelle'), target), mappings);
     }
     ui.box.append(
       el(
