@@ -98,6 +98,16 @@ CREATE TABLE _forge_blob (
   created_at   TEXT NOT NULL,
   ref_count    INTEGER NOT NULL DEFAULT 0   -- Aufräumen nur nach Prüfung
 ) STRICT;
+
+-- Zuordnung eigener Einträge zu Einträgen eines fremden Dienstes (ADR-0106, Migration 7): nur dieses Gerät, nicht synchronisiert
+CREATE TABLE _forge_external_link (
+  link_id      TEXT NOT NULL,               -- Verknüpfung (Workspace-Einstellung, z. B. ein Apple-Kalender)
+  external_id  TEXT NOT NULL,
+  record_id    TEXT NOT NULL,               -- eindeutig je Verknüpfung
+  base         TEXT NOT NULL,               -- JSON: zuletzt abgeglichener Stand, Grundlage für das Zusammenführen
+  synced_at    TEXT NOT NULL,
+  PRIMARY KEY (link_id, external_id)
+) STRICT;
 ```
 
 ## 3. Fachtabellen

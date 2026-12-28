@@ -9,6 +9,7 @@ export { parseBridgeCall, bridgeFields, toBridgeRecord, fromBridgeValues, BRIDGE
 export type { HtmlGrant, HtmlEmbed } from '@forge/data-engine';
 export { buildDataFile, parseImport, planTableImport, DATA_FORMAT, type DataFile, type ImportMode, type ImportOptions, type TablePlan } from './data-exchange.ts';
 export { toMarkdown, displayValue, type MarkdownLayout, type MarkdownOptions } from './markdown-export.ts';
+export { APPLE_DEFAULT_URL, appleFieldsProblem, planAppleSync, sharedFromApple, sharedFromRecord, appleChange, suggestAppleFields, type AppleConflict, type AppleDirection, type AppleItem, type AppleKind, type AppleLink, type AppleLinkReport, type AppleLists, type AppleReport, type AppleSettings } from './apple-sync.ts';
 export { LOCAL_AI_DEFAULT, chatRequestBody, normalizeAiUrl, parseChatResponse, parseModels, stripReasoning, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
 export { DEFAULT_NETWORK_ALLOW, NETWORK_ALLOW_KEY, ORIGIN_PATTERN, isAllowed, normalizeOrigin, responseRows, valueAt, type Connection } from './connections.ts';
 export { bundleHtml, decodeHtml, detectCharset, missingResources, type BundleFile, type BundleReport } from './html-bundle.ts';
@@ -32,7 +33,7 @@ export { compareEntries, detectBibFormat, duplicateKeys, formatApa, isCiteKey, l
 export { icmContractFiles, icmProblems, icmSlug, isIcmApp, stageFolder, type IcmFile, type IcmStage, type IcmWorkflow } from './icm.ts';
 export { type IcmContracts } from './service.ts';
 export { CITE_RESOLVE_LIMIT, type BibExportInput, type BibExportResult, type BibImportInput, type BibImportItem, type BibImportResult, type CiteHit, type CiteUsage } from './service.ts';
-export { type SyncSettingsView, type SyncConflictView } from './service.ts';
+export { type AppleSettingsView, type SyncSettingsView, type SyncConflictView } from './service.ts';
 export { normalizeSyncUrl, base64ToBytes, SPACE_PATTERN, type SyncReport, type SyncSettings } from './sync-client.ts';
 export { foldText, scoreCommand, rankCommands, rememberCommand, parseQuickCreate, rankQuickTargets, type CommandItem, type CommandGroup } from './command-menu.ts';
 export { cardOrder, dayOf, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, isDoneLabel, normalizeFavorite, readNexusSettings, shiftDay, suggestDueSource, toggleFavoriteIn, DUE_DAYS_DEFAULT, DUE_DAYS_MAX, MAX_FAVORITES, NEXUS_CARDS, type DueBucket, type DueSource, type FavoriteKind, type NexusCardId, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';

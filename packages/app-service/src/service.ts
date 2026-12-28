@@ -26,6 +26,8 @@ import { displayValue, toMarkdown, type MarkdownLayout } from './markdown-export
 import { ASSISTANT_MAX_SOURCES, assistantQuestionProblem, assistantTerms, buildAssistantPrompt, clipSource, parseCitedAnswer, rankHits, type AnswerPart, type AssistantSource } from './assistant.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
+import { appleAppDefinition, appleFieldsProblem, APPLE_DEFAULT_URL, APPLE_MAX_LINKS, parseAppleLists, readAppleSettings, suggestAppleFields, type AppleDirection, type AppleFields, type AppleKind, type AppleLink, type AppleLists, type AppleReport, type AppleSettings } from './apple-sync.ts';
+import { runAppleSync } from './apple-client.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { affirmationsView, affirmationTables, cardText, dayCardOf, pickDayCard, randomIndex, withAffirmations, DAY_CARD, type AffirmationCard, type AffirmationsView, type CardDraw } from './affirmations.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
@@ -143,7 +145,7 @@ import {
 import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, sha256Bytes, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
-import { detachCopy, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
+import { detachCopy, dropExternalLink, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
 import { inlineEditProblem } from './cell-edit.ts';
 import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, shiftDay, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
 import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
@@ -186,6 +188,11 @@ export interface SyncSettingsView {
   lastSyncAt?: string;
   lastError?: string;
   counts: SyncCounts;
+}
+
+/** Abgleich mit Apple (ADR-0106): Einstellungen ohne den Schlüssel selbst. */
+export interface AppleSettingsView extends Omit<AppleSettings, 'token'> {
+  hasToken: boolean;
 }
 
 export interface SyncConflictView extends SyncConflict {
@@ -269,6 +276,16 @@ export class ForgeService {
     });
     this.syncing = run;
     return run;
+  }
+
+  private appleRun: Promise<Result<AppleReport>> | null = null;
+
+  /** @internal Höchstens ein Abgleich mit Apple zugleich; ein zweiter Aufruf erhält den laufenden. */
+  exclusiveApple(fn: () => Promise<Result<AppleReport>>): Promise<Result<AppleReport>> {
+    this.appleRun ??= fn().finally(() => {
+      this.appleRun = null;
+    });
+    return this.appleRun;
   }
 
   /** @internal Wartet auf die Warteschlange der Automationen. */
@@ -495,6 +512,7 @@ export class SessionService {
     if (rest.grants.some((g) => g.appId === appId)) await updateWorkspaceSettings(this.ws, { restApi: { ...rest, grants: rest.grants.filter((g) => g.appId !== appId) } });
     const conns = await this.listConnections();
     if (conns.some((c) => c.target.appId === appId)) await updateWorkspaceSettings(this.ws, { connections: conns.filter((c) => c.target.appId !== appId) });
+    await this.dropAppleLinks((l) => l.appId === appId);
     return ok({ ...r.value, snapshot });
   }
 
@@ -1355,7 +1373,9 @@ export class SessionService {
           if (!day) continue;
           const last = eventEnd(day, end ? dayOf(r.values[end.id], et!) : null);
           if (last < from || day > to) continue; // Zeitpunkte: genaue Zuordnung nach lokalem Tag
-          const time = st === 'datetime' ? localTime(r.values[start.id]) : null;
+          // Beginn und Ende jeweils um Mitternacht = ganztägig (so kommen ganztägige Termine aus Apple Kalender, ADR-0106)
+          const wholeDay = st === 'datetime' && et === 'datetime' && localTime(r.values[start.id]) === '00:00' && localTime(r.values[end!.id]) === '00:00';
+          const time = st === 'datetime' && !wholeDay ? localTime(r.values[start.id]) : null;
           events.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', start: day, end: last, time, done: isDone(doneField, r.values[doneField?.id ?? '']) });
         }
       }, 'read');
@@ -1902,6 +1922,189 @@ export class SessionService {
     } catch {
       return err(forgeError('localai.format', `Die Antwort ist kein JSON (${res.contentType || 'ohne Typ'})`));
     }
+  }
+
+  // ================= Apple Kalender und Erinnerungen (ADR-0106) =================
+
+  private async storedApple(): Promise<AppleSettings> {
+    return readAppleSettings((await getWorkspaceSettings(this.ws)).apple);
+  }
+
+  /** Einstellungen, Verknüpfungen und letztes Ergebnis (der Schlüssel selbst wird nicht herausgegeben). */
+  async appleSettings(): Promise<AppleSettingsView> {
+    const { token, ...rest } = await this.storedApple();
+    return { ...rest, url: rest.url || APPLE_DEFAULT_URL, hasToken: !!token };
+  }
+
+  async setAppleSettings(input: { url: string; token?: string; enabled: boolean }): Promise<Result<AppleSettingsView>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const url = normalizeSyncUrl(String(input?.url ?? ''));
+    if (!url) return err(forgeError('apple.url', `Adresse ungültig (z. B. ${APPLE_DEFAULT_URL})`));
+    if (!isAllowed(url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `Die Adresse ist nicht freigegeben – unter „Netz-Freigaben“ ${url} hinzufügen`));
+    const given = String(input?.token ?? '').trim();
+    if (given && given.length < 16) return err(forgeError('apple.token', 'Der Zugangsschlüssel ist zu kurz (das Hilfsprogramm gibt ihn beim Start aus)'));
+    const token = given || (await this.storedApple()).token;
+    if (input?.enabled && !token) return err(forgeError('apple.token', 'Zugangsschlüssel fehlt'));
+    await updateWorkspaceSettings(this.ws, { apple: { url, token, enabled: !!input?.enabled, lastError: null } });
+    return ok(await this.appleSettings());
+  }
+
+  /** Aufruf des Hilfsprogramms auf dem Mac über den HTTP-Port; Fehlermeldungen in Klartext. */
+  private async appleRequest(path: string, body?: unknown): Promise<Result<unknown>> {
+    const s = await this.storedApple();
+    if (!s.url || !s.token) return err(forgeError('apple.off', 'Adresse und Zugangsschlüssel des Hilfsprogramms fehlen'));
+    const http = this.svc.options.http;
+    if (!http) return err(forgeError('connection.unavailable', 'Netzzugriffe sind in dieser Umgebung nicht verfügbar'));
+    if (!isAllowed(s.url, await this.networkAllow())) return err(forgeError('connection.not_allowed', `${s.url} ist nicht freigegeben – unter „Netz-Freigaben“ hinzufügen`));
+    let res;
+    try {
+      res = await http.request({
+        method: body === undefined ? 'GET' : 'POST', url: `${s.url}/apple/v1/${path}`,
+        headers: { authorization: `Bearer ${s.token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }), timeoutMs: 160_000,
+      });
+    } catch {
+      return err(forgeError('apple.network', `Keine Antwort von ${s.url}. Läuft das Hilfsprogramm auf dem Mac (node cuong-os-apple.mjs)?`));
+    }
+    if (res.text.length > MAX_RESPONSE_BYTES) return err(forgeError('connection.too_large', 'Die Antwort ist zu groß'));
+    let json: unknown;
+    try {
+      json = JSON.parse(res.text);
+    } catch {
+      return err(forgeError('apple.format', 'Unter dieser Adresse antwortet nicht das Hilfsprogramm'));
+    }
+    if (res.status === 200) return ok(json);
+    const e = ((json ?? {}) as { error?: { code?: unknown; message?: unknown } }).error;
+    return err(forgeError(res.status === 401 ? 'apple.token' : `apple.${typeof e?.code === 'string' && /^[a-z_]{1,40}$/.test(e.code) ? e.code : 'status'}`, typeof e?.message === 'string' ? e.message.slice(0, 500) : `Das Hilfsprogramm meldet Fehler ${res.status}`));
+  }
+
+  /** Kalender und Erinnerungslisten auf dem Mac. */
+  async appleLists(): Promise<Result<AppleLists>> {
+    const r = await this.appleRequest('lists');
+    return r.ok ? parseAppleLists(r.value) : r;
+  }
+
+  /**
+   * Kalender oder Liste mit einer Tabelle verbinden. Ohne `tableId` entsteht (einmal) die App „Kalender & Erinnerungen“;
+   * ihre Tabellen erscheinen danach unter Kalender, Aufgaben und Planung.
+   */
+  async connectApple(input: { kind: AppleKind; listId: string; tableId?: string; appId?: string; direction?: AppleDirection }): Promise<Result<AppleSettingsView>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    const kind: AppleKind = input?.kind === 'reminder' ? 'reminder' : 'event';
+    const s = await this.storedApple();
+    if (s.links.some((l) => l.kind === kind && l.listId === input.listId)) return err(forgeError('apple.linked', 'Ist schon verbunden'));
+    if (s.links.length >= APPLE_MAX_LINKS) return err(forgeError('apple.limit', `Höchstens ${APPLE_MAX_LINKS} Verknüpfungen`));
+    const lists = await this.appleLists();
+    if (!lists.ok) return lists;
+    const list = lists.value[kind].find((l) => l.id === input.listId);
+    if (!list) return err(forgeError('apple.list_missing', 'Kalender oder Liste gibt es nicht (mehr)'));
+    let target: { appId: string; tableId: string; fields: AppleFields };
+    if (input.tableId) {
+      const t = await this.tableDef(String(input.appId ?? ''), input.tableId);
+      const fields = t ? suggestAppleFields(kind, t) : null;
+      if (!t || !fields) return err(forgeError('apple.target', 'Diese Tabelle passt nicht: Termine brauchen ein Datum, Erinnerungen ein Datum oder ein Erledigt-Feld'));
+      target = { appId: String(input.appId), tableId: t.id, fields };
+    } else {
+      const own = await this.appleApp(s.appId);
+      if (!own.ok) return own;
+      target = { appId: own.value.appId, ...own.value[kind] };
+    }
+    const t = await this.tableDef(target.appId, target.tableId);
+    const problem = appleFieldsProblem(kind, target.fields, t);
+    if (problem) return err(forgeError('apple.target', problem));
+    if (s.links.some((l) => l.tableId === target.tableId && l.kind !== kind)) return err(forgeError('apple.target', `„${t!.name}“ ist schon mit ${kind === 'event' ? 'Erinnerungen' : 'Terminen'} verbunden – sonst entstünde jeder Eintrag bei Apple doppelt`));
+    if (!target.fields.list && s.links.some((l) => l.tableId === target.tableId)) return err(forgeError('apple.target', `„${t!.name}“ ist schon verbunden. Für mehrere Kalender oder Listen in einer Tabelle braucht sie ein Textfeld „${kind === 'event' ? 'Kalender' : 'Liste'}“.`));
+    const direction: AppleDirection = !list.writable || input.direction === 'import' ? 'import' : input.direction === 'export' ? 'export' : 'both';
+    const link: AppleLink = { id: this.ws.uuid.next(), kind, listId: list.id, listTitle: list.title, writable: list.writable, ...target, direction };
+    await updateWorkspaceSettings(this.ws, { apple: { links: [...s.links, link], ...(input.tableId ? {} : { appId: target.appId }) } });
+    return ok(await this.appleSettings());
+  }
+
+  /** App „Kalender & Erinnerungen“: vorhandene verwenden oder anlegen und in Kalender und Aufgaben aufnehmen. */
+  private async appleApp(appId: string | undefined): Promise<Result<{ appId: string } & Record<AppleKind, { tableId: string; fields: AppleFields }>>> {
+    if (appId && (await this.listApps()).some((a) => a.id === appId)) {
+      const { def } = await this.svc.model(appId);
+      const find = (kind: AppleKind, key: string) => {
+        const t = def.tables.find((x) => x.key === key && !x.archived);
+        const fields = t ? suggestAppleFields(kind, t) : null;
+        return t && fields?.list ? { tableId: t.id, fields } : null;
+      };
+      const event = find('event', 'termine'), reminder = find('reminder', 'erinnerungen');
+      if (event && reminder) return ok({ appId, event, reminder });
+    }
+    const made = appleAppDefinition(new Set((await this.listApps()).map((a) => a.key)), this.ws.random);
+    const r = await this.installApp(made.definition, 'template');
+    if (!r.ok) return r;
+    const n = await this.nexusSettings();
+    const { event, reminder } = made;
+    const due = [...n.due, { appId: r.value, tableId: reminder.tableId, dateFieldId: reminder.fields.start!, doneFieldId: reminder.fields.done! }];
+    // Ohne eigene Wahl zeigt der Kalender die Fällig-Quellen; die Termine kommen dazu
+    const calendar = [...(n.calendar ?? calendarFromDue(n.due)), { appId: r.value, tableId: event.tableId, startFieldId: event.fields.start!, endFieldId: event.fields.end! }, { appId: r.value, tableId: reminder.tableId, startFieldId: reminder.fields.start! }];
+    await this.updateNexusSettings({ due, calendar });
+    return ok({ appId: r.value, event, reminder });
+  }
+
+  private async dropAppleLinks(match: (l: AppleLink) => boolean): Promise<number> {
+    const s = await this.storedApple();
+    const drop = s.links.filter(match);
+    if (!drop.length) return 0;
+    await updateWorkspaceSettings(this.ws, { apple: { links: s.links.filter((l) => !match(l)) } });
+    await this.ws.storage.transaction(async (tx) => {
+      for (const l of drop) await dropExternalLink(tx, l.id);
+    }, 'write');
+    return drop.length;
+  }
+
+  /** Verknüpfung trennen: Einträge bleiben auf beiden Seiten, nur die Zuordnung wird vergessen. */
+  async disconnectApple(linkId: string): Promise<Result<AppleSettingsView>> {
+    const deny = this.requireDesigner();
+    if (deny) return err(deny);
+    if (!(await this.dropAppleLinks((l) => l.id === linkId))) return err(forgeError('apple.link_missing', 'Verknüpfung nicht gefunden'));
+    return ok(await this.appleSettings());
+  }
+
+  /** Ein Durchgang in beide Richtungen; `dryRun` zeigt nur, was geschähe. */
+  async appleSync(opts: { dryRun?: boolean; confirmDeletes?: boolean } = {}): Promise<Result<AppleReport>> {
+    const s = await this.storedApple();
+    if (!opts.dryRun && !s.enabled) return err(forgeError('apple.off', 'Der Abgleich mit Apple ist ausgeschaltet'));
+    if (!s.links.length) return err(forgeError('apple.no_links', 'Noch kein Kalender und keine Liste verbunden'));
+    return this.svc.exclusiveApple(async () => {
+      // Vorab prüfen, ob das Hilfsprogramm antwortet – sonst meldete jede Verknüpfung denselben Fehler
+      const lists = await this.appleLists();
+      if (!lists.ok) {
+        if (!opts.dryRun) await updateWorkspaceSettings(this.ws, { apple: { lastError: lists.error.message } });
+        return lists;
+      }
+      const actor = 'integration:apple';
+      const value = await runAppleSync({
+        ws: this.ws,
+        actor,
+        today: this.today(),
+        model: (appId) => this.svc.model(appId),
+        records: (model, tm) => this.allRecords(model, tm),
+        request: (path, body) => this.appleRequest(path, body),
+        prepare: (tm, values, mode) => {
+          const out: Record<string, CanonicalValue | null> = {};
+          for (const [id, v] of Object.entries(values)) {
+            const m = tm.fields.get(id);
+            if (!m) continue;
+            const c = v === null ? ok(null) : m.module.fromJson(v, m.spec);
+            if (!c.ok) return c;
+            out[id] = c.value;
+          }
+          const full = mode === 'create' ? withDefaults(tm, out) : out;
+          const issue = validateValues(tm, full, mode)[0];
+          return issue ? err(forgeError('record.invalid', `${tm.fields.get(issue.fieldId)?.field.label ?? ''}: ${issue.message}`)) : ok(full);
+        },
+        remove: (tx, ctx, model, tm, id) => deleteWithReferences(tx, ctx, model, tm, id, new Set()),
+        committed: (txId) => this.svc.emitTx(txId, 'integration'),
+      }, s.links, opts);
+      // json_patch führt Objekte zusammen: ein altes `confirmDeletes` ausdrücklich entfernen
+      if (!opts.dryRun) await updateWorkspaceSettings(this.ws, { apple: { lastReport: { ...value, confirmDeletes: value.confirmDeletes ?? null }, lastError: null } });
+      return ok(value);
+    });
   }
 
   /** Modelle, die der Server anbietet (`GET /v1/models`); optional mit einer noch nicht gespeicherten Adresse. */

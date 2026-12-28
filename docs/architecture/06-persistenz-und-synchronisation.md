@@ -99,6 +99,13 @@ Abweichungen vom Zielbild oben, bis auf Weiteres [OFFEN]:
 - HTML-Apps, Vorlagen und Einstellungen bleiben lokal.
 - Keine Ende-zu-Ende-Verschlüsselung.
 
+### 3.1a Abgleich mit Apple Kalender und Erinnerungen (ADR-0106) [FEST]
+
+Eigener Weg neben der Synchronisation: Ein Hilfsprogramm auf dem Mac (`tools/forge-apple/apple-bridge.mjs`) liest und schreibt über EventKit,
+CUONG OS plant (`packages/app-service/src/apple-sync.ts`) und führt je Feld gegen den zuletzt abgeglichenen Stand zusammen
+(`_forge_external_link`). Die übernommenen Einträge sind gewöhnliche Änderungen im Journal und erreichen andere Geräte über die
+Synchronisation. Der Abgleich selbst soll nur auf einem Gerät laufen.
+
 Alltagsbetrieb (ADR-0083) [FEST]: Jedes Gerät merkt sich neben der Position die op_id an dieser Stelle. Kennt der Server sie nicht mehr
 (Datenordner zurückgespielt oder ersetzt), lädt das Gerät alles erneut hoch und holt von vorn ab. Eine als neue Datenbank geöffnete
 Kopie bekommt eine eigene Geräte-ID; die Synchronisation ist dort aus. Betrieb auf dem Mac mini: `release/sync-server-mac-mini.md`.

@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, AutomationDef, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, HtmlEmbed, AffirmationsView, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview, SpSchema, PlanOverview, PlanFocusItem, PlanRef, GoalSource, GoalCandidate, YearOverview } from '@forge/app-service';
+import type { AppleDirection, AppleKind, AppleLists, AppleReport, AppleSettingsView, SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, HtmlEmbed, AffirmationsView, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview, SpSchema, PlanOverview, PlanFocusItem, PlanRef, GoalSource, GoalCandidate, YearOverview } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -184,6 +184,13 @@ export interface ForgeApi {
   resolveSyncConflict(id: string): Promise<Result<true>>;
   /** „Diesen Wert übernehmen“: unterlegenen Wert als neue Änderung zurückschreiben (ADR-0083). */
   adoptSyncConflict(id: string): Promise<Result<{ txId: string }>>;
+  /** Apple Kalender und Erinnerungen über das Hilfsprogramm auf dem Mac (ADR-0106). */
+  appleSettings(): Promise<AppleSettingsView>;
+  setAppleSettings(s: { url: string; token?: string; enabled: boolean }): Promise<Result<AppleSettingsView>>;
+  appleLists(): Promise<Result<AppleLists>>;
+  connectApple(input: { kind: AppleKind; listId: string; tableId?: string; appId?: string; direction?: AppleDirection }): Promise<Result<AppleSettingsView>>;
+  disconnectApple(linkId: string): Promise<Result<AppleSettingsView>>;
+  appleSync(opts?: { dryRun?: boolean; confirmDeletes?: boolean }): Promise<Result<AppleReport>>;
   /** Lokale KI über eine OpenAI-kompatible Schnittstelle (ADR-0076). */
   localAiSettings(): Promise<LocalAiSettings>;
   setLocalAiSettings(s: { url: string; model: string; enabled: boolean }): Promise<Result<LocalAiSettings>>;

@@ -8,8 +8,9 @@
 1. **Release-Dateien** aktualisieren (nur wenn sich Produkt, Katalog oder Relay geändert haben):
    ```bash
    cp apps/forge-web/dist/cuong-os.html release/ && cp catalog/dist/feature-katalog.html release/ \
-     && cmp tools/forge-relay/relay.mjs release/cuong-os-relay.mjs \
-     && (cd release && sha256sum cuong-os.html feature-katalog.html cuong-os-relay.mjs > SHA256SUMS)
+     && cp tools/forge-apple/apple-bridge.mjs release/cuong-os-apple.mjs \
+     && cmp tools/forge-relay/relay.mjs release/cuong-os-relay.mjs && cmp tools/forge-sync/sync-server.mjs release/cuong-os-sync.mjs \
+     && (cd release && sha256sum cuong-os.html feature-katalog.html cuong-os-relay.mjs cuong-os-sw.js cuong-os-sync.mjs cuong-os-sync.plist cuong-os-apple.mjs > SHA256SUMS)
    ```
 2. **Commit** mit deutscher Betreffzeile („Bereich: was“ + ADR-Nummer), Text mit dem Warum. Attribution laut Sitzungsvorgabe.
    Keine Modellkennungen und keine persönlichen Daten in Commits oder Dateien. Vorher `git status` und `git diff --cached` prüfen.

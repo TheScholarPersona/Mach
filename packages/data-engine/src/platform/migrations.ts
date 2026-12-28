@@ -193,6 +193,21 @@ CREATE TABLE _forge_sync_conflict (
 CREATE INDEX _forge_sync_conflict_open ON _forge_sync_conflict(created_at) WHERE resolved_at IS NULL;
 `,
   },
+  {
+    version: 7,
+    name: 'fremde-zuordnungen',
+    sql: `
+CREATE TABLE _forge_external_link (
+  link_id     TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  record_id   TEXT NOT NULL,
+  base        TEXT NOT NULL CHECK (json_valid(base)),
+  synced_at   TEXT NOT NULL,
+  PRIMARY KEY (link_id, external_id)
+) STRICT;
+CREATE UNIQUE INDEX _forge_external_link_record ON _forge_external_link(link_id, record_id);
+`,
+  },
 ];
 
 export const PLATFORM_SCHEMA_VERSION = PLATFORM_MIGRATIONS[PLATFORM_MIGRATIONS.length - 1]!.version;

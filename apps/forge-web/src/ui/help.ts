@@ -26,6 +26,13 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Löschen entfernt eine Datenbank endgültig aus dem Browser; vorher am besten als Datei speichern.'),
     __('• Per Doppelklick geöffnet oder im privaten Fenster gibt es keinen dauerhaften Speicher: Dann gibt es nur eine Datenbank, und auch ihr Name gilt nur bis zum Schließen. Für dauerhaftes Speichern CUONG OS über eine Adresse (http/https) öffnen.'),
   ]],
+  [__('Apple Kalender und Erinnerungen'), [
+    __('• Auf dem Mac „node cuong-os-apple.mjs --check“ ausführen (nur lesen) und den Zugriff auf Kalender und Erinnerungen erlauben; danach „node cuong-os-apple.mjs“ starten und geöffnet lassen. Es braucht Node.js.'),
+    __('• Unter „Integrationen → Apple Kalender & Erinnerungen“ Adresse und Schlüssel eintragen und Kalender oder Listen verbinden. Ohne eigene Wahl entsteht die App „Kalender & Erinnerungen“; ihre Einträge erscheinen auch unter Kalender, Aufgaben und Planung.'),
+    __('• Abgeglichen wird alle fünf Minuten, solange CUONG OS sichtbar ist, und auf Knopfdruck. Wurde dasselbe Feld auf beiden Seiten geändert, gilt die spätere Änderung; der überschriebene Wert steht im letzten Abgleich.'),
+    __('• Terminserien und Termine mit Teilnehmern werden nur gelesen – sonst verschickte der Mac Einladungen oder Absagen. Mehr als zehn Löschungen auf einmal brauchen deine Bestätigung.'),
+    __('• Den Abgleich nur auf einem Gerät einschalten; andere Geräte bekommen die Einträge über die Synchronisation.'),
+  ]],
   [__('Synchronisation zwischen Geräten'), [
     __('• Mit einem eigenen Sync-Server lassen sich Mac und iPhone (oder mehrere Rechner) abgleichen: auf einem Rechner im eigenen Netz „node cuong-os-sync.mjs“ starten, z. B. auf einem Mac mini, über Tailscale erreichbar mit „tailscale serve“.'),
     __('• Unter „Daten & Sicherung → Synchronisation zwischen Geräten“ Adresse, Raum (z. B. „familie“) und den beim Start ausgegebenen Zugangsschlüssel eintragen; die Adresse vorher unter „Netz-Freigaben“ erlauben. Auf weiteren Geräten am besten eine neue, leere Datenbank verwenden.'),

@@ -35,3 +35,16 @@ FORGE_BENCH=1 FORGE_BENCH_N=50000 pnpm vitest run packages/app-service/test/load
 - [EMPFEHLUNG] Für Tabellen bis etwa 50 000 Einträge sind Liste, Suche, Filter und Dashboard ohne weitere Optimierung flüssig (< 150 ms).
 - [OFFEN] Der Import kostet etwa 240 µs je Zeile: Einfügen, FTS-Trigger, Journal und je Anweisung ein `exec` ohne vorbereitete Anweisung. Ein Cache für vorbereitete Anweisungen im Adapter würde hier helfen. Er lohnt sich erst, wenn regelmäßig sehr große Importe vorkommen.
 - [OFFEN] Die Messung auf iPhone und iPad steht noch aus (Gerätetest-Checkliste, Stufe 0.1).
+
+## Lasttest „Alltag“ (neun Apps, langes Journal)
+
+[FEST] Misst die Aufrufe, die beim Öffnen der Seiten laufen; ebenfalls nicht Teil von `pnpm run verify`:
+
+```sh
+FORGE_BENCH=1 pnpm vitest run --silent=false --reporter=verbose packages/app-service/test/everyday.bench.test.ts
+```
+
+Stand 28.12.2026 (rund 28 500 Einträge, 68 600 Journal-Einträge, Node, im Arbeitsspeicher, Median): Nexus 140 ms, Systemzustand 338 ms, Planung 32 ms,
+Life OS 24 ms, Aufgaben 18 ms, Kalender 13 ms, erste Listenseite 10 ms, Suche 8 ms. Im Browser mit OPFS dauert die Startseite 817 ms.
+
+- [EMPFEHLUNG] Die Startseite führt bei jedem Öffnen die vollständige Integritätsprüfung aus und liest das ganze Journal. Beides lässt sich vermeiden; das ist der erste Schritt des geplanten Umbaus.

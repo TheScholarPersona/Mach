@@ -9,6 +9,7 @@ import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
 import { createRelay } from '../../tools/forge-relay/relay.mjs';
 import { createSyncServer } from '../../tools/forge-sync/sync-server.mjs';
+import { createAppleBridge, MemoryStore } from '../../tools/forge-apple/apple-bridge.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -211,12 +212,13 @@ for (const colorScheme of ['light', 'dark']) {
   });
   const page = await ctx.newPage();
   const foreign = [];
+  let appleUrl = 'http://127.0.0.1:9';
   const consoleErrors = [];
   // Absichtliche Proben der Test-HTML-App (Stufe K1) gehen an *.example.org und MÜSSEN von der Runner-CSP blockiert werden:
   // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
   const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
   // Abrufe des Test-REST-Dienstes (Stufe R1) sind gewollt und freigegeben
-  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && !r.url().startsWith(LMSTUDIO_URL) && !r.url().startsWith('http://127.0.0.1:9/') && foreign.push(r.url()));
+  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && !r.url().startsWith(LMSTUDIO_URL) && !r.url().startsWith('http://127.0.0.1:9/') && !r.url().startsWith(`${appleUrl}/apple/v1/`) && foreign.push(r.url()));
   page.on('requestfailed', (r) => {
     if (!PROBE.test(r.url())) return;
     const i = foreign.indexOf(r.url());
@@ -1195,6 +1197,76 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click(`${rd} button:has-text("Schließen")`);
   await page.click(`${hd} button:has-text("Schließen")`);
   check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
+
+  // ADR-0106: Apple Kalender und Erinnerungen – echte Brücke mit Speicher im Arbeitsspeicher: verbinden, Vorschau, beide Richtungen, Konflikt, Bestätigung bei vielen Löschungen
+  const appleStore = new MemoryStore();
+  const appleDay = (n) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const zahnarzt = appleStore.put('event', 'cal-privat', { title: 'Zahnarzt', location: 'Markt 1', allDay: true, start: appleDay(1), end: appleDay(1) });
+  appleStore.put('reminder', 'rem-allgemein', { title: 'Reifen wechseln', allDay: true, start: appleDay(0), priority: 5 });
+  const APPLE_TOKEN = 'e2e-apple-schluessel-0123456789';
+  const apple = createAppleBridge({ token: APPLE_TOKEN, store: appleStore }).listen(0, '127.0.0.1');
+  await new Promise((r) => apple.once('listening', r));
+  appleUrl = `http://127.0.0.1:${apple.address().port}`;
+  const ap = '[data-role="apple"]';
+  await page.click('[data-role="integrations-link"]');
+  await page.fill(`${ap} input[aria-label="Adresse des Apple-Hilfsprogramms"]`, 'http://127.0.0.1:9');
+  await page.fill(`${ap} input[aria-label="Schlüssel des Apple-Hilfsprogramms"]`, APPLE_TOKEN);
+  await page.click(`${ap} [data-role="apple-save"]`);
+  check(await appears(page, '.toast:has-text("Läuft das Hilfsprogramm auf dem Mac")'), `${tag} Apple: fehlendes Hilfsprogramm ohne Hinweis`);
+  await page.fill(`${ap} input[aria-label="Adresse des Apple-Hilfsprogramms"]`, appleUrl);
+  await page.click(`${ap} [data-role="apple-save"]`);
+  check(await appears(page, `${ap} li[data-list="Privat"]`) && await appears(page, `${ap} li[data-list="Feiertage"]:has-text("nur lesbar")`), `${tag} Apple: Kalender und Listen nicht angezeigt`);
+  check(!(await page.content()).includes(APPLE_TOKEN), `${tag} Apple: Schlüssel steht in der Seite`);
+  await page.click(`${ap} li[data-list="Privat"] button:has-text("Verbinden")`);
+  await page.waitForSelector(`${ap} li[data-list="Privat"] button:has-text("Trennen")`);
+  await page.click(`${ap} li[data-list="Erinnerungen"] button:has-text("Verbinden")`);
+  await page.waitForSelector(`${ap} li[data-list="Erinnerungen"] button:has-text("Trennen")`);
+  check(await appears(page, '[data-role="app-link"]:has-text("Kalender & Erinnerungen")'), `${tag} Apple: App fehlt in der Seitenleiste`);
+  await page.click(`${ap} [data-role="apple-preview"]`);
+  check(await appears(page, `${ap} [data-role="apple-report"]:has-text("noch nichts geändert"):has-text("hier: 1 neu")`), `${tag} Apple: Vorschau fehlt`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  check(await appears(page, `${ap} [data-role="apple-report"]:has-text("Letzter Abgleich")`), `${tag} Apple: Abgleich ohne Ergebnis`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${tag} Apple: Seite scrollt seitlich`);
+  await page.click('[data-role="calendar-link"]');
+  await page.waitForSelector('[data-role="calendar-page"] .cal-day.today');
+  if (!(await page.$(`.cal-day[data-day="${appleDay(1)}"]`))) await page.click('[data-role="calendar-next"]');
+  await page.click(`.cal-day[data-day="${appleDay(1)}"] [data-role="calendar-day"]`);
+  check(await appears(page, `[data-role="calendar-day-panel"][data-day="${appleDay(1)}"] [data-role="calendar-item"]:has-text("Zahnarzt")`) && !(await page.textContent('[data-role="calendar-day-panel"]')).includes('00:00'), `${tag} Apple: ganztägiger Termin fehlt im Kalender oder zeigt eine Uhrzeit`);
+  await page.click('[data-role="tasks-link"]');
+  check(await appears(page, 'main :text("Reifen wechseln")'), `${tag} Apple: Erinnerung fehlt in den Aufgaben`);
+  await page.click('[data-role="app-link"]:has-text("Kalender & Erinnerungen")');
+  await page.click('.view-tabs button:has-text("Alle Termine"), button:has-text("Alle Termine")');
+  await page.click('.grid tbody tr:has-text("Zahnarzt")');
+  await page.waitForSelector('dialog[open] form, .form form, form.form');
+  await page.fill('dialog[open] input[aria-label="Titel"], dialog[open] .field:has-text("Titel") input', 'Zahnarzt verschoben');
+  await page.click('dialog[open] button.primary:has-text("Speichern")');
+  await page.waitForSelector('.grid tbody tr:has-text("Zahnarzt verschoben")');
+  appleStore.put('event', 'cal-privat', { title: 'Vom iPhone', allDay: true, start: appleDay(2), end: appleDay(2) });
+  appleStore.put('event', 'cal-privat', { location: 'Markt 2' }, zahnarzt.id);
+  await page.click('[data-role="integrations-link"]');
+  await page.click(`${ap} [data-role="apple-now"]`);
+  check(await appears(page, '.toast:has-text("Abgeglichen: 3 Änderungen")') && appleStore.get(zahnarzt.id).title === 'Zahnarzt verschoben' && appleStore.get(zahnarzt.id).location === 'Markt 2', `${tag} Apple: Änderungen beider Seiten nicht zusammengeführt`);
+  for (let i = 0; i < 11; i++) appleStore.put('event', 'cal-privat', { title: `Serie ${i}`, allDay: true, start: appleDay(3), end: appleDay(3) }, `viele-${i}`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  await appears(page, '.toast:has-text("Abgeglichen: 11 Änderungen")');
+  for (let i = 0; i < 11; i++) appleStore.remove(`viele-${i}`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  check(await appears(page, `${ap} [data-role="apple-confirm"]:has-text("11 hier")`), `${tag} Apple: viele Löschungen ohne Rückfrage`);
+  await page.click(`${ap} [data-role="apple-confirm"] button`);
+  await page.click('dialog[open] button:has-text("Löschungen ausführen")');
+  check(await appears(page, '.toast:has-text("Abgeglichen: 11 Änderungen")') && !(await page.$(`${ap} [data-role="apple-confirm"]`)), `${tag} Apple: bestätigte Löschungen nicht ausgeführt`);
+  await page.click(`${ap} li[data-list="Privat"] button:has-text("Trennen")`);
+  await page.click('dialog[open] button:has-text("Trennen")');
+  check(await appears(page, `${ap} li[data-list="Erinnerungen"]`) && appleStore.all('event', 'cal-privat').length === 2, `${tag} Apple: Trennen verändert Einträge`);
+  await page.uncheck(`${ap} input[aria-label="Abgleich mit Apple eingeschaltet"]`);
+  await page.click(`${ap} [data-role="apple-save"]`);
+  check(await appears(page, '.toast:has-text("Abgleich mit Apple ausgeschaltet")'), `${tag} Apple: Abgleich lässt sich nicht ausschalten`);
+  apple.closeAllConnections();
+  apple.close();
 
   // ADR-0091: Assistent – Quellen suchen (nichts an die KI), nur angehakte senden, Antwort mit Belegen, Quelle öffnen
   await page.click('[data-role="assistant-link"]');

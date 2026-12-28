@@ -29,6 +29,7 @@ import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from 
 import { renderHelpPage } from './ui/help.ts';
 import { databasesPanel, pickVerifiedBackup } from './ui/databases.ts';
 import { onProposal, restartRelayClient } from './ui/rest-api.ts';
+import { restartAppleLoop, runAppleNow } from './ui/apple.ts';
 import { restartSyncLoop, syncPanel } from './ui/sync.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
@@ -327,6 +328,15 @@ async function boot(): Promise<void> {
         },
       },
       {
+        id: 'cmd:apple',
+        label: __('Mit Apple abgleichen'),
+        group: 'command',
+        keywords: ['apple', __('Kalender'), __('Erinnerungen'), __('abgleichen')],
+        run: async () => {
+          if (await runAppleNow(api)) await render();
+        },
+      },
+      {
         id: 'cmd:html-import',
         label: __('HTML einlesen'),
         group: 'command',
@@ -579,7 +589,7 @@ async function boot(): Promise<void> {
       await renderIntegrationsPage(content, api, async (txId) => {
         const r = await api.undo(txId);
         toast(r.ok ? __('Rückgängig gemacht') : r.error.message, r.ok ? 'ok' : 'bad');
-      });
+      }, () => void renderSidebar());
       return;
     }
     if (route.kind === 'settings') {
@@ -624,6 +634,15 @@ async function boot(): Promise<void> {
       toast(__('{n} Änderungen von anderen Geräten übernommen', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
     },
     () => toast(__('Synchronisation: neuer Konflikt'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'settings' }) }),
+  );
+  // Apple Kalender und Erinnerungen (ADR-0106): alle fünf Minuten, solange das Fenster sichtbar ist
+  restartAppleLoop(
+    api,
+    (n) => {
+      void renderSidebar();
+      toast(__('{n} Änderungen aus Apple Kalender und Erinnerungen', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
+    },
+    () => toast(__('Abgleich mit Apple wartet auf Bestätigung – siehe Integrationen'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) }),
   );
   // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
   onProposal((p) => {
