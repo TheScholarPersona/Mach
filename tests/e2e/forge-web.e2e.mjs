@@ -2384,7 +2384,13 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="mode-studio"]');
   await page.click('button:has-text("+ Tabelle")');
   await page.fill('dialog input', 'Kategorien');
-  await page.click('dialog button:has-text("OK")');
+  // Der Dialog sperrt das Studio, bis die Tabelle gespeichert ist – sonst träfe „+ Feld hinzufügen“ danach die falsche Tabelle
+  const holds = await page.evaluate(() => {
+    const d = [...document.querySelectorAll('dialog[open]')].find((x) => x.textContent.includes('Neue Tabelle'));
+    d.querySelector('button[type="submit"]').click();
+    return d.open;
+  });
+  check(holds, `${tag} Studio: Dialog „Neue Tabelle“ schließt vor dem Speichern`);
   await page.click('.studio-table:has-text("Einträge")');
   await page.click('button:has-text("+ Feld hinzufügen")');
   await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Kategorie');

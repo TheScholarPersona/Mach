@@ -910,12 +910,21 @@ export async function startStudio(root: HTMLElement, api: ForgeApi, appId: strin
     const actions = el('div', 'form-actions');
     const ok = el('button', 'primary', 'OK');
     ok.type = 'submit';
-    actions.append(el('span', 'spacer'), button(__('Abbrechen'), 'ghost', () => dialog.close()), ok);
+    const cancel = button(__('Abbrechen'), 'ghost', () => dialog.close());
+    actions.append(el('span', 'spacer'), cancel, ok);
     form.append(actions);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      dialog.close();
-      await onOk(i.value);
+      // Offen bis zum Ende des Speicherns: Ein Klick auf eine andere Tabelle würde sonst danach überschrieben, und Felder landeten in der falschen
+      const hold = (c: Event) => c.preventDefault();
+      dialog.addEventListener('cancel', hold);
+      ok.disabled = cancel.disabled = true;
+      try {
+        await onOk(i.value);
+      } finally {
+        dialog.removeEventListener('cancel', hold);
+        dialog.close();
+      }
     });
     dialog.replaceChildren(form);
     dialog.showModal();
