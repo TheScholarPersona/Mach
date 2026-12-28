@@ -152,7 +152,8 @@ const a11yAudit = () => {
     // unsichtbare Dateifelder, reine Fokusziele ohne Rolle (z. B. Balken mit Wert-Hinweis) und Diagramme in SVG (zoombar, Eintrag auch über die Liste erreichbar)
     const exempt = (el.tagName === 'A' && getComputedStyle(el).display === 'inline') || (['checkbox', 'radio'].includes(el.type) && el.labels?.length) || el.disabled || el.classList.contains('visually-hidden')
       || el instanceof SVGElement || (el.hasAttribute('tabindex') && !el.hasAttribute('role') && !el.matches('button, a, input, select, textarea, summary'));
-    if (!exempt && (r.width < 24 || r.height < 24)) out.target.push(`${Math.round(r.width)}×${Math.round(r.height)} ${snip(el)}`);
+    // 0,01 px Spielraum: Während einer Einblendung (transform) liefert der Browser für 24 px auch 23,99997
+    if (!exempt && (r.width < 23.99 || r.height < 23.99)) out.target.push(`${+r.width.toFixed(2)}×${+r.height.toFixed(2)} ${snip(el)}`);
   }
   for (const d of document.querySelectorAll('dialog[open]')) if (!name(d) && !d.querySelector('h1, h2, h3')) out.dialog.push(snip(d));
   for (const img of document.querySelectorAll('img:not([alt])')) if (vis(img)) out.img.push(snip(img));
@@ -1274,10 +1275,26 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click('dialog[open] button.primary:has-text("Speichern")');
   await page.waitForSelector('.grid tbody tr:has-text("0000002")');
   await page.click('[data-role="integrations-link"]');
-  await page.click(`${ap} [data-role="apple-now"]`);
-  for (let i = 0; i < 80 && !appleStore.get(mara.id).phone.endsWith('0000002'); i++) await page.waitForTimeout(50);
+  // Abgleich starten und sein Ende abwarten: Danach steht ein neuer Knopf ohne Markierung da
+  const appleNow = async (during = async () => {}) => {
+    await page.locator(`${ap} [data-role="apple-now"]`).evaluate((b) => b.setAttribute('data-before', ''));
+    await page.click(`${ap} [data-role="apple-now"]`);
+    await during();
+    await page.waitForSelector(`${ap} [data-role="apple-now"]:not([data-before])`);
+  };
+  await appleNow();
   check(JSON.stringify([appleStore.get(mara.id)].map((c) => [c.given, c.family, c.phone, c.email])) === '[["Mara","Beispiel","+49300000002","mara@example.org"]]', `${tag} Apple: Kontakt nicht in beide Richtungen abgeglichen`);
-  await page.uncheck(`${ap} input[aria-label="Abgleich mit Apple eingeschaltet"]`);
+  // Endet ein Abgleich, während jemand im Formular arbeitet, bleiben die Eingaben stehen (das Hilfsprogramm antwortet hier erst danach)
+  const appleOn = `${ap} input[aria-label="Abgleich mit Apple eingeschaltet"]`;
+  let answer;
+  const held = new Promise((r) => (answer = r));
+  const appleLists = appleStore.lists.bind(appleStore);
+  appleStore.lists = async () => (await held, appleLists());
+  await appleNow(async () => {
+    await page.uncheck(appleOn);
+    answer();
+  });
+  check(!(await page.isChecked(appleOn)), `${tag} Apple: Abgleich verwirft Eingaben im Formular`);
   await page.click(`${ap} [data-role="apple-save"]`);
   check(await appears(page, '.toast:has-text("Abgleich mit Apple ausgeschaltet")'), `${tag} Apple: Abgleich lässt sich nicht ausschalten`);
   apple.closeAllConnections();

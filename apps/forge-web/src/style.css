@@ -1565,3 +1565,48 @@ button.docs-kind.active { background: var(--accent-strong); color: var(--accent-
 .crm > h3 { margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .mind-panel { align-self: stretch; align-content: start; padding: 20px; }
 .mind-panel h2 { font-family: var(--serif); font-weight: 400; font-size: 1.35rem; }
+
+/* ---------- Licht und Tiefe (ADR-0110): ersetzt das Verbot von Schatten und Verläufen aus ADR-0104 Punkt 4 ---------- */
+:root {
+  --glow-lilac: color-mix(in srgb, var(--cn-flieder) 28%, transparent);
+  --glow-steel: color-mix(in srgb, var(--cn-stahlblau) 46%, transparent);
+  --lift-1: 0 1px 2px rgb(18 31 75 / 0.05), 0 14px 34px -18px rgb(18 31 75 / 0.22);
+  --lift-2: 0 2px 4px rgb(18 31 75 / 0.06), 0 30px 60px -24px rgb(18 31 75 / 0.36);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lift-1: 0 18px 44px -22px rgb(0 0 0 / 0.75);
+    --lift-2: 0 30px 70px -26px rgb(0 0 0 / 0.9);
+  }
+  .nexus-card, .lo-card, .widget, .data-panel, .empty { background-image: linear-gradient(160deg, color-mix(in srgb, var(--cn-stahlblau) 20%, transparent), transparent 46%); }
+}
+/* Licht hinter dem Linienmotiv, immer rechts neben dem Text */
+.hero-stage { background-image: radial-gradient(44% 58% at 82% 52%, var(--glow-lilac), transparent 100%), radial-gradient(62% 70% at 68% 112%, var(--glow-steel), transparent 100%); }
+.stage { background-image: radial-gradient(26% 52% at 88% 52%, var(--glow-lilac), transparent 100%), radial-gradient(44% 74% at 82% 112%, var(--glow-steel), transparent 100%); }
+.sidebar { background-image: linear-gradient(180deg, transparent 12%, color-mix(in srgb, var(--cn-tinte) 82%, transparent)); }
+.nav-item.active { background-color: transparent; background-image: linear-gradient(90deg, color-mix(in srgb, var(--cn-flieder) 26%, transparent), color-mix(in srgb, var(--cn-flieder) 4%, transparent)); }
+/* Flächen heben sich weich vom Papier ab */
+.nexus-card, .lo-card, .widget, .data-panel, .empty { border-color: color-mix(in srgb, var(--line) 62%, transparent); box-shadow: var(--lift-1); transition: box-shadow 0.35s var(--ease); }
+.quick-actions, .list-wrap, .mind-canvas, .mind-panel { box-shadow: var(--lift-1); }
+@media (hover: hover) { .nexus-card:hover, .lo-card:hover, .widget:hover { box-shadow: var(--lift-2); } }
+dialog.sheet { box-shadow: 0 40px 120px -30px rgb(5 9 26 / 0.7); }
+dialog.sheet::backdrop { backdrop-filter: blur(7px) saturate(1.15); }
+button.primary { background-image: linear-gradient(180deg, color-mix(in srgb, var(--cn-weiss) 12%, transparent), transparent 62%); box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--cn-nachtblau) 85%, transparent); }
+.quick-actions button.primary { background-image: radial-gradient(110% 130% at 100% 0, var(--glow-lilac), transparent 70%); box-shadow: none; }
+.quick-actions button .icon { transition: transform 0.35s var(--ease); }
+@media (hover: hover) { .quick-actions button:hover .icon { transform: translateY(-3px); } }
+/* Schrift: groß und eng gesetzte Titel, leichte Kennzahlen */
+.hero-title { font-size: clamp(2.5rem, 4.1vw, 4.4rem); line-height: 1.03; letter-spacing: -0.018em; }
+.page-title, .app-name, .studio-title h1 { letter-spacing: -0.014em; }
+.stage .page-title { font-size: clamp(2.2rem, 3.8vw, 3.6rem); }
+.nexus-card h2, .lo-card h2, .data-panel h2, .widget h2, .empty > p:first-child { font-size: 1.55rem; letter-spacing: -0.008em; }
+.hero-fact.figure dd { font-family: 'Helvetica Neue', var(--sans); font-size: 2.5rem; font-weight: 300; line-height: 1.05; letter-spacing: -0.02em; }
+.kpi-value { font-family: 'Helvetica Neue', var(--sans); font-weight: 300; letter-spacing: -0.02em; }
+@media (max-width: 999px) { .stage { background-image: none; } }
+@media (max-width: 760px) {
+  .hero-stage { background-image: radial-gradient(80% 32% at 78% 82%, var(--glow-lilac), transparent 100%); }
+  .hero-title { font-size: clamp(2.3rem, 10vw, 3.2rem); }
+  .sidebar { background-image: none; }
+}
+.nexus-hero .hero-search input.nexus-search { background: transparent; }
+button.hero-motion { background: color-mix(in srgb, var(--cn-nachtblau) 72%, transparent); backdrop-filter: blur(10px); }

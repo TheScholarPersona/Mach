@@ -170,7 +170,7 @@ features:
   - id: betrieb.erscheinungsbild
     title: Erscheinungsbild (Bühne und Arbeitsfläche)
     group: betrieb.zustand
-    summary: 'Seitenleiste, Kopfzeile und Seitenköpfe bilden eine zusammenhängende Bühne in Nachtblau mit angeschnittenem Linienmotiv; die Arbeit liegt darunter ruhig auf Papierweiß oder Tinte. Grundlage ist das Corporate Design mit Monogramm, Georgia und Helvetica, geraden Ecken und ohne Schatten (ADR-0104, 0105, 0107, 0109).'
+    summary: 'Seitenleiste, Kopfzeile und Seitenköpfe bilden eine zusammenhängende Bühne in Nachtblau mit angeschnittenem Linienmotiv; die Arbeit liegt darunter ruhig auf Papierweiß oder Tinte. Grundlage ist das Corporate Design mit Monogramm, Georgia und Helvetica und geraden Ecken; Licht auf der Bühne und weiche Schatten geben Tiefe (ADR-0104, 0105, 0107, 0109, 0110).'
     usage:
       - channel: oberflaeche
         text: Alle Seiten; Hell oder Dunkel folgt dem Betriebssystem. „Bewegung anhalten“ auf der Startseite.
@@ -183,7 +183,7 @@ features:
       - Reiter einer App brechen ab 761 px Breite um; auf dem iPhone lassen sie sich schieben.
     technical:
       components: [apps/forge-web/src/style.css, apps/forge-web/src/ui/motif.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/ui/health.ts, apps/forge-web/src/ui/nexus.ts, packages/view-model/src/due-groups.ts]
-      notes: [ADR-0104, ADR-0105, ADR-0107, ADR-0109]
+      notes: [ADR-0104, ADR-0105, ADR-0107, ADR-0109, ADR-0110]
     acceptance:
       - id: buehne
         kind: effekt

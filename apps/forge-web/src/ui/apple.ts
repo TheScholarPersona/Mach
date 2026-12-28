@@ -74,7 +74,7 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
       preview = null;
       toast(r.value.confirmDeletes ? __('Bitte die Löschungen bestätigen') : changes(r.value) ? __('Abgeglichen: {n} Änderungen', { n: changes(r.value) }) : __('Abgeglichen – nichts Neues'), r.value.confirmDeletes ? 'bad' : 'ok');
     }
-    await render(await api.appleSettings());
+    render(await api.appleSettings());
   }
 
   async function loadLists(): Promise<void> {
@@ -106,7 +106,7 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
             if (!(await confirmBox(__('„{name}“ trennen?', { name: l.listTitle }), __('Die Einträge bleiben hier und bei Apple bestehen, werden aber nicht mehr abgeglichen.'), __('Trennen')))) return;
             const r = await api.disconnectApple(l.id);
             if (!r.ok) return void toast(r.error.message, 'bad');
-            await render(r.value);
+            render(r.value);
           }),
         );
         ul.append(li);
@@ -147,63 +147,66 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
         }
         toast(__('„{name}“ verbunden', { name: x.title }));
         onApps();
-        await render(r.value);
+        render(r.value);
       }),
     );
     return li;
   }
 
-  async function render(s: AppleSettingsView): Promise<void> {
-    const form = el('form', 'rest-form');
-    const input = (value: string, label: string, type = 'text') => {
-      const i = Object.assign(el('input'), { type, value });
-      i.setAttribute('aria-label', label);
-      return i;
-    };
-    const url = input(s.url, __('Adresse des Apple-Hilfsprogramms'));
-    url.placeholder = APPLE_DEFAULT_URL;
-    const token = input('', __('Schlüssel des Apple-Hilfsprogramms'), 'password');
-    token.autocomplete = 'off';
-    token.placeholder = s.hasToken ? __('gespeichert – leer lassen zum Behalten') : __('steht beim Start im Fenster des Hilfsprogramms');
-    const enabled = Object.assign(el('input'), { type: 'checkbox', checked: s.enabled || !s.hasToken });
-    enabled.setAttribute('aria-label', __('Abgleich mit Apple eingeschaltet'));
-    const labeled = (label: string, i: HTMLElement) => {
-      const w = el('label', 'field');
-      w.append(el('span', 'field-label', label), i);
-      return w;
-    };
-    const grid = el('div', 'form-grid');
-    grid.append(labeled(__('Adresse des Apple-Hilfsprogramms'), url), labeled(__('Schlüssel des Apple-Hilfsprogramms'), token));
-    const on = el('label', 'check');
-    on.append(enabled, el('span', 'field-label', __('Eingeschaltet (alle fünf Minuten abgleichen, solange CUONG OS offen ist)')));
-    const save = el('button', 'primary', __('Speichern'));
-    save.type = 'submit';
-    save.dataset.role = 'apple-save';
-    const load = button(__('Kalender und Listen laden'), 'ghost', async () => {
-      await loadLists();
-      await render(await api.appleSettings());
-    });
-    load.dataset.role = 'apple-load';
-    load.disabled = !s.hasToken;
-    const actions = el('div', 'form-actions');
-    actions.append(load, save);
-    form.append(grid, on, actions);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const r = await api.setAppleSettings({ url: url.value.trim(), ...(token.value.trim() ? { token: token.value.trim() } : {}), enabled: enabled.checked });
-      if (!r.ok) return void toast(r.error.message, 'bad');
-      toast(r.value.enabled ? __('Abgleich mit Apple gespeichert') : __('Abgleich mit Apple ausgeschaltet'));
-      if (r.value.enabled) await loadLists();
-      restartAppleLoop(api);
-      await render(r.value);
-    });
+  // Das Formular entsteht nur einmal. Gefüllt wird es am Anfang und nach dem Speichern, nie nach einem Abgleich: Der kann enden, während jemand tippt.
+  const form = el('form', 'rest-form');
+  const input = (label: string, type = 'text') => {
+    const i = Object.assign(el('input'), { type });
+    i.setAttribute('aria-label', label);
+    return i;
+  };
+  const url = input(__('Adresse des Apple-Hilfsprogramms'));
+  url.placeholder = APPLE_DEFAULT_URL;
+  const token = input(__('Schlüssel des Apple-Hilfsprogramms'), 'password');
+  token.autocomplete = 'off';
+  const enabled = input(__('Abgleich mit Apple eingeschaltet'), 'checkbox');
+  const labeled = (label: string, i: HTMLElement) => {
+    const w = el('label', 'field');
+    w.append(el('span', 'field-label', label), i);
+    return w;
+  };
+  const grid = el('div', 'form-grid');
+  grid.append(labeled(__('Adresse des Apple-Hilfsprogramms'), url), labeled(__('Schlüssel des Apple-Hilfsprogramms'), token));
+  const on = el('label', 'check');
+  on.append(enabled, el('span', 'field-label', __('Eingeschaltet (alle fünf Minuten abgleichen, solange CUONG OS offen ist)')));
+  const save = el('button', 'primary', __('Speichern'));
+  save.type = 'submit';
+  save.dataset.role = 'apple-save';
+  const load = button(__('Kalender und Listen laden'), 'ghost', async () => {
+    await loadLists();
+    render(await api.appleSettings());
+  });
+  load.dataset.role = 'apple-load';
+  const actions = el('div', 'form-actions');
+  actions.append(load, save);
+  form.append(grid, on, actions);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await api.setAppleSettings({ url: url.value.trim(), ...(token.value.trim() ? { token: token.value.trim() } : {}), enabled: enabled.checked });
+    if (!r.ok) return void toast(r.error.message, 'bad');
+    toast(r.value.enabled ? __('Abgleich mit Apple gespeichert') : __('Abgleich mit Apple ausgeschaltet'));
+    fill(r.value);
+    if (r.value.enabled) await loadLists();
+    restartAppleLoop(api);
+    render(r.value);
+  });
 
-    panel.replaceChildren(
-      el('h2', undefined, __('Apple Kalender, Erinnerungen & Kontakte')),
-      el('p', 'muted', __('Gleicht Termine, Erinnerungen und Kontakte in beide Richtungen ab. Ein Browser darf sie nicht selbst lesen – das übernimmt das Hilfsprogramm cuong-os-apple.mjs auf dem Mac. Die Daten bleiben auf deinem Rechner.')),
-      el('p', 'muted', __('Im Terminal „node cuong-os-apple.mjs“ starten, Zugriff erlauben, Adresse und Schlüssel hier eintragen. Änderungen vom iPhone kommen über iCloud auf den Mac und von dort hierher.')),
-      form,
-    );
+  function fill(s: AppleSettingsView): void {
+    url.value = s.url;
+    token.value = '';
+    token.placeholder = s.hasToken ? __('gespeichert – leer lassen zum Behalten') : __('steht beim Start im Fenster des Hilfsprogramms');
+    enabled.checked = s.enabled || !s.hasToken;
+    load.disabled = !s.hasToken;
+  }
+
+  /** Zeichnet alles unterhalb des Formulars neu. */
+  function render(s: AppleSettingsView): void {
+    while (form.nextSibling) form.nextSibling.remove();
     if (s.lastError) panel.append(el('p', 'form-error', s.lastError));
     if (s.links.length || lists) panel.append(listsBox(s));
     if (s.links.length) {
@@ -223,7 +226,15 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
     }));
   }
 
-  await render(await api.appleSettings());
+  const s = await api.appleSettings();
+  fill(s);
+  panel.replaceChildren(
+    el('h2', undefined, __('Apple Kalender, Erinnerungen & Kontakte')),
+    el('p', 'muted', __('Gleicht Termine, Erinnerungen und Kontakte in beide Richtungen ab. Ein Browser darf sie nicht selbst lesen – das übernimmt das Hilfsprogramm cuong-os-apple.mjs auf dem Mac. Die Daten bleiben auf deinem Rechner.')),
+    el('p', 'muted', __('Im Terminal „node cuong-os-apple.mjs“ starten, Zugriff erlauben, Adresse und Schlüssel hier eintragen. Änderungen vom iPhone kommen über iCloud auf den Mac und von dort hierher.')),
+    form,
+  );
+  render(s);
 }
 
 /** Befehl „Mit Apple abgleichen“: ein Durchgang mit Meldung; liefert die Zahl der Änderungen in CUONG OS. */
