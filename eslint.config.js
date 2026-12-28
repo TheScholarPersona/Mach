@@ -37,7 +37,7 @@ export default tseslint.config(
   },
   {
     // REST-Relay (Stufe R2): Node-Programm mit den üblichen Node-Globalen
-    files: ['tools/forge-relay/**/*.mjs', 'tools/forge-sync/**/*.mjs'],
+    files: ['tools/forge-relay/**/*.mjs', 'tools/forge-sync/**/*.mjs', 'tools/forge-apple/**/*.mjs'],
     languageOptions: { globals: { Buffer: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', fetch: 'readonly' } },
   },
   {

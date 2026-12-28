@@ -4,6 +4,7 @@
  */
 import { el } from './dom.ts';
 import { __ } from './i18n.ts';
+import { pageHead } from './motif.ts';
 
 /** [Überschrift, Absätze bzw. Listenpunkte (beginnen mit „• “)] */
 const TOPICS: readonly (readonly [string, readonly string[]])[] = [
@@ -25,6 +26,14 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• „Als SQLite-Datei speichern …“ legt die gesamte geöffnete Datenbank als eine .sqlite3-Datei ab – mit allen Anhängen und Bildern. Sie ist mit jedem SQLite-Werkzeug lesbar und über „Aus Datei öffnen …“ vollständig wieder ladbar. Bei eingeschaltetem Backup-Schutz nur „Speichern unter …“.'),
     __('• Löschen entfernt eine Datenbank endgültig aus dem Browser; vorher am besten als Datei speichern.'),
     __('• Per Doppelklick geöffnet oder im privaten Fenster gibt es keinen dauerhaften Speicher: Dann gibt es nur eine Datenbank, und auch ihr Name gilt nur bis zum Schließen. Für dauerhaftes Speichern CUONG OS über eine Adresse (http/https) öffnen.'),
+  ]],
+  [__('Apple Kalender, Erinnerungen und Kontakte'), [
+    __('• Auf dem Mac „node cuong-os-apple.mjs --check“ ausführen (nur lesen) und den Zugriff auf Kalender, Erinnerungen und Kontakte erlauben; danach „node cuong-os-apple.mjs“ starten und geöffnet lassen. Es braucht Node.js.'),
+    __('• Unter „Integrationen → Apple Kalender, Erinnerungen & Kontakte“ Adresse und Schlüssel eintragen und Kalender, Listen oder Adressbücher verbinden. Ohne eigene Wahl entstehen die Apps „Kalender & Erinnerungen“ (auch unter Kalender, Aufgaben und Planung sichtbar) und „Kontakte“.'),
+    __('• Abgeglichen wird alle fünf Minuten, solange CUONG OS sichtbar ist, und auf Knopfdruck. Wurde dasselbe Feld auf beiden Seiten geändert, gilt die spätere Änderung; der überschriebene Wert steht im letzten Abgleich.'),
+    __('• Terminserien und Termine mit Teilnehmern werden nur gelesen – sonst verschickte der Mac Einladungen oder Absagen. Mehr als zehn Löschungen auf einmal brauchen deine Bestätigung.'),
+    __('• Kontakte: Name, Firma, Geburtstag sowie die erste Telefonnummer und E-Mail-Adresse. Weitere Nummern bleiben bei Apple unberührt; Notizen gibt der Mac nicht frei, sie bleiben nur hier.'),
+    __('• Den Abgleich nur auf einem Gerät einschalten; andere Geräte bekommen die Einträge über die Synchronisation.'),
   ]],
   [__('Synchronisation zwischen Geräten'), [
     __('• Mit einem eigenen Sync-Server lassen sich Mac und iPhone (oder mehrere Rechner) abgleichen: auf einem Rechner im eigenen Netz „node cuong-os-sync.mjs“ starten, z. B. auf einem Mac mini, über Tailscale erreichbar mit „tailscale serve“.'),
@@ -146,7 +155,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
 ];
 
 export function renderHelpPage(root: HTMLElement): void {
-  const head = el('header', 'page-head');
+  const head = pageHead('page-head');
   head.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Hilfe')), el('p', 'muted', __('Die wichtigsten Abläufe in Kürze. CUONG OS arbeitet vollständig offline.')));
   const list = el('div', 'help-topics');
   list.dataset.role = 'help';

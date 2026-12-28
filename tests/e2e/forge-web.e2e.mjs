@@ -9,6 +9,7 @@ import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
 import { createRelay } from '../../tools/forge-relay/relay.mjs';
 import { createSyncServer } from '../../tools/forge-sync/sync-server.mjs';
+import { createAppleBridge, MemoryStore } from '../../tools/forge-apple/apple-bridge.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -151,7 +152,8 @@ const a11yAudit = () => {
     // unsichtbare Dateifelder, reine Fokusziele ohne Rolle (z. B. Balken mit Wert-Hinweis) und Diagramme in SVG (zoombar, Eintrag auch über die Liste erreichbar)
     const exempt = (el.tagName === 'A' && getComputedStyle(el).display === 'inline') || (['checkbox', 'radio'].includes(el.type) && el.labels?.length) || el.disabled || el.classList.contains('visually-hidden')
       || el instanceof SVGElement || (el.hasAttribute('tabindex') && !el.hasAttribute('role') && !el.matches('button, a, input, select, textarea, summary'));
-    if (!exempt && (r.width < 24 || r.height < 24)) out.target.push(`${Math.round(r.width)}×${Math.round(r.height)} ${snip(el)}`);
+    // 0,01 px Spielraum: Während einer Einblendung (transform) liefert der Browser für 24 px auch 23,99997
+    if (!exempt && (r.width < 23.99 || r.height < 23.99)) out.target.push(`${+r.width.toFixed(2)}×${+r.height.toFixed(2)} ${snip(el)}`);
   }
   for (const d of document.querySelectorAll('dialog[open]')) if (!name(d) && !d.querySelector('h1, h2, h3')) out.dialog.push(snip(d));
   for (const img of document.querySelectorAll('img:not([alt])')) if (vis(img)) out.img.push(snip(img));
@@ -211,12 +213,13 @@ for (const colorScheme of ['light', 'dark']) {
   });
   const page = await ctx.newPage();
   const foreign = [];
+  let appleUrl = 'http://127.0.0.1:9';
   const consoleErrors = [];
   // Absichtliche Proben der Test-HTML-App (Stufe K1) gehen an *.example.org und MÜSSEN von der Runner-CSP blockiert werden:
   // sie zählen nur dann nicht, wenn sie tatsächlich scheitern (requestfailed) – sonst bleibt der Fehler stehen.
   const PROBE = /^https:\/\/(cdn\.)?example\.org\//;
   // Abrufe des Test-REST-Dienstes (Stufe R1) sind gewollt und freigegeben
-  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && !r.url().startsWith(LMSTUDIO_URL) && !r.url().startsWith('http://127.0.0.1:9/') && foreign.push(r.url()));
+  page.on('request', (r) => r.url() !== url && !/^(data|blob):/.test(r.url()) && !r.url().startsWith(API_URL) && !r.url().startsWith(RELAY_URL) && !r.url().startsWith(LMSTUDIO_URL) && !r.url().startsWith('http://127.0.0.1:9/') && !r.url().startsWith(`${appleUrl}/apple/v1/`) && foreign.push(r.url()));
   page.on('requestfailed', (r) => {
     if (!PROBE.test(r.url())) return;
     const i = foreign.indexOf(r.url());
@@ -348,8 +351,18 @@ for (const colorScheme of ['light', 'dark']) {
   );
   await lab.click('[data-role="mode-studio"]');
   await lab.click('[data-role="relations"]');
+  // Auswahl im Augenblick ihres Erscheinens: Sie muss schon dann reagieren
+  await lab.evaluate(() => {
+    const seen = new globalThis.MutationObserver(() => {
+      const t = [...document.querySelectorAll('dialog[open] select')].find((x) => [...x.options].some((o) => o.text === 'Neue Ziele'));
+      if (!t) return;
+      seen.disconnect();
+      t.value = [...t.options].find((o) => o.text === 'Neue Ziele').value;
+      t.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  });
   await labButton('Zieltabelle ändern').click();
-  await lab.getByLabel('Neue Zieltabelle').selectOption({ label: 'Neue Ziele' });
   const mapping = lab.getByLabel(/^Alter Wert/);
   await mapping.waitFor();
   check(
@@ -775,6 +788,18 @@ for (const colorScheme of ['light', 'dark']) {
   // Startseite ist Nexus (Stufe E2)
   await page.waitForSelector('.nexus');
   check(await page.locator('.nexus .app-card').count() === 0, `${tag} Neuer Arbeitsbereich enthält vorinstallierte Apps`);
+  // ADR-0105: Linienmotiv bewegt sich und lässt sich anhalten
+  const motifLine = () => page.getAttribute('.hero-motif path', 'd');
+  const motifMoves = async () => {
+    const before = await motifLine();
+    await page.waitForTimeout(400);
+    return before !== await motifLine();
+  };
+  check(await motifMoves(), `${tag} Linienmotiv bewegt sich nicht`);
+  await page.click('[data-role="motif-toggle"]');
+  await page.waitForTimeout(100);
+  check(!(await motifMoves()), `${tag} Linienmotiv lässt sich nicht anhalten`);
+  await page.click('[data-role="motif-toggle"]');
   await page.click('[data-role="new-app"]');
   check(await page.locator('[data-template="Fahrzeugverwaltung"]').count() === 0, `${tag} Fahrzeugverwaltung in der Vorlagengalerie`);
   const [fixturePicker] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="template-file"]')]);
@@ -1183,6 +1208,107 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click(`${rd} button:has-text("Schließen")`);
   await page.click(`${hd} button:has-text("Schließen")`);
   check(!(await page.$('.grid tbody tr:has-text("HH-RE 1")')), `${tag} rückgängig gemachte Übernahme noch sichtbar`);
+
+  // ADR-0106: Apple Kalender und Erinnerungen – echte Brücke mit Speicher im Arbeitsspeicher: verbinden, Vorschau, beide Richtungen, Konflikt, Bestätigung bei vielen Löschungen
+  const appleStore = new MemoryStore();
+  const appleDay = (n) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const zahnarzt = appleStore.put('event', 'cal-privat', { title: 'Zahnarzt', location: 'Markt 1', allDay: true, start: appleDay(1), end: appleDay(1) });
+  appleStore.put('reminder', 'rem-allgemein', { title: 'Reifen wechseln', allDay: true, start: appleDay(0), priority: 5 });
+  const APPLE_TOKEN = 'e2e-apple-schluessel-0123456789';
+  const apple = createAppleBridge({ token: APPLE_TOKEN, store: appleStore }).listen(0, '127.0.0.1');
+  await new Promise((r) => apple.once('listening', r));
+  appleUrl = `http://127.0.0.1:${apple.address().port}`;
+  const ap = '[data-role="apple"]';
+  await page.click('[data-role="integrations-link"]');
+  await page.fill(`${ap} input[aria-label="Adresse des Apple-Hilfsprogramms"]`, 'http://127.0.0.1:9');
+  await page.fill(`${ap} input[aria-label="Schlüssel des Apple-Hilfsprogramms"]`, APPLE_TOKEN);
+  await page.click(`${ap} [data-role="apple-save"]`);
+  check(await appears(page, '.toast:has-text("Läuft das Hilfsprogramm auf dem Mac")'), `${tag} Apple: fehlendes Hilfsprogramm ohne Hinweis`);
+  await page.fill(`${ap} input[aria-label="Adresse des Apple-Hilfsprogramms"]`, appleUrl);
+  await page.click(`${ap} [data-role="apple-save"]`);
+  check(await appears(page, `${ap} li[data-list="Privat"]`) && await appears(page, `${ap} li[data-list="Feiertage"]:has-text("nur lesbar")`), `${tag} Apple: Kalender und Listen nicht angezeigt`);
+  check(!(await page.content()).includes(APPLE_TOKEN), `${tag} Apple: Schlüssel steht in der Seite`);
+  await page.click(`${ap} li[data-list="Privat"] button:has-text("Verbinden")`);
+  await page.waitForSelector(`${ap} li[data-list="Privat"] button:has-text("Trennen")`);
+  await page.click(`${ap} li[data-list="Erinnerungen"] button:has-text("Verbinden")`);
+  await page.waitForSelector(`${ap} li[data-list="Erinnerungen"] button:has-text("Trennen")`);
+  check(await appears(page, '[data-role="app-link"]:has-text("Kalender & Erinnerungen")'), `${tag} Apple: App fehlt in der Seitenleiste`);
+  await page.click(`${ap} [data-role="apple-preview"]`);
+  check(await appears(page, `${ap} [data-role="apple-report"]:has-text("noch nichts geändert"):has-text("hier: 1 neu")`), `${tag} Apple: Vorschau fehlt`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  check(await appears(page, `${ap} [data-role="apple-report"]:has-text("Letzter Abgleich")`), `${tag} Apple: Abgleich ohne Ergebnis`);
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${tag} Apple: Seite scrollt seitlich`);
+  await page.click('[data-role="calendar-link"]');
+  await page.waitForSelector('[data-role="calendar-page"] .cal-day.today');
+  if (!(await page.$(`.cal-day[data-day="${appleDay(1)}"]`))) await page.click('[data-role="calendar-next"]');
+  await page.click(`.cal-day[data-day="${appleDay(1)}"] [data-role="calendar-day"]`);
+  check(await appears(page, `[data-role="calendar-day-panel"][data-day="${appleDay(1)}"] [data-role="calendar-item"]:has-text("Zahnarzt")`) && !(await page.textContent('[data-role="calendar-day-panel"]')).includes('00:00'), `${tag} Apple: ganztägiger Termin fehlt im Kalender oder zeigt eine Uhrzeit`);
+  await page.click('[data-role="tasks-link"]');
+  check(await appears(page, 'main :text("Reifen wechseln")'), `${tag} Apple: Erinnerung fehlt in den Aufgaben`);
+  await page.click('[data-role="app-link"]:has-text("Kalender & Erinnerungen")');
+  await page.click('.view-tabs button:has-text("Alle Termine"), button:has-text("Alle Termine")');
+  await page.click('.grid tbody tr:has-text("Zahnarzt")');
+  await page.waitForSelector('dialog[open] form, .form form, form.form');
+  await page.fill('dialog[open] input[aria-label="Titel"], dialog[open] .field:has-text("Titel") input', 'Zahnarzt verschoben');
+  await page.click('dialog[open] button.primary:has-text("Speichern")');
+  await page.waitForSelector('.grid tbody tr:has-text("Zahnarzt verschoben")');
+  appleStore.put('event', 'cal-privat', { title: 'Vom iPhone', allDay: true, start: appleDay(2), end: appleDay(2) });
+  appleStore.put('event', 'cal-privat', { location: 'Markt 2' }, zahnarzt.id);
+  await page.click('[data-role="integrations-link"]');
+  await page.click(`${ap} [data-role="apple-now"]`);
+  check(await appears(page, '.toast:has-text("Abgeglichen: 3 Änderungen")') && appleStore.get(zahnarzt.id).title === 'Zahnarzt verschoben' && appleStore.get(zahnarzt.id).location === 'Markt 2', `${tag} Apple: Änderungen beider Seiten nicht zusammengeführt`);
+  for (let i = 0; i < 11; i++) appleStore.put('event', 'cal-privat', { title: `Serie ${i}`, allDay: true, start: appleDay(3), end: appleDay(3) }, `viele-${i}`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  await appears(page, '.toast:has-text("Abgeglichen: 11 Änderungen")');
+  for (let i = 0; i < 11; i++) appleStore.remove(`viele-${i}`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  check(await appears(page, `${ap} [data-role="apple-confirm"]:has-text("11 hier")`), `${tag} Apple: viele Löschungen ohne Rückfrage`);
+  await page.click(`${ap} [data-role="apple-confirm"] button`);
+  await page.click('dialog[open] button:has-text("Löschungen ausführen")');
+  check(await appears(page, '.toast:has-text("Abgeglichen: 11 Änderungen")') && !(await page.$(`${ap} [data-role="apple-confirm"]`)), `${tag} Apple: bestätigte Löschungen nicht ausgeführt`);
+  await page.click(`${ap} li[data-list="Privat"] button:has-text("Trennen")`);
+  await page.click('dialog[open] button:has-text("Trennen")');
+  check(await appears(page, `${ap} li[data-list="Erinnerungen"]`) && appleStore.all('event', 'cal-privat').length === 2, `${tag} Apple: Trennen verändert Einträge`);
+  // Kontakte: eigenes Adressbuch, eigene App, beide Richtungen
+  const mara = appleStore.put('contact', 'con-icloud', { given: 'Mara', family: 'Beispiel', phone: '+49 30 0000001', email: 'mara@example.org' });
+  await page.click(`${ap} [data-role="apple-load"]`);
+  await page.click(`${ap} li[data-list="iCloud"] button:has-text("Verbinden")`);
+  await page.waitForSelector(`${ap} li[data-list="iCloud"] button:has-text("Trennen")`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  await page.click('[data-role="app-link"]:has-text("Kontakte")');
+  await page.click('.grid tbody tr:has-text("Mara Beispiel")');
+  await page.fill('dialog[open] .field:has-text("Telefon") input', '+49 30 0000002');
+  await page.click('dialog[open] button.primary:has-text("Speichern")');
+  await page.waitForSelector('.grid tbody tr:has-text("0000002")');
+  await page.click('[data-role="integrations-link"]');
+  // Abgleich starten und sein Ende abwarten: Danach steht ein neuer Knopf ohne Markierung da
+  const appleNow = async (during = async () => {}) => {
+    await page.locator(`${ap} [data-role="apple-now"]`).evaluate((b) => b.setAttribute('data-before', ''));
+    await page.click(`${ap} [data-role="apple-now"]`);
+    await during();
+    await page.waitForSelector(`${ap} [data-role="apple-now"]:not([data-before])`);
+  };
+  await appleNow();
+  check(JSON.stringify([appleStore.get(mara.id)].map((c) => [c.given, c.family, c.phone, c.email])) === '[["Mara","Beispiel","+49300000002","mara@example.org"]]', `${tag} Apple: Kontakt nicht in beide Richtungen abgeglichen`);
+  // Endet ein Abgleich, während jemand im Formular arbeitet, bleiben die Eingaben stehen (das Hilfsprogramm antwortet hier erst danach)
+  const appleOn = `${ap} input[aria-label="Abgleich mit Apple eingeschaltet"]`;
+  let answer;
+  const held = new Promise((r) => (answer = r));
+  const appleLists = appleStore.lists.bind(appleStore);
+  appleStore.lists = async () => (await held, appleLists());
+  await appleNow(async () => {
+    await page.uncheck(appleOn);
+    answer();
+  });
+  check(!(await page.isChecked(appleOn)), `${tag} Apple: Abgleich verwirft Eingaben im Formular`);
+  await page.click(`${ap} [data-role="apple-save"]`);
+  check(await appears(page, '.toast:has-text("Abgleich mit Apple ausgeschaltet")'), `${tag} Apple: Abgleich lässt sich nicht ausschalten`);
+  apple.closeAllConnections();
+  apple.close();
 
   // ADR-0091: Assistent – Quellen suchen (nichts an die KI), nur angehakte senden, Antwort mit Belegen, Quelle öffnen
   await page.click('[data-role="assistant-link"]');
@@ -2258,7 +2384,13 @@ document.getElementById('f').addEventListener('submit', (ev) => { ev.preventDefa
   await page.click('[data-role="mode-studio"]');
   await page.click('button:has-text("+ Tabelle")');
   await page.fill('dialog input', 'Kategorien');
-  await page.click('dialog button:has-text("OK")');
+  // Der Dialog sperrt das Studio, bis die Tabelle gespeichert ist – sonst träfe „+ Feld hinzufügen“ danach die falsche Tabelle
+  const holds = await page.evaluate(() => {
+    const d = [...document.querySelectorAll('dialog[open]')].find((x) => x.textContent.includes('Neue Tabelle'));
+    d.querySelector('button[type="submit"]').click();
+    return d.open;
+  });
+  check(holds, `${tag} Studio: Dialog „Neue Tabelle“ schließt vor dem Speichern`);
   await page.click('.studio-table:has-text("Einträge")');
   await page.click('button:has-text("+ Feld hinzufügen")');
   await page.fill('dialog >> label:has-text("Bezeichnung") >> xpath=following-sibling::input', 'Kategorie');
@@ -2577,7 +2709,7 @@ document.getElementById('seed').onclick = async () => { try {
   await page.keyboard.press('Control+k');
   await page.fill(menuInput, 'systemzu');
   await page.keyboard.press('Enter');
-  check(await appears(page, '.crumb.current:has-text("Systemzustand")'), `${tag} Befehlsmenü: Ort öffnet sich nicht`);
+  check(await appears(page, '.page-title:has-text("Systemzustand")'), `${tag} Befehlsmenü: Ort öffnet sich nicht`);
   await page.keyboard.press('Control+k');
   await appears(page, menuInput);
   await page.keyboard.press('Escape');
@@ -2768,6 +2900,48 @@ document.getElementById('seed').onclick = async () => { try {
   check(await appears(page, '[data-role="help"] details[open] li:has-text("Dateien und Bilder gehen per CSV nicht mit")'), `${tag} Hilfethema lässt sich nicht aufklappen`);
   await page.click('[data-role="nexus-link"]');
 
+  // ADR-0107: Bühne – Seitenköpfe randlos in Nachtblau, das Linienmotiv läuft nie durch Text; Werkzeugleiste mit „Neu“ vorn
+  const phone = page.viewportSize();
+  const stageProblems = [];
+  for (const width of [1240, 1000, 800]) {
+    await page.setViewportSize({ width, height: 860 });
+    for (const role of ['tasks', 'planning', 'calendar', 'documents', 'assistant', 'timeline', 'mind', 'health', 'settings', 'integrations', 'help']) {
+      await page.click(`[data-role="${role}-link"]`);
+      await page.waitForSelector('.stage .page-title');
+      stageProblems.push(...(await page.evaluate((where) => {
+        const stage = document.querySelector('.stage'), box = stage.getBoundingClientRect(), out = [];
+        if (Math.abs(box.right - document.documentElement.clientWidth) > 1 || Math.abs(box.left - document.querySelector('.sidebar').getBoundingClientRect().right) > 1) out.push(`${where}: nicht randlos`);
+        if (getComputedStyle(stage).backgroundColor !== 'rgb(18, 31, 75)') out.push(`${where}: Farbe`);
+        const lines = [...stage.querySelectorAll('.stage-motif path')].map((p) => p.getBoundingClientRect());
+        if (!lines.length) out.push(`${where}: ohne Motiv`);
+        for (const el of stage.querySelectorAll('.page-title, .muted, select, button')) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          for (const t of el.matches('select, button') ? [el.getBoundingClientRect()] : range.getClientRects()) if (lines.some((l) => l.left < t.right && l.right > t.left && l.top < t.bottom && l.bottom > t.top)) return [...out, `${where}: Motiv läuft durch Text`];
+        }
+        if (document.documentElement.scrollWidth > window.innerWidth) out.push(`${where}: scrollt seitlich`);
+        return out;
+      }, `${role} ${width}`)));
+    }
+  }
+  if (stageProblems.length) console.error(`${tag} Bühne: ${stageProblems.join(', ')}`);
+  check(!stageProblems.length, `${tag} Bühne: Seitenkopf nicht randlos oder Motiv läuft durch Text`);
+  // ADR-0109: Ab 761 px brechen die Reiter um, keiner ist am Rand verborgen
+  await page.setViewportSize({ width: 1000, height: 860 });
+  await page.click('[data-role="app-link"]:has-text("Project Leadership OS")');
+  await page.waitForSelector('.view > .tabs .tab');
+  const tabsFit = await page.$eval('.view > .tabs', (t) => t.children.length > 8 && [...t.children].every((b) => b.getBoundingClientRect().right <= document.documentElement.clientWidth));
+  check(tabsFit, `${tag} Reiter: am Rand verborgen`);
+  await page.setViewportSize(phone);
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.waitForSelector('.toolbar .tool-more');
+  const tools = await page.evaluate(() => {
+    const bar = document.querySelector('.toolbar'), more = bar.querySelector('.tool-more'), add = [...bar.children].find((b) => b.matches('button.primary'));
+    return { first: !!add && add.getBoundingClientRect().bottom <= more.getBoundingClientRect().top, csv: more.textContent.includes('CSV'), fits: document.documentElement.scrollWidth <= window.innerWidth };
+  });
+  check(tools.first && tools.csv && tools.fits, `${tag} Werkzeugleiste: „Neu“ steht nicht vor den übrigen Aktionen oder die Seite scrollt seitlich`);
+  await page.click('[data-role="nexus-link"]');
+
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   check(!overflow, `${tag} horizontales Scrollen bei 390 px`);
   // Feste Meldungen (Nachweise im Feature-Katalog); Einzelheiten im Log
@@ -2852,6 +3026,22 @@ document.getElementById('seed').onclick = async () => { try {
   await syncNow(a.p);
   await a.p.click('[data-role="app-link"]:has-text("Fahrzeugverwaltung")');
   check(await appears(a.p, '.grid tbody tr:has-text("Von Gerät B")'), `${tag} Gerät A: Änderung von Gerät B nicht übernommen`);
+
+  // Endet ein Durchgang, während jemand im Formular arbeitet, bleiben die Eingaben stehen (der Server antwortet hier erst danach)
+  await a.p.click('[data-role="settings-link"]');
+  const syncOn = '[data-role="sync-panel"] input[aria-label="Synchronisation eingeschaltet"]';
+  const [handle] = syncServer.listeners('request');
+  let answer;
+  const held = new Promise((r) => (answer = r));
+  syncServer.removeAllListeners('request').on('request', async (req, res) => (await held, handle(req, res)));
+  await a.p.click('[data-role="sync-panel"] [data-role="sync-now"]');
+  await a.p.waitForSelector('[data-role="sync-status"]:has-text("Synchronisiere …")');
+  await a.p.uncheck(syncOn);
+  answer();
+  await a.p.waitForSelector('[data-role="sync-status"]:has-text("Zuletzt synchronisiert")');
+  check(!(await a.p.isChecked(syncOn)), `${tag} Durchgang verwirft Eingaben im Formular`);
+  await a.p.click('[data-role="sync-panel"] [data-role="sync-save"]');
+  check(await appears(a.p, '.toast:has-text("Synchronisation ausgeschaltet")') && await appears(a.p, '[data-role="sync-now"][disabled]'), `${tag} Synchronisation lässt sich nicht ausschalten`);
   if (syncErrors.length) console.error(`${tag} Fehler: ${syncErrors.join(' | ')}`);
   check(!syncErrors.length, `${tag} Konsolen- oder Seitenfehler`);
   await a.c.close();

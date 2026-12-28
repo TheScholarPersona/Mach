@@ -29,6 +29,7 @@ import { effectiveConnectSrc, mirrorNetworkAllow, renderIntegrationsPage } from 
 import { renderHelpPage } from './ui/help.ts';
 import { databasesPanel, pickVerifiedBackup } from './ui/databases.ts';
 import { onProposal, restartRelayClient } from './ui/rest-api.ts';
+import { restartAppleLoop, runAppleNow } from './ui/apple.ts';
 import { restartSyncLoop, syncPanel } from './ui/sync.ts';
 import { icon, logoMark, withIcon, type IconName } from './ui/icons.ts';
 import type { ForgeApi, InitInfo } from './worker/protocol.ts';
@@ -37,6 +38,7 @@ import { announceNewNotices, noticesButton } from './ui/notices.ts';
 import { openAiDraftDialog } from './ui/ai-draft.ts';
 import { startOffline } from './ui/offline.ts';
 import { commandMenuButton, installCommandShortcut, type CommandMenuContext } from './ui/command-menu.ts';
+import { pageHead } from './ui/motif.ts';
 
 const root = document.getElementById('app')!;
 /** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
@@ -240,8 +242,11 @@ async function boot(): Promise<void> {
   // Startseite ist Nexus (Stufe E2) – wie in Studio 3.0
   let route: Route = { kind: 'nexus' };
 
+  /** Nur beim Seitenwechsel blendet der Inhalt ein, nicht beim Neuzeichnen derselben Seite. */
+  let entering = true;
   const go = async (r: Route) => {
     route = r;
+    entering = true;
     await render();
   };
   // „Im Graph zeigen“ aus einem Eintrag (Stufe G3): Formular schließen, Umgebung im Wissensgraph öffnen
@@ -321,6 +326,15 @@ async function boot(): Promise<void> {
           if (!r.ok) return toast(r.error.message, 'bad');
           toast(r.value.applied ? __('{n} Änderungen von anderen Geräten übernommen', { n: r.value.applied }) : __('Synchronisiert – nichts Neues'));
           if (r.value.applied) await render();
+        },
+      },
+      {
+        id: 'cmd:apple',
+        label: __('Mit Apple abgleichen'),
+        group: 'command',
+        keywords: ['apple', __('Kalender'), __('Erinnerungen'), __('abgleichen')],
+        run: async () => {
+          if (await runAppleNow(api)) await render();
         },
       },
       {
@@ -479,6 +493,11 @@ async function boot(): Promise<void> {
   async function render(): Promise<void> {
     // Späte Antworten einer früheren Seite dürfen eine neuere Navigation nicht überschreiben.
     const content = el('section', 'content');
+    if (entering) {
+      entering = false;
+      content.classList.add('enter');
+      setTimeout(() => content.classList.remove('enter'), 1_200);
+    }
     workspace.replaceChildren(topbar, content);
     await renderSidebar();
     if (!content.isConnected) return;
@@ -571,12 +590,12 @@ async function boot(): Promise<void> {
       await renderIntegrationsPage(content, api, async (txId) => {
         const r = await api.undo(txId);
         toast(r.ok ? __('Rückgängig gemacht') : r.error.message, r.ok ? 'ok' : 'bad');
-      });
+      }, () => void renderSidebar());
       return;
     }
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
-      const h = el('header', 'page-head');
+      const h = pageHead('page-head');
       h.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Daten & Sicherung')), el('p', 'muted', __('Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.')));
       const restored = async (i?: InitInfo) => {
         if (i) info = i;
@@ -590,7 +609,7 @@ async function boot(): Promise<void> {
         await render();
       };
       const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
-      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, render), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, renderSidebar), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;
@@ -616,6 +635,15 @@ async function boot(): Promise<void> {
       toast(__('{n} Änderungen von anderen Geräten übernommen', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
     },
     () => toast(__('Synchronisation: neuer Konflikt'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'settings' }) }),
+  );
+  // Apple Kalender und Erinnerungen (ADR-0106): alle fünf Minuten, solange das Fenster sichtbar ist
+  restartAppleLoop(
+    api,
+    (n) => {
+      void renderSidebar();
+      toast(__('{n} Änderungen aus Apple Kalender, Erinnerungen und Kontakten', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
+    },
+    () => toast(__('Abgleich mit Apple wartet auf Bestätigung – siehe Integrationen'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) }),
   );
   // Agenten-API (ADR-0060): neuer Vorschlag eines Agenten → Hinweis mit Sprung zu den Vorschlägen
   onProposal((p) => {

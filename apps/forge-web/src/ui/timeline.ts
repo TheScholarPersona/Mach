@@ -8,6 +8,7 @@ import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el } from './dom.ts';
 import type { NexusTarget } from './nexus.ts';
 import { __ } from './i18n.ts';
+import { pageHead } from './motif.ts';
 
 type Kind = TimelineItem['kind'];
 const VERB: Record<Kind, string> = {
@@ -32,7 +33,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: 
 
 export async function renderTimelinePage(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void, openStudio: (appId: string) => void): Promise<void> {
   const page = el('div', 'timeline-page');
-  const head = el('header', 'timeline-head');
+  const head = pageHead('timeline-head');
   head.append(el('p', 'eyebrow', __('Arbeitsbereich · Journal')), el('h1', 'page-title', __('Zeitstrahl')), el('p', 'muted', __('Was wann angelegt, geändert oder gelöscht wurde – aus dem Journal, über alle Apps.')));
   const filters = el('div', 'timeline-filters');
   const appSel = el('select');

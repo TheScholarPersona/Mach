@@ -66,7 +66,9 @@ function hover(node: Element, tip: Tip, title: string, value: string): void {
 
 function kpi(d: WidgetData): HTMLElement {
   const box = el('div', 'kpi');
-  box.append(el('div', 'kpi-value', fmt(d.value, d.spec)), el('div', 'kpi-sub', (d.count === 1 ? __('aus 1 Eintrag') : __('aus {n} Einträgen', { n: d.count.toLocaleString(LOCALE) }))));
+  const value = el('div', 'kpi-value', fmt(d.value, d.spec));
+  value.style.setProperty('--len', String(Math.max(4, value.textContent.length))); // lange Beträge kleiner statt umbrochen
+  box.append(value, el('div', 'kpi-sub', (d.count === 1 ? __('aus 1 Eintrag') : __('aus {n} Einträgen', { n: d.count.toLocaleString(LOCALE) }))));
   return box;
 }
 

@@ -32,7 +32,7 @@ export function checkAdrIndex(files, readme) {
   return errors;
 }
 
-export const RELEASE_FILES = ['cuong-os.html', 'feature-katalog.html', 'cuong-os-relay.mjs', 'cuong-os-sw.js'];
+export const RELEASE_FILES = ['cuong-os.html', 'feature-katalog.html', 'cuong-os-relay.mjs', 'cuong-os-sw.js', 'cuong-os-apple.mjs'];
 
 /** Prüfsummendatei gegen die Dateien: `read(name)` liefert den Inhalt oder null. */
 export function checkChecksums(sums, read, expected = RELEASE_FILES) {

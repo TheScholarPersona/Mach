@@ -9,6 +9,7 @@ import { button, el, toast } from './dom.ts';
 import { runBackup } from './backup.ts';
 import { __ } from './i18n.ts';
 import { offlineState } from './offline.ts';
+import { pageHead } from './motif.ts';
 
 export const STATUS_TEXT: Record<HealthItem['status'], { icon: string; label: string }> = {
   ok: { icon: '✓', label: __('In Ordnung') },
@@ -42,7 +43,7 @@ export interface HealthNav {
 /** Ganze Seite „Systemzustand“. */
 export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: InitInfo, selfTestFailures: string[], nav: HealthNav): Promise<void> {
   const page = el('div', 'health');
-  const head = el('header', 'health-head');
+  const head = pageHead('health-head');
   head.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Systemzustand')));
   const summary = el('p', 'health-summary');
   summary.setAttribute('role', 'status');
@@ -110,16 +111,29 @@ export async function renderHealthPage(root: HTMLElement, api: ForgeApi, info: I
   await load();
 }
 
-/** Kurzfassung für Nexus. */
-export async function healthSummaryCard(api: ForgeApi, info: InitInfo, selfTestFailures: string[], open: () => void): Promise<HTMLElement> {
-  const h = await api.systemHealth(await browserFacts(info, selfTestFailures));
-  const n = h.items.filter((i) => i.status === 'warn' || i.status === 'bad');
-  const card = el('section', `nexus-card health-card s-${h.overall}`);
+type Health = Awaited<ReturnType<ForgeApi['systemHealth']>>;
+/** Letzter Stand für die Startseite; die Prüfung kostet bei großen Datenbanken rund eine halbe Sekunde. */
+let lastHealth: Health | null = null;
+
+/** Kurzfassung für Nexus: sofort da mit dem letzten Stand, geprüft wird danach (ADR-0107). */
+export function healthSummaryCard(api: ForgeApi, info: InitInfo, selfTestFailures: string[], open: () => void): HTMLElement {
+  const card = el('section', 'nexus-card health-card');
   card.dataset.role = 'health-summary';
   const title = el('h2');
-  title.append(el('span', `health-icon s-${h.overall}`, STATUS_TEXT[h.overall].icon), document.createTextNode(__(' Systemzustand')));
-  card.append(title, el('p', 'meta', h.overall === 'ok' ? __('Alles in Ordnung.') : n.map((i) => i.title).join(' · ')));
-  card.append(button(__('Details'), 'ghost small', open));
+  const text = el('p', 'meta', __('Prüfe …'));
+  const show = (h: Health) => {
+    card.className = `nexus-card health-card s-${h.overall}`;
+    title.replaceChildren(el('span', `health-icon s-${h.overall}`, STATUS_TEXT[h.overall].icon), document.createTextNode(__(' Systemzustand')));
+    text.textContent = h.overall === 'ok' ? __('Alles in Ordnung.') : h.items.filter((i) => i.status === 'warn' || i.status === 'bad').map((i) => i.title).join(' · ');
+  };
+  title.append(document.createTextNode(__(' Systemzustand').trim()));
+  if (lastHealth) show(lastHealth);
+  card.append(title, text, button(__('Details'), 'ghost small', open));
+  setTimeout(async () => {
+    if (!card.isConnected) return; // schon weitergeklickt
+    lastHealth = await api.systemHealth(await browserFacts(info, selfTestFailures));
+    show(lastHealth);
+  }, 250);
   return card;
 }
 

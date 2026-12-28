@@ -569,6 +569,8 @@ export async function resetOutgoing(ws: Workspace, opts: { all?: boolean } = {})
  */
 export async function detachCopy(tx: SqlTx): Promise<boolean> {
   await tx.run('UPDATE _forge_device SET is_local = 0');
+  // Abgleich mit Apple (ADR-0106): die Kopie darf nicht dieselben Kalender bearbeiten wie das Original
+  await tx.run("UPDATE _forge_workspace SET settings = json_patch(settings, ?) WHERE json_extract(settings, '$.apple.url') IS NOT NULL", [JSON.stringify({ apple: { enabled: false } })]);
   const [r] = await tx.all<{ n: number }>("SELECT count(*) AS n FROM _forge_workspace WHERE json_extract(settings, '$.sync.url') IS NOT NULL");
   if (!r?.n) return false;
   await tx.run('UPDATE _forge_workspace SET settings = json_patch(settings, ?)', [JSON.stringify({ sync: { enabled: false, lastError: null } })]);

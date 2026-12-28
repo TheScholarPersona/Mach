@@ -10,6 +10,8 @@ import { button, confirmBox, el, toast } from './dom.ts';
 import { onRelayStatus, relayStatus, restartRelayClient, type RelayStatus } from './rest-api.ts';
 import { __ } from './i18n.ts';
 import { renderLocalAiPanel } from './local-ai.ts';
+import { renderApplePanel } from './apple.ts';
+import { pageHead } from './motif.ts';
 
 /** Freigaben für das Boot-Skript im localStorage ablegen; true = geändert (Neuladen nötig). */
 export function mirrorNetworkAllow(list: string[]): boolean {
@@ -37,8 +39,8 @@ function reloadHint(): HTMLElement {
   return box;
 }
 
-export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, onUndo: (txId: string) => Promise<void>): Promise<void> {
-  const head = el('header', 'page-head');
+export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, onUndo: (txId: string) => Promise<void>, onApps: () => void): Promise<void> {
+  const head = pageHead('page-head');
   head.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Integrationen')), el('p', 'muted', __('Verbindungen zu REST-Diensten. CUONG OS greift nur auf ausdrücklich freigegebene Adressen zu – alles andere bleibt blockiert.')));
   const allowPanel = el('section', 'data-panel');
   allowPanel.dataset.role = 'network-allow';
@@ -48,7 +50,9 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
   apiPanel.dataset.role = 'rest-api';
   const aiPanel = el('section', 'data-panel');
   aiPanel.dataset.role = 'local-ai';
-  root.replaceChildren(head, allowPanel, connPanel, aiPanel, apiPanel);
+  const applePanel = el('section', 'data-panel');
+  applePanel.dataset.role = 'apple';
+  root.replaceChildren(head, allowPanel, applePanel, connPanel, aiPanel, apiPanel);
 
   // ---------- Netz-Freigaben ----------
   async function renderAllow(): Promise<void> {
@@ -408,6 +412,7 @@ export async function renderIntegrationsPage(root: HTMLElement, api: ForgeApi, o
 
   await renderAllow();
   await renderConnections();
+  await renderApplePanel(applePanel, api, onApps);
   await renderLocalAiPanel(aiPanel, api);
   await renderApi();
 }

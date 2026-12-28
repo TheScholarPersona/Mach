@@ -13,6 +13,7 @@ import { dialog } from './exchange.ts';
 import { __ } from './i18n.ts';
 import type { NexusTarget } from './nexus.ts';
 import { monthLabel } from './views.ts';
+import { pageHead } from './motif.ts';
 
 const LOCALE = 'de-DE';
 const APP_KEY = 'cuong-os.calendar.app';
@@ -48,7 +49,7 @@ function localToday(): string {
 export async function renderCalendarPage(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void): Promise<void> {
   const page = el('div', 'timeline-page calendar-page');
   page.dataset.role = 'calendar-page';
-  const head = el('header', 'timeline-head');
+  const head = pageHead('timeline-head');
   head.append(
     el('p', 'eyebrow', __('Arbeitsbereich · Kalender')),
     el('h1', 'page-title', __('Kalender')),

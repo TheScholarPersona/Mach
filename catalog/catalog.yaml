@@ -171,10 +171,10 @@ areas:
 
   - id: integrationen
     title: Integrationen
-    summary: Netz-Freigaben, REST-Verbindungen zu fremden Diensten, die eigene REST-API über ein lokales Relay und das AI Handover an Sprachmodelle.
+    summary: Netz-Freigaben, REST-Verbindungen zu fremden Diensten, die eigene REST-API über ein lokales Relay, der Abgleich mit Apple Kalender, Erinnerungen und Kontakten und das AI Handover an Sprachmodelle.
     status: katalogisiert
     owns:
-      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, proposeAiApp, aiExtensionBase, proposeAiAppExtension, listProposals, decideProposal, handover, saveHandovers, handoverReply, localAiSettings, setLocalAiSettings, localAiModels, localAiChat, assistantSources, askAssistant]
+      api: [networkAllow, setNetworkAllow, listConnections, saveConnection, deleteConnection, probeConnection, runConnection, restApiSettings, setRestApiSettings, apiBridge, proposeAiApp, aiExtensionBase, proposeAiAppExtension, listProposals, decideProposal, handover, saveHandovers, handoverReply, localAiSettings, setLocalAiSettings, localAiModels, localAiChat, assistantSources, askAssistant, appleSettings, setAppleSettings, appleLists, connectApple, disconnectApple, appleSync]
       routes: [integrations, assistant]
     groups:
       - { id: integrationen.netz, title: Netz-Freigaben }
@@ -183,6 +183,7 @@ areas:
       - { id: integrationen.agenten, title: KI-Agenten }
       - { id: integrationen.ai-handover, title: AI Handover }
       - { id: integrationen.assistent, title: KI-Assistent }
+      - { id: integrationen.apple, title: 'Apple Kalender, Erinnerungen und Kontakte' }
 
   - id: automationen
     title: Automationen
