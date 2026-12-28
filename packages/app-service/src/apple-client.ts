@@ -1,5 +1,5 @@
 /**
- * Durchgang des Abgleichs mit Apple Kalender und Erinnerungen (ADR-0106): Hilfsprogramm fragen, planen (apple-sync.ts), auf der
+ * Durchgang des Abgleichs mit Apple Kalender, Erinnerungen und Kontakten (ADR-0106): Hilfsprogramm fragen, planen (apple-sync.ts), auf der
  * Apple-Seite schreiben und danach hier alles in EINER Transaktion je Verknüpfung – Einträge und Zuordnung gemeinsam.
  * Bricht es dazwischen ab, erkennt der nächste Durchgang die schon geschriebenen Einträge an Titel und Tag wieder.
  */
@@ -59,7 +59,7 @@ const jsonOf = (tm: TableModel, r: RecordData): Record<string, JsonCell> => {
 
 const REASONS: Record<string, string> = {
   item_missing: 'gibt es bei Apple nicht mehr',
-  item_moved: 'liegt bei Apple in einem anderen Kalender oder einer anderen Liste',
+  item_moved: 'liegt bei Apple in einem anderen Kalender, einer anderen Liste oder einem anderen Adressbuch',
   item_locked: 'ist bei Apple nur lesbar (Serie oder Termin mit Teilnehmern)',
 };
 

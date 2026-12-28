@@ -1262,6 +1262,21 @@ for (const colorScheme of ['light', 'dark']) {
   await page.click(`${ap} li[data-list="Privat"] button:has-text("Trennen")`);
   await page.click('dialog[open] button:has-text("Trennen")');
   check(await appears(page, `${ap} li[data-list="Erinnerungen"]`) && appleStore.all('event', 'cal-privat').length === 2, `${tag} Apple: Trennen verändert Einträge`);
+  // Kontakte: eigenes Adressbuch, eigene App, beide Richtungen
+  const mara = appleStore.put('contact', 'con-icloud', { given: 'Mara', family: 'Beispiel', phone: '+49 30 0000001', email: 'mara@example.org' });
+  await page.click(`${ap} [data-role="apple-load"]`);
+  await page.click(`${ap} li[data-list="iCloud"] button:has-text("Verbinden")`);
+  await page.waitForSelector(`${ap} li[data-list="iCloud"] button:has-text("Trennen")`);
+  await page.click(`${ap} [data-role="apple-now"]`);
+  await page.click('[data-role="app-link"]:has-text("Kontakte")');
+  await page.click('.grid tbody tr:has-text("Mara Beispiel")');
+  await page.fill('dialog[open] .field:has-text("Telefon") input', '+49 30 0000002');
+  await page.click('dialog[open] button.primary:has-text("Speichern")');
+  await page.waitForSelector('.grid tbody tr:has-text("0000002")');
+  await page.click('[data-role="integrations-link"]');
+  await page.click(`${ap} [data-role="apple-now"]`);
+  for (let i = 0; i < 80 && !appleStore.get(mara.id).phone.endsWith('0000002'); i++) await page.waitForTimeout(50);
+  check(JSON.stringify([appleStore.get(mara.id)].map((c) => [c.given, c.family, c.phone, c.email])) === '[["Mara","Beispiel","+49300000002","mara@example.org"]]', `${tag} Apple: Kontakt nicht in beide Richtungen abgeglichen`);
   await page.uncheck(`${ap} input[aria-label="Abgleich mit Apple eingeschaltet"]`);
   await page.click(`${ap} [data-role="apple-save"]`);
   check(await appears(page, '.toast:has-text("Abgleich mit Apple ausgeschaltet")'), `${tag} Apple: Abgleich lässt sich nicht ausschalten`);
@@ -2661,7 +2676,7 @@ document.getElementById('seed').onclick = async () => { try {
   await page.keyboard.press('Control+k');
   await page.fill(menuInput, 'systemzu');
   await page.keyboard.press('Enter');
-  check(await appears(page, '.crumb.current:has-text("Systemzustand")'), `${tag} Befehlsmenü: Ort öffnet sich nicht`);
+  check(await appears(page, '.page-title:has-text("Systemzustand")'), `${tag} Befehlsmenü: Ort öffnet sich nicht`);
   await page.keyboard.press('Control+k');
   await appears(page, menuInput);
   await page.keyboard.press('Escape');
@@ -2850,6 +2865,48 @@ document.getElementById('seed').onclick = async () => { try {
   check(await appears(page, '[data-role="help"] details[open] summary:has-text("Wo liegen meine Daten?")'), `${tag} Hilfe fehlt oder erstes Thema nicht offen`);
   await page.click('[data-role="help"] summary:has-text("Import und Export")');
   check(await appears(page, '[data-role="help"] details[open] li:has-text("Dateien und Bilder gehen per CSV nicht mit")'), `${tag} Hilfethema lässt sich nicht aufklappen`);
+  await page.click('[data-role="nexus-link"]');
+
+  // ADR-0107: Bühne – Seitenköpfe randlos in Nachtblau, das Linienmotiv läuft nie durch Text; Werkzeugleiste mit „Neu“ vorn
+  const phone = page.viewportSize();
+  const stageProblems = [];
+  for (const width of [1240, 1000, 800]) {
+    await page.setViewportSize({ width, height: 860 });
+    for (const role of ['tasks', 'planning', 'calendar', 'documents', 'assistant', 'timeline', 'mind', 'health', 'settings', 'integrations', 'help']) {
+      await page.click(`[data-role="${role}-link"]`);
+      await page.waitForSelector('.stage .page-title');
+      stageProblems.push(...(await page.evaluate((where) => {
+        const stage = document.querySelector('.stage'), box = stage.getBoundingClientRect(), out = [];
+        if (Math.abs(box.right - document.documentElement.clientWidth) > 1 || Math.abs(box.left - document.querySelector('.sidebar').getBoundingClientRect().right) > 1) out.push(`${where}: nicht randlos`);
+        if (getComputedStyle(stage).backgroundColor !== 'rgb(18, 31, 75)') out.push(`${where}: Farbe`);
+        const lines = [...stage.querySelectorAll('.stage-motif path')].map((p) => p.getBoundingClientRect());
+        if (!lines.length) out.push(`${where}: ohne Motiv`);
+        for (const el of stage.querySelectorAll('.page-title, .muted, select, button')) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          for (const t of el.matches('select, button') ? [el.getBoundingClientRect()] : range.getClientRects()) if (lines.some((l) => l.left < t.right && l.right > t.left && l.top < t.bottom && l.bottom > t.top)) return [...out, `${where}: Motiv läuft durch Text`];
+        }
+        if (document.documentElement.scrollWidth > window.innerWidth) out.push(`${where}: scrollt seitlich`);
+        return out;
+      }, `${role} ${width}`)));
+    }
+  }
+  if (stageProblems.length) console.error(`${tag} Bühne: ${stageProblems.join(', ')}`);
+  check(!stageProblems.length, `${tag} Bühne: Seitenkopf nicht randlos oder Motiv läuft durch Text`);
+  // ADR-0109: Ab 761 px brechen die Reiter um, keiner ist am Rand verborgen
+  await page.setViewportSize({ width: 1000, height: 860 });
+  await page.click('[data-role="app-link"]:has-text("Project Leadership OS")');
+  await page.waitForSelector('.view > .tabs .tab');
+  const tabsFit = await page.$eval('.view > .tabs', (t) => t.children.length > 8 && [...t.children].every((b) => b.getBoundingClientRect().right <= document.documentElement.clientWidth));
+  check(tabsFit, `${tag} Reiter: am Rand verborgen`);
+  await page.setViewportSize(phone);
+  await page.click('.tabs button:has-text("Aufgaben")');
+  await page.waitForSelector('.toolbar .tool-more');
+  const tools = await page.evaluate(() => {
+    const bar = document.querySelector('.toolbar'), more = bar.querySelector('.tool-more'), add = [...bar.children].find((b) => b.matches('button.primary'));
+    return { first: !!add && add.getBoundingClientRect().bottom <= more.getBoundingClientRect().top, csv: more.textContent.includes('CSV'), fits: document.documentElement.scrollWidth <= window.innerWidth };
+  });
+  check(tools.first && tools.csv && tools.fits, `${tag} Werkzeugleiste: „Neu“ steht nicht vor den übrigen Aktionen oder die Seite scrollt seitlich`);
   await page.click('[data-role="nexus-link"]');
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

@@ -146,3 +146,17 @@ describe('Apple-Brücke: Zugriff und macOS', () => {
     expect(s.all('reminder', 'rem-allgemein').length).toBeGreaterThan(0);
   });
 });
+
+describe('Apple-Brücke: Kontakte', () => {
+  it('prüft Kontakte vor dem Schreiben und bildet den Anzeigenamen', async () => {
+    const { call } = await start();
+    const bad = async (item, op = 'create') => (await call('/apple/v1/apply', { kind: 'contact', listId: 'con-icloud', ops: [{ op, id: 'x', item }] })).json.error;
+    expect(await bad({ phone: '1' })).toMatchObject({ code: 'op_invalid', message: expect.stringContaining('Name fehlt') });
+    expect(await bad({ given: 'A', birthday: '1988-02-30' })).toMatchObject({ message: expect.stringContaining('birthday') });
+    expect(await bad({ given: 5 })).toMatchObject({ message: expect.stringContaining('given') });
+    const r = await call('/apple/v1/apply', { kind: 'contact', listId: 'con-icloud', ops: [{ op: 'create', item: { given: 'Mara', family: 'Beispiel', fremd: 'x' } }] });
+    expect(r.json.results[0].item).toMatchObject({ title: 'Mara Beispiel', modified: '' });
+    expect(r.json.results[0].item.fremd).toBeUndefined();
+    expect((await call('/apple/v1/lists')).json).toMatchObject({ access: { contact: 'full' }, contact: [{ title: 'iCloud' }] });
+  });
+});

@@ -10,6 +10,7 @@ import { __ } from './i18n.ts';
 import { icon } from './icons.ts';
 import type { NexusTarget } from './nexus.ts';
 import { openNexusCustomize } from './nexus-customize.ts';
+import { pageHead } from './motif.ts';
 
 const LOCALE = 'de-DE';
 const APP_KEY = 'cuong-os.tasks.app';
@@ -32,7 +33,7 @@ function saveApp(v: string): void {
 export async function renderTasksPage(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void): Promise<void> {
   const page = el('div', 'timeline-page tasks-page');
   page.dataset.role = 'tasks-page';
-  const head = el('header', 'timeline-head');
+  const head = pageHead('timeline-head');
   head.append(
     el('p', 'eyebrow', __('Arbeitsbereich · Aufgaben')),
     el('h1', 'page-title', __('Aufgaben')),

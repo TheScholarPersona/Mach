@@ -18,6 +18,10 @@ function world({ status = 3, grant = null } = {}) {
     reminder: ['calendar', 'title', 'notes', 'completed', 'priority', 'dueDateComponents', 'calendarItemIdentifier', 'hasRecurrenceRules', 'lastModifiedDate', 'creationDate', 'alarms'],
     components: ['calendar', 'year', 'month', 'day', 'hour', 'minute', 'second'],
     alarm: ['absoluteDate'],
+    container: ['identifier', 'name', 'type'],
+    contact: ['identifier', 'givenName', 'familyName', 'organizationName', 'phoneNumbers', 'emailAddresses', 'birthday'],
+    labeled: ['label', 'value'],
+    phone: ['stringValue'],
   };
   const make = (type, values = {}) => {
     const v = { ...values };
@@ -36,10 +40,13 @@ function world({ status = 3, grant = null } = {}) {
     };
   };
   const cal = (id, title, writable = true) => make('calendar', { calendarIdentifier: id, title, allowsContentModifications: writable });
+  const list = (init = []) => ({ ...array(init), addObject(o) { this.list.push(o); this.count++; } });
+  const people = new Map();
+  const books = [make('container', { identifier: 'k1', name: 'Card', type: 3 }), make('container', { identifier: 'k2', name: '', type: 1 })];
   const calendars = { 0: [cal('c1', 'Privat'), cal('c2', 'Abo', false)], 1: [cal('r1', 'Liste')] };
   const items = new Map();
   let next = 1;
-  const state = { status: { 0: status, 1: status }, items, calendars, make, failSave: null, saved: 0 };
+  const state = { people, contactStatus: status, status: { 0: status, 1: status }, items, calendars, make, failSave: null, saved: 0 };
   const add = (type, listId, values) => {
     const id = values.calendarItemIdentifier ?? `x${next++}`;
     const o = make(type, { ...values, calendarItemIdentifier: id, calendar: [...calendars[0], ...calendars[1]].find((c) => c.v.calendarIdentifier === listId), lastModifiedDate: values.lastModifiedDate ?? new Date('2026-12-01T00:00:00Z') });
@@ -75,12 +82,43 @@ function world({ status = 3, grant = null } = {}) {
     removeEventSpanCommitError: (o) => items.delete(o.v.calendarItemIdentifier),
     removeReminderCommitError: (o) => items.delete(o.v.calendarItemIdentifier),
   };
+  const copyContact = (c) => Object.assign(make('contact', c.v), { where: c.where });
+  const bookStore = {
+    requestAccessForEntityTypeCompletionHandler(t, cb) { state.contactStatus = grant ?? 0; cb(); },
+    containersMatchingPredicateError: (p) => array(p?.contact ? books.filter((b) => b.v.identifier === people.get(p.contact)?.where) : books),
+    unifiedContactsMatchingPredicateKeysToFetchError: (p, keys, error) => {
+      if (state.failSave) { error.isNil = () => false; error.localizedDescription = box(state.failSave); return nil; }
+      expect(keys.list.map((k) => k.boxed)).toContain('birthday');
+      return array([...people.values()].filter((c) => c.where === p.container));
+    },
+    unifiedContactWithIdentifierKeysToFetchError: (id) => people.get(id.boxed) ?? nil,
+    executeSaveRequestError(req, error) {
+      if (state.failSave) { error.isNil = () => false; error.localizedDescription = box(state.failSave); return false; }
+      for (const [op, c, where] of req.ops) {
+        if (op === 'delete') people.delete(c.v.identifier);
+        else {
+          c.v.identifier ??= `k${next++}:ABPerson`;
+          c.where = where ?? c.where;
+          people.set(c.v.identifier, c);
+        }
+      }
+      return true;
+    },
+  };
   const $ = Object.assign((v) => (v === undefined ? { isNil: () => true } : box(v)), {
     EKEventStore: { alloc: { init: store }, authorizationStatusForEntityType: (t) => state.status[t] },
     EKEvent: 'event', EKReminder: 'reminder',
     EKAlarm: { alarmWithAbsoluteDate: (d) => make('alarm', { absoluteDate: d.boxed }) },
     NSDate: { dateWithTimeIntervalSince1970: (s) => box(new Date(s * 1000)), dateWithTimeIntervalSinceNow: () => box(new Date()) },
     NSRunLoop: { currentRunLoop: { runUntilDate() {} } },
+    CNContactStore: { alloc: { init: bookStore }, authorizationStatusForEntityType: () => state.contactStatus },
+    CNContact: { predicateForContactsInContainerWithIdentifier: (id) => ({ container: id.boxed }) },
+    CNContainer: { predicateForContainerOfContactWithIdentifier: (id) => ({ contact: id.boxed }) },
+    CNMutableContact: { alloc: { get init() { return make('contact'); } } },
+    CNSaveRequest: { alloc: { get init() { return { ops: [], addContactToContainerWithIdentifier(c, w) { this.ops.push(['add', c, w.boxed]); }, updateContact(c) { this.ops.push(['update', c]); }, deleteContact(c) { this.ops.push(['delete', c]); } }; } } },
+    CNLabeledValue: { labeledValueWithLabelValue: (label, value) => make('labeled', { label: label.boxed, value: value.kvc ? value : value.boxed }) },
+    CNPhoneNumber: { phoneNumberWithStringValue: (s) => make('phone', { stringValue: s.boxed }) },
+    NSMutableArray: { alloc: { get init() { return list(); } } },
     NSArray: { arrayWithObject: (o) => array([o]), array: array([]) },
     NSNumber: { numberWithBool: (b) => box(b), numberWithInt: (n) => box(n) },
     NSTimeZone: { localTimeZone: box('Europe/Berlin') },
@@ -96,13 +134,22 @@ function world({ status = 3, grant = null } = {}) {
   const classOf = new Map([[$.EKEvent, 'event'], [$.EKReminder, 'reminder']]);
   const patchKind = (o) => ((o.isKindOfClass = (c) => classOf.get(c) === o.type), o);
   const addPatched = (...a) => patchKind(add(...a));
+  const addContact = (where, values) => {
+    const c = make('contact', values);
+    c.where = where;
+    Object.defineProperty(c, 'mutableCopy', { get: () => copyContact(c) });
+    people.set(values.identifier, c);
+    return c;
+  };
+  const labeled = (label, value) => make('labeled', { label, value });
   const call = (action, args) => {
     $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile = JSON.stringify({ action, args });
     for (const o of items.values()) patchKind(o);
+    for (const c of people.values()) if (!('mutableCopy' in c)) Object.defineProperty(c, 'mutableCopy', { get: () => copyContact(c) });
     const ctx = createContext({ $, ObjC: { import() {}, unwrap: (x) => (x && typeof x === 'object' && 'boxed' in x ? x.boxed : x) }, Date, Number, JSON, Math, String, Error });
     return JSON.parse(runInContext(`${JXA_SCRIPT}\nrun()`, ctx));
   };
-  return { state, add: addPatched, call, make, array };
+  return { state, add: addPatched, addContact, labeled, call, make, array };
 }
 
 const at = (d, h = 0, m = 0, s = 0) => new Date(2026, 11, d, h, m, s);
@@ -111,7 +158,7 @@ const range = { from: '2026-12-01', to: '2027-12-01', seriesTo: '2027-03-01', li
 describe('macOS-Skript der Apple-Brücke (nachgebaute EventKit-Schnittstelle)', () => {
   it('meldet Rechte und Listen; ohne Erlaubnis kommt ein Fehler statt einer leeren Liste', () => {
     const w = world();
-    expect(w.call('lists').value).toMatchObject({ access: { event: 'full', reminder: 'full' }, event: [{ id: 'c1', title: 'Privat', writable: true }, { id: 'c2', writable: false }], reminder: [{ id: 'r1' }] });
+    expect(w.call('lists').value).toMatchObject({ access: { event: 'full', reminder: 'full', contact: 'full' }, contact: [{ id: 'k1', title: 'iCloud' }, { id: 'k2', title: 'Auf meinem Mac' }], event: [{ id: 'c1', title: 'Privat', writable: true }, { id: 'c2', writable: false }], reminder: [{ id: 'r1' }] });
     const denied = world({ status: 2 });
     expect(denied.call('lists').value).toMatchObject({ access: { event: 'denied' }, event: [] });
     expect(denied.call('items', { kind: 'event', listId: 'c1', ...range })).toEqual({ ok: false, error: 'access:denied' });
@@ -119,6 +166,9 @@ describe('macOS-Skript der Apple-Brücke (nachgebaute EventKit-Schnittstelle)', 
     const asked = world({ status: 0, grant: 3 });
     expect(asked.call('items', { kind: 'event', listId: 'c1', ...range }).ok).toBe(true);
     expect(world({ status: 4 }).call('items', { kind: 'reminder', listId: 'r1', ...range })).toEqual({ ok: false, error: 'access:write-only' });
+    expect(world({ status: 4 }).call('items', { kind: 'contact', listId: 'k1', ...range })).toEqual({ ok: false, error: 'access:limited' });
+    expect(world({ status: 0, grant: 3 }).call('items', { kind: 'contact', listId: 'k1', ...range }).ok).toBe(true);
+    expect(w.call('items', { kind: 'contact', listId: 'weg', ...range })).toEqual({ ok: false, error: 'list_missing' });
     expect(w.call('items', { kind: 'event', listId: 'weg', ...range })).toEqual({ ok: false, error: 'list_missing' });
   });
 
@@ -175,5 +225,29 @@ describe('macOS-Skript der Apple-Brücke (nachgebaute EventKit-Schnittstelle)', 
     const done = w.call('apply', { kind: 'reminder', listId: 'r1', ops: [{ op: 'update', id: r[1].item.id, item: { done: true, start: null, allDay: true } }] }).value.results[0];
     expect(done.item).toMatchObject({ done: true, start: null });
     expect(w.call('items', { kind: 'reminder', listId: 'r1', ...range }).value.items.map((i) => i.title).sort()).toEqual(['Irgendwann', 'Milch', 'Tag']);
+  });
+
+  it('Kontakte: lesen, anlegen, ändern, löschen; weitere Nummern und Geburtstage ohne Jahr bleiben stehen', () => {
+    const w = world();
+    const phone = (n) => w.make('phone', { stringValue: n });
+    w.addContact('k1', { identifier: 'a', givenName: 'Mara', familyName: 'Beispiel', organizationName: '', phoneNumbers: w.array([w.labeled('work', phone('1')), w.labeled('home', phone('2'))]), emailAddresses: w.array([w.labeled(undefined, 'mara@example.org')]), birthday: w.make('components', { year: 1988, month: 4, day: 12 }) });
+    w.addContact('k1', { identifier: 'b', organizationName: 'Muster GmbH', birthday: w.make('components', { month: 5, day: 1 }) });
+    w.addContact('k2', { identifier: 'c', givenName: 'Lokal' });
+    const { items } = w.call('items', { kind: 'contact', listId: 'k1', ...range }).value;
+    expect(items).toMatchObject([{ id: 'a', listId: 'k1', title: 'Mara Beispiel', phone: '1', email: 'mara@example.org', birthday: '1988-04-12', modified: '', locked: false }, { id: 'b', title: 'Muster GmbH', company: 'Muster GmbH', phone: '', birthday: null }]);
+    const r = w.call('apply', { kind: 'contact', listId: 'k1', ops: [{ op: 'create', item: { given: 'Jan', family: 'Test', company: '', phone: '3', email: 'jan@example.org', birthday: '2000-02-29' } }, { op: 'update', id: 'a', item: { family: 'Neu', phone: '9', birthday: null } }, { op: 'update', id: 'b', item: { email: 'info@example.org' } }, { op: 'update', id: 'c', item: { given: 'x' } }, { op: 'update', id: 'weg', item: { given: 'x' } }, { op: 'delete', id: 'weg' }] }).value.results;
+    expect(r[0]).toMatchObject({ ok: true, item: { title: 'Jan Test', phone: '3', email: 'jan@example.org', birthday: '2000-02-29' } });
+    expect(r[1]).toMatchObject({ ok: true, item: { id: 'a', title: 'Mara Neu', phone: '9', birthday: null } });
+    const numbers = w.state.people.get('a').v.phoneNumbers.list;
+    expect(numbers.map((n) => [n.v.label, n.v.value.v.stringValue])).toEqual([['work', '9'], ['home', '2']]);
+    expect(w.state.people.get('b').v.birthday.v).toEqual({ month: 5, day: 1 });
+    expect(r.slice(3)).toEqual([{ ok: false, error: 'item_moved' }, { ok: false, error: 'item_missing' }, { ok: true }]);
+    // Erste Nummer entfernen: die zweite rückt nach
+    expect(w.call('apply', { kind: 'contact', listId: 'k1', ops: [{ op: 'update', id: 'a', item: { phone: '' } }] }).value.results[0]).toMatchObject({ item: { phone: '2' } });
+    expect(w.call('apply', { kind: 'contact', listId: 'k1', ops: [{ op: 'delete', id: 'a' }] }).value.results).toEqual([{ ok: true }]);
+    expect(w.call('lookup', { kind: 'contact', ids: ['a', 'c'] }).value.items).toMatchObject([{ id: 'c', listId: 'k2', title: 'Lokal' }]);
+    w.state.failSave = 'Kontakte sind gesperrt';
+    expect(w.call('items', { kind: 'contact', listId: 'k1', ...range })).toEqual({ ok: false, error: 'Kontakte sind gesperrt' });
+    expect(w.call('apply', { kind: 'contact', listId: 'k1', ops: [{ op: 'create', item: { given: 'x' } }] }).value.results).toEqual([{ ok: false, error: 'Kontakte sind gesperrt' }]);
   });
 });

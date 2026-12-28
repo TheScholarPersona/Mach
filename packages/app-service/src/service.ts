@@ -26,7 +26,7 @@ import { displayValue, toMarkdown, type MarkdownLayout } from './markdown-export
 import { ASSISTANT_MAX_SOURCES, assistantQuestionProblem, assistantTerms, buildAssistantPrompt, clipSource, parseCitedAnswer, rankHits, type AnswerPart, type AssistantSource } from './assistant.ts';
 import { csvText, csvToRows, MAX_CSV_BYTES, parseCsv } from './csv-import.ts';
 import { chatRequestBody, chatUrl, LOCAL_AI_DEFAULT, LOCAL_AI_TIMEOUT_MS, modelsUrl, normalizeAiUrl, parseChatResponse, parseModels, serverErrorMessage, type LocalAiAnswer, type LocalAiSettings } from './local-ai.ts';
-import { appleAppDefinition, appleFieldsProblem, APPLE_DEFAULT_URL, APPLE_MAX_LINKS, parseAppleLists, readAppleSettings, suggestAppleFields, type AppleDirection, type AppleFields, type AppleKind, type AppleLink, type AppleLists, type AppleReport, type AppleSettings } from './apple-sync.ts';
+import { appleAppDefinition, appleContactsDefinition, appleFieldsProblem, APPLE_DEFAULT_URL, APPLE_KIND_DATIVE, APPLE_KINDS, APPLE_LIST_LABEL, APPLE_MAX_LINKS, parseAppleLists, readAppleSettings, suggestAppleFields, type AppleDirection, type AppleFields, type AppleKind, type AppleLink, type AppleLists, type AppleReport, type AppleSettings } from './apple-sync.ts';
 import { runAppleSync } from './apple-client.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { affirmationsView, affirmationTables, cardText, dayCardOf, pickDayCard, randomIndex, withAffirmations, DAY_CARD, type AffirmationCard, type AffirmationsView, type CardDraw } from './affirmations.ts';
@@ -1992,38 +1992,44 @@ export class SessionService {
   async connectApple(input: { kind: AppleKind; listId: string; tableId?: string; appId?: string; direction?: AppleDirection }): Promise<Result<AppleSettingsView>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
-    const kind: AppleKind = input?.kind === 'reminder' ? 'reminder' : 'event';
+    const kind = APPLE_KINDS.find((k) => k === input?.kind) ?? 'event';
     const s = await this.storedApple();
     if (s.links.some((l) => l.kind === kind && l.listId === input.listId)) return err(forgeError('apple.linked', 'Ist schon verbunden'));
     if (s.links.length >= APPLE_MAX_LINKS) return err(forgeError('apple.limit', `Höchstens ${APPLE_MAX_LINKS} Verknüpfungen`));
     const lists = await this.appleLists();
     if (!lists.ok) return lists;
     const list = lists.value[kind].find((l) => l.id === input.listId);
-    if (!list) return err(forgeError('apple.list_missing', 'Kalender oder Liste gibt es nicht (mehr)'));
+    if (!list) return err(forgeError('apple.list_missing', 'Kalender, Liste oder Adressbuch gibt es nicht (mehr)'));
     let target: { appId: string; tableId: string; fields: AppleFields };
     if (input.tableId) {
       const t = await this.tableDef(String(input.appId ?? ''), input.tableId);
       const fields = t ? suggestAppleFields(kind, t) : null;
-      if (!t || !fields) return err(forgeError('apple.target', 'Diese Tabelle passt nicht: Termine brauchen ein Datum, Erinnerungen ein Datum oder ein Erledigt-Feld'));
+      if (!t || !fields) return err(forgeError('apple.target', 'Diese Tabelle passt nicht: Termine brauchen ein Datum, Erinnerungen ein Datum oder ein Erledigt-Feld, Kontakte ein Feld für Telefon oder E-Mail'));
       target = { appId: String(input.appId), tableId: t.id, fields };
     } else {
-      const own = await this.appleApp(s.appId);
-      if (!own.ok) return own;
-      target = { appId: own.value.appId, ...own.value[kind] };
+      if (kind === 'contact') {
+        const own = await this.appleContactsApp(s.contactsAppId);
+        if (!own.ok) return own;
+        target = own.value;
+      } else {
+        const own = await this.appleApp(s.appId);
+        if (!own.ok) return own;
+        target = { appId: own.value.appId, ...own.value[kind] };
+      }
     }
     const t = await this.tableDef(target.appId, target.tableId);
     const problem = appleFieldsProblem(kind, target.fields, t);
     if (problem) return err(forgeError('apple.target', problem));
-    if (s.links.some((l) => l.tableId === target.tableId && l.kind !== kind)) return err(forgeError('apple.target', `„${t!.name}“ ist schon mit ${kind === 'event' ? 'Erinnerungen' : 'Terminen'} verbunden – sonst entstünde jeder Eintrag bei Apple doppelt`));
-    if (!target.fields.list && s.links.some((l) => l.tableId === target.tableId)) return err(forgeError('apple.target', `„${t!.name}“ ist schon verbunden. Für mehrere Kalender oder Listen in einer Tabelle braucht sie ein Textfeld „${kind === 'event' ? 'Kalender' : 'Liste'}“.`));
+    if (s.links.some((l) => l.tableId === target.tableId && l.kind !== kind)) return err(forgeError('apple.target', `„${t!.name}“ ist schon mit ${APPLE_KIND_DATIVE[s.links.find((l) => l.tableId === target.tableId)!.kind]} verbunden – sonst entstünde jeder Eintrag bei Apple doppelt`));
+    if (!target.fields.list && s.links.some((l) => l.tableId === target.tableId)) return err(forgeError('apple.target', `„${t!.name}“ ist schon verbunden. Für mehrere Kalender oder Listen in einer Tabelle braucht sie ein Textfeld „${APPLE_LIST_LABEL[kind]}“.`));
     const direction: AppleDirection = !list.writable || input.direction === 'import' ? 'import' : input.direction === 'export' ? 'export' : 'both';
     const link: AppleLink = { id: this.ws.uuid.next(), kind, listId: list.id, listTitle: list.title, writable: list.writable, ...target, direction };
-    await updateWorkspaceSettings(this.ws, { apple: { links: [...s.links, link], ...(input.tableId ? {} : { appId: target.appId }) } });
+    await updateWorkspaceSettings(this.ws, { apple: { links: [...s.links, link], ...(input.tableId ? {} : { [kind === 'contact' ? 'contactsAppId' : 'appId']: target.appId }) } });
     return ok(await this.appleSettings());
   }
 
   /** App „Kalender & Erinnerungen“: vorhandene verwenden oder anlegen und in Kalender und Aufgaben aufnehmen. */
-  private async appleApp(appId: string | undefined): Promise<Result<{ appId: string } & Record<AppleKind, { tableId: string; fields: AppleFields }>>> {
+  private async appleApp(appId: string | undefined): Promise<Result<{ appId: string } & Record<'event' | 'reminder', { tableId: string; fields: AppleFields }>>> {
     if (appId && (await this.listApps()).some((a) => a.id === appId)) {
       const { def } = await this.svc.model(appId);
       const find = (kind: AppleKind, key: string) => {
@@ -2044,6 +2050,19 @@ export class SessionService {
     const calendar = [...(n.calendar ?? calendarFromDue(n.due)), { appId: r.value, tableId: event.tableId, startFieldId: event.fields.start!, endFieldId: event.fields.end! }, { appId: r.value, tableId: reminder.tableId, startFieldId: reminder.fields.start! }];
     await this.updateNexusSettings({ due, calendar });
     return ok({ appId: r.value, event, reminder });
+  }
+
+  /** App „Kontakte“: vorhandene verwenden oder anlegen. */
+  private async appleContactsApp(appId: string | undefined): Promise<Result<{ appId: string; tableId: string; fields: AppleFields }>> {
+    const apps = await this.listApps();
+    if (appId && apps.some((a) => a.id === appId)) {
+      const t = (await this.svc.model(appId)).def.tables.find((x) => x.key === 'kontakte' && !x.archived);
+      const fields = t ? suggestAppleFields('contact', t) : null;
+      if (t && fields?.list) return ok({ appId, tableId: t.id, fields });
+    }
+    const made = appleContactsDefinition(new Set(apps.map((a) => a.key)), this.ws.random);
+    const r = await this.installApp(made.definition, 'template');
+    return r.ok ? ok({ appId: r.value, ...made.contact }) : r;
   }
 
   private async dropAppleLinks(match: (l: AppleLink) => boolean): Promise<number> {

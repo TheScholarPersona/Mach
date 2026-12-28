@@ -2,7 +2,7 @@
  * Linienmotiv in Bewegung (ADR-0104, ADR-0105): viele Linien laufen in einen Punkt und öffnen sich wieder.
  * Die Kurven stammen unverändert aus der Motivdatei des Corporate Designs; bewegt werden nur ihre Stützpunkte.
  */
-import { button } from './dom.ts';
+import { button, el } from './dom.ts';
 import { __ } from './i18n.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -141,4 +141,27 @@ export function lineMotif(): { art: SVGSVGElement; toggle: HTMLButtonElement } {
   label();
   draw();
   return { art, toggle };
+}
+
+/**
+ * Seitenkopf als Bühne (ADR-0107): Nachtblau, Text links, rechts das Motiv vom Rand angeschnitten. Es ruht;
+ * nur beim Seitenwechsel zeichnen sich die Linien einmal (style.css, `.enter`).
+ */
+export function pageHead(cls: string): HTMLElement {
+  const head = el('header', `${cls} stage`);
+  const art = document.createElementNS(NS, 'svg');
+  art.setAttribute('viewBox', '0 0 850 500');
+  art.setAttribute('preserveAspectRatio', 'none');
+  art.setAttribute('class', 'stage-motif');
+  art.setAttribute('aria-hidden', 'true');
+  LINES.forEach((a, i) => {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', lineAt(a, i, 0));
+    p.setAttribute('pathLength', '1');
+    if (i % 8 === 2) p.setAttribute('class', 'light');
+    p.style.setProperty('--i', String(i));
+    art.append(p);
+  });
+  head.append(art);
+  return head;
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // CUONG-OS-Apple-Brücke (ADR-0106) – kleines Programm für den Mac, ohne Abhängigkeiten.
 //
-// Ein Browser kommt an Apple Kalender und Erinnerungen nicht heran. Dieses Programm liest und schreibt sie über EventKit
-// (die Programmierschnittstelle von macOS, angesprochen mit dem eingebauten „osascript“) und stellt sie CUONG OS auf dem
-// eigenen Rechner bereit. Es speichert selbst keine Termine und schickt nichts ins Internet. Den Abgleich plant CUONG OS.
+// Ein Browser kommt an Apple Kalender, Erinnerungen und Kontakte nicht heran. Dieses Programm liest und schreibt sie über EventKit
+// und Contacts (Programmierschnittstellen von macOS, angesprochen mit dem eingebauten „osascript“) und stellt sie CUONG OS auf dem
+// eigenen Rechner bereit. Es speichert selbst keine Einträge und schickt nichts ins Internet. Den Abgleich plant CUONG OS.
 //
 //   node cuong-os-apple.mjs            [--port 8790] [--host 127.0.0.1] [--data ./cuong-os-apple-daten]
 //   node cuong-os-apple.mjs --check    nur lesen: Zugriff, Kalender und Listen anzeigen (zuerst ausführen)
@@ -11,10 +11,10 @@
 //
 //   Zugangsschlüssel: Umgebungsvariable FORGE_APPLE_TOKEN, sonst aus <data>/zugangsschluessel.txt; fehlt die Datei, wird ein
 //   Schlüssel erzeugt, dort gespeichert (nur für den Besitzer lesbar) und beim Start ausgegeben.
-//   Beim ersten Start fragt macOS nach dem Zugriff auf Kalender und Erinnerungen (Systemeinstellungen → Datenschutz & Sicherheit).
+//   Beim ersten Start fragt macOS nach dem Zugriff auf Kalender, Erinnerungen und Kontakte (Systemeinstellungen → Datenschutz & Sicherheit).
 //
-// Mit Schlüssel (Kopfzeile „Authorization: Bearer <Schlüssel>“), kind = "event" | "reminder":
-//   GET  /apple/v1/lists    → { access: { event, reminder }, event: [{ id, title, writable }], reminder: [...] }
+// Mit Schlüssel (Kopfzeile „Authorization: Bearer <Schlüssel>“), kind = "event" | "reminder" | "contact":
+//   GET  /apple/v1/lists    → { access: { event, reminder, contact }, event: [{ id, title, writable }], reminder: [...], contact: [...] }
 //   POST /apple/v1/items    { kind, listId, from, to, seriesTo? } → { items, truncated }
 //   POST /apple/v1/lookup   { kind, ids } → { items }            (fehlende IDs gibt es nicht mehr)
 //   POST /apple/v1/apply    { kind, listId, ops: [{ op: "create"|"update"|"delete", id?, item? }] } → { results: [{ ok, item?, error? }] }
@@ -22,6 +22,7 @@
 //   GET  /_status           { server, version, mode } – ohne Daten
 //
 // Nur lesen: Vorkommen von Terminserien und Termine mit Teilnehmern (`locked`) – sonst verschickte macOS Einladungen oder Absagen.
+// Kontakte: Name, Firma, erste Telefonnummer, erste E-Mail, Geburtstag; weitere Nummern bleiben unberührt, Notizen gibt macOS nicht frei.
 // Zeiten: ganztägig = Kalendertag JJJJ-MM-TT (Ende = letzter Tag), sonst Zeitpunkt in UTC (ISO 8601).
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -33,7 +34,8 @@ export const APPLE_PROTOCOL = 1;
 export const MAX_OPS = 200;
 export const MAX_ITEMS = 5000;
 const MAX_BODY = 4 * 1024 * 1024;
-const KINDS = new Set(['event', 'reminder']);
+const KINDS = new Set(['event', 'reminder', 'contact']);
+const CONTACT_TEXT = { given: 200, family: 200, company: 300, phone: 60, email: 254 };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const PRIORITIES = new Set([0, 1, 5, 9]);
@@ -50,6 +52,19 @@ const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 300;
 export function checkItem(kind, input, creating) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { error: 'item fehlt' };
   const item = {};
+  if (kind === 'contact') {
+    for (const [k, max] of Object.entries(CONTACT_TEXT)) {
+      if (!(k in input)) continue;
+      if (typeof input[k] !== 'string' || input[k].length > max) return { error: `${k} ungültig` };
+      item[k] = input[k];
+    }
+    if ('birthday' in input) {
+      if (input.birthday !== null && !isDay(input.birthday)) return { error: 'birthday ungültig' };
+      item.birthday = input.birthday;
+    }
+    if (creating && !item.given?.trim() && !item.family?.trim() && !item.company?.trim()) return { error: 'Name fehlt' };
+    return { item };
+  }
   if ('title' in input || creating) {
     if (typeof input.title !== 'string' || !input.title.trim() || input.title.length > 1000) return { error: 'title fehlt oder ist zu lang' };
     item.title = input.title;
@@ -91,7 +106,9 @@ export function checkItem(kind, input, creating) {
 export const JXA_SCRIPT = String.raw`
 ObjC.import('Foundation');
 ObjC.import('EventKit');
+ObjC.import('Contacts');
 const store = $.EKEventStore.alloc.init;
+const book = $.CNContactStore.alloc.init;
 const TYPE = { event: 0, reminder: 1 };
 const FULL = 3;
 const pad = (n) => (n < 10 ? '0' : '') + n;
@@ -112,19 +129,20 @@ const wait = (done, ms) => {
 };
 const each = (arr, fn) => { const n = isNil(arr) ? 0 : Number(arr.count); for (let i = 0; i < n; i++) fn(arr.objectAtIndex(i)); };
 
-function status(kind) { return Number($.EKEventStore.authorizationStatusForEntityType(TYPE[kind])); }
+function status(kind) { return Number(kind === 'contact' ? $.CNContactStore.authorizationStatusForEntityType(0) : $.EKEventStore.authorizationStatusForEntityType(TYPE[kind])); }
 function access(kind) {
   if (status(kind) === 0) {
     let answered = false;
     const cb = () => { answered = true; };
-    if (store.respondsToSelector('requestFullAccessToEventsWithCompletion:')) {
+    if (kind === 'contact') book.requestAccessForEntityTypeCompletionHandler(0, cb);
+    else if (store.respondsToSelector('requestFullAccessToEventsWithCompletion:')) {
       if (kind === 'event') store.requestFullAccessToEventsWithCompletion(cb);
       else store.requestFullAccessToRemindersWithCompletion(cb);
     } else store.requestAccessToEntityTypeCompletion(TYPE[kind], cb);
     wait(() => answered || status(kind) !== 0, 120000);
   }
   const s = status(kind);
-  return s === FULL ? 'full' : s === 0 ? 'open' : s === 4 ? 'write-only' : 'denied';
+  return s === FULL ? 'full' : s === 0 ? 'open' : s === 4 ? (kind === 'contact' ? 'limited' : 'write-only') : 'denied';
 }
 function need(kind) { const a = access(kind); if (a !== 'full') throw new Error('access:' + a); }
 function calendarOf(kind, id) {
@@ -216,6 +234,72 @@ function setReminder(r, it) {
   }
   if ('done' in it) set(r, 'completed', it.done);
 }
+// ---------- Kontakte ----------
+const CONTACT_KEYS = ['identifier', 'givenName', 'familyName', 'organizationName', 'phoneNumbers', 'emailAddresses', 'birthday'];
+const contactKeys = () => { const a = $.NSMutableArray.alloc.init; for (const k of CONTACT_KEYS) a.addObject($(k)); return a; };
+const containers = (predicate) => book.containersMatchingPredicateError(predicate, $());
+const containerTitle = (c) => { const n = text(c, 'name'), t = Number(get(c, 'type')); return t === 3 && (!n || n === 'Card') ? 'iCloud' : n || (t === 1 ? 'Auf meinem Mac' : t === 2 ? 'Exchange' : 'Kontakte'); };
+const firstOf = (c, key) => { const a = raw(c, key); return isNil(a) || !Number(a.count) ? null : a.objectAtIndex(0); };
+function contactItem(c, listId) {
+  const phone = firstOf(c, 'phoneNumbers'), mail = firstOf(c, 'emailAddresses'), b = raw(c, 'birthday');
+  const given = text(c, 'givenName'), family = text(c, 'familyName'), company = text(c, 'organizationName');
+  let birthday = null;
+  if (!isNil(b)) {
+    const y = Number(get(b, 'year')), m = Number(get(b, 'month')), d = Number(get(b, 'day'));
+    // Geburtstage ohne Jahr bleiben bei Apple stehen und erscheinen hier leer
+    if (y > 1600 && y < 10000 && m >= 1 && m <= 12 && d >= 1 && d <= 31) birthday = y + '-' + pad(m) + '-' + pad(d);
+  }
+  return {
+    id: text(c, 'identifier'), listId, title: [given, family].filter(Boolean).join(' ') || company, given, family, company,
+    phone: phone ? text(raw(phone, 'value'), 'stringValue') : '', email: mail ? text(mail, 'value') : '', birthday,
+    notes: '', location: '', allDay: true, start: null, end: null, done: false, priority: 0, modified: '', recurring: false, locked: false,
+  };
+}
+/** Nur den ersten Wert ersetzen; weitere Nummern und Adressen bleiben stehen. */
+function setFirst(c, key, value, label) {
+  const out = $.NSMutableArray.alloc.init, old = raw(c, key), n = isNil(old) ? 0 : Number(old.count);
+  if (value) out.addObject($.CNLabeledValue.labeledValueWithLabelValue(n ? raw(old.objectAtIndex(0), 'label') : $(label), value));
+  for (let i = 1; i < n; i++) out.addObject(old.objectAtIndex(i));
+  set(c, key, out);
+}
+function setContact(c, it) {
+  if ('given' in it) set(c, 'givenName', it.given);
+  if ('family' in it) set(c, 'familyName', it.family);
+  if ('company' in it) set(c, 'organizationName', it.company);
+  if ('phone' in it) setFirst(c, 'phoneNumbers', it.phone ? $.CNPhoneNumber.phoneNumberWithStringValue($(it.phone)) : null, '_$!<Mobile>!$_');
+  if ('email' in it) setFirst(c, 'emailAddresses', it.email ? $(it.email) : null, '_$!<Home>!$_');
+  if ('birthday' in it) {
+    if (it.birthday === null) set(c, 'birthday', null);
+    else {
+      const p = it.birthday.split('-').map(Number), d = $.NSDateComponents.alloc.init;
+      set(d, 'calendar', $.NSCalendar.alloc.initWithCalendarIdentifier($('gregorian')));
+      set(d, 'year', p[0]); set(d, 'month', p[1]); set(d, 'day', p[2]);
+      set(c, 'birthday', d);
+    }
+  }
+}
+function contactById(id) { const c = book.unifiedContactWithIdentifierKeysToFetchError($(id), contactKeys(), $()); return isNil(c) ? null : c; }
+const containerOf = (id) => { const l = containers($.CNContainer.predicateForContainerOfContactWithIdentifier($(id))); return isNil(l) || !Number(l.count) ? '' : text(l.objectAtIndex(0), 'identifier'); };
+function needContainer(id) { let found = false; each(containers($()), (c) => { if (text(c, 'identifier') === id) found = true; }); if (!found) throw new Error('list_missing'); }
+function applyContact(q, op) {
+  const error = $(), req = $.CNSaveRequest.alloc.init;
+  let c;
+  if (op.op === 'create') {
+    c = $.CNMutableContact.alloc.init;
+    setContact(c, op.item);
+    req.addContactToContainerWithIdentifier(c, $(q.listId));
+  } else {
+    const cur = contactById(op.id);
+    if (!cur) return op.op === 'delete' ? { ok: true } : { ok: false, error: 'item_missing' };
+    if (containerOf(op.id) !== q.listId) return { ok: false, error: 'item_moved' };
+    c = cur.mutableCopy;
+    if (op.op === 'delete') req.deleteContact(c);
+    else { setContact(c, op.item); req.updateContact(c); }
+  }
+  commit(book.executeSaveRequestError(req, error), error);
+  return op.op === 'delete' ? { ok: true } : { ok: true, item: contactItem(c, q.listId) };
+}
+
 function commit(ok, error) { if (!ok) throw new Error(isNil(error) ? 'save_failed' : ObjC.unwrap(error.localizedDescription)); }
 
 function byId(kind, id) {
@@ -228,15 +312,26 @@ const itemOf = (kind, o) => (kind === 'event' ? eventItem(o) : reminderItem(o));
 
 const actions = {
   lists() {
-    const out = { access: { event: access('event'), reminder: access('reminder') }, event: [], reminder: [] };
+    const out = { access: { event: access('event'), reminder: access('reminder'), contact: access('contact') }, event: [], reminder: [], contact: [] };
     for (const kind of ['event', 'reminder']) {
       if (out.access[kind] !== 'full') continue;
       each(store.calendarsForEntityType(TYPE[kind]), (c) => out[kind].push({ id: text(c, 'calendarIdentifier'), title: text(c, 'title'), writable: flag(c, 'allowsContentModifications') }));
     }
+    if (out.access.contact === 'full') each(containers($()), (c) => out.contact.push({ id: text(c, 'identifier'), title: containerTitle(c), writable: true }));
     return out;
   },
   items(q) {
     need(q.kind);
+    if (q.kind === 'contact') {
+      needContainer(q.listId);
+      const error = $(), found = book.unifiedContactsMatchingPredicateKeysToFetchError($.CNContact.predicateForContactsInContainerWithIdentifier($(q.listId)), contactKeys(), error);
+      // Kein Ergebnis ist ein Fehler, keine leere Liste
+      if (isNil(found)) throw new Error(isNil(error) ? 'contacts_failed' : ObjC.unwrap(error.localizedDescription));
+      const list = [];
+      let more = false;
+      each(found, (c) => { if (list.length < q.limit) list.push(contactItem(c, q.listId)); else more = true; });
+      return { items: list, truncated: more };
+    }
     const cal = calendarOf(q.kind, q.listId);
     const from = nsDate(at(q.from, 0, 0, 0)), to = nsDate(at(q.to, 23, 59, 59));
     const items = [];
@@ -257,14 +352,20 @@ const actions = {
   lookup(q) {
     need(q.kind);
     const items = [];
+    if (q.kind === 'contact') {
+      for (const id of q.ids) { const c = contactById(id); if (c) items.push(contactItem(c, containerOf(id))); }
+      return { items };
+    }
     for (const id of q.ids) { const o = byId(q.kind, id); if (o) items.push(itemOf(q.kind, o)); }
     return { items };
   },
   apply(q) {
     need(q.kind);
-    const cal = calendarOf(q.kind, q.listId);
+    if (q.kind === 'contact') needContainer(q.listId);
+    const cal = q.kind === 'contact' ? null : calendarOf(q.kind, q.listId);
     const results = q.ops.map((op) => {
       try {
+        if (q.kind === 'contact') return applyContact(q, op);
         const error = $();
         if (op.op === 'create') {
           const o = q.kind === 'event' ? $.EKEvent.eventWithEventStore(store) : $.EKReminder.reminderWithEventStore(store);
@@ -309,15 +410,15 @@ function run() {
 }
 `;
 
-const HINT = 'Zugriff erlauben unter „Systemeinstellungen → Datenschutz & Sicherheit → Kalender“ bzw. „Erinnerungen“ für das Programm, das die Brücke startet (z. B. Terminal), dann die Brücke neu starten.';
+const HINT = 'Zugriff erlauben unter „Systemeinstellungen → Datenschutz & Sicherheit → Kalender“, „Erinnerungen“ bzw. „Kontakte“ für das Programm, das die Brücke startet (z. B. Terminal), dann die Brücke neu starten.';
 
 /** Fehler aus dem Skript in verständliche Meldungen übersetzen. */
 export function explain(raw) {
   const m = /^access:(.+)$/.exec(raw);
-  if (m) return { status: 403, code: 'access', message: m[1] === 'write-only' ? `macOS erlaubt nur das Hinzufügen, nicht das Lesen. ${HINT}` : `macOS hat den Zugriff nicht erlaubt. ${HINT}` };
-  if (raw === 'list_missing') return { status: 404, code: 'list_missing', message: 'Kalender oder Liste gibt es nicht (mehr)' };
+  if (m) return { status: 403, code: 'access', message: m[1] === 'write-only' ? `macOS erlaubt nur das Hinzufügen, nicht das Lesen. ${HINT}` : m[1] === 'limited' ? `macOS gibt nur einen Teil der Kontakte frei – für den Abgleich braucht es alle. ${HINT}` : `macOS hat den Zugriff nicht erlaubt. ${HINT}` };
+  if (raw === 'list_missing') return { status: 404, code: 'list_missing', message: 'Kalender, Liste oder Adressbuch gibt es nicht (mehr)' };
   if (raw === 'reminders_timeout') return { status: 504, code: 'timeout', message: 'Erinnerungen haben nicht rechtzeitig geantwortet' };
-  return { status: 500, code: 'eventkit', message: `Kalender/Erinnerungen melden: ${String(raw).slice(0, 300)}` };
+  return { status: 500, code: 'eventkit', message: `macOS meldet: ${String(raw).slice(0, 300)}` };
 }
 
 const failure = (raw) => Object.assign(new Error(String(raw)), { bridge: explain(String(raw)) });
@@ -380,10 +481,10 @@ export class EventKitStore {
 // ---------- Speicher im Arbeitsspeicher: --demo und Tests ----------
 export class MemoryStore {
   mode = 'demo';
-  access = { event: 'full', reminder: 'full' };
+  access = { event: 'full', reminder: 'full', contact: 'full' };
   entries = new Map();
   #next = 1;
-  constructor(lists = { event: [{ id: 'cal-privat', title: 'Privat', writable: true }, { id: 'cal-arbeit', title: 'Arbeit', writable: true }, { id: 'cal-feiertage', title: 'Feiertage', writable: false }], reminder: [{ id: 'rem-allgemein', title: 'Erinnerungen', writable: true }, { id: 'rem-einkauf', title: 'Einkauf', writable: true }] }, now = () => Date.now()) {
+  constructor(lists = { event: [{ id: 'cal-privat', title: 'Privat', writable: true }, { id: 'cal-arbeit', title: 'Arbeit', writable: true }, { id: 'cal-feiertage', title: 'Feiertage', writable: false }], reminder: [{ id: 'rem-allgemein', title: 'Erinnerungen', writable: true }, { id: 'rem-einkauf', title: 'Einkauf', writable: true }], contact: [{ id: 'con-icloud', title: 'iCloud', writable: true }] }, now = () => Date.now()) {
     this.listsOf = lists;
     this.now = now;
   }
@@ -391,6 +492,9 @@ export class MemoryStore {
   put(kind, listId, item, id = `demo-${this.#next++}`) {
     const prev = this.entries.get(id)?.item ?? { id, listId, title: '', notes: '', location: '', allDay: true, start: null, end: null, done: false, priority: 0, recurring: false, locked: false };
     const next = { ...prev, ...item, id, listId, modified: new Date(this.now()).toISOString() };
+    // Kontakte haben bei Apple keinen Änderungszeitpunkt; der Anzeigename ergibt sich aus Vor- und Nachname oder Firma
+    if (kind === 'contact') Object.assign(next, { given: '', family: '', company: '', phone: '', email: '', birthday: null }, this.entries.get(id)?.item, item, { id, listId, modified: '' });
+    if (kind === 'contact') next.title = [next.given, next.family].filter(Boolean).join(' ') || next.company;
     this.entries.set(id, { kind, item: next });
     return next;
   }
@@ -412,13 +516,13 @@ export class MemoryStore {
     return l;
   }
   async lists() {
-    return { access: { ...this.access }, event: this.access.event === 'full' ? this.listsOf.event : [], reminder: this.access.reminder === 'full' ? this.listsOf.reminder : [] };
+    return { access: { ...this.access }, event: this.access.event === 'full' ? this.listsOf.event : [], reminder: this.access.reminder === 'full' ? this.listsOf.reminder : [], contact: this.access.contact === 'full' ? this.listsOf.contact : [] };
   }
   async items({ kind, listId, from, to }) {
     this.#need(kind);
     this.#list(kind, listId);
     const day = (v) => (v ? v.slice(0, 10) : null);
-    const items = this.all(kind, listId).filter((i) => (kind === 'event' ? day(i.end ?? i.start) >= from && day(i.start) <= to : !i.done || day(i.modified) >= from));
+    const items = this.all(kind, listId).filter((i) => (kind === 'contact' ? true : kind === 'event' ? day(i.end ?? i.start) >= from && day(i.start) <= to : !i.done || day(i.modified) >= from));
     return { items: items.slice(0, MAX_ITEMS), truncated: items.length > MAX_ITEMS };
   }
   async lookup({ kind, ids }) {
@@ -461,6 +565,8 @@ export function demoStore(now = new Date()) {
   s.put('reminder', 'rem-allgemein', { title: 'Reifen wechseln', allDay: true, start: day(3), priority: 5 });
   s.put('reminder', 'rem-allgemein', { title: 'Paket abholen', allDay: false, start: at(0, 17) });
   s.put('reminder', 'rem-einkauf', { title: 'Kaffee' });
+  s.put('contact', 'con-icloud', { given: 'Mara', family: 'Beispiel', phone: '+49 30 0000001', email: 'mara@example.org', birthday: '1988-04-12' });
+  s.put('contact', 'con-icloud', { company: 'Muster GmbH', phone: '+49 30 0000002' });
   return s;
 }
 
@@ -520,7 +626,7 @@ export function createAppleBridge({ token, store }) {
       if (m[1] === 'lists') return req.method === 'GET' ? send(res, 200, await store.lists()) : fault(res, 405, 'method', 'Nur GET');
       if (req.method !== 'POST') return fault(res, 405, 'method', 'Nur POST');
       const b = await readJson(req);
-      if (!KINDS.has(b?.kind)) return fault(res, 400, 'kind_invalid', 'kind: "event" oder "reminder" erwartet');
+      if (!KINDS.has(b?.kind)) return fault(res, 400, 'kind_invalid', 'kind: "event", "reminder" oder "contact" erwartet');
       if (m[1] === 'lookup') {
         if (!Array.isArray(b.ids) || b.ids.length > MAX_ITEMS || !b.ids.every(isId)) return fault(res, 400, 'ids_invalid', 'ids: Liste von Kennungen erwartet');
         return send(res, 200, await store.lookup({ kind: b.kind, ids: b.ids }));
@@ -573,10 +679,10 @@ export async function loadOrCreateToken(dataDir, env = process.env) {
 /** --check: nur lesen und berichten. */
 export async function report(store, log, today = new Date()) {
   const l = await store.lists();
-  const ACCESS = { full: 'erlaubt', open: 'noch nicht beantwortet', denied: 'nicht erlaubt', 'write-only': 'nur Hinzufügen erlaubt' };
+  const ACCESS = { full: 'erlaubt', open: 'noch nicht beantwortet', denied: 'nicht erlaubt', 'write-only': 'nur Hinzufügen erlaubt', limited: 'nur für einen Teil erlaubt' };
   const day = (n) => new Date(today.getTime() + n * 86_400_000).toISOString().slice(0, 10);
   let ok = true;
-  for (const [kind, name] of [['event', 'Kalender'], ['reminder', 'Erinnerungen']]) {
+  for (const [kind, name] of [['event', 'Kalender'], ['reminder', 'Erinnerungen'], ['contact', 'Kontakte']]) {
     log(`${name}: Zugriff ${ACCESS[l.access[kind]] ?? l.access[kind]}`);
     if (l.access[kind] !== 'full') {
       ok = false;
@@ -585,7 +691,7 @@ export async function report(store, log, today = new Date()) {
     }
     for (const x of l[kind]) {
       const r = await store.items({ kind, listId: x.id, from: day(-30), to: day(30), seriesTo: day(30) });
-      log(`  ${x.title}${x.writable ? '' : ' (nur lesbar)'}: ${r.items.length} ${kind === 'event' ? 'Termine (30 Tage zurück und voraus)' : 'Erinnerungen (offen oder in den letzten 30 Tagen erledigt)'}`);
+      log(`  ${x.title}${x.writable ? '' : ' (nur lesbar)'}: ${r.items.length} ${kind === 'contact' ? 'Kontakte' : kind === 'event' ? 'Termine (30 Tage zurück und voraus)' : 'Erinnerungen (offen oder in den letzten 30 Tagen erledigt)'}`);
     }
   }
   return ok;
@@ -614,7 +720,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(`CUONG-OS-Apple-Brücke läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}${store.mode === 'demo' ? ' (Beispieldaten)' : ''}`);
       if (source === 'env') console.log('Zugangsschlüssel: aus FORGE_APPLE_TOKEN');
       else console.log(`Zugangsschlüssel${source === 'new' ? ' (neu erzeugt)' : ''}: ${token}  – gespeichert in ${join(dataDir, TOKEN_FILE)}`);
-      console.log('In CUONG OS unter „Integrationen → Apple Kalender & Erinnerungen“ Adresse und Schlüssel eintragen.');
+      console.log('In CUONG OS unter „Integrationen → Apple Kalender, Erinnerungen & Kontakte“ Adresse und Schlüssel eintragen.');
     });
   }
 }

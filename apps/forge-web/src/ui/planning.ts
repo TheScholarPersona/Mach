@@ -11,6 +11,7 @@ import { __ } from './i18n.ts';
 import { icon } from './icons.ts';
 import type { NexusTarget } from './nexus.ts';
 import { openNexusCustomize } from './nexus-customize.ts';
+import { pageHead } from './motif.ts';
 
 const LOCALE = 'de-DE';
 const MODE_KEY = 'cuong-os.planning.mode';
@@ -54,7 +55,7 @@ const fmt = (day: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFor
 export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open: (t: NexusTarget) => void): Promise<void> {
   const page = el('div', 'timeline-page planning-page');
   page.dataset.role = 'planning-page';
-  const head = el('header', 'timeline-head');
+  const head = pageHead('timeline-head');
   head.append(
     el('p', 'eyebrow', __('Arbeitsbereich · Planung')),
     el('h1', 'page-title', __('Planung')),

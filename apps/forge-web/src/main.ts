@@ -38,6 +38,7 @@ import { announceNewNotices, noticesButton } from './ui/notices.ts';
 import { openAiDraftDialog } from './ui/ai-draft.ts';
 import { startOffline } from './ui/offline.ts';
 import { commandMenuButton, installCommandShortcut, type CommandMenuContext } from './ui/command-menu.ts';
+import { pageHead } from './ui/motif.ts';
 
 const root = document.getElementById('app')!;
 /** Runner-Modus (HTML-Apps, ADR-0035): nur vom Boot-Skript gesetzt – opake Sandbox, eigene CSP. */
@@ -594,7 +595,7 @@ async function boot(): Promise<void> {
     }
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
-      const h = el('header', 'page-head');
+      const h = pageHead('page-head');
       h.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Daten & Sicherung')), el('p', 'muted', __('Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.')));
       const restored = async (i?: InitInfo) => {
         if (i) info = i;
@@ -640,7 +641,7 @@ async function boot(): Promise<void> {
     api,
     (n) => {
       void renderSidebar();
-      toast(__('{n} Änderungen aus Apple Kalender und Erinnerungen', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
+      toast(__('{n} Änderungen aus Apple Kalender, Erinnerungen und Kontakten', { n }), 'ok', { label: __('Aktualisieren'), run: () => void render() });
     },
     () => toast(__('Abgleich mit Apple wartet auf Bestätigung – siehe Integrationen'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) }),
   );

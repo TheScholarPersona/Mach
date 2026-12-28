@@ -276,7 +276,10 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
   const searchWrap = el('div', 'search-wrap');
   searchWrap.append(icon('search', 'icon search-icon'), search);
   const relatedButton = button(__('Verknüpfte Spalten'), 'ghost', chooseRelated);
-  toolbar.append(searchWrap, count, relatedButton, bulkBtn, inlineBtn, csvBtn, exportBtn, importBtn, bibImportBtn, bibExportBtn, folderBtn, handoverBtn, trashBtn, newBtn);
+  // Suche und „Neu“ stehen vorn; die übrigen Aktionen ruhig dahinter, am Handy in einer Zeile zum Schieben (ADR-0107)
+  const toolMore = el('div', 'tool-more');
+  toolMore.append(relatedButton, bulkBtn, inlineBtn, csvBtn, exportBtn, importBtn, bibImportBtn, bibExportBtn, folderBtn, handoverBtn, trashBtn);
+  toolbar.append(searchWrap, count, newBtn, toolMore);
 
   const listWrap = el('div', 'list-wrap');
   const dialog = el('dialog', 'sheet');

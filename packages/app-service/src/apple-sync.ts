@@ -1,5 +1,5 @@
 /**
- * Zweiseitiger Abgleich mit Apple Kalender und Erinnerungen (ADR-0106) – reine Logik ohne Netz, Speicher und Browser.
+ * Zweiseitiger Abgleich mit Apple Kalender, Erinnerungen und Kontakten (ADR-0106) – reine Logik ohne Netz, Speicher und Browser.
  *
  * Das Hilfsprogramm auf dem Mac (cuong-os-apple.mjs) liefert und schreibt Einträge; hier wird entschieden, was auf welcher Seite
  * geändert wird: Dreiwege-Vergleich je Feld gegen den zuletzt abgeglichenen Stand (`base`). Beide Seiten werden dafür in dieselbe
@@ -11,7 +11,8 @@ import { fieldType, type FieldSpec, type JsonCell } from '@forge/field-types';
 import type { AppDefinition, FieldDef, TableDef } from '@forge/definition';
 import { doneValue, isDone, isDateField, shiftDay } from './nexus-personal.ts';
 
-export type AppleKind = 'event' | 'reminder';
+export type AppleKind = 'event' | 'reminder' | 'contact';
+export const APPLE_KINDS: readonly AppleKind[] = ['event', 'reminder', 'contact'];
 /** both = beide Richtungen; import = nur von Apple hierher; export = nur von hier zu Apple. */
 export type AppleDirection = 'both' | 'import' | 'export';
 
@@ -28,13 +29,21 @@ export interface AppleItem {
   done: boolean;
   /** 0 = keine, 1 = hoch, 5 = mittel, 9 = niedrig. */
   priority: number;
+  /** Letzte Änderung; '' = unbekannt (Kontakte: macOS gibt keinen Zeitpunkt heraus). */
   modified: string;
   recurring: boolean;
   /** Nur lesen: Vorkommen einer Terminserie oder Termin mit Teilnehmern (sonst verschickte macOS Einladungen und Absagen). */
   locked: boolean;
+  // Nur Kontakte; `title` ist dort „Vorname Nachname“, sonst die Firma
+  given?: string;
+  family?: string;
+  company?: string;
+  phone?: string;
+  email?: string;
+  birthday?: string | null;
 }
 
-export const APPLE_FIELD_KEYS = ['title', 'start', 'end', 'time', 'allDay', 'location', 'notes', 'done', 'priority', 'list'] as const;
+export const APPLE_FIELD_KEYS = ['title', 'start', 'end', 'time', 'allDay', 'location', 'notes', 'done', 'priority', 'company', 'phone', 'email', 'birthday', 'list'] as const;
 export type AppleFieldKey = (typeof APPLE_FIELD_KEYS)[number];
 /** Zuordnung Bedeutung → Feld der Tabelle. */
 export type AppleFields = { title: string } & Partial<Record<AppleFieldKey, string>>;
@@ -96,6 +105,8 @@ export interface AppleSettings {
   links: AppleLink[];
   /** App, die beim Verbinden angelegt wurde (Ziel für weitere Kalender und Listen). */
   appId?: string;
+  /** App „Kontakte“, ebenso. */
+  contactsAppId?: string;
   lastReport?: AppleReport;
   lastError?: string;
 }
@@ -104,6 +115,7 @@ export interface AppleLists {
   access: Record<AppleKind, string>;
   event: { id: string; title: string; writable: boolean }[];
   reminder: { id: string; title: string; writable: boolean }[];
+  contact: { id: string; title: string; writable: boolean }[];
 }
 
 export const APPLE_DEFAULT_URL = 'http://127.0.0.1:8790';
@@ -130,8 +142,8 @@ export function readAppleSettings(raw: unknown): AppleSettings {
   const links: AppleLink[] = [];
   for (const x of Array.isArray(o.links) ? o.links : []) {
     const l = (x ?? {}) as Partial<AppleLink>;
-    if (!str(l.id) || !str(l.listId) || !str(l.appId) || !str(l.tableId) || !str(l.fields?.title) || (l.kind !== 'event' && l.kind !== 'reminder')) continue;
-    links.push({ id: l.id!, kind: l.kind, listId: l.listId!, listTitle: str(l.listTitle), writable: l.writable !== false, appId: l.appId!, tableId: l.tableId!, fields: l.fields!, direction: l.direction === 'import' || l.direction === 'export' ? l.direction : 'both' });
+    if (!str(l.id) || !str(l.listId) || !str(l.appId) || !str(l.tableId) || !str(l.fields?.title) || !APPLE_KINDS.includes(l.kind as AppleKind)) continue;
+    links.push({ id: l.id!, kind: l.kind as AppleKind, listId: l.listId!, listTitle: str(l.listTitle), writable: l.writable !== false, appId: l.appId!, tableId: l.tableId!, fields: l.fields!, direction: l.direction === 'import' || l.direction === 'export' ? l.direction : 'both' });
   }
   const report = o.lastReport as AppleReport | undefined;
   return {
@@ -140,6 +152,7 @@ export function readAppleSettings(raw: unknown): AppleSettings {
     enabled: o.enabled === true,
     links: links.slice(0, APPLE_MAX_LINKS),
     ...(str(o.appId) ? { appId: str(o.appId) } : {}),
+    ...(str(o.contactsAppId) ? { contactsAppId: str(o.contactsAppId) } : {}),
     ...(report && Array.isArray(report.links) ? { lastReport: report } : {}),
     ...(str(o.lastError) ? { lastError: str(o.lastError) } : {}),
   };
@@ -152,7 +165,7 @@ export function parseAppleLists(json: unknown): Result<AppleLists> {
   const access = (j.access ?? {}) as Record<string, unknown>;
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => str(x?.id)).map((x) => ({ id: str(x.id), title: str(x.title) || UNTITLED, writable: x.writable !== false })) : []);
   if (!j.access) return bad('keine Liste der Kalender');
-  return ok({ access: { event: str(access.event), reminder: str(access.reminder) }, event: list(j.event), reminder: list(j.reminder) });
+  return ok({ access: { event: str(access.event), reminder: str(access.reminder), contact: str(access.contact) }, event: list(j.event), reminder: list(j.reminder), contact: list(j.contact) });
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -169,6 +182,7 @@ export function parseAppleItems(json: unknown, kind: AppleKind): Result<{ items:
     items.push({
       id: str(x.id), listId: str(x.listId), title: str(x.title).slice(0, 1000), notes: str(x.notes), location: str(x.location), allDay: start ? allDay : true, start,
       end: kind === 'event' ? (when(x.end) ?? start) : null, done: x.done === true, priority: Number(x.priority) || 0, modified: str(x.modified), recurring: x.recurring === true, locked: x.locked === true,
+      ...(kind === 'contact' ? { given: str(x.given).slice(0, 200), family: str(x.family).slice(0, 200), company: str(x.company).slice(0, 300), phone: str(x.phone).slice(0, 60), email: str(x.email).slice(0, 254), birthday: DAY.test(str(x.birthday)) ? str(x.birthday) : null } : {}),
     });
   }
   return ok({ items, truncated: j.truncated === true });
@@ -218,15 +232,24 @@ const ALLOWED: Record<AppleFieldKey, (f: FieldDef) => boolean> = {
   notes: (f) => TEXT.has(f.type),
   done: (f) => doneValue(f) !== null,
   priority: (f) => f.type === 'single_select' && priorityChoice(f, 'high') !== null,
+  company: (f) => f.type === 'text',
+  phone: (f) => f.type === 'phone' || f.type === 'text',
+  email: (f) => f.type === 'email' || f.type === 'text',
+  birthday: (f) => f.type === 'date',
   list: (f) => f.type === 'text',
 };
 /** Welche Bedeutungen es je Art gibt. */
 export const APPLE_KEYS: Record<AppleKind, readonly AppleFieldKey[]> = {
   event: ['title', 'start', 'end', 'allDay', 'location', 'notes', 'list'],
   reminder: ['title', 'start', 'time', 'done', 'priority', 'notes', 'list'],
+  contact: ['title', 'company', 'phone', 'email', 'birthday', 'list'],
 };
+/** Bezeichnungen für Meldungen (Dativ Plural). */
+export const APPLE_KIND_DATIVE: Record<AppleKind, string> = { event: 'Terminen', reminder: 'Erinnerungen', contact: 'Kontakten' };
+/** Name des Textfeldes, das die Herkunft zeigt. */
+export const APPLE_LIST_LABEL: Record<AppleKind, string> = { event: 'Kalender', reminder: 'Liste', contact: 'Adressbuch' };
 
-/** Vorschlag für eine vorhandene Tabelle; null, wenn sie nicht passt (Termine brauchen ein Datum, Erinnerungen ein Erledigt-Feld oder Datum). */
+/** Vorschlag für eine vorhandene Tabelle; null, wenn sie nicht passt (Termine brauchen ein Datum, Erinnerungen ein Erledigt-Feld oder Datum, Kontakte Telefon oder E-Mail). */
 export function suggestAppleFields(kind: AppleKind, t: TableDef): AppleFields | null {
   if (t.archived) return null;
   const live = t.fields.filter((f) => !f.archived);
@@ -236,6 +259,13 @@ export function suggestAppleFields(kind: AppleKind, t: TableDef): AppleFields | 
     const fits = live.filter((f) => f.id !== primary.id && ALLOWED[key](f));
     return (fits.find((f) => re.test(f.label)) ?? (fallback ? fits[0] : undefined))?.id;
   };
+  if (kind === 'contact') {
+    const typed = (type: string, key: AppleFieldKey, re: RegExp) => live.find((f) => f.type === type)?.id ?? pick(key, re);
+    const phone = typed('phone', 'phone', /telefon|mobil|handy|phone/i), email = typed('email', 'email', /e-?mail/i);
+    if (!phone && !email) return null;
+    const some = { title: primary.id, company: pick('company', /firma|unternehmen|organisation|company/i), phone, email, birthday: pick('birthday', /geburt|birth/i), list: pick('list', /^adressbuch$/i) };
+    return Object.fromEntries(Object.entries(some).filter(([, v]) => v)) as AppleFields;
+  }
   const start = pick('start', /beginn|start|f(a|ä)llig|termin|frist|datum|wann|due/i, true);
   const done = pick('done', /erledigt|fertig|status|done/i, true);
   if (kind === 'event' ? !start : !start && !done) return null;
@@ -251,7 +281,7 @@ export function suggestAppleFields(kind: AppleKind, t: TableDef): AppleFields | 
 export function appleFieldsProblem(kind: AppleKind, fields: AppleFields, t: TableDef | undefined): string | null {
   if (!t || t.archived) return 'Die Tabelle gibt es nicht mehr';
   for (const [key, id] of Object.entries(fields) as [AppleFieldKey, string][]) {
-    if (!APPLE_KEYS[kind].includes(key)) return `„${key}“ gibt es bei ${kind === 'event' ? 'Terminen' : 'Erinnerungen'} nicht`;
+    if (!APPLE_KEYS[kind].includes(key)) return `„${key}“ gibt es bei ${APPLE_KIND_DATIVE[kind]} nicht`;
     const f = field(t, id);
     if (!f || !ALLOWED[key](f)) return `Ein zugeordnetes Feld der Tabelle „${t.name}“ fehlt oder passt nicht mehr (${key})`;
   }
@@ -290,6 +320,12 @@ export function sharedFromApple(item: AppleItem, link: AppleLink, t: TableDef): 
       case 'time': out.time = item.allDay || !item.start ? null : timeOfInstant(item.start); break;
       case 'allDay': out.allDay = item.allDay; break;
       case 'done': out.done = item.done; break;
+      case 'company': case 'phone': case 'email': case 'birthday': {
+        // Was das Feld nicht annimmt (Kurzwahl, unvollständige Adresse), bleibt bei Apple und erscheint hier leer
+        const m = fieldType(f.type), r = m.parse(item[k] ?? null, specOf(f), { locale: 'de-DE' });
+        out[k] = r.ok && r.value !== null ? (m.toJson(r.value, specOf(f)) as string) : null;
+        break;
+      }
       case 'priority': {
         const p = item.priority === 0 ? null : item.priority < 5 ? 'high' : item.priority === 5 ? 'medium' : 'low';
         out.priority = priorityChoice(f, p) ? p : null;
@@ -332,10 +368,28 @@ export function recordPatch(patch: Shared, link: AppleLink, t: TableDef, current
   return out;
 }
 
+/** „Vorname Nachname“ in zwei Felder: am unveränderten Teil ausgerichtet, sonst am letzten Leerzeichen samt „von“, „van“, „de“ … */
+export function splitName(name: string, cur: Pick<AppleItem, 'given' | 'family'> | null): { given: string; family: string } {
+  const n = name.replace(/\s+/g, ' ').trim();
+  if (cur?.given && n.startsWith(`${cur.given} `)) return { given: cur.given, family: n.slice(cur.given.length + 1) };
+  if (cur?.family && n.endsWith(` ${cur.family}`)) return { given: n.slice(0, -cur.family.length - 1), family: cur.family };
+  const m = /^(.+?) ((?:(?:von|vom|van|de|der|den|zu|zur|zum|ten|ter|la|le|di|da|dos|du|el|al|bin) )*[^ ]+)$/i.exec(n);
+  return m ? { given: m[1]!, family: m[2]! } : { given: n, family: '' };
+}
+
 /** Änderung für das Hilfsprogramm: nur, was sich geändert hat; was das Feld nicht ausdrücken kann (Uhrzeit, Dauer), bleibt bei Apple stehen. */
 export function appleChange(link: AppleLink, t: TableDef, cur: AppleItem | null, next: Shared, changed: ReadonlySet<SharedKey>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const touched = (k: SharedKey) => k in next && (cur ? changed.has(k) : next[k] !== null);
+  if (link.kind === 'contact') {
+    const name = String(next.title ?? '') || UNTITLED;
+    // Firma ohne Ansprechpartner: der Name ist die Firma
+    const company = cur ? !cur.given && !cur.family : !!next.company && sameText(name, next.company);
+    if (!cur || touched('title')) Object.assign(out, company ? { company: name } : splitName(name, cur));
+    for (const k of ['company', 'phone', 'email'] as const) if (touched(k) && !(k in out)) out[k] = next[k] ?? '';
+    if (touched('birthday')) out.birthday = next.birthday ?? null;
+    return out;
+  }
   if (!cur || touched('title')) out.title = next.title || UNTITLED;
   if (touched('notes')) out.notes = next.notes ?? '';
   if (touched('location')) out.location = next.location ?? '';
@@ -426,7 +480,7 @@ export function planAppleSync(p: PlanInput): ApplePlan {
   const usedHere = new Set<string>();
   const usedThere = new Set<string>();
   const changedSince = (now: Shared, base: Shared) => (Object.keys(now) as SharedKey[]).some((k) => k in base && now[k] !== base[k]);
-  const eligible = (l: LocalEntry) => (link.kind === 'event' ? typeof l.shared.start === 'string' && dayOf(l.shared.start) >= p.from && dayOf(l.shared.start) <= p.to : l.shared.done !== true);
+  const eligible = (l: LocalEntry) => (link.kind === 'event' ? typeof l.shared.start === 'string' && dayOf(l.shared.start) >= p.from && dayOf(l.shared.start) <= p.to : link.kind === 'contact' || l.shared.done !== true);
 
   const key = (s: Shared) => `${String(s.title ?? '').trim().toLowerCase()}|${typeof s.start === 'string' ? dayOf(s.start) : ''}`;
   /** Einträge bei Apple ohne Zuordnung, nach Titel und Tag. */
@@ -451,7 +505,8 @@ export function planAppleSync(p: PlanInput): ApplePlan {
         const both = appleChanged && cuongChanged;
         const mayPush = push && !item.locked;
         // Beide geändert: die spätere Änderung gilt; ist eine Richtung gesperrt, gilt die andere Seite
-        const apple = both ? (pull && mayPush ? item.modified >= local.updatedAt : pull) : appleChanged;
+        // Ohne Zeitpunkt (Kontakte) gilt Apple: Der Wert von hier bleibt im Verlauf und im Bericht erhalten
+        const apple = both ? (pull && mayPush ? !item.modified || item.modified >= local.updatedAt : pull) : appleChanged;
         if (apple && pull) {
           patchHere[k] = r;
           next[k] = r;
@@ -558,4 +613,25 @@ export function appleAppDefinition(takenKeys: ReadonlySet<string>, random: Rando
     ],
   } as unknown as AppDefinition;
   return { definition, event: { tableId: evTable, fields: ids(ev) }, reminder: { tableId: reTable, fields: ids(re) } };
+}
+
+/** App „Kontakte“, die beim ersten Verbinden eines Adressbuchs angelegt wird. */
+export function appleContactsDefinition(takenKeys: ReadonlySet<string>, random: RandomSource): { definition: AppDefinition; contact: { tableId: string; fields: AppleFields } } {
+  let key = 'kontakte';
+  for (let i = 2; takenKeys.has(key); i++) key = `kontakte_${i}`;
+  const f = (k: string, label: string, type: string, extra: object = {}) => ({ id: newId('fld', random), key: k, label, type, ...extra });
+  const c = {
+    title: f('name', 'Name', 'text', { required: true }), company: f('firma', 'Firma', 'text'), phone: f('telefon', 'Telefon', 'phone'), email: f('email', 'E-Mail', 'email'),
+    birthday: f('geburtstag', 'Geburtstag', 'date'), list: f('adressbuch', 'Adressbuch', 'text'),
+  };
+  const notes = f('notizen', 'Notizen', 'long_text'); // nur hier: macOS gibt Notizen von Kontakten nicht frei
+  const tableId = newId('tbl', random);
+  const definition = {
+    format: 'forge.app',
+    formatVersion: 1,
+    app: { id: newId('app', random), key, name: 'Kontakte', description: 'Kontakte im Abgleich mit Apple.', revision: 1 },
+    tables: [{ id: tableId, key: 'kontakte', name: 'Kontakte', primaryFieldId: c.title.id, fields: [...Object.values(c), notes] }],
+    views: [{ id: newId('viw', random), tableId, name: 'Alle Kontakte', type: 'table', config: { sort: [{ fieldId: c.title.id, dir: 'asc' }], columns: [c.title, c.company, c.phone, c.email, c.birthday].map((x) => ({ fieldId: x.id })) } }],
+  } as unknown as AppDefinition;
+  return { definition, contact: { tableId, fields: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.id])) as AppleFields } };
 }

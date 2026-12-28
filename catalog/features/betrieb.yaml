@@ -167,6 +167,62 @@ features:
         covers: [update]
     comparisons: { studio-3.0: neu }
 
+  - id: betrieb.erscheinungsbild
+    title: Erscheinungsbild (Bühne und Arbeitsfläche)
+    group: betrieb.zustand
+    summary: 'Seitenleiste, Kopfzeile und Seitenköpfe bilden eine zusammenhängende Bühne in Nachtblau mit angeschnittenem Linienmotiv; die Arbeit liegt darunter ruhig auf Papierweiß oder Tinte. Grundlage ist das Corporate Design mit Monogramm, Georgia und Helvetica, geraden Ecken und ohne Schatten (ADR-0104, 0105, 0107, 0109).'
+    usage:
+      - channel: oberflaeche
+        text: Alle Seiten; Hell oder Dunkel folgt dem Betriebssystem. „Bewegung anhalten“ auf der Startseite.
+    rules:
+      - Das Linienmotiv kommt von rechts, wird vom Rand angeschnitten und läuft nie durch Text; bewegt ist es nur auf der Startseite.
+      - Bei „Bewegung reduzieren“ im Betriebssystem steht alles still.
+      - In Tabellen stehen Suche und „+ Neu“ zuerst, alle weiteren Aktionen ruhig darunter; auf dem iPhone in einer Zeile zum Schieben.
+      - Die Startseite zeigt zuerst den letzten bekannten Systemzustand und prüft die Datenbank danach.
+      - Auf der Startseite zeigt „Fällig“ je Gruppe sechs Einträge und die Gesamtzahl; „Alle in den Aufgaben zeigen“ führt zur vollständigen Liste (ADR-0109).
+      - Reiter einer App brechen ab 761 px Breite um; auf dem iPhone lassen sie sich schieben.
+    technical:
+      components: [apps/forge-web/src/style.css, apps/forge-web/src/ui/motif.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/ui/health.ts, apps/forge-web/src/ui/nexus.ts, packages/view-model/src/due-groups.ts]
+      notes: [ADR-0104, ADR-0105, ADR-0107, ADR-0109]
+    acceptance:
+      - id: buehne
+        kind: effekt
+        text: Alle Seitenköpfe sind randlos Nachtblau, das Motiv berührt keinen Text, nichts scrollt seitlich (1240, 1000 und 800 px, hell und dunkel).
+      - id: werkzeuge
+        kind: effekt
+        text: „+ Neu“ steht vor den übrigen Aktionen einer Tabelle, auch bei 390 px.
+      - id: schmal
+        kind: effekt
+        text: Bei 390 px scrollt keine Seite waagerecht.
+      - id: faellig
+        kind: effekt
+        text: „Fällig“ zeigt je Gruppe höchstens sechs Einträge und nennt die Gesamtzahl; ein einzelner Rest wird gezeigt.
+      - id: reiter
+        kind: effekt
+        text: Bei 1000 px ist kein Reiter am Rand verborgen.
+    evidence:
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Bühne: Seitenkopf nicht randlos oder Motiv läuft durch Text'
+        covers: [buehne]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Reiter: am Rand verborgen'
+        covers: [reiter]
+      - kind: unit
+        file: packages/view-model/test/due-groups.test.ts
+        test: zeigt je Gruppe höchstens sechs Einträge und nennt die Gesamtzahl
+        covers: [faellig]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Werkzeugleiste: „Neu“ steht nicht vor den übrigen Aktionen oder die Seite scrollt seitlich'
+        covers: [werkzeuge]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: horizontales Scrollen bei 390 px
+        covers: [schmal]
+    comparisons: { studio-3.0: neu }
+
   - id: betrieb.barrierefreiheit
     title: Barrierefreiheit (automatisch geprüft)
     group: betrieb.speicher

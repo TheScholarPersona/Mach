@@ -11,6 +11,7 @@ import { createFileApi, formatBytes, thumb } from './filestore.ts';
 import { __ } from './i18n.ts';
 import { icon } from './icons.ts';
 import type { NexusTarget } from './nexus.ts';
+import { pageHead } from './motif.ts';
 
 const LOCALE = 'de-DE';
 const KINDS: [DocKind | '', string][] = [
@@ -29,7 +30,7 @@ export async function renderDocumentsPage(root: HTMLElement, api: ForgeApi, open
   const files = createFileApi(api);
   const page = el('div', 'timeline-page documents-page');
   page.dataset.role = 'documents-page';
-  const head = el('header', 'timeline-head');
+  const head = pageHead('timeline-head');
   head.append(
     el('p', 'eyebrow', __('Arbeitsbereich · Dokumente')),
     el('h1', 'page-title', __('Dokumente')),

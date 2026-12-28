@@ -5,7 +5,7 @@
 import { lineMotif } from './motif.ts';
 import type { DueItem, NexusCardId, NexusOverview, NexusSettings } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
-import { onboardingComplete, onboardingSteps, type OnboardingAction, type OnboardingStep } from '@forge/view-model';
+import { dueGroups, onboardingComplete, onboardingSteps, type OnboardingAction, type OnboardingStep } from '@forge/view-model';
 import type { InitInfo } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { runBackup } from './backup.ts';
@@ -30,6 +30,8 @@ export interface NexusTarget {
 const HIT_START = '\u0002';
 const HIT_END = '\u0003';
 const LOCALE = 'de-DE';
+/** Die Startseite ist eine Übersicht: je Gruppe nur die ersten Einträge (ADR-0109). */
+const DUE_PER_GROUP = 6;
 
 /** Auszug mit Markierungen → Textknoten und <mark>. */
 export function snippetNode(snippet: string): HTMLElement {
@@ -261,15 +263,17 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
         body.append(el('p', 'meta', __('Nichts fällig in den nächsten {n} Tagen.', { n: due.days })));
         return;
       }
-      const groups: [DueItem['bucket'], string][] = [['overdue', __('Überfällig')], ['today', __('Heute')], ['soon', __('Nächste {n} Tage', { n: due.days })]];
-      for (const [bucket, title] of groups) {
-        const items = due.items.filter((i) => i.bucket === bucket);
-        if (!items.length) continue;
+      const title: Record<DueItem['bucket'], string> = { overdue: __('Überfällig'), today: __('Heute'), soon: __('Nächste {n} Tage', { n: due.days }) };
+      const groups = dueGroups(due.items, ['overdue', 'today', 'soon'], DUE_PER_GROUP);
+      for (const { bucket, total, items } of groups) {
+        // Die Abfrage liefert nach Tag sortiert: Ist sie begrenzt, fehlt der Rest in der letzten Gruppe
+        const count = `${total}${due.truncated && bucket === groups.at(-1)?.bucket ? '+' : ''}`;
         const sec = el('div', `due-group due-${bucket}`);
-        sec.append(el('h3', undefined, `${title} (${items.length})`));
+        sec.append(el('h3', undefined, `${title[bucket]} (${count})`));
         const ul = el('ul', 'due-list');
         for (const it of items) ul.append(dueRow(it, paint));
         sec.append(ul);
+        if (items.length < total) sec.append(button(__('Alle in den Aufgaben zeigen'), 'ghost small due-more', () => ctx.openPage('tasks')));
         body.append(sec);
       }
       if (due.truncated) body.append(el('p', 'meta', __('Es sind weitere Einträge fällig – nur die ersten werden gezeigt.')));
@@ -376,7 +380,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
     const steps = onboardingSteps({ records: totalRecords, apps: overview.apps.length, lastBackupAt: ctx.lastBackupAt, persisted, touch, standalone });
     if (!onboardingComplete(steps)) page.append(onboardingCard(steps));
   }
-  const health = await healthSummaryCard(api, ctx.info, ctx.selfTestFailures, ctx.openHealth);
+  const health = healthSummaryCard(api, ctx.info, ctx.selfTestFailures, ctx.openHealth);
 
   // Zuletzt bearbeitet
   const recent = el('section', 'nexus-card');

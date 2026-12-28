@@ -7,6 +7,7 @@ import type { HttpPort } from '@forge/ports';
 // Das echte Hilfsprogramm mit Speicher im Arbeitsspeicher – Ende-zu-Ende über HTTP, nur EventKit ist ersetzt
 import { createAppleBridge, MemoryStore } from '../../../tools/forge-apple/apple-bridge.mjs';
 import { ForgeService, type AppleReport, type FieldValues } from '../src/index.ts';
+import { splitName } from '../src/apple-sync.ts';
 
 const TOKEN = 'apple-test-schluessel-0123456789';
 const DAY = 86_400_000;
@@ -41,31 +42,31 @@ async function setup() {
   };
   const at = (n: number, h: number, m = 0) => new Date(2026, 11, 28 + n, h, m).toISOString();
   const sync = async (opts = {}): Promise<AppleReport> => unwrap(await user.appleSync(opts));
-  const link = async (kind: 'event' | 'reminder') => (await user.appleSettings()).links.find((l) => l.kind === kind)!;
-  const rows = async (kind: 'event' | 'reminder') => {
+  const link = async (kind: 'event' | 'reminder' | 'contact') => (await user.appleSettings()).links.find((l) => l.kind === kind)!;
+  const rows = async (kind: 'event' | 'reminder' | 'contact') => {
     const l = await link(kind);
     const r = await user.query(l.appId, { tableId: l.tableId, limit: 500 });
     return r.records.map((x) => ({ id: x.id, version: x.version, ...Object.fromEntries(Object.entries(l.fields).map(([k, f]) => [k, x.values[f as string] ?? null])) }) as Record<string, unknown> & { id: string; version: number });
   };
-  const write = async (kind: 'event' | 'reminder', id: string, patch: Record<string, unknown>) => {
+  const write = async (kind: 'event' | 'reminder' | 'contact', id: string, patch: Record<string, unknown>) => {
     const l = await link(kind);
     const cur = (await rows(kind)).find((x) => x.id === id)!;
     const values = Object.fromEntries(Object.entries(patch).map(([k, v]) => [(l.fields as Record<string, string>)[k]!, v])) as FieldValues;
     const r = await user.execute({ type: 'record.update', appId: l.appId, tableId: l.tableId, recordId: id, patch: values, expectedVersion: cur.version });
     if (!r.ok) throw new Error(r.error.message);
   };
-  const add = async (kind: 'event' | 'reminder', values: Record<string, unknown>) => {
+  const add = async (kind: 'event' | 'reminder' | 'contact', values: Record<string, unknown>) => {
     const l = await link(kind);
     const r = await user.execute({ type: 'record.create', appId: l.appId, tableId: l.tableId, values: Object.fromEntries(Object.entries(values).map(([k, v]) => [(l.fields as Record<string, string>)[k]!, v])) as FieldValues });
     if (!r.ok) throw new Error(r.error.message);
     return r.record!.id;
   };
-  const drop = async (kind: 'event' | 'reminder', id: string) => {
+  const drop = async (kind: 'event' | 'reminder' | 'contact', id: string) => {
     const l = await link(kind);
     const r = await user.execute({ type: 'record.delete', appId: l.appId, tableId: l.tableId, recordId: id });
     if (!r.ok) throw new Error(r.error.message);
   };
-  const connect = async (kind: 'event' | 'reminder', listId: string, extra = {}) => unwrap(await designer.connectApple({ kind, listId, ...extra }));
+  const connect = async (kind: 'event' | 'reminder' | 'contact', listId: string, extra = {}) => unwrap(await designer.connectApple({ kind, listId, ...extra }));
   return { store, server, ws, svc, designer, user, url, day, at, sync, link, rows, write, add, drop, connect, tick: (ms: number) => (t += ms) };
 }
 
@@ -325,6 +326,66 @@ describe('Abgleich mit Apple (ADR-0106)', () => {
     expect(r2.links[0]).toMatchObject({ createdThere: 1 });
     expect(r2.links[0]!.problems).toEqual([expect.stringContaining('Zu lang')]);
     expect(x.store.all('reminder', 'rem-allgemein').map((e) => e.title)).toContain('Passt');
+  });
+
+  it('Kontakte: Adressbuch in beide Richtungen, Namen werden aufgeteilt, weitere Angaben bleiben bei Apple stehen', async () => {
+    const x = await setup();
+    const a = x.store.put('contact', 'con-icloud', { given: 'Mara', family: 'Beispiel', company: 'Muster AG', phone: '+49 30 000 0001', email: 'mara@example.org', birthday: '1988-04-12' });
+    const b = x.store.put('contact', 'con-icloud', { company: 'Muster GmbH', phone: '*100#' });
+    const c = x.store.put('contact', 'con-icloud', { given: 'Weg', family: 'Hier' });
+    const s = await x.connect('contact', 'con-icloud');
+    expect((await x.user.getDefinition(s.links[0]!.appId))!.app.name).toBe('Kontakte');
+    expect((await x.sync()).links[0]).toMatchObject({ createdHere: 3, createdThere: 0, problems: [] });
+    const row = async (title: string) => (await x.rows('contact')).find((e) => e.title === title)!;
+    expect(await row('Mara Beispiel')).toMatchObject({ company: 'Muster AG', phone: '+49300000001', email: 'mara@example.org', birthday: '1988-04-12', list: 'iCloud' });
+    expect(await row('Muster GmbH')).toMatchObject({ company: 'Muster GmbH', phone: null });
+    for (const l of (await x.sync()).links) expect(l).toMatchObject(quiet);
+
+    // Hier: Nachname ändern, Firma umbenennen, löschen, neu anlegen; dort: E-Mail ändern, neu anlegen
+    await x.write('contact', (await row('Mara Beispiel')).id, { title: 'Mara von der Heide' });
+    await x.write('contact', (await row('Muster GmbH')).id, { title: 'Muster Holding' });
+    await x.drop('contact', (await row('Weg Hier')).id);
+    await x.add('contact', { title: 'Jan van Test', phone: '+49151000000' });
+    x.store.put('contact', 'con-icloud', { email: 'neu@example.org' }, a.id);
+    x.store.put('contact', 'con-icloud', { given: 'Vom', family: 'Telefon' });
+    const r = await x.sync();
+    expect(r.conflicts).toEqual([]);
+    expect(r.links[0]).toMatchObject({ createdHere: 1, createdThere: 1, updatedThere: 2, deletedThere: 1, problems: [] });
+    expect(x.store.get(a.id)).toMatchObject({ given: 'Mara', family: 'von der Heide', email: 'neu@example.org', phone: '+49 30 000 0001' });
+    expect(x.store.get(b.id)).toMatchObject({ company: 'Muster Holding', given: '', phone: '*100#' });
+    expect(x.store.get(c.id)).toBeNull();
+    expect(x.store.all('contact', 'con-icloud').find((e) => e.given === 'Jan')).toMatchObject({ family: 'van Test', phone: '+49151000000' });
+    expect(await row('Mara von der Heide')).toMatchObject({ email: 'neu@example.org' });
+    await x.sync();
+    for (const l of (await x.sync()).links) expect(l).toMatchObject(quiet);
+  });
+
+  it('Kontakte: vorhandene werden gepaart; dasselbe Feld auf beiden Seiten geändert – Apple gilt, der Wert von hier steht im Bericht', async () => {
+    const x = await setup();
+    await x.connect('contact', 'con-icloud');
+    await x.add('contact', { title: 'Mara Beispiel', phone: '+491510000' });
+    const a = x.store.put('contact', 'con-icloud', { given: 'Mara', family: 'Beispiel', email: 'mara@example.org' });
+    expect((await x.sync()).links[0]).toMatchObject({ createdHere: 0, createdThere: 0 });
+    expect(await x.rows('contact')).toEqual([expect.objectContaining({ email: 'mara@example.org' })]);
+    await x.sync();
+    await x.write('contact', (await x.rows('contact'))[0]!.id, { email: 'hier@example.org' });
+    x.store.put('contact', 'con-icloud', { email: 'dort@example.org' }, a.id);
+    const r = await x.sync();
+    expect(r.conflicts).toEqual([expect.objectContaining({ field: 'E-Mail', kept: 'apple', lost: 'hier@example.org' })]);
+    expect((await x.rows('contact'))[0]).toMatchObject({ email: 'dort@example.org' });
+    // Ohne Zugriff kein Löschen
+    x.store.access.contact = 'denied';
+    expect((await x.sync()).links[0]!.problems[0]).toContain('Zugriff');
+    expect(await x.rows('contact')).toHaveLength(1);
+  });
+
+  it('Namen aufteilen: am unveränderten Teil ausgerichtet, sonst am letzten Wort samt Namenszusatz', () => {
+    expect(splitName('Mara Beispiel', null)).toEqual({ given: 'Mara', family: 'Beispiel' });
+    expect(splitName('Ursula von der Heide', null)).toEqual({ given: 'Ursula', family: 'von der Heide' });
+    expect(splitName('Dr. Anna Maria Test', null)).toEqual({ given: 'Dr. Anna Maria', family: 'Test' });
+    expect(splitName('Prinz', null)).toEqual({ given: 'Prinz', family: '' });
+    expect(splitName('Mara Beispiel Muster', { given: 'Mara', family: 'Beispiel' })).toEqual({ given: 'Mara', family: 'Beispiel Muster' });
+    expect(splitName('Marlene Beispiel Muster', { given: 'Mara', family: 'Beispiel Muster' })).toEqual({ given: 'Marlene', family: 'Beispiel Muster' });
   });
 
   it('eine Tabelle nicht zugleich für Termine und Erinnerungen; Kopien schalten den Abgleich aus', async () => {

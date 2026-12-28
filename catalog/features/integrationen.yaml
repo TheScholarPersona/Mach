@@ -482,7 +482,7 @@ features:
     summary: 'Termine und Erinnerungen vom Mac (und über iCloud vom iPhone) werden in beide Richtungen abgeglichen. Gelesen und geschrieben wird über das Hilfsprogramm cuong-os-apple.mjs auf dem Mac; die Daten verlassen den Rechner nicht (ADR-0106).'
     usage:
       - channel: oberflaeche
-        text: '„Integrationen → Apple Kalender & Erinnerungen“: Adresse und Schlüssel des Hilfsprogramms eintragen, Kalender und Listen verbinden, „Vorschau“, „Jetzt abgleichen“. Danach alle fünf Minuten von selbst; im Befehlsmenü „Mit Apple abgleichen“.'
+        text: '„Integrationen → Apple Kalender, Erinnerungen & Kontakte“: Adresse und Schlüssel des Hilfsprogramms eintragen, Kalender und Listen verbinden, „Vorschau“, „Jetzt abgleichen“. Danach alle fünf Minuten von selbst; im Befehlsmenü „Mit Apple abgleichen“.'
       - channel: api
         text: appleSettings, setAppleSettings, appleLists, connectApple, disconnectApple, appleSync
     rules:
@@ -598,6 +598,73 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: 'Apple: viele Löschungen ohne Rückfrage'
         covers: [loeschschutz]
+    comparisons: { studio-3.0: neu }
+
+  - id: integrationen.apple-kontakte
+    title: Apple Kontakte
+    group: integrationen.apple
+    summary: 'Kontakte vom Mac (und über iCloud vom iPhone) werden in beide Richtungen abgeglichen: Name, Firma, Geburtstag, erste Telefonnummer und erste E-Mail-Adresse. Weitere Angaben bleiben bei Apple unberührt (ADR-0108).'
+    usage:
+      - channel: oberflaeche
+        text: '„Integrationen → Apple Kalender, Erinnerungen & Kontakte“: Adressbuch verbinden, „Vorschau“, „Jetzt abgleichen“. Ohne eigene Wahl entsteht die App „Kontakte“.'
+      - channel: api
+        text: 'appleLists, connectApple({ kind: "contact" }), appleSync'
+    rules:
+      - Verschiedene Felder bleiben beide erhalten. Beim selben Feld gilt Apple, weil macOS keinen Änderungszeitpunkt herausgibt; der Wert von hier steht im Bericht und im Verlauf.
+      - Beim Zurückschreiben des Namens bleibt der unveränderte Teil (Vor- oder Nachname) der Anker; sonst trennt das letzte Leerzeichen samt Zusätzen wie „von“.
+      - Weitere Nummern und Adressen, Anschriften, Bilder und Geburtstage ohne Jahr bleiben bei Apple stehen; Notizen gibt der Mac nicht frei.
+      - Zugriff nur auf einen Teil der Kontakte gilt als fehlende Erlaubnis; dann wird nichts abgeglichen und nichts gelöscht.
+      - Das macOS-Skript ist gegen eine nachgebaute Schnittstelle geprüft, noch nicht auf einem echten Mac.
+    technical:
+      components: [tools/forge-apple/apple-bridge.mjs, packages/app-service/src/apple-sync.ts, packages/app-service/src/apple-client.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/apple.ts]
+      api: [appleLists, connectApple, appleSync]
+      routes: [integrations]
+      notes: [ADR-0108, ADR-0106]
+    acceptance:
+      - id: abgleich
+        kind: effekt
+        text: Anlegen, Ändern und Löschen wirken in beide Richtungen; ein zweiter Durchgang ändert nichts.
+      - id: vorrang
+        kind: regel
+        text: Beim selben Feld auf beiden Seiten gilt Apple und der andere Wert wird gemeldet; vorhandene Kontakte werden über den Namen gepaart.
+      - id: name
+        kind: regel
+        text: Namen werden beim Zurückschreiben richtig in Vor- und Nachname getrennt; reine Firmenkontakte behalten die Firma als Namen.
+      - id: hilfsprogramm
+        kind: effekt
+        text: Das Hilfsprogramm ändert nur die erste Nummer und Adresse, lässt alles andere stehen und meldet fehlende oder teilweise Erlaubnis als Fehler.
+      - id: oberflaeche
+        kind: effekt
+        text: In der Oberfläche wird ein Adressbuch verbunden; eine Änderung in der App „Kontakte“ kommt bei Apple an.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/apple-sync.test.ts
+        test: 'Kontakte: Adressbuch in beide Richtungen, Namen werden aufgeteilt, weitere Angaben bleiben bei Apple stehen'
+        covers: [abgleich, name]
+      - kind: integration
+        file: packages/app-service/test/apple-sync.test.ts
+        test: 'Kontakte: vorhandene werden gepaart; dasselbe Feld auf beiden Seiten geändert – Apple gilt, der Wert von hier steht im Bericht'
+        covers: [vorrang]
+      - kind: unit
+        file: packages/app-service/test/apple-sync.test.ts
+        test: 'Namen aufteilen: am unveränderten Teil ausgerichtet, sonst am letzten Wort samt Namenszusatz'
+        covers: [name]
+      - kind: unit
+        file: tools/forge-apple/test/jxa-script.test.mjs
+        test: 'Kontakte: lesen, anlegen, ändern, löschen; weitere Nummern und Geburtstage ohne Jahr bleiben stehen'
+        covers: [hilfsprogramm]
+      - kind: unit
+        file: tools/forge-apple/test/jxa-script.test.mjs
+        test: 'meldet Rechte und Listen; ohne Erlaubnis kommt ein Fehler statt einer leeren Liste'
+        covers: [hilfsprogramm]
+      - kind: unit
+        file: tools/forge-apple/test/apple-bridge.test.mjs
+        test: 'prüft Kontakte vor dem Schreiben und bildet den Anzeigenamen'
+        covers: [hilfsprogramm]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Apple: Kontakt nicht in beide Richtungen abgeglichen'
+        covers: [oberflaeche, abgleich]
     comparisons: { studio-3.0: neu }
 
   - id: integrationen.lokale-ki

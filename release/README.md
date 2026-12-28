@@ -19,12 +19,12 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 **dieser Adresse**. Unter „Backup-Verschlüsselung“ lassen sich Backups mit **Passwort** oder **Schlüssel** verschlüsseln
 (Format age, `.forgebackup.age`). Passwort bzw. Schlüssel sicher aufbewahren – ohne sie ist ein Backup nicht lesbar.
 
-**Apple Kalender und Erinnerungen (ADR-0106):** Auf dem Mac mit Node.js (18 oder neuer) im Ordner `release` zuerst
-`node cuong-os-apple.mjs --check` ausführen: Das liest nur, fragt nach dem Zugriff und zeigt Kalender und Listen. Danach
-`node cuong-os-apple.mjs` starten und geöffnet lassen. In CUONG OS unter „Integrationen → Apple Kalender & Erinnerungen“ Adresse
-(`http://127.0.0.1:8790`) und Schlüssel eintragen, Kalender und Listen verbinden, „Vorschau“ ansehen, „Jetzt abgleichen“. Danach läuft der
+**Apple Kalender, Erinnerungen und Kontakte (ADR-0106, ADR-0108):** Auf dem Mac mit Node.js (18 oder neuer) im Ordner `release` zuerst
+`node cuong-os-apple.mjs --check` ausführen: Das liest nur, fragt nach dem Zugriff und zeigt Kalender, Listen und Adressbücher. Danach
+`node cuong-os-apple.mjs` starten und geöffnet lassen. In CUONG OS unter „Integrationen → Apple Kalender, Erinnerungen & Kontakte“ Adresse
+(`http://127.0.0.1:8790`) und Schlüssel eintragen, Kalender, Listen und Adressbücher verbinden, „Vorschau“ ansehen, „Jetzt abgleichen“. Danach läuft der
 Abgleich alle fünf Minuten, solange CUONG OS auf diesem Mac geöffnet ist; das iPhone gleicht über iCloud mit. Terminserien und Termine mit
-Teilnehmern werden nur gelesen. Vor dem ersten Abgleich ein Backup erstellen. **Noch nicht auf einem echten Mac geprüft.**
+Teilnehmern werden nur gelesen; von Kontakten gehen Name, Firma, Geburtstag, erste Telefonnummer und E-Mail hin und her. Vor dem ersten Abgleich ein Backup erstellen. **Noch nicht auf einem echten Mac geprüft.**
 Zum Ausprobieren ohne echte Daten: `node cuong-os-apple.mjs --demo`.
 
 **Synchronisation zwischen Geräten (ADR-0082):** `node cuong-os-sync.mjs` auf einem Rechner im eigenen Netz starten (Node 18 oder neuer,

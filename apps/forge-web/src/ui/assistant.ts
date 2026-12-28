@@ -8,6 +8,7 @@ import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el, toast } from './dom.ts';
 import { __ } from './i18n.ts';
 import type { NexusTarget } from './nexus.ts';
+import { pageHead } from './motif.ts';
 
 /** Frage und App bleiben bis zum Neuladen erhalten. */
 const state = { question: '', appId: '' };
@@ -16,7 +17,7 @@ export async function renderAssistantPage(root: HTMLElement, api: ForgeApi, nav:
   const [ai, apps] = await Promise.all([api.localAiSettings(), api.listApps()]);
   const page = el('div', 'timeline-page assistant-page');
   page.dataset.role = 'assistant-page';
-  const head = el('header', 'timeline-head');
+  const head = pageHead('timeline-head');
   head.append(
     el('p', 'eyebrow', __('Arbeitsbereich · Assistent')),
     el('h1', 'page-title', __('Assistent')),

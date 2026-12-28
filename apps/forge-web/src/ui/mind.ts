@@ -8,6 +8,7 @@ import type { ForgeApi } from '../worker/protocol.ts';
 import { button, el } from './dom.ts';
 import type { NexusTarget } from './nexus.ts';
 import { __ } from './i18n.ts';
+import { pageHead } from './motif.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SIZE = 1000;
@@ -39,7 +40,7 @@ export interface MindNav {
 
 export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: MindNav): Promise<void> {
   const page = el('div', 'mind-page');
-  const head = el('header', 'mind-head');
+  const head = pageHead('mind-head');
   head.append(el('p', 'eyebrow', __('Arbeitsbereich · Wissensgraph')), el('h1', 'page-title', __('Mind')), el('p', 'muted', __('Wie Ihre Einträge zusammenhängen: Verknüpfungen und Wiki-Verweise [[…]] über alle Apps.')));
   const controls = el('div', 'mind-controls');
   const appSel = el('select');
@@ -148,7 +149,7 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
     const px = rect && rect.width && rect.height ? Math.min(rect.width, rect.height) : 600;
     const k = Math.round((view.w / px) * 1000) / 1000;
     for (const b of bodies) b.setAttribute('transform', `scale(${k})`);
-    svgEl?.classList.toggle('labels-all', view.w < SIZE * 0.55 || (graph?.nodes.length ?? 0) <= 60);
+    svgEl?.classList.toggle('labels-all', view.w < SIZE * 0.55 || (graph?.nodes.length ?? 0) <= 24);
   }
 
   function zoom(f: number, cx = view.x + view.w / 2, cy = view.y + view.h / 2) {
@@ -316,9 +317,8 @@ export async function renderMindPage(root: HTMLElement, api: ForgeApi, nav: Mind
       l.classList.toggle('active', on);
       l.classList.toggle('dim', i !== null && !on);
     });
-    if (i === null) return void (panel.hidden = true);
     panel.hidden = false;
-    panel.replaceChildren(...nodeDetails(g.nodes[i]!, i));
+    panel.replaceChildren(...(i === null ? [el('h2', undefined, __('Nichts ausgewählt')), el('p', 'meta', __('Einen Eintrag im Graph wählen, um seine Verbindungen zu sehen.'))] : nodeDetails(g.nodes[i]!, i)));
   }
 
   function nodeDetails(nd: MindNode, i: number): Node[] {

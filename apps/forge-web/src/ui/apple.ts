@@ -1,5 +1,5 @@
 /**
- * Apple Kalender und Erinnerungen (ADR-0106): Abschnitt unter „Integrationen“ und der regelmäßige Abgleich im Hintergrund.
+ * Apple Kalender, Erinnerungen und Kontakte (ADR-0106): Abschnitt unter „Integrationen“ und der regelmäßige Abgleich im Hintergrund.
  * Gelesen und geschrieben wird über das Hilfsprogramm auf dem Mac (cuong-os-apple.mjs); geplant wird im Dienst (Worker).
  */
 import { APPLE_DEFAULT_URL, appleFieldsProblem, suggestAppleFields, type AppleDirection, type AppleKind, type AppleLink, type AppleLinkReport, type AppleLists, type AppleReport, type AppleSettingsView } from '@forge/app-service';
@@ -54,7 +54,7 @@ function reportBox(r: AppleReport, onConfirm: () => Promise<void>): HTMLElement 
   return box;
 }
 
-/** Abschnitt „Apple Kalender & Erinnerungen“ für die Seite „Integrationen“. */
+/** Abschnitt „Apple Kalender, Erinnerungen & Kontakte“ für die Seite „Integrationen“. */
 export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps: () => void): Promise<void> {
   const defs = (await Promise.all((await api.listApps()).map((a) => api.getDefinition(a.id)))).filter((d): d is AppDefinition => !!d);
   let lists: AppleLists | null = null;
@@ -87,11 +87,12 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
     const box = el('div', 'apple-lists');
     box.dataset.role = 'apple-lists';
     const known = new Set(s.links.map((l) => `${l.kind}|${l.listId}`));
-    for (const kind of ['event', 'reminder'] as const) {
+    const heading: Record<AppleKind, string> = { event: __('Kalender'), reminder: __('Erinnerungslisten'), contact: __('Adressbücher') };
+    for (const kind of ['event', 'reminder', 'contact'] as const) {
       const links = s.links.filter((l) => l.kind === kind);
       const free = (lists?.[kind] ?? []).filter((x) => !known.has(`${kind}|${x.id}`));
       if (!links.length && !lists) continue;
-      box.append(el('h3', undefined, kind === 'event' ? __('Kalender') : __('Erinnerungslisten')));
+      box.append(el('h3', undefined, heading[kind]));
       if (lists && lists.access[kind] !== 'full') box.append(el('p', 'form-error', __('macOS erlaubt den Zugriff noch nicht: Systemeinstellungen → Datenschutz & Sicherheit, dann das Hilfsprogramm neu starten.')));
       const ul = el('ul', 'apple-links');
       for (const l of links) {
@@ -123,12 +124,12 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
     text.append(el('strong', undefined, x.title), el('p', 'meta', x.writable ? __('nicht verbunden') : __('nicht verbunden, nur lesbar')));
     const into = el('select');
     into.setAttribute('aria-label', __('Ziel für „{name}“', { name: x.title }));
-    into.append(Object.assign(el('option', undefined, __('App „Kalender & Erinnerungen“')), { value: '' }));
+    into.append(Object.assign(el('option', undefined, kind === 'contact' ? __('App „Kontakte“') : __('App „Kalender & Erinnerungen“')), { value: '' }));
     for (const d of defs) {
       for (const t of d.tables) {
         const f = suggestAppleFields(kind, t);
         const taken = links.some((l) => l.tableId === t.id && (l.kind !== kind || !f?.list));
-        if (f && !taken && !appleFieldsProblem(kind, f, t) && !(f.list && d.app.key.startsWith('kalender_erinnerungen'))) into.append(Object.assign(el('option', undefined, `${d.app.name} · ${t.name}`), { value: `${d.app.id}|${t.id}` }));
+        if (f && !taken && !appleFieldsProblem(kind, f, t) && !(f.list && /^(kalender_erinnerungen|kontakte)/.test(d.app.key))) into.append(Object.assign(el('option', undefined, `${d.app.name} · ${t.name}`), { value: `${d.app.id}|${t.id}` }));
       }
     }
     const dir = el('select');
@@ -198,8 +199,8 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
     });
 
     panel.replaceChildren(
-      el('h2', undefined, __('Apple Kalender & Erinnerungen')),
-      el('p', 'muted', __('Gleicht Termine und Erinnerungen in beide Richtungen ab. Ein Browser darf sie nicht selbst lesen – das übernimmt das Hilfsprogramm cuong-os-apple.mjs auf dem Mac. Die Daten bleiben auf deinem Rechner.')),
+      el('h2', undefined, __('Apple Kalender, Erinnerungen & Kontakte')),
+      el('p', 'muted', __('Gleicht Termine, Erinnerungen und Kontakte in beide Richtungen ab. Ein Browser darf sie nicht selbst lesen – das übernimmt das Hilfsprogramm cuong-os-apple.mjs auf dem Mac. Die Daten bleiben auf deinem Rechner.')),
       el('p', 'muted', __('Im Terminal „node cuong-os-apple.mjs“ starten, Zugriff erlauben, Adresse und Schlüssel hier eintragen. Änderungen vom iPhone kommen über iCloud auf den Mac und von dort hierher.')),
       form,
     );
