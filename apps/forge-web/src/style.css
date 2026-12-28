@@ -1106,6 +1106,29 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .lo-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .lo-history { margin-top: 10px; }
 .lo-history summary { cursor: pointer; min-height: 24px; }
+.lo-day { grid-column: 1 / -1; }
+.lo-day-affirmation { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+.lo-day-affirmation h2 { display: none; }
+.lo-day-affirmation .lo-actions { justify-content: center; }
+.lo-day-grid { display: grid; gap: 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.lo-day-grid > * { min-width: 0; }
+.lo-day h3:first-child { margin-top: 0; }
+.lo-day h4 { margin: 14px 0 6px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.lo-day-form { display: grid; gap: 14px; justify-items: start; }
+.lo-day-field { display: grid; gap: 6px; width: 100%; }
+.lo-day-field input, .lo-day-field select, .lo-day-field textarea { width: 100%; min-width: 0; }
+.lo-day-question { font-weight: 600; }
+.lo-day-goal { margin: 0; font-family: var(--serif); font-size: 1.35rem; line-height: 1.35; color: var(--heading); overflow-wrap: anywhere; }
+.lo-day-intention { margin: 0 0 12px; overflow-wrap: anywhere; }
+.lo-day .lo-list li > span:not(.meta) { min-width: 0; overflow-wrap: anywhere; }
+.lo-day-acts { display: flex; gap: 6px; margin-left: auto; }
+.lo-day-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 14px; }
+.lo-day-row input { width: 100%; min-width: 0; }
+.lo-day-closing { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.lo-day-closing form { margin-top: 12px; }
+.lo-day-results { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+.lo-day-results legend { padding: 0; margin-bottom: 6px; }
+.lo-day-result { margin: 0; overflow-wrap: anywhere; }
 button.lo-due { border-color: var(--accent); color: var(--accent); }
 
 /* Vorschläge von Agenten (ADR-0060) */

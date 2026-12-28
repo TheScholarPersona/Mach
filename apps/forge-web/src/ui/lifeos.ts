@@ -2,16 +2,15 @@
  * Life OS – Cockpit (ADR-0059): Scorecard der zwölf Lebensbereiche, Fokus, Heute, Review-Rhythmus und Hinweise.
  * Nur Darstellung: Werte kommen fertig aus dem Dienst (lifeOs), Aktionen laufen über die übergebenen Rückrufe.
  */
-import { formatTenths, type AreaScore, type Cadence, type LifeOsOverview, type AffirmationsView, type Mean } from '@forge/app-service';
+import { formatTenths, type AreaScore, type Cadence, type LifeOsOverview, type AffirmationsView, type DayView, type Mean } from '@forge/app-service';
 import { button, el } from './dom.ts';
+import { dayCard, readDrafts, restoreFocus, type DayActions } from './lifeos-day.ts';
 import { __ } from './i18n.ts';
 
-export interface LifeOsActions {
+export interface LifeOsActions extends DayActions {
   assess(areaId: string): void;
-  completeTask(taskId: string): Promise<void>;
   checkHabit(habitId: string): Promise<void>;
   newReview(cadence: Cadence): void;
-  openTable(key: string): void;
   /** Affirmationen (ADR-0103) */
   drawCard(): Promise<void>;
   setupAffirmations(): Promise<void>;
@@ -59,16 +58,18 @@ function card(title: string, role: string, ...children: (HTMLElement | null)[]):
   return c;
 }
 
-/** Karte des Tages und Verlauf (ADR-0103). */
+/** Schaltfläche, die während der Aktion gesperrt ist. */
+function once(label: string, role: string, fn: () => Promise<void>): HTMLButtonElement {
+  const b = button(label, 'primary', async () => {
+    b.disabled = true;
+    await fn().finally(() => (b.disabled = false));
+  });
+  b.dataset.role = role;
+  return b;
+}
+
+/** Karte des Tages und Verlauf (ADR-0103): eigene Karte oder Einstieg in „Mein Tag“ (ADR-0111). */
 function affirmationCard(a: AffirmationsView, actions: LifeOsActions): HTMLElement {
-  const once = (label: string, role: string, fn: () => Promise<void>) => {
-    const b = button(label, 'primary', async () => {
-      b.disabled = true;
-      await fn().finally(() => (b.disabled = false));
-    });
-    b.dataset.role = role;
-    return b;
-  };
   if (a.state === 'missing') return card(__('Affirmationen'), 'lifeos-affirmations', el('p', 'meta', __('Jeden Tag eine Affirmationskarte im Cockpit, mit Verlauf. Dafür kommen zwei Tabellen in diese App: „Affirmationen“ und „Gezogene Karten“.')), once(__('Affirmationen einrichten'), 'lifeos-affirmations-setup', actions.setupAffirmations));
   const row = el('div', 'lo-actions');
   const body: HTMLElement[] = [];
@@ -102,7 +103,7 @@ function affirmationCard(a: AffirmationsView, actions: LifeOsActions): HTMLEleme
   return card(__('Karte des Tages'), 'lifeos-affirmations', ...body);
 }
 
-export function renderLifeOs(root: HTMLElement, o: LifeOsOverview & { affirmations: AffirmationsView }, actions: LifeOsActions): void {
+export function renderLifeOs(root: HTMLElement, o: LifeOsOverview & { affirmations: AffirmationsView; day: DayView }, actions: LifeOsActions): void {
   const wrap = el('div', 'lifeos');
   wrap.dataset.role = 'lifeos';
 
@@ -177,7 +178,20 @@ export function renderLifeOs(root: HTMLElement, o: LifeOsOverview & { affirmatio
 
   // Karte des Tages steht oben; das Angebot zum Einrichten drängt sich nicht vor
   const aff = affirmationCard(o.affirmations, actions);
-  if (o.affirmations.state === 'missing') wrap.append(scorecard, today, focus, reviews, hints, aff);
-  else wrap.append(aff, scorecard, today, focus, reviews, hints);
+  const rest = [scorecard, today, focus, reviews, hints];
+  if (o.day.state === 'ready') {
+    // „Mein Tag“ (ADR-0111): Affirmation als Einstieg; ungespeicherte Eingaben überstehen das Neuzeichnen (z. B. nach dem Abgleich)
+    const drafts = readDrafts(root);
+    const ready = o.affirmations.state !== 'missing';
+    if (ready) aff.className = 'lo-day-affirmation';
+    wrap.append(dayCard(o.day, ready ? aff : null, o.affirmations.today?.text ?? null, drafts, actions), ...rest);
+    if (!ready) wrap.append(aff);
+    root.replaceChildren(wrap);
+    restoreFocus(root, drafts);
+    return;
+  }
+  const offer = card(__('Mein Tag'), 'lifeos-day-offer', el('p', 'meta', __('Drei Fragen für jeden Tag: Was ist das Ziel? Was mache ich? Was nehme ich mir vor? Dazu deine Affirmation, abends ein kurzer Abschluss und ein Verlauf.')), once(__('Mein Tag einrichten'), 'lifeos-day-setup', actions.setupDay));
+  if (o.affirmations.state === 'missing') wrap.append(offer, ...rest, aff);
+  else wrap.append(aff, offer, ...rest);
   root.replaceChildren(wrap);
 }

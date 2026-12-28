@@ -77,7 +77,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
   ]],
   [__('Apps gestalten (Studio)'), [
     __('• „Neue App“ startet aus einer Vorlage, einer Vorlagendatei oder leer. „Studio“ oben rechts öffnet Felder, Ansichten, Formular und Dashboards.'),
-    __('• Vorlage „Life OS“: zwölf Lebensbereiche, Visionen, Journal, Experimente, Ziele, Gewohnheiten und Reviews. Der erste Reiter „Cockpit“ zeigt die Zufriedenheit je Bereich aus der letzten Bewertung, Fokus-Warnungen und was heute ansteht.'),
+    __('• Vorlage „Life OS“: zwölf Lebensbereiche, Visionen, Journal, Experimente, Ziele, Gewohnheiten und Reviews. Der erste Reiter „Cockpit“ zeigt die Zufriedenheit je Bereich aus der letzten Bewertung, Fokus-Warnungen und was heute ansteht. „Mein Tag“ hält Tagesziel, Aufgaben und Vorsatz fest, dazu Affirmation und Abendabschluss.'),
     __('• Änderungen im Studio sind ein Entwurf, bis Sie „Veröffentlichen“ wählen. Vorher zeigt CUONG OS, was mit den vorhandenen Daten geschieht.'),
     __('• Felder werden archiviert statt gelöscht; ihre Werte bleiben erhalten.'),
     __('• Feldtyp „Zusammenfassung“ fasst verknüpfte Einträge zusammen – z. B. Anzahl der Aufgaben, Summe der Beträge, letztes Datum oder „alle erledigt“. Die Spalte lässt sich sortieren und filtern; Einträge im Papierkorb zählen nicht.'),

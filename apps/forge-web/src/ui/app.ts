@@ -28,7 +28,7 @@ import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
 import { OPEN_RECORD_EVENT, type WikiHit } from './markdown.ts';
-import { documentLayout, inlineEditProblem, nextCell, noteLayout } from '@forge/app-service';
+import { type DayInput, type PlanRef, documentLayout, inlineEditProblem, nextCell, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
 import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
 import { __ } from './i18n.ts';
@@ -1023,6 +1023,41 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         else toast(r.error.message, 'bad');
         await refresh();
       },
+      setupDay: async () => {
+        if (!(await confirmBox(__('Mein Tag einrichten?'), __('Die App bekommt die Tabelle „Tage“ und, falls sie noch fehlen, die Tabellen „Affirmationen“ und „Gezogene Karten“. Vorhandene Tabellen und Daten bleiben unverändert; vorher entsteht ein Schnappschuss.'), __('Einrichten')))) return;
+        const r = await api.lifeOsSetupDay(state.appId);
+        if (!r.ok) return void toast(r.error.message, 'bad');
+        toast(__('Mein Tag eingerichtet'));
+        await startApp(root, api, appId, _info, below, headerExtras, {}, navigate);
+      },
+      saveDay: async (input: DayInput) => {
+        const r = await api.lifeOsSaveDay(state.appId, input, newOpId());
+        if (r.ok) toast(__('Tag gespeichert'), 'ok', undoAction(r.value.txId));
+        else toast(r.error.message, 'bad');
+        return r.ok;
+      },
+      setDayFocus: async (day: string, refs: PlanRef[]) => {
+        const r = await api.setPlanFocus(day, refs.map(({ appId: a, tableId, recordId }) => ({ appId: a, tableId, recordId })));
+        if (!r.ok) toast(r.error.message, 'bad');
+        await refresh();
+      },
+      addDayTask: async (day: string, title: string, refs: PlanRef[]) => {
+        const t = tbl('aufgaben');
+        if (!t) return false;
+        const r = await api.create(state.appId, t.id, prefill('aufgaben', { titel: title, faellig_am: day, heute_wichtig: true }) as FieldValues, newOpId());
+        if (!r.ok) return toast(r.error.message, 'bad'), false;
+        const f = await api.setPlanFocus(day, [...refs.map(({ appId: a, tableId, recordId }) => ({ appId: a, tableId, recordId })), { appId: state.appId, tableId: t.id, recordId: r.record!.id }]);
+        if (f.ok) toast(__('Aufgabe angelegt'), 'ok', undoAction(r.txId));
+        else toast(f.error.message, 'bad');
+        return true;
+      },
+      completeRef: async (ref: PlanRef) => {
+        const r = await api.completeDue(ref.appId, ref.tableId, ref.recordId);
+        if (r.ok) toast(__('Aufgabe erledigt'), 'ok', undoAction(r.value.txId));
+        else toast(r.error.message, 'bad');
+        await refresh();
+      },
+      refreshDay: () => refresh(),
       drawCard: async () => {
         const r = await api.lifeOsDrawCard(state.appId, newOpId());
         if (!r.ok) toast(r.error.message, 'bad');

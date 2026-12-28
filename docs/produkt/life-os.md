@@ -46,6 +46,17 @@ Vier Säulen mit je drei Bereichen; sie liegen bei der Installation als Einträg
 Das Cockpit zeigt die Karte des Tages und die zuletzt gezogenen Karten. Die Karten trägt man selbst ein, oder eine eingebettete
 HTML-Seite (ADR-0102) legt sie an. CUONG OS liefert keine Karten mit.
 
+### Zusatz: Mein Tag (ADR-0111)
+
+[FEST] „Mein Tag einrichten“ im Cockpit ergänzt die Tabelle „Tage“ und, falls sie fehlen, die Affirmationen:
+
+| Tabelle | Wesentliche Felder | Bezüge |
+|---|---|---|
+| Tage | Ziel des Tages, Datum, Vorsatz, Erreicht (Ja/Teilweise/Nein), Rückblick | Ziel („Zahlt ein auf“) |
+
+Die Karte „Mein Tag“ beginnt mit der Affirmation und stellt drei Fragen: Was ist das Ziel des heutigen Tages, was mache ich,
+was nehme ich mir vor? Die Aufgaben sind der Fokus der Planung (höchstens drei). Der Abendabschluss zählt als tägliches Review.
+
 ## 3. Ablauf (Design → Explore → Plan → Act → Reflect)
 
 | Schritt | Wo |

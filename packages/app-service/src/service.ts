@@ -30,6 +30,7 @@ import { appleAppDefinition, appleContactsDefinition, appleFieldsProblem, APPLE_
 import { runAppleSync } from './apple-client.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { affirmationsView, affirmationTables, cardText, dayCardOf, pickDayCard, randomIndex, withAffirmations, DAY_CARD, type AffirmationCard, type AffirmationsView, type CardDraw } from './affirmations.ts';
+import { dayHistory, dayEntryOf, dayTable, withDayPlan, DAY_RESULTS, type DayEntry, type DayInput } from './day-plan.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { addDays, APPROVAL_LIMIT, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationApproval, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
@@ -152,7 +153,7 @@ import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBuck
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
 import { SHAREPOINT_SCRIPT, sharePointReadme, sharePointRows, sharePointSchema, type SpSchema } from './sharepoint-export.ts';
-import { goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, progressPercent, quarterOf, readGoalSources, suggestGoalSource, type GoalSource, FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
+import { sameRef, goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, progressPercent, quarterOf, readGoalSources, suggestGoalSource, type GoalSource, FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -3776,7 +3777,7 @@ export class SessionService {
    * Cockpit für Apps aus der Vorlage „Life OS“ (Kennzeichen `x-cuong-lifeos`): Scorecard, Fokus, Heute, Review-Rhythmus, Hinweise.
    * Tabellen und Felder werden über ihre Schlüssel gefunden, Auswahlwerte über ihre Bezeichnung; fehlt etwas, gibt es kein Cockpit.
    */
-  async lifeOs(appId: string): Promise<Result<LifeOsOverview & { affirmations: AffirmationsView }>> {
+  async lifeOs(appId: string): Promise<Result<LifeOsOverview & { affirmations: AffirmationsView; day: DayView }>> {
     const model = await this.svc.model(appId);
     const def = model.def;
     if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
@@ -3832,8 +3833,88 @@ export class SessionService {
         return c && date ? [{ cadence: c, date }] : [];
       }),
     };
+    // „Mein Tag“ (ADR-0111): Ein abgeschlossener Tag zählt als tägliches Review
+    const days = await this.dayEntries(model);
+    for (const d of days ?? []) if (d.result) input.reviews.push({ cadence: 'tag', date: d.date });
+    const overview = lifeOsOverview(input);
     const aff = await this.affirmationData(model);
-    return ok({ ...lifeOsOverview(input), affirmations: aff ? affirmationsView(aff.cards, aff.draws, this.today()) : { state: 'missing', today: null, recent: [] } });
+    return ok({
+      ...overview,
+      affirmations: aff ? affirmationsView(aff.cards, aff.draws, input.today) : { state: 'missing', today: null, recent: [] },
+      day: days ? await this.dayView(appId, t('aufgaben')!.id, days, input, overview) : { state: 'missing' },
+    });
+  }
+
+  /** Einträge der Tabelle „Tage“ (ADR-0111); null, wenn sie fehlt oder umgebaut wurde. */
+  private async dayEntries(model: AppModel): Promise<DayEntry[] | null> {
+    const table = dayTable(model.def);
+    if (!table) return null;
+    const f = (key: string) => table.fields.find((x) => x.key === key && !x.archived)!;
+    const choices = f('erreicht').options?.choices ?? [];
+    return (await this.allRecords(model, requireTable(model, table.id))).flatMap((r) => {
+      const text = (key: string) => { const v = r.values[f(key).id]; return typeof v === 'string' && v ? v : null; };
+      const date = text('datum');
+      const label = choices.find((c) => c.id === text('erreicht'))?.label;
+      return date ? [{ id: r.id, date, goal: text('ziel_des_tages') ?? '', goalId: text('ziel'), intention: text('vorsatz'), result: DAY_RESULTS.find((x) => x.label === label)?.result ?? null, review: text('rueckblick'), createdAt: r.createdAt }] : [];
+    });
+  }
+
+  /** Stand für „Mein Tag“: heutiger Eintrag, Fokus und Termine aus der Planung, Vorschläge und Verlauf. */
+  private async dayView(appId: string, taskTableId: string, days: DayEntry[], input: LifeOsInput, overview: LifeOsOverview): Promise<DayView> {
+    const today = input.today;
+    const own = new Map(input.tasks.map((t) => [t.id, t]));
+    const isOwn = (x: PlanRef) => x.appId === appId && x.tableId === taskTableId;
+    const due = (await this.nexusSettings()).due;
+    // Aufgaben dieser App lassen sich auch abhaken, wenn sie keine Aufgabenquelle der Planung sind
+    const focusOn = async (refs: readonly PlanRef[]) => (await this.resolveFocus(refs, due)).map((x) => (isOwn(x) ? { ...x, own: true, canComplete: true, done: own.get(x.recordId)?.done ?? false } : { ...x, own: false }));
+    const plan = await this.planningSettings();
+    const focus = await focusOn(plan.focus[today] ?? []);
+    const last = Object.keys(plan.focus).filter((d) => d < today).sort().at(-1) ?? null;
+    const carried = last ? (await focusOn(plan.focus[last]!)).filter((x) => !x.done && x.canComplete) : [];
+    const suggestions: DaySuggestion[] = [];
+    const add = (s: DaySuggestion) => { if (![...focus, ...suggestions].some((x) => sameRef(x, s))) suggestions.push(s); };
+    for (const x of carried) add({ appId: x.appId, tableId: x.tableId, recordId: x.recordId, label: x.label, openFrom: last });
+    for (const x of overview.today.tasks) add({ appId, tableId: taskTableId, recordId: x.id, label: x.title, openFrom: null });
+    const cal = await this.calendarEvents(today, today);
+    const events = cal.ok ? cal.value.events.filter((e) => !due.some((d) => d.appId === e.appId && d.tableId === e.tableId)).map(({ recordId, label, time }) => ({ recordId, label, time })) : [];
+    const entry = dayEntryOf(days, today);
+    const goals = input.goals.filter((g) => g.active || g.id === entry?.goalId).sort((a, b) => Number(b.priority) - Number(a.priority) || a.title.localeCompare(b.title, 'de')).map(({ id, title }) => ({ id, title }));
+    return { state: 'ready', today, entry, goals, focus, suggestions: suggestions.slice(0, 6), events, ...dayHistory(days, today) };
+  }
+
+  /** Tabelle „Tage“ und, falls sie fehlen, die Affirmationen ergänzen (ADR-0111, nur Designer; Regeln wie ADR-0103). */
+  async lifeOsSetupDay(appId: string): Promise<Result<true>> {
+    return this.extendLifeOs(appId, (def) => !!dayTable(def), withDayPlan, forgeError('lifeos.day_taken', 'Es gibt schon eine Tabelle „Tage“ mit anderem Aufbau – bitte im Studio umbenennen oder archivieren und entfernen'));
+  }
+
+  /** Heutigen Tag anlegen oder ändern (ADR-0111): ein Command mit Journal; höchstens ein Eintrag je Tag. */
+  async lifeOsSaveDay(appId: string, input: DayInput, clientOpId?: string): Promise<Result<{ txId: string }>> {
+    const model = await this.svc.model(appId);
+    const table = model.def['x-cuong-lifeos'] === 1 ? dayTable(model.def) : null;
+    const days = table ? await this.dayEntries(model) : null;
+    if (!table || !days) return err(forgeError('lifeos.no_day', '„Mein Tag“ ist in dieser App nicht eingerichtet'));
+    const f = (key: string) => table.fields.find((x) => x.key === key && !x.archived)!;
+    const text = (v: unknown) => String(v ?? '').trim() || null;
+    const values: Record<string, string | null> = {};
+    if (input.goal !== undefined) values[f('ziel_des_tages').id] = text(input.goal);
+    if (input.goalId !== undefined) values[f('ziel').id] = input.goalId;
+    if (input.intention !== undefined) values[f('vorsatz').id] = text(input.intention);
+    if (input.review !== undefined) values[f('rueckblick').id] = text(input.review);
+    if (input.result !== undefined) {
+      const label = DAY_RESULTS.find((x) => x.result === input.result)?.label;
+      const choice = f('erreicht').options?.choices?.find((c) => c.label === label && !c.archived)?.id ?? null;
+      if (input.result !== null && !choice) return err(forgeError('lifeos.day_result', 'Unbekanntes Ergebnis für den Tag'));
+      values[f('erreicht').id] = choice;
+    }
+    const today = this.today();
+    const entry = dayEntryOf(days, today);
+    if (values[f('ziel_des_tages').id] === null || (!entry && !values[f('ziel_des_tages').id])) return err(forgeError('lifeos.day_goal', 'Bitte zuerst das Ziel des Tages eintragen'));
+    const op = clientOpId ? { clientOpId } : {};
+    const cur = entry ? await this.getRecord(appId, table.id, entry.id) : null;
+    const r = cur
+      ? await this.execute({ type: 'record.update', appId, tableId: table.id, recordId: cur.id, patch: values as FieldValues, expectedVersion: cur.version, ...op })
+      : await this.execute({ type: 'record.create', appId, tableId: table.id, values: { ...values, [f('datum').id]: today } as FieldValues, ...op });
+    return r.ok ? ok({ txId: r.txId }) : err(r.error);
   }
 
   /** Karten und Verlauf (ADR-0103); null, wenn die Tabellen fehlen oder umgebaut wurden. */
@@ -3863,17 +3944,21 @@ export class SessionService {
    * Veröffentlichung mit Schnappschuss. Schon eingerichtet → ohne Änderung ok; offener Studio-Entwurf → abgelehnt.
    */
   async lifeOsSetupAffirmations(appId: string): Promise<Result<true>> {
+    return this.extendLifeOs(appId, (def) => !!affirmationTables(def), withAffirmations, forgeError('lifeos.affirmations_taken', 'Es gibt schon eine Tabelle „Affirmationen“ oder „Gezogene Karten“ mit anderem Aufbau – bitte im Studio umbenennen oder archivieren und entfernen'));
+  }
+
+  private async extendLifeOs(appId: string, present: (def: AppDefinition) => boolean, extend: typeof withAffirmations, taken: ForgeError): Promise<Result<true>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
     const def = (await this.svc.model(appId)).def;
     if (def['x-cuong-lifeos'] !== 1) return err(forgeError('lifeos.not_lifeos', 'Keine Life-OS-App'));
-    if (affirmationTables(def)) return ok(true);
+    if (present(def)) return ok(true);
     if (await loadDraft(this.ws, appId)) return err(forgeError('lifeos.draft_open', 'Für diese App liegt ein Entwurf im Studio – bitte zuerst veröffentlichen oder verwerfen'));
-    const next = withAffirmations(def, { random: this.ws.random, nowIso: this.ws.nowIso() });
-    if (!next) return err(forgeError('lifeos.affirmations_taken', 'Es gibt schon eine Tabelle „Affirmationen“ oder „Gezogene Karten“ mit anderem Aufbau – bitte im Studio umbenennen oder archivieren und entfernen'));
+    const next = extend(def, { random: this.ws.random, nowIso: this.ws.nowIso() });
+    if (!next) return err(taken);
     const p = await planMigration(this.ws, appId, next);
     if (!p.ok) return p;
-    if (p.value.plan.severity !== 'safe') return err(forgeError('lifeos.affirmations_unsafe', 'Die Ergänzung wäre keine reine Erweiterung'));
+    if (p.value.plan.severity !== 'safe') return err(forgeError('lifeos.extend_unsafe', 'Die Ergänzung wäre keine reine Erweiterung'));
     const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: p.value.plan.definitionHash, source: 'studio', ...this.migrationSnapshot() });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
@@ -5367,6 +5452,31 @@ export interface PlanFocusItem extends PlanRef {
   done: boolean;
   canComplete: boolean;
 }
+
+/** Vorschlag für „Was mache ich?“ (ADR-0111); `openFrom` = noch offen vom Fokus dieses Tages. */
+export interface DaySuggestion extends PlanRef {
+  label: string;
+  openFrom: string | null;
+}
+
+/** Stand für „Mein Tag“ im Life-OS-Cockpit (ADR-0111); „missing“ = noch nicht eingerichtet. */
+export type DayView =
+  | { state: 'missing' }
+  | {
+      state: 'ready';
+      today: string;
+      entry: DayEntry | null;
+      /** Aktive Ziele zum Verknüpfen, Jahres-Prioritäten zuerst. */
+      goals: { id: string; title: string }[];
+      /** Fokus des Tages aus der Planung; `own` = Aufgabe dieser App. */
+      focus: (PlanFocusItem & { own: boolean })[];
+      suggestions: DaySuggestion[];
+      events: { recordId: string; label: string; time: string | null }[];
+      recent: DayEntry[];
+      /** Abgeschlossene Tage der letzten 30 Tage und davon erreichte. */
+      closed: number;
+      reached: number;
+    };
 
 export interface PlanDay {
   day: string;
