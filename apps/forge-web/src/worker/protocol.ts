@@ -5,7 +5,7 @@
 import type { Result } from '@forge/foundation';
 import type { AppDefinition, AppTemplate, AutomationDef, HandoverDef, ValidationReport, WidgetDef } from '@forge/definition';
 import type { ReferencePoint, DashboardSelections, FieldVersion, SearchHit, StoredTemplate, MigrationPlan, QueryResult, QuerySpec, RecordData, WidgetOptions } from '@forge/data-engine';
-import type { AppleDirection, AppleKind, AppleLists, AppleReport, AppleSettingsView, SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, HtmlEmbed, AffirmationsView, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview, SpSchema, PlanOverview, PlanFocusItem, PlanRef, GoalSource, GoalCandidate, YearOverview } from '@forge/app-service';
+import type { AppleDirection, AppleKind, AppleLists, AppleReport, AppleSettingsView, SyncConflictView, SyncReport, SyncSettingsView, LocalAiAnswer, LocalAiSettings, AgentProposal, DatabaseEntry, HandoverReplyResult, HandoverResult, HandoverSpec, AppSummary, FolderSyncInput, FolderSyncResult, BibImportInput, BibImportResult, BibExportInput, BibExportResult, CiteHit, CiteUsage, IcmContracts, AutomationNotice, AutomationApproval, AutomationRun, WikiTarget, WikiBacklink, WikiBrokenReport, LifeOsOverview, BackupProtectionSetting, BulkOp, BulkResult, BundleFile, Connection, HtmlGrant, HtmlEmbed, AffirmationsView, DayInput, DayView, ImportOptions, MarkdownLayout, ConversionPreview, ConversionReport, HtmlAnalysis, HtmlAppSummary, HtmlVersionInfo, MindGraph, MindQuery, RecordHistory, TimelineItem, TimelineQuery, BrowserFacts, CommandResult, FieldValues, HealthItem, IntegrityReport, NexusOverview, CommandTarget, WidgetOutcome, NexusSettings, NexusFavorite, FavoriteView, DueOverview, DueCandidate, TaskOverview, CalendarOverview, CalendarSource, DocumentOverview, DocumentQuery, AssistantAnswer, AssistantSource, AutomationPreview, SpSchema, PlanOverview, PlanFocusItem, PlanRef, GoalSource, GoalCandidate, YearOverview } from '@forge/app-service';
 import type { SnapshotInfo } from '@forge/ports';
 import type { BackupSecret, BackupVerification } from '@forge/vault';
 
@@ -117,7 +117,10 @@ export interface ForgeApi {
   approveAutomation(approvalId: string): Promise<Result<AutomationRun>>;
   rejectAutomation(approvalId: string): Promise<Result<AutomationRun>>;
   /** Life OS (ADR-0059): Cockpit aus den Einträgen der Vorlage. */
-  lifeOs(appId: string): Promise<Result<LifeOsOverview & { affirmations: AffirmationsView }>>;
+  lifeOs(appId: string): Promise<Result<LifeOsOverview & { affirmations: AffirmationsView; day: DayView }>>;
+  /** „Mein Tag“ (ADR-0111): Tabellen ergänzen; heutigen Tag anlegen oder ändern. */
+  lifeOsSetupDay(appId: string): Promise<Result<true>>;
+  lifeOsSaveDay(appId: string, input: DayInput, clientOpId?: string): Promise<Result<{ txId: string }>>;
   /** Affirmationen (ADR-0103): Tabellen ergänzen; Tageskarte ziehen. */
   lifeOsSetupAffirmations(appId: string): Promise<Result<true>>;
   lifeOsDrawCard(appId: string, clientOpId?: string): Promise<Result<{ text: string; txId: string | null }>>;

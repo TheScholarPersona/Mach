@@ -616,7 +616,7 @@ for (const colorScheme of ['light', 'dark']) {
   await addRef('Persönliches CRM','Kontakte','Lea','Lea zieht im März um');
   await refButton('Wiki · Seiten · Startseite').click();
   const wikiText = await crm.locator('dialog[open] [data-role="document-text"]').inputValue();
-  check(wikiText.startsWith('---') && wikiText.split('\n').includes('# Startseite') && await crm.locator('dialog .md-view .md').isVisible(), `${tag} Projektentscheidung öffnet Wiki-Artikel im Markdown-Editor`);
+  check(wikiText.startsWith('---') && wikiText.split('\n').includes('# Startseite') && await appears(crm, 'dialog .md-view .md'), `${tag} Projektentscheidung öffnet Wiki-Artikel im Markdown-Editor`);
   await backToDecision(panel);
   await refButton('Dokumententresor · Dokumente · Mietangebot').click();
   await crm.locator('dialog .file-item button:has-text("Ansehen")').click();
@@ -2629,6 +2629,48 @@ document.getElementById('seed').onclick = async () => { try {
   check(await appears(page, '[data-role="lifeos-day-card"]:text-matches("^Ich (bin ruhig|wachse)\\\\.$")') && !(await page.$('[data-role="lifeos-draw"]')), `${tag} Tageskarte fehlt im Cockpit`);
   await page.click('[data-role="lifeos-affirmations"] button:has-text("Verlauf öffnen")');
   check(await appears(page, '.grid tbody tr:has-text("Tageskarte")') && (await page.locator('.grid tbody tr').count()) === 1, `${tag} Tageskarte fehlt im Verlauf`);
+  // ADR-0111: Mein Tag – einrichten, Affirmation als Vorsatz, Eingaben überstehen das Neuzeichnen, Aufgabe im Fokus, Abschluss
+  await page.click('[data-role="lifeos-tab"]');
+  await page.click('[data-role="lifeos-day-setup"]');
+  await page.click('dialog[open] button:has-text("Einrichten")');
+  check(await appears(page, '[data-role="lifeos-day"] [data-role="lifeos-day-card"]') && await appears(page, '.tabs button:text-is("Tage")'), `${tag} Mein Tag nicht eingerichtet`);
+  const affirmation = await page.textContent('[data-role="lifeos-day-card"]');
+  await page.fill('[data-role="lifeos-day-goal"]', 'Angebot ist verschickt');
+  await page.click('[data-role="lifeos-day-use-card"]');
+  await page.fill('[data-role="lifeos-day-task"] input', 'Angebot fertigstellen');
+  await page.click('[data-role="lifeos-day-task"] button[type="submit"]');
+  check(await appears(page, '[data-role="lifeos-day-todo"] li:has-text("Angebot fertigstellen") [data-role="lifeos-day-done"]') && (await page.inputValue('[data-role="lifeos-day-task"] input')) === '', `${tag} Mein Tag ohne neue Aufgabe im Fokus`);
+  check((await page.inputValue('[data-role="lifeos-day-goal"]')) === 'Angebot ist verschickt' && (await page.inputValue('[data-role="lifeos-day-intention"]')) === affirmation, `${tag} Mein Tag verliert Eingaben beim Neuzeichnen`);
+  // ADR-0112: AI Handover mit fertigem Auftrag und noch ungespeicherten Eingaben; der zweite Auftrag ist wählbar; Eingaben bleiben
+  await page.click('[data-role="lifeos-day-ai"]');
+  const dayPrompt = await page.waitForFunction(() => { const v = document.querySelector('dialog[data-role="handover-dialog"] [data-role="handover-preview"]')?.value ?? ''; return v.includes('## Änderungen zurückgeben') ? v : null; }, null, { timeout: 5000 }).then((x) => x.jsonValue(), () => '');
+  check(dayPrompt.startsWith('# AI Handover: Mein Tag planen') && dayPrompt.includes('Ziel des Tages: Angebot ist verschickt') && dayPrompt.includes(`Affirmation: ${affirmation}`) && dayPrompt.includes('Angebot fertigstellen'), `${tag} Mein Tag öffnet das AI Handover nicht mit dem Stand des Tages`);
+  await page.selectOption('dialog[data-role="handover-dialog"] [data-role="handover-template"]', { label: 'Mein Tag auswerten' });
+  check((await page.inputValue('dialog[data-role="handover-dialog"] [data-role="handover-task"]')).includes('auszuwerten'), `${tag} Mein Tag: Auftrag zum Auswerten fehlt`);
+  // Rückweg: Die übernommene Antwort gilt statt des Entwurfs; „Rückgängig“ führt zum leeren Tag zurück
+  const dayIso = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.click('dialog[data-role="handover-dialog"] [data-role="handover-reply"]');
+  await page.fill('[data-role="handover-reply-text"]', JSON.stringify({ cuong: 'aenderungen', aenderungen: [{ aktion: 'anlegen', tabelle: 'Tage', werte: { 'Ziel des Tages': 'Ziel aus der Antwort', Datum: dayIso } }] }));
+  await page.click('[data-role="handover-reply-check"]');
+  await page.click('[data-role="handover-reply-apply"]');
+  check(await page.waitForSelector('[data-role="lifeos-day-goal-text"]:text-is("Ziel aus der Antwort")', { state: 'attached', timeout: 5000 }).then(() => true, () => false), `${tag} Mein Tag zeigt die übernommene KI-Antwort nicht`);
+  await page.waitForSelector('dialog[data-role="handover-reply-dialog"]', { state: 'detached' });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[data-role="handover-dialog"]', { state: 'detached' });
+  await page.click('.toast.show .toast-action');
+  await page.waitForSelector('[data-role="lifeos-day-goal"]');
+  await page.fill('[data-role="lifeos-day-goal"]', 'Angebot ist verschickt');
+  await page.click('[data-role="lifeos-day-use-card"]');
+  await page.click('[data-role="lifeos-day-form"] button[type="submit"]');
+  check(await appears(page, '[data-role="lifeos-day-goal-text"]:text-is("Angebot ist verschickt")') && (await page.textContent('[data-role="lifeos-day-intention-text"]')) === affirmation, `${tag} Mein Tag zeigt Ziel und Vorsatz nicht`);
+  await page.click('[data-role="lifeos-day-done"]');
+  check(await appears(page, '[data-role="lifeos-day-todo"] li.lo-done:has-text("Angebot fertigstellen")'), `${tag} Mein Tag: Aufgabe nicht abgehakt`);
+  check(await page.evaluate(() => { const c = document.querySelector('[data-role="lifeos-day"]'); return c.scrollWidth <= c.clientWidth + 1; }), `${tag} Mein Tag läuft über den Rand`);
+  if (!(await page.locator('[data-role="lifeos-day-close"]').evaluate((d) => d.open))) await page.click('[data-role="lifeos-day-close"] summary');
+  await page.click('[data-role="lifeos-day-close"] label.chip:has-text("Teilweise")');
+  await page.fill('[data-role="lifeos-day-close"] textarea', 'Früher anfangen');
+  await page.click('[data-role="lifeos-day-close"] button[type="submit"]');
+  check(await appears(page, '[data-role="lifeos-day-result"]:has-text("Ziel erreicht: Teilweise · Früher anfangen")') && !(await page.$('[data-role="lifeos-reviews"] li[data-cadence="tag"].lo-review-due')), `${tag} Mein Tag lässt sich nicht abschließen`);
   await page.click('[data-role="nexus-link"]');
 
   // ADR-0073: Literatur – Vorlage, BibTeX einlesen (Dublette erkannt), Literaturverzeichnis (APA), Zitat [@schlüssel] im Wiki öffnet die Quelle
@@ -2835,6 +2877,10 @@ document.getElementById('seed').onclick = async () => { try {
   await page.click('[data-role="planning-link"]');
   check(await appears(page, '[data-role="plan-day"] [data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")'), `${tag} Planung: heute fällige Aufgabe fehlt in der Tagesansicht`);
   check(await appears(page, '[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile")') && await appears(page, '[data-role="planning-link"].active'), `${tag} Planung: Aufgabe ohne Datum oder Seitenleiste fehlt`);
+  // ADR-0111: Die Aufgabe aus „Mein Tag“ steht im selben Fokus; danach beginnt die Prüfung mit leerem Fokus
+  check(await appears(page, '[data-role="plan-focus"] [data-role="plan-focus-item"]:has-text("Angebot fertigstellen")'), `${tag} Mein Tag und Planung zeigen nicht denselben Fokus`);
+  await page.click('[data-role="plan-focus-item"]:has-text("Angebot fertigstellen") [data-role="plan-focus-remove"]');
+  check(await appears(page, '[data-role="plan-focus"] h2:has-text("0 von 3")'), `${tag} Planung: Aufgabe aus „Mein Tag“ lässt sich nicht aus dem Fokus nehmen`);
   await page.click('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig") [data-role="plan-focus-toggle"]');
   check(await appears(page, '[data-role="plan-focus"] [data-role="plan-focus-item"]:has-text("E2E heute fällig")') && await appears(page, '[data-role="plan-focus"] h2:has-text("1 von 3")'), `${tag} Planung: Stern nimmt die Aufgabe nicht in den Fokus`);
   await page.click('[data-role="plan-unplanned"] [data-role="plan-task"]:has-text("E2E neue Zeile") [data-role="plan-here"]');

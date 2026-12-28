@@ -20,6 +20,8 @@ export interface HandoverContext {
   /** Geöffnet aus einer Tabelle: diese Tabelle (mit der aktuellen Ansicht) ist vorgewählt. */
   tableId?: string;
   viewId?: string | null;
+  /** Fertige Aufträge des Aufrufers (z. B. „Mein Tag“, ADR-0112); der erste ist vorgewählt. */
+  presets?: HandoverSpec[];
   /** Nach übernommenen Änderungen (Rückweg) und deren Rückgängig: Ansicht neu laden. */
   onChanged?: () => Promise<void>;
 }
@@ -31,6 +33,9 @@ const SECTIONS: readonly [HandoverSection, string][] = [
   ['data', __('Daten (Einträge)')],
   ['changes', __('Änderungen zurückgeben (IDs und JSON-Format für Vorschläge)')],
 ];
+
+/** Kennung fertiger Aufträge in der Auswahl; gespeicherte Vorlagen haben IDs mit `hnd_`. */
+const PRESET = 'preset:';
 
 /** Vorlagen, die zum Aufruf passen: aus einer Tabelle die mit dieser Tabelle und die für die ganze App; sonst alle. */
 export function matchingHandovers(def: AppDefinition, tableId?: string): HandoverDef[] {
@@ -65,6 +70,11 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     const fresh = el('option', undefined, __('Neues Handover (Standard)'));
     fresh.value = '';
     pick.append(fresh);
+    (ctx.presets ?? []).forEach((p, i) => {
+      const o = el('option', undefined, p.name);
+      o.value = `${PRESET}${i}`;
+      pick.append(o);
+    });
     for (const h of matchingHandovers(def, ctx.tableId)) {
       const o = el('option', undefined, h.name);
       o.value = h.id;
@@ -210,6 +220,8 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     del.hidden = !h || !('id' in h) || !h.id;
   };
 
+  const chosenSpec = (): HandoverSpec | null => (pick.value.startsWith(PRESET) ? ctx.presets?.[Number(pick.value.slice(PRESET.length))] : (def.handovers ?? []).find((h) => h.id === pick.value)) ?? null;
+
   let gen = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const render = async () => {
@@ -265,7 +277,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   };
   const store = button(__('Als Vorlage speichern'), 'ghost', async () => {
     const input = current();
-    const id = pick.value;
+    const id = pick.value.startsWith(PRESET) ? '' : pick.value;
     if (id) {
       const r = updateHandover(def, id, input);
       if (!r.ok) return void toast(r.error.message, 'bad');
@@ -289,7 +301,7 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
   reply.dataset.role = 'handover-reply';
 
   pick.addEventListener('change', () => {
-    load(pick.value ? (def.handovers ?? []).find((h) => h.id === pick.value) ?? null : null);
+    load(chosenSpec());
     schedule();
   });
   form.addEventListener('input', (e) => {
@@ -327,8 +339,8 @@ export function openHandoverDialog(api: ForgeApi, ctx: HandoverContext): void {
     stats,
     actions,
   );
-  fillPick('');
-  load(null);
+  fillPick(ctx.presets?.length ? `${PRESET}0` : '');
+  load(chosenSpec());
   d.showModal();
   void render();
 }
