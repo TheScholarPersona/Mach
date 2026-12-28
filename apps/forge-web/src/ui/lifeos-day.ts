@@ -2,7 +2,7 @@
  * Life OS – „Mein Tag“ im Cockpit (ADR-0111): Affirmation, Ziel des Tages, Aufgaben (Fokus der Planung), Vorsatz, Abendabschluss, Verlauf.
  * Nur Darstellung. Ungespeicherte Eingaben tragen `data-draft` und `data-dirty` und werden beim Neuzeichnen übernommen.
  */
-import { FOCUS_MAX, type DayEntry, type DayInput, type DayResult, type DayView, type PlanRef } from '@forge/app-service';
+import { FOCUS_MAX, type DayEntry, type DayHandoverInput, type DayInput, type DayResult, type DayView, type PlanRef } from '@forge/app-service';
 import { button, el } from './dom.ts';
 import { __ } from './i18n.ts';
 
@@ -17,6 +17,8 @@ export interface DayActions {
   addDayTask(day: string, title: string, refs: PlanRef[]): Promise<boolean>;
   completeRef(ref: PlanRef): Promise<void>;
   refreshDay(): Promise<void>;
+  /** AI Handover mit fertigen Aufträgen; `evening` wählt „Tag auswerten“ vor. */
+  handoverDay(input: DayHandoverInput, evening: boolean, before: DayEntry | null): void;
 }
 
 type Input = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -41,6 +43,11 @@ export function readDrafts(root: HTMLElement): DayDrafts {
   const open = new Map<string, boolean>();
   for (const d of root.querySelectorAll<HTMLDetailsElement>('details[data-keep]')) open.set(d.dataset.keep!, d.open);
   return { values, focused: typing?.dataset.draft ?? null, caret: typing instanceof HTMLInputElement && typing.type === 'text' ? typing.selectionStart : typing instanceof HTMLTextAreaElement ? typing.selectionStart : null, open };
+}
+
+/** Entwürfe von Ziel, Vorsatz und Abschluss verwerfen (eine übernommene KI-Antwort hat den Tag geändert). */
+export function dropDayDrafts(root: HTMLElement): void {
+  for (const x of root.querySelectorAll<HTMLElement>(':is([data-role="lifeos-day-form"], [data-role="lifeos-day-close-form"]) [data-dirty]')) delete x.dataset.dirty;
 }
 
 export function restoreFocus(root: HTMLElement, d: DayDrafts): void {
@@ -277,9 +284,18 @@ export function dayCard(o: Extract<DayView, { state: 'ready' }>, affirmation: HT
     take.dataset.role = 'lifeos-day-use-card';
     if (o.entry?.intention !== cardText) affirmation.querySelector('.lo-actions')?.prepend(take);
   }
+  // Stand beim Klick, mit noch ungespeicherten Eingaben
+  const ai = button(__('AI Handover …'), 'ghost small', () => {
+    const typed = (role: string) => left.querySelector<HTMLInputElement>(`input[data-role="${role}"]`)?.value;
+    const goal = typed('lifeos-day-goal') ?? o.entry?.goal ?? '';
+    actions.handoverDay({ today: o.today, affirmation: cardText, goal, intention: typed('lifeos-day-intention') ?? o.entry?.intention ?? '', focus: o.focus, events: o.events }, !!o.entry && (!!o.entry.result || new Date().getHours() >= 17), o.entry);
+  }, __('AI Handover: Tag planen oder auswerten'));
+  ai.dataset.role = 'lifeos-day-ai';
+  const foot = el('div', 'lo-actions lo-day-foot');
+  foot.append(ai);
   const grid = el('div', 'lo-day-grid');
   grid.append(left, todo(o, drafts, actions));
-  c.append(...(affirmation ? [affirmation] : []), grid);
+  c.append(...(affirmation ? [affirmation] : []), grid, foot);
   if (o.entry) c.append(closing(o.entry, drafts, actions));
   const h = history(o, drafts, actions);
   if (h) c.append(h);

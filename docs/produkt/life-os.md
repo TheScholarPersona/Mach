@@ -56,6 +56,7 @@ HTML-Seite (ADR-0102) legt sie an. CUONG OS liefert keine Karten mit.
 
 Die Karte „Mein Tag“ beginnt mit der Affirmation und stellt drei Fragen: Was ist das Ziel des heutigen Tages, was mache ich,
 was nehme ich mir vor? Die Aufgaben sind der Fokus der Planung (höchstens drei). Der Abendabschluss zählt als tägliches Review.
+„AI Handover …“ übergibt den Tag mit fertigem Auftrag zum Planen oder Auswerten an ein Sprachmodell (ADR-0112).
 
 ## 3. Ablauf (Design → Explore → Plan → Act → Reflect)
 

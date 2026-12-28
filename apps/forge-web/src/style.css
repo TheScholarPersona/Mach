@@ -1124,6 +1124,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .lo-day-acts { display: flex; gap: 6px; margin-left: auto; }
 .lo-day-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 14px; }
 .lo-day-row input { width: 100%; min-width: 0; }
+.lo-day-foot { justify-content: flex-end; }
 .lo-day-closing { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
 .lo-day-closing form { margin-top: 12px; }
 .lo-day-results { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }

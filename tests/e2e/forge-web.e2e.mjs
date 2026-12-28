@@ -2641,6 +2641,26 @@ document.getElementById('seed').onclick = async () => { try {
   await page.click('[data-role="lifeos-day-task"] button[type="submit"]');
   check(await appears(page, '[data-role="lifeos-day-todo"] li:has-text("Angebot fertigstellen") [data-role="lifeos-day-done"]') && (await page.inputValue('[data-role="lifeos-day-task"] input')) === '', `${tag} Mein Tag ohne neue Aufgabe im Fokus`);
   check((await page.inputValue('[data-role="lifeos-day-goal"]')) === 'Angebot ist verschickt' && (await page.inputValue('[data-role="lifeos-day-intention"]')) === affirmation, `${tag} Mein Tag verliert Eingaben beim Neuzeichnen`);
+  // ADR-0112: AI Handover mit fertigem Auftrag und noch ungespeicherten Eingaben; der zweite Auftrag ist wählbar; Eingaben bleiben
+  await page.click('[data-role="lifeos-day-ai"]');
+  const dayPrompt = await page.waitForFunction(() => { const v = document.querySelector('dialog[data-role="handover-dialog"] [data-role="handover-preview"]')?.value ?? ''; return v.includes('## Änderungen zurückgeben') ? v : null; }, null, { timeout: 5000 }).then((x) => x.jsonValue(), () => '');
+  check(dayPrompt.startsWith('# AI Handover: Mein Tag planen') && dayPrompt.includes('Ziel des Tages: Angebot ist verschickt') && dayPrompt.includes(`Affirmation: ${affirmation}`) && dayPrompt.includes('Angebot fertigstellen'), `${tag} Mein Tag öffnet das AI Handover nicht mit dem Stand des Tages`);
+  await page.selectOption('dialog[data-role="handover-dialog"] [data-role="handover-template"]', { label: 'Mein Tag auswerten' });
+  check((await page.inputValue('dialog[data-role="handover-dialog"] [data-role="handover-task"]')).includes('auszuwerten'), `${tag} Mein Tag: Auftrag zum Auswerten fehlt`);
+  // Rückweg: Die übernommene Antwort gilt statt des Entwurfs; „Rückgängig“ führt zum leeren Tag zurück
+  const dayIso = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  await page.click('dialog[data-role="handover-dialog"] [data-role="handover-reply"]');
+  await page.fill('[data-role="handover-reply-text"]', JSON.stringify({ cuong: 'aenderungen', aenderungen: [{ aktion: 'anlegen', tabelle: 'Tage', werte: { 'Ziel des Tages': 'Ziel aus der Antwort', Datum: dayIso } }] }));
+  await page.click('[data-role="handover-reply-check"]');
+  await page.click('[data-role="handover-reply-apply"]');
+  check(await page.waitForSelector('[data-role="lifeos-day-goal-text"]:text-is("Ziel aus der Antwort")', { state: 'attached', timeout: 5000 }).then(() => true, () => false), `${tag} Mein Tag zeigt die übernommene KI-Antwort nicht`);
+  await page.waitForSelector('dialog[data-role="handover-reply-dialog"]', { state: 'detached' });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog[data-role="handover-dialog"]', { state: 'detached' });
+  await page.click('.toast.show .toast-action');
+  await page.waitForSelector('[data-role="lifeos-day-goal"]');
+  await page.fill('[data-role="lifeos-day-goal"]', 'Angebot ist verschickt');
+  await page.click('[data-role="lifeos-day-use-card"]');
   await page.click('[data-role="lifeos-day-form"] button[type="submit"]');
   check(await appears(page, '[data-role="lifeos-day-goal-text"]:text-is("Angebot ist verschickt")') && (await page.textContent('[data-role="lifeos-day-intention-text"]')) === affirmation, `${tag} Mein Tag zeigt Ziel und Vorsatz nicht`);
   await page.click('[data-role="lifeos-day-done"]');

@@ -21,7 +21,7 @@ export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMat
 
 export { newTableCsv } from './csv-import.ts';
 export { affirmationsView, pickDayCard, dayCardOf, cardText, withAffirmations, affirmationTables, type AffirmationsView, type AffirmationCard, type CardDraw } from './affirmations.ts';
-export { dayHistory, dayEntryOf, dayTable, withDayPlan, DAY_RESULTS, type DayEntry, type DayInput, type DayResult } from './day-plan.ts';
+export { dayHistory, dayEntryOf, dayHandovers, dayTable, withDayPlan, type DayHandoverInput, DAY_RESULTS, type DayEntry, type DayInput, type DayResult } from './day-plan.ts';
 export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';
 export { agentName, buildOpenApi, type AgentProposal, type AppProposalItem, type ApiGrantMode } from './agent-api.ts';
 export { activateDatabase, addDatabase, databaseFileName, databaseLocations, newDatabaseId, parseRegistry, removeDatabase, renameDatabase, serializeRegistry, DEFAULT_DATABASE_ID, DEFAULT_DATABASE_NAME, MAX_DATABASES, type DatabaseEntry, type DatabaseRegistry } from './database-registry.ts';

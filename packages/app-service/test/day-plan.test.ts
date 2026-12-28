@@ -5,7 +5,7 @@ import { unwrap } from '@forge/foundation';
 import { openWorkspace } from '@forge/data-engine';
 import { validateDefinition } from '@forge/definition';
 import { startDraft } from '@forge/studio-core';
-import { ForgeService, dayEntryOf, dayHistory, type DayEntry, type DayView } from '../src/index.ts';
+import { ForgeService, dayEntryOf, dayHandovers, dayHistory, type DayEntry, type DayView } from '../src/index.ts';
 
 // „Mein Tag“ im Life-OS-Cockpit (ADR-0111)
 const entry = (id: string, date: string, more: Partial<DayEntry> = {}): DayEntry => ({ id, date, goal: `Ziel ${id}`, goalId: null, intention: null, result: null, review: null, createdAt: `${date}T07:00:00Z`, ...more });
@@ -115,5 +115,27 @@ describe('Mein Tag: Dienst (ADR-0111)', () => {
     expect(next.focus).toEqual([]);
     expect(next.suggestions.map((s) => [s.label, s.openFrom])).toEqual([['Offen', '2026-12-28'], ['Morgen fällig', null]]);
     expect(next.suggestions[1]!.recordId).toBe(due);
+  });
+
+  it('AI Handover: Auftrag mit Stand des Tages, nur Tage, offene Aufgaben ohne Notiz und Ziele; Antwort legt den Tag an und schlägt Aufgaben vor', async () => {
+    const { designer, user, appId, create, day } = await setup();
+    const input = { today: '2026-12-28', affirmation: 'Ich bin ruhig.', goal: 'Angebot raus', intention: '', focus: [{ label: 'Angebot', done: true }], events: [{ label: 'Zahnarzt', time: '09:30' }] };
+    expect(dayHandovers(await user.getDefinition(appId), input)).toBeNull();
+    unwrap(await designer.lifeOsSetupDay(appId));
+    const task = await create('aufgaben', { titel: 'Steuer sortieren', notiz: 'GEHEIME-NOTIZ' });
+    await create('aufgaben', { titel: 'SCHON-FERTIG', erledigt: true });
+    await create('journal', { titel: 'PRIVATES-JOURNAL', datum: '2026-12-28' });
+    const h = dayHandovers(await user.getDefinition(appId), input)!;
+    const plan = await user.handover(appId, h.plan);
+    expect(plan.counts.map((c) => c.name)).toEqual(['Tage', 'Aufgaben', 'Ziele']);
+    for (const s of ['Affirmation: Ich bin ruhig.', 'Ziel des Tages: Angebot raus', 'Vorsatz: –', 'Angebot (erledigt)', '09:30 Zahnarzt', 'Steuer sortieren', '## Änderungen zurückgeben']) expect(plan.markdown).toContain(s);
+    for (const s of ['GEHEIME-NOTIZ', 'SCHON-FERTIG', 'PRIVATES-JOURNAL']) expect(plan.markdown).not.toContain(s);
+    expect((await user.handover(appId, h.review)).markdown).toContain('auszuwerten');
+    const reply = JSON.stringify({ cuong: 'aenderungen', aenderungen: [
+      { aktion: 'anlegen', tabelle: 'Tage', werte: { 'Ziel des Tages': 'Angebot ist raus', Datum: '2026-12-28', Vorsatz: 'Eins nach dem anderen' } },
+      { aktion: 'aendern', tabelle: 'Aufgaben', id: task, werte: { 'Heute wichtig': true } },
+    ] });
+    expect(unwrap(await user.handoverReply(appId, reply, 'apply')).items.map((i) => i.status)).toEqual(['approved', 'approved']);
+    expect(await day()).toMatchObject({ entry: { goal: 'Angebot ist raus', intention: 'Eins nach dem anderen' }, suggestions: [{ label: 'Steuer sortieren' }] });
   });
 });

@@ -583,7 +583,7 @@ features:
     summary: Tagesplaner mit Affirmation, Ziel des Tages, höchstens drei Aufgaben, Vorsatz, Abendabschluss und Verlauf; gespeichert in der Tabelle „Tage“ der App, die Aufgaben sind der Fokus der Planung (ADR-0111).
     usage:
       - channel: oberflaeche
-        text: Life-OS-App → Reiter „Cockpit“ → „Mein Tag einrichten“; danach morgens „Tag beginnen“, Aufgaben übernehmen oder anlegen, abends „Tag abschließen“.
+        text: Life-OS-App → Reiter „Cockpit“ → „Mein Tag einrichten“; danach morgens „Tag beginnen“, Aufgaben übernehmen oder anlegen, abends „Tag abschließen“; „AI Handover …“ übergibt den Tag mit fertigem Auftrag zum Planen oder Auswerten (ADR-0112).
       - channel: api
         text: lifeOsSetupDay(appId) ergänzt die Tabellen, lifeOsSaveDay(appId, input) legt den heutigen Tag an oder ändert ihn; lifeOs(appId) liefert den Stand unter day.
     rules:
@@ -591,8 +591,9 @@ features:
       - Die Aufgaben des Tages sind der Fokus der Planung; er gilt je Gerät und wird nicht abgeglichen.
       - Der Abendabschluss zählt als tägliches Review.
       - Einrichten ergänzt nur; vorhandene Tabellen und Daten bleiben unverändert.
+      - Das AI Handover enthält nur Tage, offene Aufgaben ohne Notizen, Ziele und den Stand von heute; Änderungen aus der Antwort brauchen die Freigabe.
     technical:
-      components: [packages/app-service/src/day-plan.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/lifeos-day.ts, apps/forge-web/src/ui/lifeos.ts]
+      components: [packages/app-service/src/day-plan.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/lifeos-day.ts, apps/forge-web/src/ui/lifeos.ts, apps/forge-web/src/ui/handover.ts]
       api: [lifeOsSetupDay, lifeOsSaveDay]
     acceptance:
       - id: verlauf
@@ -607,10 +608,25 @@ features:
       - id: aufgaben
         kind: effekt
         text: Die Aufgaben sind derselbe Fokus wie in der Planung; Offenes vom letzten Tag und Fälliges werden ohne Dopplung vorgeschlagen.
+      - id: handover
+        kind: effekt
+        text: Das AI Handover nennt den Stand des Tages und lässt Notizen, Erledigtes und Journal weg; die Antwort legt den Tag an und markiert Aufgaben.
       - id: oberflaeche
         kind: effekt
         text: Einrichten, Affirmation als Vorsatz, Tag beginnen, Aufgabe anlegen und abhaken und Tag abschließen funktionieren in der Oberfläche; begonnene Eingaben überstehen das Neuzeichnen.
     evidence:
+      - kind: integration
+        file: packages/app-service/test/day-plan.test.ts
+        test: 'AI Handover: Auftrag mit Stand des Tages, nur Tage, offene Aufgaben ohne Notiz und Ziele; Antwort legt den Tag an und schlägt Aufgaben vor'
+        covers: [handover]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mein Tag öffnet das AI Handover nicht mit dem Stand des Tages
+        covers: [handover]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: Mein Tag zeigt die übernommene KI-Antwort nicht
+        covers: [handover]
       - kind: unit
         file: packages/app-service/test/day-plan.test.ts
         test: 'Verlauf: je Tag gilt der zuerst angelegte Eintrag; Bilanz nur aus abgeschlossenen Tagen der letzten 30 Tage'

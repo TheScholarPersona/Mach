@@ -14,6 +14,7 @@ import { icon, withIcon, type IconName } from './icons.ts';
 import { exportRecordMarkdown, openExportDialog, openImportDialog, type ExchangeContext } from './exchange.ts';
 import { openHandoverDialog } from './handover.ts';
 import { openBulkDialog } from './bulk-edit.ts';
+import { dropDayDrafts } from './lifeos-day.ts';
 import { renderLifeOs } from './lifeos.ts';
 import { renderDashboard } from './dashboard.ts';
 import { createFileApi, refsOf, thumb } from './filestore.ts';
@@ -28,7 +29,7 @@ import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { deliver } from './files.ts';
 import { LOCALE, createEditor, documentEditor, isEditable, isInverse, specOf, type Editor } from './editors.ts';
 import { OPEN_RECORD_EVENT, type WikiHit } from './markdown.ts';
-import { type DayInput, type PlanRef, documentLayout, inlineEditProblem, nextCell, noteLayout } from '@forge/app-service';
+import { dayHandovers, type DayEntry, type DayHandoverInput, type DayInput, type PlanRef, documentLayout, inlineEditProblem, nextCell, noteLayout } from '@forge/app-service';
 import { loadObsidian, openInObsidian } from './obsidian.ts';
 import { folderLinkKey, folderLinkSupported, getFolderLink, openFolderLinkDialog, startFolderAutoSync, syncFolder, type FolderSyncContext } from './folder-link.ts';
 import { __ } from './i18n.ts';
@@ -1058,6 +1059,15 @@ export async function startApp(root: HTMLElement, api: ForgeApi, appId: string, 
         await refresh();
       },
       refreshDay: () => refresh(),
+      handoverDay: (input: DayHandoverInput, evening: boolean, before: DayEntry | null) => {
+        const h = dayHandovers(def, input);
+        if (h) openHandoverDialog(api, { appId: state.appId, def, presets: evening ? [h.review, h.plan] : [h.plan, h.review], onChanged: async () => {
+          // Hat die Antwort den Tag geändert, gilt sie statt eines ungespeicherten Entwurfs
+          const r = await api.lifeOs(state.appId);
+          if (r.ok && r.value.day.state === 'ready' && r.value.day.entry && JSON.stringify(r.value.day.entry) !== JSON.stringify(before)) dropDayDrafts(listWrap);
+          await refresh();
+        } });
+      },
       drawCard: async () => {
         const r = await api.lifeOsDrawCard(state.appId, newOpId());
         if (!r.ok) toast(r.error.message, 'bad');
