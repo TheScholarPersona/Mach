@@ -11,7 +11,7 @@ import { createRelay } from '../../tools/forge-relay/relay.mjs';
 import { createSyncServer } from '../../tools/forge-sync/sync-server.mjs';
 import { createAppleBridge, MemoryStore } from '../../tools/forge-apple/apple-bridge.mjs';
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
@@ -105,13 +105,19 @@ const check = (cond, msg) => {
   const prev = results.get(name);
   results.set(name, { ok: (prev?.ok ?? true) && !!cond, runs: (prev?.runs ?? 0) + 1 });
 };
+// Ganzer Lauf ohne Angabe. E2E_PART=light|dark|rest führt nur diesen Teil aus: drei Prozesse nebeneinander prüfen dasselbe in der halben Zeit.
+const PART = process.env.E2E_PART ?? '';
+if (!['', 'light', 'dark', 'rest'].includes(PART)) throw new Error(`E2E_PART unbekannt: ${PART}`);
+const runs = (part) => !PART || PART === part;
 const xmlEsc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 process.on('exit', () => {
   const dir = new URL('../../reports/', import.meta.url);
   mkdirSync(dir, { recursive: true });
   const cases = [...results].map(([name, r]) => `  <testcase classname="tests/e2e/forge-web.e2e.mjs" name="${xmlEsc(name)}">${r.ok ? '' : '<failure message="Prüfung fehlgeschlagen"/>'}</testcase>`);
   const failed = [...results.values()].filter((r) => !r.ok).length;
-  writeFileSync(new URL('e2e-junit.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="e2e"><testsuite name="tests/e2e/forge-web.e2e.mjs" tests="${results.size}" failures="${failed}">\n${cases.join('\n')}\n</testsuite></testsuites>\n`);
+  // Berichte der jeweils anderen Aufteilung entfernen, damit der Katalog keine alten Ergebnisse liest
+  for (const f of readdirSync(dir)) if (PART ? f === 'e2e-junit.xml' : /^e2e-junit-\w+\.xml$/.test(f)) rmSync(new URL(f, dir));
+  writeFileSync(new URL(PART ? `e2e-junit-${PART}.xml` : 'e2e-junit.xml', dir), `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="e2e"><testsuite name="tests/e2e/forge-web.e2e.mjs" tests="${results.size}" failures="${failed}">\n${cases.join('\n')}\n</testsuite></testsuites>\n`);
 });
 
 
@@ -170,7 +176,7 @@ const A11Y = { name: 'Bedienelement ohne zugänglichen Namen', dialog: 'Dialog o
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH || undefined});
 browser.on('disconnected', () => console.error('Browser getrennt (Prozess beendet)'));
-for (const colorScheme of ['light', 'dark']) {
+for (const colorScheme of ['light', 'dark'].filter(runs)) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
   // ADR-0072: Der Ordner-Dialog des Browsers lässt sich nicht fernsteuern – ein Ordner im Browserspeicher (OPFS) hat dieselbe Schnittstelle
   // Ordner verbinden (ADR-0072): Ordner im Speicher der Seite statt echter Dateien. Die File System Access API ließ den
@@ -3009,7 +3015,7 @@ document.getElementById('seed').onclick = async () => { try {
   await ctx.close();
 }
 // ADR-0082: Synchronisation zwischen zwei Geräten (zwei getrennte Browser-Kontexte) über den echten Sync-Server
-{
+if (runs('rest')) {
   const SYNC_TOKEN = 'e2e-sync-token-0123456789';
   const syncServer = createSyncServer({ token: SYNC_TOKEN, dataDir: mkdtempSync(join(tmpdir(), 'forge-e2e-sync-')) }).listen(0, '127.0.0.1');
   await new Promise((r) => syncServer.once('listening', r));
@@ -3095,7 +3101,7 @@ document.getElementById('seed').onclick = async () => { try {
   syncServer.close();
 }
 // ADR-0098: Offline-Start – eigener Server (eigene Herkunft) mit cuong-os-sw.js; „Netz weg“ = Server trennt jede Verbindung
-{
+if (runs('rest')) {
   const state = { down: false, page: html };
   const offSrv = createServer((req, res) => {
     if (state.down) return void req.socket.destroy();
@@ -3147,7 +3153,7 @@ document.getElementById('seed').onclick = async () => { try {
   offSrv.close();
 }
 // ADR-0061: ohne dauerhaften Speicher (per Doppelklick geöffnet, file://) lässt sich die Datenbank trotzdem umbenennen – mit Hinweis
-{
+if (runs('rest')) {
   const dir = mkdtempSync(join(tmpdir(), 'forge-e2e-file-'));
   const file = join(dir, 'cuong-os.html');
   writeFileSync(file, html);

@@ -15,6 +15,8 @@ import { renderAssistantPage } from './ui/assistant.ts';
 import { OPEN_RECORD_EVENT, setCiteProvider } from './ui/markdown.ts';
 import { MIND_EVENT, renderMindPage, type MindFocus } from './ui/mind.ts';
 import { connect } from './rpc.ts';
+import { connectHttp } from './rpc-http.ts';
+import { ensureLogin, httpHooks, SERVER_MODE, serverPanel } from './ui/server.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
 import { startStudio } from './ui/studio.ts';
@@ -60,6 +62,12 @@ function message(title: string, text: string, kind: 'warn' | 'bad' = 'warn'): HT
   return s;
 }
 
+const storageUse = (api: ForgeApi) =>
+  button(__('Speicherbelegung'), 'ghost', async () => {
+    const s = await api.storageInfo();
+    toast(__('{kb} KB, {n} Journal-Einträge', { kb: (s.sizeBytes / 1024).toFixed(0), n: s.journalEntries }));
+  });
+
 function diagnostics(api: ForgeApi | null, info: InitInfo | null): HTMLElement {
   const d = el('details', 'diagnostics');
   d.append(el('summary', undefined, __('Diagnose · CUONG OS {v}', { v: __FORGE_VERSION__ })));
@@ -75,21 +83,19 @@ function diagnostics(api: ForgeApi | null, info: InitInfo | null): HTMLElement {
   for (const c of checks) row(c.name, c.detail, c.status);
   if (info) {
     row('SQLite', info.sqliteVersion, 'ok');
-    row(__('Speicher'), info.persistent ? __('OPFS (opfs-sahpool), dauerhaft') : __('Arbeitsspeicher – {reason}', { reason: info.fallbackReason ?? '' }), info.persistent ? 'ok' : 'warn');
+    row(__('Speicher'), info.server ? __('Anwendungsserver, zentral') : info.persistent ? __('OPFS (opfs-sahpool), dauerhaft') : __('Arbeitsspeicher – {reason}', { reason: info.fallbackReason ?? '' }), info.persistent ? 'ok' : 'warn');
     row(__('Adresse der Daten'), location.origin);
     row(__('Workspace · Gerät'), `${info.workspaceId} · ${info.deviceId}`);
   }
   const persistRow = el('div', 'diag-actions');
-  if (api) {
+  if (api && info?.server) persistRow.append(storageUse(api));
+  else if (api) {
     persistRow.append(
       button(__('Speicher dauerhaft anfordern'), 'ghost', async () => {
         const ok = await navigator.storage?.persist?.();
         toast(ok ? __('Dauerhafter Speicher gewährt') : __('Nicht gewährt (Safari gewährt das meist nur für Home-Bildschirm-Apps)'), ok ? 'ok' : 'bad');
       }),
-      button(__('Speicherbelegung'), 'ghost', async () => {
-        const s = await api.storageInfo();
-        toast(__('{kb} KB, {n} Journal-Einträge', { kb: (s.sizeBytes / 1024).toFixed(0), n: s.journalEntries }));
-      }),
+      storageUse(api),
     );
   }
   d.append(t, persistRow);
@@ -138,7 +144,7 @@ function dataPanel(api: ForgeApi, last: string | null, onRestored: (info: InitIn
   const s = el('section', 'data-panel');
   s.append(el('h2', undefined, __('Daten & Sicherung')));
   const age = backupAge(last);
-  s.append(el('p', age.warn ? 'warn-text' : 'muted', last ? __('Letztes Backup: {date}', { date: new Date(last).toLocaleString('de-DE') }) : __('Es wurde noch kein Backup erstellt. Bitte regelmäßig sichern – die Daten liegen nur in diesem Browser.')));
+  s.append(el('p', age.warn ? 'warn-text' : 'muted', last ? __('Letztes Backup: {date}', { date: new Date(last).toLocaleString('de-DE') }) : SERVER_MODE ? __('Es wurde noch kein eigenes Backup erstellt. Bitte regelmäßig an einem anderen Ort sichern.') : __('Es wurde noch kein Backup erstellt. Bitte regelmäßig sichern – die Daten liegen nur in diesem Browser.')));
   const actions = el('div', 'diag-actions');
   actions.append(
     button(__('Backup erstellen'), 'primary', async () => {
@@ -227,9 +233,9 @@ function langSwitch(): HTMLElement {
 }
 
 async function boot(): Promise<void> {
-  const worker = new ForgeWorker({ name: 'forge-db' });
-  const api = connect(worker);
-  let info = await api.init(b64ToBytes(wasmGzBase64));
+  // Zwei Betriebsarten, eine Schnittstelle: Kern im Worker dieses Browsers oder auf dem Anwendungsserver (ADR-0113)
+  const api = SERVER_MODE ? connectHttp(httpHooks) : connect(new ForgeWorker({ name: 'forge-db' }));
+  let info = await api.init(SERVER_MODE ? new Uint8Array() : b64ToBytes(wasmGzBase64));
   g.__forgeInfo = info;
   // Hülle wie in Studio 3.0 (Stufe U1): Seitenleiste, Kopfzeile mit Pfad und Aktionen, Inhalt
   const shell = el('div', 'shell');
@@ -462,8 +468,8 @@ async function boot(): Promise<void> {
       if (last) span.setAttribute('aria-current', 'page');
       trail.append(span);
     });
-    const storage = el('span', `storage-state ${info.persistent ? 'ok' : 'warn'}`, info.persistent ? __('OPFS · dauerhaft') : __('Nur Arbeitsspeicher'));
-    storage.title = info.persistent ? __('Daten liegen dauerhaft im Browserspeicher (OPFS) dieser Adresse.') : __('Keine dauerhafte Speicherung: {reason}', { reason: info.fallbackReason ?? __('unbekannt') });
+    const storage = el('span', `storage-state ${info.persistent ? 'ok' : 'warn'}`, info.server ? __('Server · zentral') : info.persistent ? __('OPFS · dauerhaft') : __('Nur Arbeitsspeicher'));
+    storage.title = info.server ? __('Daten liegen zentral auf dem Anwendungsserver {address}.', { address: location.host }) : info.persistent ? __('Daten liegen dauerhaft im Browserspeicher (OPFS) dieser Adresse.') : __('Keine dauerhafte Speicherung: {reason}', { reason: info.fallbackReason ?? __('unbekannt') });
     const backupBtn = withIcon(button(__('Backup'), 'ghost top-action', async () => {
       if (await runBackup(api)) await render();
     }, __('Backup jetzt erstellen')), 'download');
@@ -596,7 +602,7 @@ async function boot(): Promise<void> {
     if (route.kind === 'settings') {
       const { lastBackupAt } = await api.settings();
       const h = pageHead('page-head');
-      h.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Daten & Sicherung')), el('p', 'muted', __('Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.')));
+      h.append(el('p', 'eyebrow', __('System')), el('h1', 'page-title', __('Daten & Sicherung')), el('p', 'muted', SERVER_MODE ? __('Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen zentral auf dem Server.') : __('Datenbanken, Backups, Verschlüsselung, Schnappschüsse und Diagnose – die Daten liegen nur in diesem Browser.')));
       const restored = async (i?: InitInfo) => {
         if (i) info = i;
         const apps = await api.listApps();
@@ -609,7 +615,7 @@ async function boot(): Promise<void> {
         await render();
       };
       const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
-      content.replaceChildren(h, dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, renderSidebar), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      content.replaceChildren(h, ...(SERVER_MODE ? [await serverPanel()] : []), dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, renderSidebar), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;
@@ -657,18 +663,19 @@ async function boot(): Promise<void> {
 async function main(): Promise<void> {
   applyLang();
   // Offline-Start (ADR-0098): Seite im Browser vorhalten, sobald cuong-os-sw.js daneben liegt
-  startOffline();
+  if (!SERVER_MODE) startOffline();
   root.replaceChildren(el('p', 'loading', __('CUONG OS wird gestartet …')));
   const run = async () => {
     try {
+      if (SERVER_MODE) await ensureLogin(root);
       await boot();
     } catch (e) {
       root.replaceChildren(message(__('Start fehlgeschlagen'), String((e as Error)?.message ?? e), 'bad'), diagnostics(null, null));
     }
     document.body.dataset.ready = 'true';
   };
-  // Nur ein Tab darf die Datenbank öffnen (opfs-sahpool, Spike S3).
-  if (!('locks' in navigator)) return run();
+  // Nur ein Tab darf die Datenbank öffnen (opfs-sahpool, Spike S3). Auf dem Server arbeiten beliebig viele Fenster zugleich.
+  if (SERVER_MODE || !('locks' in navigator)) return run();
   await navigator.locks.request('forge-db', { ifAvailable: true }, async (lock) => {
     if (!lock) {
       root.replaceChildren(message(__('CUONG OS ist bereits geöffnet'), __('CUONG OS läuft schon in einem anderen Tab oder Fenster dieser Adresse. Bitte dort weiterarbeiten oder den anderen Tab schließen und diese Seite neu laden.')));

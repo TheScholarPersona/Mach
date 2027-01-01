@@ -60,7 +60,9 @@ export async function databasesPanel(api: ForgeApi, info: InitInfo, opts: { onCh
     el(
       'p',
       'muted',
-      list.available
+      info.server
+        ? __('Jede Datenbank ist vollständig getrennt – mit eigenen Apps, Dateien, Schnappschüssen und Verlauf. Alle liegen auf dem Server; eigene Daten aus einem Browser holen Sie mit „Aus Datei öffnen …“ hierher.')
+        : list.available
         ? __('Jede Datenbank ist vollständig getrennt – mit eigenen Apps, Dateien, Schnappschüssen und Verlauf. Alle liegen in diesem Browser; „Speichern unter …“ legt eine Datei ab, z. B. in iCloud Drive.')
         : __('Ohne dauerhaften Speicher (OPFS) gibt es nur eine Datenbank im Arbeitsspeicher. „Speichern unter …“ sichert sie trotzdem als Datei.'),
     ),

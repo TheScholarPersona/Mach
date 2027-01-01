@@ -146,6 +146,7 @@ areas:
       - { id: sicherung.austausch, title: "Datenaustausch (JSON, Markdown)" }
       - { id: sicherung.datenbanken, title: Mehrere Datenbanken }
       - { id: sicherung.synchronisation, title: Synchronisation zwischen Geräten }
+      - { id: sicherung.server, title: Anwendungsserver }
 
   - id: betrieb
     title: Betrieb

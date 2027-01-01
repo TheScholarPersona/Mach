@@ -1,0 +1,17 @@
+{
+  "name": "@forge/adapter-node",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Speicher für den Anwendungsserver: SQLite-Datei über node:sqlite, Dateien und Schnappschüsse im Dateisystem (ADR-0113).",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@forge/foundation": "workspace:*",
+    "@forge/ports": "workspace:*"
+  },
+  "devDependencies": {
+    "@forge/adapter-sqlite-wasm": "workspace:*",
+    "@forge/app-service": "workspace:*",
+    "@forge/data-engine": "workspace:*"
+  }
+}

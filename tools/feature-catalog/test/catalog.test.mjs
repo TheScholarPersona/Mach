@@ -14,7 +14,7 @@ const ROOT = resolve(new URL('../../..', import.meta.url).pathname);
 function fixture(files) {
   const root = mkdtempSync(join(tmpdir(), 'katalog-'));
   const base = {
-    'apps/forge-web/src/worker/protocol.ts': 'export interface ForgeApi {\n  notizAnlegen(t: string): Promise<void>;\n  notizenLesen(): Promise<string[]>;\n}\n',
+    'packages/rpc/src/protocol.ts': 'export interface ForgeApi {\n  notizAnlegen(t: string): Promise<void>;\n  notizenLesen(): Promise<string[]>;\n}\n',
     'packages/app-service/src/types.ts': "export type Command = { type: 'notiz.create' };\nexport type DomainEvent = { type: 'notiz.created' };\n",
     'apps/forge-web/src/main.ts': "type Route = { kind: 'notizen' };\n",
     'packages/notiz/src/notiz.ts': 'export function notizAnlegen(t: string) { return t; }\n',
@@ -73,7 +73,7 @@ describe('Feature-Katalog (Werkzeug)', () => {
     expect(Object.values(r.discovered).flat().length).toBeGreaterThan(80);
     const ok = run(fixture({}));
     expect(codes(ok, 'error')).toEqual([]);
-    const missing = run(fixture({ 'apps/forge-web/src/worker/protocol.ts': 'export interface ForgeApi {\n  notizAnlegen(): void;\n  notizenLesen(): void;\n  fremd(): void;\n}\n' }));
+    const missing = run(fixture({ 'packages/rpc/src/protocol.ts': 'export interface ForgeApi {\n  notizAnlegen(): void;\n  notizenLesen(): void;\n  fremd(): void;\n}\n' }));
     expect(missing.issues.find((i) => i.code === 'UNOWNED')?.where).toBe('api:fremd');
   }, WHOLE_REPO_MS);
 

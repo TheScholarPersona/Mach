@@ -56,6 +56,10 @@ Bis 1.0 kommen neue Funktionen nur dazu, wenn sie ein Freigabekriterium erfülle
 | **0.9** | März | **Härtung.** Updates mit alten Datenbanken (Kompatibilitäts-Fixtures, ADR-0049), Integritätsprüfung beim Start, Benutzerhandbuch und Aktualisierungsanleitung, Feature-Katalog nur mit nachgewiesenen Funktionen. |
 | **1.0** | Ende März | **Freigabe**, wenn die Kriterien unten erfüllt sind. Verschiebt sich 1.0, verschiebt sich Teil B mit. |
 
+**Ausnahme [FEST]:** Auf ausdrücklichen Wunsch entstand im Januar die erste Stufe des Anwendungsservers mit zentraler SQLite-Datenbank
+([ADR-0113](adr/0113-anwendungsserver-mit-zentraler-sqlite.md)). Die Kriterien für 1.0 ändern sich dadurch nicht. Stufe 2 (mehrere Personen)
+und Stufe 3 (offline) sind [OFFEN].
+
 ## Teil B: iPhone und Alltag – nach 1.0 [EMPFEHLUNG]
 
 | Version | Richtwert | Schwerpunkt und Ergebnis |
@@ -98,7 +102,7 @@ Ein zurückgestellter Punkt kommt nur über ein neues ADR in den Plan.
 
 ## Architekturprinzipien
 
-- [FEST] Local-first und SQLite bleiben gesetzt.
+- [FEST] Local-first und SQLite bleiben gesetzt. Der Anwendungsserver (ADR-0113) ist eine zusätzliche Betriebsart mit demselben Kern.
 - [FEST] Die eigenständige HTML-Datei bleibt verfügbar (ADR-0021). Neue Apps nutzen die vorhandene Runtime und Studio-Struktur.
 - [FEST] SQLite, Markdown, CSV und JSON halten Daten portabel.
 - [FEST] Kritische Änderungen sind nachvollziehbar (Journal) und rückgängig zu machen.

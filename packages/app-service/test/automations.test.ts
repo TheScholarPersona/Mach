@@ -55,6 +55,20 @@ describe('Automationen (ADR-0051)', () => {
     expect((await create({ [F.titel]: 'B', [F.status]: S.erledigt })).values[F.status]).toBe(S.erledigt);
   });
 
+  it('gleichzeitiges Installieren einer App löst Automationen anderer Änderungen nicht doppelt aus (ADR-0113)', async () => {
+    const { designer, user, create, protokoll, calls } = await setup();
+    const other = JSON.parse(readFileSync(new URL('../../../schema/templates/lifeos.forgetemplate.json', import.meta.url), 'utf8')) as { definition: unknown };
+    const a = await create({ [F.titel]: 'Dach prüfen' });
+    const [installed, changed] = await Promise.all([
+      designer.installApp(other.definition),
+      user.execute({ type: 'record.update', appId: APP, tableId: AUF, recordId: a.id, patch: { [F.status]: S.erledigt } as never, expectedVersion: a.version }),
+    ]);
+    expect([installed.ok, changed.ok]).toEqual([true, true]);
+    await user.automationsIdle();
+    expect(calls).toHaveLength(1);
+    expect(await protokoll()).toHaveLength(1);
+  });
+
   it('geändert: Felder setzen, Eintrag anlegen, Webhook – Akteur im Journal, Protokoll mit Transaktionen', async () => {
     const { ws, user, create, update, protokoll, calls } = await setup();
     const a = await create({ [F.titel]: 'Dach prüfen' });

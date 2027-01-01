@@ -122,6 +122,7 @@ import {
   planMigration,
   purgeRecord,
   recentTransactions,
+  newTxId,
   requireTable,
   restoreRecord,
   runQuery,
@@ -480,11 +481,11 @@ export class SessionService {
   async installApp(definition: unknown, source: 'template' | 'import' | 'studio' | 'ai' = 'template'): Promise<Result<string>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
-    const r = await createApp(this.ws, definition, { actor: this.session.actor, source });
+    const txId = newTxId(this.ws);
+    const r = await createApp(this.ws, definition, { actor: this.session.actor, source, txId });
     if (!r.ok) return r;
     this.svc.invalidate(r.value.model.def.app.id);
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok(r.value.model.def.app.id);
   }
 
@@ -558,6 +559,7 @@ export class SessionService {
     if (deny) return err(deny);
     const d = await loadDraft(this.ws, appId);
     if (!d) return err(forgeError('draft.none', 'Kein Entwurf vorhanden'));
+    const txId = newTxId(this.ws);
     const r = await applyMigration(this.ws, appId, d.definition, {
       actor: this.session.actor,
       confirmedSteps: opts.confirmedSteps,
@@ -565,11 +567,11 @@ export class SessionService {
       source: 'studio',
       ...this.migrationSnapshot(),
       afterApply: (tx) => deleteDraftTx(tx, appId,d.definition),
+      txId,
     });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok({ revision: r.value.model.def.app.revision, migrationId: r.value.migrationId });
   }
 
@@ -581,12 +583,6 @@ export class SessionService {
       storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
         (await snaps.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
     };
-  }
-
-  /** Transaktion des zuletzt geschriebenen Journal-Eintrags (nach Veröffentlichen/Installieren). */
-  private async lastTx(): Promise<string | null> {
-    const recent = await this.ws.storage.transaction((tx) => recentTransactions(tx, 1), 'read');
-    return recent[0]?.txId ?? null;
   }
 
   // ================= Runtime: Lesen =================
@@ -815,10 +811,10 @@ export class SessionService {
     const appId = installed.value;
     if (opts.withData === false || !Object.keys(inst.sampleData).length) return ok({ appId, records: 0 });
     const model = await this.svc.model(appId);
-    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+    const txId = newTxId(this.ws);
+    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => importSample(tx, ctx, model, inst.sampleData), undefined, { txId });
     if (!r.ok) return ok({ appId, records: 0, dataError: r.error.message });
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok({ appId, records: r.value });
   }
 
@@ -2280,11 +2276,11 @@ export class SessionService {
       // Neue App (ADR-0080): nur Designer, als Akteur der Agent; kein Rückgängig – die App lässt sich wieder löschen
       const deny = this.requireDesigner();
       if (deny) return err(deny);
-      const r = await createApp(this.ws, p.definition, { actor: `api:${p.agent}`, source: 'ai' });
+      const txId = newTxId(this.ws);
+      const r = await createApp(this.ws, p.definition, { actor: `api:${p.agent}`, source: 'ai', txId });
       if (!r.ok) return r;
       this.svc.invalidate(r.value.model.def.app.id);
-      const txId = await this.lastTx();
-      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      await this.svc.emitTx(txId, this.session.origin);
       return ok({ resultId: r.value.model.def.app.id });
     }
     if (p.method === 'extend') {
@@ -2302,11 +2298,11 @@ export class SessionService {
       const plan = await planMigration(this.ws, p.appId, p.definition);
       if (!plan.ok) return plan;
       if (plan.value.plan.severity !== 'safe') return err(forgeError('proposal.not_additive', 'Die Ergänzung würde Vorhandenes ändern'));
-      const r = await applyMigration(this.ws, p.appId, p.definition, { actor: `api:${p.agent}`, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'ai', ...this.migrationSnapshot() });
+      const txId = newTxId(this.ws);
+      const r = await applyMigration(this.ws, p.appId, p.definition, { actor: `api:${p.agent}`, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'ai', txId, ...this.migrationSnapshot() });
       if (!r.ok) return r;
       this.svc.invalidate(p.appId);
-      const txId = await this.lastTx();
-      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      await this.svc.emitTx(txId, this.session.origin);
       return ok({ resultId: p.appId });
     }
     let model: AppModel;
@@ -2593,11 +2589,11 @@ export class SessionService {
     let records = 0;
     if (Object.keys(inst.sampleData).length) {
       const model = await this.svc.model(appId);
-      const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+      const txId = newTxId(this.ws);
+      const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => importSample(tx, ctx, model, inst.sampleData), undefined, { txId });
       if (!r.ok) return ok({ appId, records: 0, report, dataError: r.error.message, archived: false });
       records = r.value;
-      const txId = await this.lastTx();
-      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      await this.svc.emitTx(txId, this.session.origin);
     }
     let archived = false;
     if (opts.archive !== false) {
@@ -3959,11 +3955,11 @@ export class SessionService {
     const p = await planMigration(this.ws, appId, next);
     if (!p.ok) return p;
     if (p.value.plan.severity !== 'safe') return err(forgeError('lifeos.extend_unsafe', 'Die Ergänzung wäre keine reine Erweiterung'));
-    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: p.value.plan.definitionHash, source: 'studio', ...this.migrationSnapshot() });
+    const txId = newTxId(this.ws);
+    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: p.value.plan.definitionHash, source: 'studio', txId, ...this.migrationSnapshot() });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok(true);
   }
 
@@ -4955,7 +4951,8 @@ export class SessionService {
     const unsafe = plan.value.plan.steps.find((s) => s.op !== 'metadata');
     if (unsafe) return err(forgeError('handover.structure', `Nur Vorlagen dürfen sich ändern (${unsafe.description})`));
     if (!plan.value.plan.steps.length) return ok({ revision: active.app.revision });
-    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'studio' });
+    const txId = newTxId(this.ws);
+    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'studio', txId });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
     const draft = await loadDraft(this.ws, appId);
@@ -4966,8 +4963,7 @@ export class SessionService {
       if (d.app) d.app = { ...d.app, revision: r.value.model.def.app.revision + 1 };
       await saveDraft(this.ws, appId, JSON.stringify(d), this.session.actor);
     }
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok({ revision: r.value.model.def.app.revision });
   }
 

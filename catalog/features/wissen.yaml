@@ -631,7 +631,7 @@ features:
       - Gelöschte Einträge landen im Papierkorb; jeder Abgleich lässt sich rückgängig machen.
       - Höchstens 5000 Markdown-Dateien; versteckte Ordner wie .obsidian werden übersprungen.
     technical:
-      components: [packages/app-service/src/folder-sync.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/folder-link.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/worker/forge.worker.ts]
+      components: [packages/app-service/src/folder-sync.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/folder-link.ts, apps/forge-web/src/ui/app.ts, packages/rpc/src/core.ts]
       api: [folderSync]
       routes: [app:data]
     acceptance:

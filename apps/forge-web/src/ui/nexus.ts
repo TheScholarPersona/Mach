@@ -2,6 +2,7 @@
  * Nexus-Startseite (Stufe E2): Suche über alle Apps, zuletzt bearbeitete Einträge, Apps mit Kennzahlen.
  * Trefferauszüge kommen mit Steuerzeichen-Markierung aus dem Kern und werden als Textknoten + <mark> gezeichnet (kein innerHTML).
  */
+import { SERVER_MODE } from './server.ts';
 import { lineMotif } from './motif.ts';
 import type { DueItem, NexusCardId, NexusOverview, NexusSettings } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
@@ -64,7 +65,7 @@ const KIND_LABEL: Record<string, string> = { 'record.insert': __('angelegt'), 'r
 const STEP_TEXT: Record<string, { title: string; hint: string }> = {
   record: { title: __('Ersten Eintrag anlegen'), hint: __('Legen Sie in Ihrer App den ersten Eintrag an.') },
   app: { title: __('Eigene App anlegen'), hint: __('Über „Neue App“: leer beginnen oder eine Vorlage wählen (Aufgaben, Haushaltsbuch …).') },
-  backup: { title: __('Backup erstellen'), hint: __('Ihre Daten liegen nur in diesem Browser. Ein Backup sichert sie als Datei – auf dem iPhone über „In Dateien sichern“.') },
+  backup: { title: __('Backup erstellen'), hint: SERVER_MODE ? __('Ihre Daten liegen zentral auf dem Server. Ein Backup sichert sie zusätzlich als Datei an einem anderen Ort.') : __('Ihre Daten liegen nur in diesem Browser. Ein Backup sichert sie als Datei – auf dem iPhone über „In Dateien sichern“.') },
   home: { title: __('Zum Home-Bildschirm hinzufügen'), hint: __('In Safari: Teilen → „Zum Home-Bildschirm“. So bleibt CUONG OS wie eine App erreichbar und der Speicher geschützt.') },
   persist: { title: __('Speicher schützen'), hint: __('Erlaubt dem Browser nicht, die Daten bei Platzmangel automatisch zu löschen.') },
 };
@@ -102,8 +103,8 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   };
   fact(__('Apps'), overview.apps.length.toLocaleString(LOCALE), 'figure');
   fact(__('Einträge'), totalRecords.toLocaleString(LOCALE), 'figure');
-  fact(__('Speicher'), ctx.info.persistent ? __('SQLite · OPFS dauerhaft') : __('Nur Arbeitsspeicher'), ctx.info.persistent ? 'ok' : 'warn');
-  fact(__('Betrieb'), __('Einzelplatz · lokal'));
+  fact(__('Speicher'), ctx.info.server ? __('SQLite · Server') : ctx.info.persistent ? __('SQLite · OPFS dauerhaft') : __('Nur Arbeitsspeicher'), ctx.info.persistent ? 'ok' : 'warn');
+  fact(__('Betrieb'), ctx.info.server ? __('Server · zentral') : __('Einzelplatz · lokal'));
   const searchLabel = el('label', 'hero-label', __('Suche über alle Apps · lokal'));
   searchLabel.htmlFor = 'nexus-search';
   const searchRow = el('div', 'hero-search');
@@ -120,7 +121,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   intro.append(
     el('p', 'eyebrow', __('CUONG OS · Persönlicher Arbeitsbereich')),
     el('h1', 'hero-title', __('Dein persönliches Command Center.')),
-    el('p', 'hero-sub', __('Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.')),
+    el('p', 'hero-sub', SERVER_MODE ? __('Daten erfassen, verknüpfen, auswerten – zentral auf Ihrem Server.') : __('Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.')),
     searchLabel,
     searchRow,
   );
@@ -374,7 +375,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
 
   // Einrichtungshilfe (Stufe E4) – hakt sich selbst ab, ausblendbar (im Arbeitsbereich gemerkt)
   if (!ctx.onboardingDismissed) {
-    const persisted = await (navigator.storage?.persisted?.() ?? Promise.resolve(null)).catch(() => null);
+    const persisted = ctx.info.server ? true : await (navigator.storage?.persisted?.() ?? Promise.resolve(null)).catch(() => null);
     const touch = matchMedia('(pointer: coarse)').matches;
     const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
     const steps = onboardingSteps({ records: totalRecords, apps: overview.apps.length, lastBackupAt: ctx.lastBackupAt, persisted, touch, standalone });

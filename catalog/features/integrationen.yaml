@@ -78,7 +78,7 @@ features:
       - Der Kern ruft das Netz nie selbst auf – über den HTTP-Port der Laufzeit.
     dependsOn: [integrationen.netz, sicherung.json-austausch]
     technical:
-      components: [packages/app-service/src/connections.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, apps/forge-web/src/worker/forge.worker.ts, apps/forge-web/src/ui/integrations.ts]
+      components: [packages/app-service/src/connections.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, packages/rpc/src/core.ts, apps/forge-web/src/ui/integrations.ts]
       api: [listConnections, saveConnection, deleteConnection, probeConnection, runConnection]
       notes: [ADR-0046]
     acceptance:
@@ -495,7 +495,7 @@ features:
       - Läuft nur, solange der Mac an ist, das Hilfsprogramm läuft und CUONG OS dort geöffnet ist. Das macOS-Skript ist gegen eine nachgebaute Schnittstelle geprüft, noch nicht auf einem echten Mac.
       - Termine 30 Tage zurück bis 365 Tage voraus, Vorkommen von Serien bis 90 Tage voraus.
     technical:
-      components: [tools/forge-apple/apple-bridge.mjs, packages/app-service/src/apple-sync.ts, packages/app-service/src/apple-client.ts, packages/app-service/src/service.ts, packages/data-engine/src/external-links.ts, packages/data-engine/src/platform/migrations.ts, apps/forge-web/src/ui/apple.ts, apps/forge-web/src/ui/integrations.ts, apps/forge-web/src/worker/forge.worker.ts]
+      components: [tools/forge-apple/apple-bridge.mjs, packages/app-service/src/apple-sync.ts, packages/app-service/src/apple-client.ts, packages/app-service/src/service.ts, packages/data-engine/src/external-links.ts, packages/data-engine/src/platform/migrations.ts, apps/forge-web/src/ui/apple.ts, apps/forge-web/src/ui/integrations.ts, packages/rpc/src/core.ts]
       api: [appleSettings, setAppleSettings, appleLists, connectApple, disconnectApple, appleSync]
       routes: [integrations]
       notes: [ADR-0106]
@@ -683,7 +683,7 @@ features:
       - text: Gesendet wird nur, wenn die lokale KI eingeschaltet ist, und nur auf Knopfdruck.
         code: localai.disabled
     technical:
-      components: [packages/app-service/src/local-ai.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, apps/forge-web/src/ui/local-ai.ts, apps/forge-web/src/ui/handover.ts, apps/forge-web/src/ui/integrations.ts, apps/forge-web/src/worker/forge.worker.ts]
+      components: [packages/app-service/src/local-ai.ts, packages/app-service/src/service.ts, packages/ports/src/index.ts, apps/forge-web/src/ui/local-ai.ts, apps/forge-web/src/ui/handover.ts, apps/forge-web/src/ui/integrations.ts, packages/rpc/src/core.ts]
       api: [localAiSettings, setLocalAiSettings, localAiModels, localAiChat]
       routes: [integrations]
     acceptance:

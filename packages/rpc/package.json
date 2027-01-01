@@ -1,0 +1,16 @@
+{
+  "name": "@forge/rpc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "RPC-Vertrag zwischen Oberfläche und Kern, seine Umsetzung auf app-service und die Übertragung über HTTP. Ohne Browser- und Node-APIs (ADR-0113).",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@forge/foundation": "workspace:*",
+    "@forge/ports": "workspace:*",
+    "@forge/definition": "workspace:*",
+    "@forge/data-engine": "workspace:*",
+    "@forge/vault": "workspace:*",
+    "@forge/app-service": "workspace:*"
+  }
+}

@@ -7,7 +7,7 @@ export { createApp, loadActiveApp, rebuildViews, type PublishedApp, type Revisio
 export { createRecord, updateRecord, deleteRecord, restoreRecord, purgeRecord, getRecord, type RecordData, type FieldValues } from './records.ts';
 export { compileQuery, compileAliveWhere, runQuery, MAX_LIMIT, type QuerySpec, type QueryResult, type CompiledQuery } from './query.ts';
 export { type RemoteOrigin } from './journal.ts';
-export { writeJournal, journalOfTx, journalByClientOpId, isUndone, recentTransactions, journalCount, type JournalKind, type WriteContext, type StoredJournalEntry } from './journal.ts';
+export { writeJournal, journalOfTx, journalByClientOpId, isUndone, recentTransactions, journalCount, newTxId, type JournalKind, type WriteContext, type StoredJournalEntry } from './journal.ts';
 export { inWriteTransaction, ForgeFailure, fail } from './write.ts';
 export { tableName, columnName, linkTableName, viewName, shadowColumnName, q } from './sql.ts';
 export { listRevisions, listRecordsForExport, journalHighWatermark, integrityCheck, getWorkspaceSettings, updateWorkspaceSettings, schemaReport, type StoredRevision, type SchemaReport } from './export.ts';

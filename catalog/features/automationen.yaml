@@ -81,7 +81,7 @@ features:
       - Ausgeschaltete Automationen und solche auf archivierten Tabellen laufen nicht.
       - Webhooks nur an freigegebene Adressen; Fehler stehen im Protokoll, Bisheriges bleibt und lässt sich zurücknehmen.
     technical:
-      components: [packages/app-service/src/automation-engine.ts, packages/app-service/src/service.ts, apps/forge-web/src/worker/forge.worker.ts]
+      components: [packages/app-service/src/automation-engine.ts, packages/app-service/src/service.ts, packages/rpc/src/core.ts]
       api: [automationRuns, runAutomationNow]
     acceptance:
       - id: anlegen

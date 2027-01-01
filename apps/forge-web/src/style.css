@@ -1634,3 +1634,16 @@ button.primary { background-image: linear-gradient(180deg, color-mix(in srgb, va
 }
 .nexus-hero .hero-search input.nexus-search { background: transparent; }
 button.hero-motion { background: color-mix(in srgb, var(--cn-nachtblau) 72%, transparent); backdrop-filter: blur(10px); }
+
+/* Anwendungsserver (ADR-0113): Anmeldung und Verbindungshinweis */
+body[data-ready="login"] { padding: 0; background: var(--cn-nachtblau); }
+.server-page { background: var(--cn-nachtblau); max-width: none; min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 20px; padding: 24px 16px; box-sizing: border-box; }
+.server-brand { display: flex; align-items: center; gap: 16px; color: #fff; }
+.server-brand .brand { color: #fff; }
+.server-form .form-error:empty { display: none; }
+.server-form { width: min(100%, 420px); box-sizing: border-box; display: grid; gap: 14px; }
+.server-page .server-form { background: var(--panel); border: 1px solid var(--line); padding: 24px; }
+.server-title { margin: 0; font-size: 1.6rem; }
+.server-form p { margin: 0; }
+.server-form input { width: 100%; box-sizing: border-box; }
+.server-banner { position: fixed; inset: 0 0 auto; width: auto; margin: 0; border: 0; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: var(--bad); color: var(--panel); font-weight: 600; text-align: center; }

@@ -9,8 +9,9 @@
    ```bash
    cp apps/forge-web/dist/cuong-os.html release/ && cp catalog/dist/feature-katalog.html release/ \
      && cp tools/forge-apple/apple-bridge.mjs release/cuong-os-apple.mjs \
+     && cp apps/forge-server/dist/cuong-os-server.mjs release/ \
      && cmp tools/forge-relay/relay.mjs release/cuong-os-relay.mjs && cmp tools/forge-sync/sync-server.mjs release/cuong-os-sync.mjs \
-     && (cd release && sha256sum cuong-os.html feature-katalog.html cuong-os-relay.mjs cuong-os-sw.js cuong-os-sync.mjs cuong-os-sync.plist cuong-os-apple.mjs > SHA256SUMS)
+     && (cd release && sha256sum cuong-os.html feature-katalog.html cuong-os-relay.mjs cuong-os-sw.js cuong-os-sync.mjs cuong-os-sync.plist cuong-os-apple.mjs cuong-os-server.mjs cuong-os-server.plist > SHA256SUMS)
    ```
 2. **Commit** mit deutscher Betreffzeile („Bereich: was“ + ADR-Nummer), Text mit dem Warum. Attribution laut Sitzungsvorgabe.
    Keine Modellkennungen und keine persönlichen Daten in Commits oder Dateien. Vorher `git status` und `git diff --cached` prüfen.

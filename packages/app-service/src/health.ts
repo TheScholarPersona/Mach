@@ -30,6 +30,8 @@ export interface BrowserFacts {
   selfTestFailures: string[];
   /** Offline-Start (ADR-0098); fehlt → kein Punkt. */
   offline?: OfflineState;
+  /** Betrieb über den Anwendungsserver (ADR-0113): Daten liegen dort; Fakten zum Browserspeicher entfallen. */
+  server?: { autoBackup: { lastAt: string | null; error: string | null } };
 }
 
 /** Dateiname des Service Workers neben cuong-os.html (ADR-0098) – identisch mit tools/build/forge-single-file.ts (Test gleicht ab). */
@@ -104,7 +106,8 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
   const add = (i: HealthItem) => items.push(i);
 
   // Speicherung
-  if (!browser.opfs) add({ id: 'storage', title: 'Speicherung', status: 'bad', detail: 'Daten liegen nur im Arbeitsspeicher und gehen beim Schließen verloren. Bitte CUONG OS über eine https://-Adresse oder http://localhost öffnen.', action: null });
+  if (browser.server) add({ id: 'storage', title: 'Speicherung', status: 'ok', detail: 'Die Daten liegen zentral auf dem Anwendungsserver; dieser Browser speichert sie nicht.', action: null });
+  else if (!browser.opfs) add({ id: 'storage', title: 'Speicherung', status: 'bad', detail: 'Daten liegen nur im Arbeitsspeicher und gehen beim Schließen verloren. Bitte CUONG OS über eine https://-Adresse oder http://localhost öffnen.', action: null });
   else if (browser.persisted === false) add({ id: 'storage', title: 'Speicherung', status: 'warn', detail: 'Daten liegen dauerhaft im Browser, aber der Browser darf sie bei Platzmangel löschen. Dauerhaften Speicher anfordern (auf iPhone/iPad: Zum Home-Bildschirm hinzufügen).', action: 'persist' });
   else add({ id: 'storage', title: 'Speicherung', status: 'ok', detail: browser.persisted ? 'Dauerhaft im Browser gespeichert und vor automatischem Löschen geschützt.' : 'Dauerhaft im Browser gespeichert.', action: null });
 
@@ -115,13 +118,24 @@ export function assessHealth(core: CoreFacts, browser: BrowserFacts, now: number
   if (browser.usage !== null && browser.quota) {
     const share = browser.usage / browser.quota;
     add({ id: 'space', title: 'Speicherplatz', status: share > 0.9 ? 'bad' : share > 0.7 ? 'warn' : 'ok', detail: `${mb(browser.usage)} von ${mb(browser.quota)} belegt (${Math.round(share * 100)} %), davon Datenbank ${mb(core.dbBytes)}.`, action: share > 0.7 ? 'backup' : null });
-  } else add({ id: 'space', title: 'Speicherplatz', status: 'info', detail: `Datenbank ${mb(core.dbBytes)}. Freier Platz ist in diesem Browser nicht abfragbar.`, action: null });
+  } else if (browser.server) add({ id: 'space', title: 'Speicherplatz', status: 'info', detail: `Datenbank ${mb(core.dbBytes)} auf dem Server.`, action: null });
+  else add({ id: 'space', title: 'Speicherplatz', status: 'info', detail: `Datenbank ${mb(core.dbBytes)}. Freier Platz ist in diesem Browser nicht abfragbar.`, action: null });
 
   // Backup
-  if (!core.lastBackupAt) add({ id: 'backup', title: 'Backup', status: core.records > 0 ? 'bad' : 'warn', detail: core.records > 0 ? `Noch kein Backup – ${core.records} Einträge existieren nur in diesem Browser.` : 'Noch kein Backup.', action: 'backup' });
+  if (!core.lastBackupAt) add({ id: 'backup', title: 'Backup', status: core.records > 0 ? 'bad' : 'warn', detail: core.records > 0 ? `Noch kein Backup – ${core.records} Einträge existieren nur ${browser.server ? 'auf dem Server' : 'in diesem Browser'}.` : 'Noch kein Backup.', action: 'backup' });
   else {
     const d = days(core.lastBackupAt, now);
     add({ id: 'backup', title: 'Backup', status: d > 30 ? 'bad' : d > 7 ? 'warn' : 'ok', detail: d === 0 ? 'Letztes Backup heute.' : `Letztes Backup vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}.`, action: d > 7 ? 'backup' : null });
+  }
+
+  if (browser.server) {
+    const a = browser.server.autoBackup;
+    const d = a.lastAt ? days(a.lastAt, now) : 0;
+    add(
+      a.error
+        ? { id: 'server_backup', title: 'Tägliches Backup auf dem Server', status: 'bad', detail: `Fehlgeschlagen: ${a.error}`, action: null }
+        : { id: 'server_backup', title: 'Tägliches Backup auf dem Server', status: a.lastAt ? 'ok' : 'info', detail: a.lastAt ? `Zuletzt ${d === 0 ? 'heute' : d === 1 ? 'vor 1 Tag' : `vor ${d} Tagen`}; ohne Änderungen entsteht kein neues.` : 'Noch keines – das erste entsteht kurz nach dem Start des Servers.', action: null },
+    );
   }
 
   if (core.backupProtection && core.records > 0) {

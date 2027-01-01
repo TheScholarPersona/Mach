@@ -12,6 +12,14 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('Alle Daten liegen nur in diesem Browser – genauer: im Speicher dieser Adresse (OPFS). Es gibt keinen Server und keine Anmeldung.'),
     __('Oben rechts zeigt „OPFS · dauerhaft“, dass gespeichert wird. Steht dort „Nur Arbeitsspeicher“, gehen Änderungen beim Schließen verloren (z. B. bei Öffnen per Doppelklick).'),
     __('CUONG OS schickt nichts ins Internet. Verbindungen nach außen gibt es nur zu Adressen, die Sie unter „Integrationen“ freigeben.'),
+    __('Ausnahme: Öffnen Sie CUONG OS über den Anwendungsserver, liegen alle Daten zentral dort. Oben rechts steht dann „Server · zentral“.'),
+  ]],
+  [__('Anwendungsserver'), [
+    __('• Der Anwendungsserver (cuong-os-server.mjs) hält eine gemeinsame Datenbank für alle Ihre Geräte, z. B. auf einem Mac mini. Die Anleitung liegt im Release: anwendungsserver.md.'),
+    __('• Beim ersten Öffnen legen Sie mit dem Einrichtungscode ein Passwort fest. Danach melden Sie sich auf jedem Gerät damit an.'),
+    __('• Vorhandene Daten übernehmen: im bisherigen CUONG OS „Backup“ erstellen und auf dem Server unter „Daten & Sicherung“ mit „Aus Datei öffnen …“ laden.'),
+    __('• Ändern zwei Geräte denselben Eintrag gleichzeitig, lehnt CUONG OS die zweite Änderung ab, statt die erste zu überschreiben. Änderungen anderer Geräte erscheinen nach dem Neuladen oder Seitenwechsel.'),
+    __('• Ohne Verbindung zum Server lässt sich nicht arbeiten. Wer offline arbeiten will, nutzt CUONG OS im Browser mit der Synchronisation.'),
   ]],
   [__('Sichern und wiederherstellen'), [
     __('• „Backup“ oben rechts erstellt eine Datei mit allen Apps, Einträgen, Dateien und dem Verlauf. Auf iPhone und iPad: „In Dateien sichern“.'),

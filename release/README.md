@@ -27,6 +27,13 @@ Abgleich alle fünf Minuten, solange CUONG OS auf diesem Mac geöffnet ist; das 
 Teilnehmern werden nur gelesen; von Kontakten gehen Name, Firma, Geburtstag, erste Telefonnummer und E-Mail hin und her. Vor dem ersten Abgleich ein Backup erstellen. **Noch nicht auf einem echten Mac geprüft.**
 Zum Ausprobieren ohne echte Daten: `node cuong-os-apple.mjs --demo`.
 
+**Anwendungsserver mit zentraler Datenbank (ADR-0113):** Statt je Gerät eine eigene Datenbank zu führen, kann CUONG OS auf einem Rechner im eigenen
+Netz laufen; alle Geräte arbeiten dann mit derselben SQLite-Datenbank. `cuong-os-server.mjs` und `cuong-os.html` in einen Ordner legen,
+`node cuong-os-server.mjs` starten (Node 22.13 oder neuer), die angezeigte Adresse öffnen und mit dem Einrichtungscode ein Passwort festlegen.
+Vorhandene Daten kommen per Backup und „Aus Datei öffnen …“ hinüber. Dauerbetrieb auf dem Mac mini, https über Tailscale, Sicherung und Update:
+`anwendungsserver.md` mit `cuong-os-server.plist`. Ohne Verbindung zum Server ist keine Arbeit möglich; wer offline arbeiten will, nutzt weiter
+die HTML-Datei mit der Synchronisation. **Noch nicht auf einem echten Mac oder iPhone geprüft.**
+
 **Synchronisation zwischen Geräten (ADR-0082):** `node cuong-os-sync.mjs` auf einem Rechner im eigenen Netz starten (Node 18 oder neuer,
 z. B. Mac mini; Optionen `--port 8788`, `--data <Ordner>`; Schlüssel aus `FORGE_SYNC_TOKEN` oder beim Start ausgegeben). Über Tailscale
 erreichbar machen, z. B. mit `tailscale serve --bg --https=8789 8788`. In CUONG OS die Adresse unter „Integrationen → Netz-Freigaben“

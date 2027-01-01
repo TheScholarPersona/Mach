@@ -39,6 +39,28 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
+  apps/forge-server:
+    dependencies:
+      '@forge/adapter-node':
+        specifier: workspace:*
+        version: link:../../packages/adapter-node
+      '@forge/foundation':
+        specifier: workspace:*
+        version: link:../../packages/foundation
+      '@forge/ports':
+        specifier: workspace:*
+        version: link:../../packages/ports
+      '@forge/rpc':
+        specifier: workspace:*
+        version: link:../../packages/rpc
+      '@forge/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
+    devDependencies:
+      vite:
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@22.19.1)(lightningcss@1.33.0)(yaml@2.9.1)
+
   apps/forge-web:
     dependencies:
       '@forge/adapter-sqlite-wasm':
@@ -65,6 +87,9 @@ importers:
       '@forge/ports':
         specifier: workspace:*
         version: link:../../packages/ports
+      '@forge/rpc':
+        specifier: workspace:*
+        version: link:../../packages/rpc
       '@forge/studio-core':
         specifier: workspace:*
         version: link:../../packages/studio-core
@@ -87,6 +112,25 @@ importers:
       vite-plugin-singlefile:
         specifier: 2.3.4
         version: 2.3.4(rollup@4.68.9)(vite@7.3.8(@types/node@22.19.1)(lightningcss@1.33.0)(yaml@2.9.1))
+
+  packages/adapter-node:
+    dependencies:
+      '@forge/foundation':
+        specifier: workspace:*
+        version: link:../foundation
+      '@forge/ports':
+        specifier: workspace:*
+        version: link:../ports
+    devDependencies:
+      '@forge/adapter-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../adapter-sqlite-wasm
+      '@forge/app-service':
+        specifier: workspace:*
+        version: link:../app-service
+      '@forge/data-engine':
+        specifier: workspace:*
+        version: link:../data-engine
 
   packages/adapter-sqlite-wasm:
     dependencies:
@@ -198,6 +242,27 @@ importers:
       '@forge/foundation':
         specifier: workspace:*
         version: link:../foundation
+
+  packages/rpc:
+    dependencies:
+      '@forge/app-service':
+        specifier: workspace:*
+        version: link:../app-service
+      '@forge/data-engine':
+        specifier: workspace:*
+        version: link:../data-engine
+      '@forge/definition':
+        specifier: workspace:*
+        version: link:../definition
+      '@forge/foundation':
+        specifier: workspace:*
+        version: link:../foundation
+      '@forge/ports':
+        specifier: workspace:*
+        version: link:../ports
+      '@forge/vault':
+        specifier: workspace:*
+        version: link:../vault
 
   packages/studio-core:
     dependencies:
