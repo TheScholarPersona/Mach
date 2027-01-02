@@ -2,7 +2,7 @@
 
 ## Inputs
 - Layer 4: Code. Gelesen werden nur die Quellen, die die Erkennung nutzt:
-  - `apps/forge-web/src/worker/protocol.ts` (Dienstmethoden);
+  - `packages/rpc/src/protocol.ts` (Dienstmethoden);
   - `packages/app-service/src/types.ts` (Commands, Ereignisse);
   - `apps/forge-web/src/main.ts` (Seiten).
 - Layer 3: `catalog/catalog.yaml` (welcher Bereich besitzt was: `owns`).

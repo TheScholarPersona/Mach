@@ -306,7 +306,7 @@ features:
       - text: Eine Antwort ohne gültiges JSON-Objekt wird abgelehnt.
         code: aidraft.no_json
     technical:
-      components: [packages/studio-core/src/ai-draft.ts, apps/forge-web/src/ui/ai-draft.ts, apps/forge-web/src/ui/nexus.ts, apps/forge-web/src/ui/studio.ts, apps/forge-web/src/main.ts, apps/forge-web/src/worker/forge.worker.ts]
+      components: [packages/studio-core/src/ai-draft.ts, apps/forge-web/src/ui/ai-draft.ts, apps/forge-web/src/ui/nexus.ts, apps/forge-web/src/ui/studio.ts, apps/forge-web/src/main.ts, packages/rpc/src/core.ts]
       api: [createAiApp]
       routes: [nexus, app:studio]
     acceptance:

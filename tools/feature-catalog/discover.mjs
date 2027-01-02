@@ -1,5 +1,5 @@
 // Erkennung der Bestandteile von CUONG OS (statisch über den TypeScript-AST, ohne die App zu verändern):
-// - api:      Methoden der Dienst-Schnittstelle ForgeApi (apps/forge-web/src/worker/protocol.ts)
+// - api:      Methoden der Dienst-Schnittstelle ForgeApi (packages/rpc/src/protocol.ts)
 // - commands: Command-Arten (packages/app-service/src/types.ts, type Command)
 // - events:   Ereignisarten (packages/app-service/src/types.ts, type DomainEvent)
 // - routes:   Seiten der Oberfläche (apps/forge-web/src/main.ts, type Route; App-Modi als app:data / app:studio)
@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const SOURCES = {
-  api: 'apps/forge-web/src/worker/protocol.ts',
+  api: 'packages/rpc/src/protocol.ts',
   types: 'packages/app-service/src/types.ts',
   routes: 'apps/forge-web/src/main.ts',
 };

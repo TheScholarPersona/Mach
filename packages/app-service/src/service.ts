@@ -5,7 +5,7 @@
  * - Studio: Entwürfe speichern, Plan ansehen, veröffentlichen (über den Migrationsplaner).
  * - Rückgängig über das Journal (dauerhaft, mit Konfliktprüfung).
  */
-import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, type ForgeError, type Result } from '@forge/foundation';
+import { err, forgeError, isUuidV7, newId, ok, sha256HexBytes, unwrap, type ForgeError, type Result } from '@forge/foundation';
 import { cleanFileName, decodeFileRef, encodeFileRef, fieldType, IMAGE_MIME, isSha256, MAX_FILE_BYTES, type CanonicalValue, type FieldSpec } from '@forge/field-types';
 import { automationProblems, buildTemplate, instantiateTemplate, loadDefinition, parseTemplate, resolveRelativeDates, validateDefinition, type AppDefinition, type AppTemplate, type FieldDef, type Filter, type TableDef, type JsonCell, type TemplateRecord, type ValidationReport, type WidgetDef, type AutomationDef, type HandoverDef } from '@forge/definition';
 import type { BlobPort, HttpPort, SnapshotInfo, SnapshotPort, SqlTx, StoragePort } from '@forge/ports';
@@ -31,6 +31,8 @@ import { runAppleSync } from './apple-client.ts';
 import { DEFAULT_NETWORK_ALLOW, isAllowed, listPaths, MAX_RESPONSE_BYTES, normalizeOrigin, parseConnection, responseRows, samplePaths, type Connection } from './connections.ts';
 import { affirmationsView, affirmationTables, cardText, dayCardOf, pickDayCard, randomIndex, withAffirmations, DAY_CARD, type AffirmationCard, type AffirmationsView, type CardDraw } from './affirmations.ts';
 import { dayHistory, dayEntryOf, dayTable, withDayPlan, DAY_RESULTS, type DayEntry, type DayInput } from './day-plan.ts';
+import { crmPerson, crmReminders } from './crm-reminders.ts';
+import { catchUpFrom, EVENT_GRACE_MS, eventIsDue, heldBack, momentOf, OVERVIEW_SPAN_MS, toMessages, type DayOverview, type NotifyMessage, type NotifySettings, type NotifyTarget, type Occasion } from './notifications.ts';
 import { lifeOsOverview, type Cadence, type HabitFrequency, type LifeOsInput, type LifeOsOverview } from './lifeos.ts';
 import { addDays, APPROVAL_LIMIT, AUTOMATION_ORIGINS, conditionMatches, PREVIEW_SAMPLE, PREVIEW_SHOW, dateReachedWhere, enabledAutomations, isDue, local, NOTICE_LOG_SIZE, resolveAssignments, RUN_LOG_SIZE, SCHEDULE_BATCH, shouldFire, valuesBefore, type AutomationApproval, type AutomationNotice, type AutomationRun } from './automation-engine.ts';
 import { buildDataFile, DATA_FORMAT, DATA_FORMAT_VERSION, parseImport, planTableImport, resolveImportTable, type ImportOptions, type TablePlan } from './data-exchange.ts';
@@ -122,6 +124,7 @@ import {
   planMigration,
   purgeRecord,
   recentTransactions,
+  newTxId,
   requireTable,
   restoreRecord,
   runQuery,
@@ -146,7 +149,7 @@ import {
 import { unzip, zip, createBackup, decryptBackup, encryptBackup, ENCRYPTED_BACKUP_EXTENSION, generateBackupKey, isRecipient, passphraseProblems, recipientOf, requiredSecret, sha256Bytes, toCsv, looksLikeSqlite, verifyBackup, verifySqlite, type BackupSecret, type BackupVerification, type CreatedBackup } from '@forge/vault';
 import { EventBus, eventsFromJournal } from './events.ts';
 import { normalizeSyncUrl, readStoredSync, runSync, SPACE_PATTERN, type StoredSync, type SyncReport } from './sync-client.ts';
-import { detachCopy, dropExternalLink, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
+import { detachCopy, dropExternalLink, linkedRecords, listSyncConflicts, resolveSyncConflict as resolveConflictRow, resetOutgoing, syncCounts, type SyncConflict, type SyncCounts } from '@forge/data-engine';
 import { inlineEditProblem } from './cell-edit.ts';
 import { DUE_DAYS_DEFAULT, DUE_DAYS_MAX, dayOf, shiftDay, doneValue, doneValues, dueBucket, dueSourceProblem, dueUpperBound, favoriteKey, isDateField, isDone, normalizeFavorite, readNexusSettings, suggestDueSource, toggleFavoriteIn, type DueBucket, type DueSource, type NexusFavorite, type NexusSettings } from './nexus-personal.ts';
 import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBucket } from './tasks.ts';
@@ -480,11 +483,11 @@ export class SessionService {
   async installApp(definition: unknown, source: 'template' | 'import' | 'studio' | 'ai' = 'template'): Promise<Result<string>> {
     const deny = this.requireDesigner();
     if (deny) return err(deny);
-    const r = await createApp(this.ws, definition, { actor: this.session.actor, source });
+    const txId = newTxId(this.ws);
+    const r = await createApp(this.ws, definition, { actor: this.session.actor, source, txId });
     if (!r.ok) return r;
     this.svc.invalidate(r.value.model.def.app.id);
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok(r.value.model.def.app.id);
   }
 
@@ -558,6 +561,7 @@ export class SessionService {
     if (deny) return err(deny);
     const d = await loadDraft(this.ws, appId);
     if (!d) return err(forgeError('draft.none', 'Kein Entwurf vorhanden'));
+    const txId = newTxId(this.ws);
     const r = await applyMigration(this.ws, appId, d.definition, {
       actor: this.session.actor,
       confirmedSteps: opts.confirmedSteps,
@@ -565,11 +569,11 @@ export class SessionService {
       source: 'studio',
       ...this.migrationSnapshot(),
       afterApply: (tx) => deleteDraftTx(tx, appId,d.definition),
+      txId,
     });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok({ revision: r.value.model.def.app.revision, migrationId: r.value.migrationId });
   }
 
@@ -581,12 +585,6 @@ export class SessionService {
       storeSnapshot: async (bytes: Uint8Array, plan: MigrationPlan) =>
         (await snaps.put(bytes, { reason: `Vor Veröffentlichung Revision ${plan.toRevision} (${plan.severity === 'safe' ? 'sicher' : plan.severity === 'lossy' ? 'verlustbehaftet' : 'destruktiv'})`, createdAt: this.ws.nowIso() })).ref,
     };
-  }
-
-  /** Transaktion des zuletzt geschriebenen Journal-Eintrags (nach Veröffentlichen/Installieren). */
-  private async lastTx(): Promise<string | null> {
-    const recent = await this.ws.storage.transaction((tx) => recentTransactions(tx, 1), 'read');
-    return recent[0]?.txId ?? null;
   }
 
   // ================= Runtime: Lesen =================
@@ -815,10 +813,10 @@ export class SessionService {
     const appId = installed.value;
     if (opts.withData === false || !Object.keys(inst.sampleData).length) return ok({ appId, records: 0 });
     const model = await this.svc.model(appId);
-    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+    const txId = newTxId(this.ws);
+    const r = await inWriteTransaction(this.ws, this.session.actor, async (tx, ctx) => importSample(tx, ctx, model, inst.sampleData), undefined, { txId });
     if (!r.ok) return ok({ appId, records: 0, dataError: r.error.message });
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok({ appId, records: r.value });
   }
 
@@ -993,43 +991,58 @@ export class SessionService {
   async dueItems(days = DUE_DAYS_DEFAULT): Promise<DueOverview> {
     const span = Math.min(DUE_DAYS_MAX, Math.max(0, Math.floor(Number(days) || 0)));
     const today = this.today();
-    const { due } = await this.nexusSettings();
+    const open = await this.openDue(DUE_PER_SOURCE, (f, type) => [
+      { op: 'is_not_empty', field: f.id },
+      { op: 'lt', field: f.id, value: dueUpperBound(today, span, type) },
+    ]);
+    const items: DueItem[] = open.rows.flatMap(({ time: _, day, ...x }) => {
+      const bucket = dueBucket(day, today, span);
+      return bucket && day ? [{ ...x, day, bucket }] : [];
+    });
+    items.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.label.localeCompare(b.label, 'de')));
+    return { today, days: span, sources: (await this.nexusSettings()).due.length, items: items.slice(0, DUE_LIMIT), truncated: open.truncated || items.length > DUE_LIMIT };
+  }
+
+  /**
+   * Nicht erledigte Einträge der Aufgabenquellen, je Quelle nach Datum – Grundlage für „Fällig“, Aufgaben und Mitteilungen.
+   * `range` grenzt über das Datumsfeld ein.
+   */
+  private async openDue(limit: number, range: (dateField: FieldDef, type: 'date' | 'datetime') => Filter[]): Promise<{ rows: OpenDue[]; sources: { appId: string; appName: string; table: TableDef; type: 'date' | 'datetime' }[]; truncated: boolean }> {
     const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
-    const items: DueItem[] = [];
+    const rows: OpenDue[] = [];
+    const sources: { appId: string; appName: string; table: TableDef; type: 'date' | 'datetime' }[] = [];
     let truncated = false;
-    for (const s of due) {
+    for (const s of (await this.nexusSettings()).due) {
       const appName = apps.get(s.appId);
       if (appName === undefined) continue;
-      const model = await this.svc.model(s.appId);
-      const tm = model.tables.get(s.tableId);
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
       if (!tm || dueSourceProblem(s, tm.table)) continue;
       const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
       const type = dateField.type as 'date' | 'datetime';
+      // Uhrzeit: im Zeitpunkt selbst oder, neben einem reinen Datum, im ersten Uhrzeit-Feld (so bei „Erinnerungen“, ADR-0106)
+      const timeField = type === 'date' ? tm.table.fields.find((f) => f.type === 'time' && !f.archived) : undefined;
+      const args = range(dateField, type);
+      sources.push({ appId: s.appId, appName, table: tm.table, type });
       const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
-      const args: Filter[] = [
-        { op: 'is_not_empty', field: dateField.id },
-        { op: 'lt', field: dateField.id, value: dueUpperBound(today, span, type) },
-      ];
       if (doneField) {
         const values = doneValues(doneField);
         if (doneField.type === 'boolean') args.push({ op: 'neq', field: doneField.id, value: true });
         else if (values.length) args.push({ op: 'nin', field: doneField.id, value: values });
       }
       await this.ws.storage.transaction(async (tx) => {
-        const q = await runQuery(tx, tm, { tableId: s.tableId, where: { op: 'and', args }, orderBy: [{ fieldId: dateField.id, dir: 'asc' }], limit: DUE_PER_SOURCE });
+        const q = await runQuery(tx, tm, { tableId: s.tableId, ...(args.length ? { where: { op: 'and', args } } : {}), orderBy: [{ fieldId: dateField.id, dir: 'asc' }], limit });
         if (q.total > q.records.length) truncated = true;
         const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
         for (const r of q.records) {
           if (isDone(doneField, r.values[doneField?.id ?? ''])) continue;
-          const day = dayOf(r.values[dateField.id], type);
-          const bucket = dueBucket(day, today, span);
-          if (!bucket || !day) continue;
-          items.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, bucket, canComplete: !!doneField });
+          const value = r.values[dateField.id];
+          // Mitternacht = ohne Uhrzeit, wie bei ganztägigen Terminen
+          const time = type === 'datetime' ? localTime(value) : timeField ? String(r.values[timeField.id] ?? '').slice(0, 5) : null;
+          rows.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day: dayOf(value, type), time: time && time !== '00:00' ? time : null, canComplete: !!doneField });
         }
       }, 'read');
     }
-    items.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.label.localeCompare(b.label, 'de')));
-    return { today, days: span, sources: due.length, items: items.slice(0, DUE_LIMIT), truncated: truncated || items.length > DUE_LIMIT };
+    return { rows, sources, truncated };
   }
 
   /** Fälligen Eintrag abhaken: setzt das Erledigt-Feld als gewöhnlichen Command (Journal, Rückgängig, Sync). */
@@ -1051,40 +1064,12 @@ export class SessionService {
   /** Alle offenen Einträge der Aufgabenquellen (auch später und ohne Datum), nach Tag sortiert. */
   async tasks(): Promise<TaskOverview> {
     const today = this.today();
-    const { due } = await this.nexusSettings();
-    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
-    const items: TaskItem[] = [];
-    const sources: TaskSourceView[] = [];
-    let truncated = false;
-    for (const s of due) {
-      const appName = apps.get(s.appId);
-      if (appName === undefined) continue;
-      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
-      if (!tm || dueSourceProblem(s, tm.table)) continue;
-      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
-      const type = dateField.type as 'date' | 'datetime';
-      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
-      sources.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, quick: quickCreateProblem(tm.table) === null, dateType: type });
-      const args: Filter[] = [];
-      if (doneField) {
-        const values = doneValues(doneField);
-        if (doneField.type === 'boolean') args.push({ op: 'neq', field: doneField.id, value: true });
-        else if (values.length) args.push({ op: 'nin', field: doneField.id, value: values });
-      }
-      await this.ws.storage.transaction(async (tx) => {
-        const q = await runQuery(tx, tm, { tableId: s.tableId, ...(args.length ? { where: { op: 'and', args } } : {}), orderBy: [{ fieldId: dateField.id, dir: 'asc' }], limit: TASKS_PER_SOURCE });
-        if (q.total > q.records.length) truncated = true;
-        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
-        for (const r of q.records) {
-          if (isDone(doneField, r.values[doneField?.id ?? ''])) continue;
-          const day = dayOf(r.values[dateField.id], type);
-          items.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day, bucket: taskBucket(day, today), canComplete: !!doneField });
-        }
-      }, 'read');
-    }
+    const open = await this.openDue(TASKS_PER_SOURCE, () => []);
+    const items: TaskItem[] = open.rows.map(({ time: _, ...x }) => ({ ...x, bucket: taskBucket(x.day, today) }));
+    const sources: TaskSourceView[] = open.sources.map(({ appId, appName, table, type }) => ({ appId, appName, tableId: table.id, tableName: table.name, quick: quickCreateProblem(table) === null, dateType: type }));
     // Mit Datum zuerst (aufsteigend), dann ohne Datum; gleicher Tag nach Titel
     items.sort((a, b) => (a.day === b.day ? a.label.localeCompare(b.label, 'de') : a.day === null ? 1 : b.day === null ? -1 : a.day < b.day ? -1 : 1));
-    return { today, sources, items: items.slice(0, TASKS_LIMIT), truncated: truncated || items.length > TASKS_LIMIT };
+    return { today, sources, items: items.slice(0, TASKS_LIMIT), truncated: open.truncated || items.length > TASKS_LIMIT };
   }
 
   /** Neue Aufgabe in einer Aufgabenquelle: Titel ins Primärfeld, optional Datum (ein `record.create`). */
@@ -2280,11 +2265,11 @@ export class SessionService {
       // Neue App (ADR-0080): nur Designer, als Akteur der Agent; kein Rückgängig – die App lässt sich wieder löschen
       const deny = this.requireDesigner();
       if (deny) return err(deny);
-      const r = await createApp(this.ws, p.definition, { actor: `api:${p.agent}`, source: 'ai' });
+      const txId = newTxId(this.ws);
+      const r = await createApp(this.ws, p.definition, { actor: `api:${p.agent}`, source: 'ai', txId });
       if (!r.ok) return r;
       this.svc.invalidate(r.value.model.def.app.id);
-      const txId = await this.lastTx();
-      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      await this.svc.emitTx(txId, this.session.origin);
       return ok({ resultId: r.value.model.def.app.id });
     }
     if (p.method === 'extend') {
@@ -2302,11 +2287,11 @@ export class SessionService {
       const plan = await planMigration(this.ws, p.appId, p.definition);
       if (!plan.ok) return plan;
       if (plan.value.plan.severity !== 'safe') return err(forgeError('proposal.not_additive', 'Die Ergänzung würde Vorhandenes ändern'));
-      const r = await applyMigration(this.ws, p.appId, p.definition, { actor: `api:${p.agent}`, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'ai', ...this.migrationSnapshot() });
+      const txId = newTxId(this.ws);
+      const r = await applyMigration(this.ws, p.appId, p.definition, { actor: `api:${p.agent}`, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'ai', txId, ...this.migrationSnapshot() });
       if (!r.ok) return r;
       this.svc.invalidate(p.appId);
-      const txId = await this.lastTx();
-      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      await this.svc.emitTx(txId, this.session.origin);
       return ok({ resultId: p.appId });
     }
     let model: AppModel;
@@ -2593,11 +2578,11 @@ export class SessionService {
     let records = 0;
     if (Object.keys(inst.sampleData).length) {
       const model = await this.svc.model(appId);
-      const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => importSample(tx, ctx, model, inst.sampleData));
+      const txId = newTxId(this.ws);
+      const r = await inWriteTransaction(this.ws, this.session.actor, (tx, ctx) => importSample(tx, ctx, model, inst.sampleData), undefined, { txId });
       if (!r.ok) return ok({ appId, records: 0, report, dataError: r.error.message, archived: false });
       records = r.value;
-      const txId = await this.lastTx();
-      if (txId) await this.svc.emitTx(txId, this.session.origin);
+      await this.svc.emitTx(txId, this.session.origin);
     }
     let archived = false;
     if (opts.archive !== false) {
@@ -3375,6 +3360,118 @@ export class SessionService {
     return run;
   }
 
+  // ================= Mitteilungen (ADR-0115) =================
+
+  /**
+   * Was jetzt zu melden ist. `known` nennt schon gemeldete Anlässe, `since` den Beginn der Mitteilungen – Früheres wird nicht
+   * nachgeholt. Nur lesen. Scheitert ein Teil (z. B. eine beschädigte App), kommen die übrigen trotzdem; `problem` nennt den Grund.
+   */
+  async dueNotifications(settings: NotifySettings, since: number, known: (key: string) => boolean): Promise<{ messages: NotifyMessage[]; problem: string | null }> {
+    const now = this.ws.clock.nowMs();
+    const found: Occasion[] = [];
+    let overview: NotifyMessage | null = null;
+    let problem: string | null = null;
+    const part = async (on: boolean, run: () => Promise<void>) => {
+      if (on) await run().catch((e: unknown) => void (problem = (e as Error)?.message ?? String(e)));
+    };
+    const add = (x: Occasion) => {
+      if (!known(x.key) && !heldBack(settings, x.kind, x.at, now)) found.push(x);
+    };
+    const recordTarget = (x: { appId: string; tableId: string; recordId: string }): NotifyTarget => ({ kind: 'record', appId: x.appId, tableId: x.tableId, recordId: x.recordId });
+
+    await part(settings.events, async () => {
+      const cal = unwrap(await this.calendarEvents(local(now - EVENT_GRACE_MS).day, local(now + settings.eventLead * 60_000).day));
+      const { due } = await this.nexusSettings();
+      const apple = settings.appleEvents ? null : await this.appleRecords('event');
+      for (const e of cal.events) {
+        if (!e.time || apple?.has(e.recordId) || due.some((d) => d.appId === e.appId && d.tableId === e.tableId)) continue;
+        const at = momentOf(e.start, e.time);
+        if (eventIsDue(at, settings.eventLead, since, now)) add({ key: `e:${e.recordId}:${e.start}T${e.time}`, kind: 'event', title: e.label, detail: e.appName, at, target: recordTarget(e) });
+      }
+    });
+
+    const from = catchUpFrom(since, now);
+    await part(settings.tasks, async () => {
+      const days = { from: local(from).day, to: local(now).day };
+      const open = await this.openDue(TASKS_PER_SOURCE, (f, type) => [{ op: 'gte', field: f.id, value: dayBound(days.from, type) }, { op: 'lt', field: f.id, value: dayBound(shiftDay(days.to, 1), type) }]);
+      const apple = settings.appleReminders ? null : await this.appleRecords('reminder');
+      for (const x of open.rows) {
+        // Ohne Uhrzeit: steht in der Tagesübersicht
+        if (!x.day || !x.time || apple?.has(x.recordId)) continue;
+        const at = momentOf(x.day, x.time);
+        if (at >= from && at <= now) add({ key: `t:${x.recordId}:${x.day}T${x.time}`, kind: 'task', title: x.label, detail: x.appName, at, target: recordTarget(x) });
+      }
+    });
+
+    await part(settings.notices, async () => {
+      // Beide Listen beginnen mit dem neuesten; gemeldet wird in der Reihenfolge, in der es geschah
+      for (const n of [...(await this.automationNotices())].reverse()) {
+        const at = Date.parse(n.at);
+        if (!n.read && at >= from) add({ key: `n:${n.id}`, kind: 'notice', title: n.message, detail: [n.label, n.name].filter(Boolean).join(' · '), at, target: n.recordId ? recordTarget({ ...n, recordId: n.recordId }) : { kind: 'notices' } });
+      }
+      for (const x of [...(await this.automationApprovals())].reverse()) {
+        const at = Date.parse(x.at);
+        if (at >= from) add({ key: `a:${x.id}`, kind: 'approval', title: x.name, detail: x.label ?? '', at, target: { kind: 'notices' } });
+      }
+    });
+
+    const today = this.today();
+    const at = momentOf(today, settings.overviewAt);
+    const key = `o:${today}`;
+    await part(settings.overview && at >= since && now >= at && now < at + OVERVIEW_SPAN_MS && !known(key) && !heldBack(settings, 'overview', at, now), async () => {
+      const day = await this.dayOverview(today);
+      overview = { kind: 'overview', keys: [key], dueAt: at, expiresAt: at + OVERVIEW_SPAN_MS, target: day.cockpit ? { kind: 'app', appId: day.cockpit } : { kind: 'planning' }, content: { overview: day.overview } };
+    });
+    return { messages: [...(overview ? [overview] : []), ...toMessages(found, now)], problem };
+  }
+
+  /** Inhalt der Tagesübersicht; `cockpit` = Life-OS-App, in der „Mein Tag“ eingerichtet ist. */
+  private async dayOverview(today: string): Promise<{ overview: DayOverview; cockpit: string | null }> {
+    const plan = unwrap(await this.planning(today, 1));
+    const day = plan.days[0]!;
+    const overview: DayOverview = {
+      events: day.events.map((e) => ({ label: e.label, time: e.start === today ? e.time : null })),
+      tasks: day.tasks.map((t) => t.label),
+      overdue: plan.overdue.length,
+      contacts: [],
+      focus: day.focus.filter((f) => !f.done).map((f) => f.label),
+    };
+    let cockpit: string | null = null;
+    for (const app of await this.listApps()) {
+      const model = await this.svc.model(app.id);
+      const days = !cockpit && model.def['x-cuong-lifeos'] === 1 ? await this.dayEntries(model) : null;
+      if (days) {
+        cockpit = app.id;
+        overview.goal = dayEntryOf(days, today)?.goal || null;
+      }
+      const contacts = model.def['x-cuong-crm'] === 1 ? model.def.tables.find((t) => t.key === 'kontakte' && !t.archived) : undefined;
+      if (contacts) overview.contacts.push(...(await this.contactsDue(model, contacts, today)));
+    }
+    return { overview, cockpit };
+  }
+
+  /** Namen der Kontakte mit offenen Erinnerungen bis heute, die neuesten zuerst. */
+  private async contactsDue(model: AppModel, table: TableDef, today: string): Promise<string[]> {
+    const due: { name: string; date: string }[] = [];
+    for (const r of await this.allRecords(model, requireTable(model, table.id))) {
+      try {
+        const data = Object.fromEntries(table.fields.map((f) => [f.key, String(r.values[f.id] ?? '')]));
+        const last = crmReminders(crmPerson(data), today).filter((x) => !x.done && x.date <= today).at(-1);
+        if (last) due.push({ name: String(r.values[table.primaryFieldId] ?? ''), date: last.date });
+      } catch {
+        // Unlesbare Erinnerungen dieses Kontakts: Die CRM-Ansicht weist darauf hin
+      }
+    }
+    return due.sort((a, b) => (a.date === b.date ? a.name.localeCompare(b.name, 'de') : a.date < b.date ? 1 : -1)).map((x) => x.name);
+  }
+
+  /** Einträge, die gerade mit Apple abgeglichen werden – Apple meldet sie selbst. */
+  private async appleRecords(kind: AppleKind): Promise<Set<string>> {
+    const s = await this.storedApple();
+    const links = s.enabled ? s.links.filter((l) => l.kind === kind).map((l) => l.id) : [];
+    return this.ws.storage.transaction((tx) => linkedRecords(tx, links), 'read');
+  }
+
   // ================= Ordner verbinden (ADR-0072) =================
 
   /**
@@ -3959,11 +4056,11 @@ export class SessionService {
     const p = await planMigration(this.ws, appId, next);
     if (!p.ok) return p;
     if (p.value.plan.severity !== 'safe') return err(forgeError('lifeos.extend_unsafe', 'Die Ergänzung wäre keine reine Erweiterung'));
-    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: p.value.plan.definitionHash, source: 'studio', ...this.migrationSnapshot() });
+    const txId = newTxId(this.ws);
+    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: p.value.plan.definitionHash, source: 'studio', txId, ...this.migrationSnapshot() });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok(true);
   }
 
@@ -4955,7 +5052,8 @@ export class SessionService {
     const unsafe = plan.value.plan.steps.find((s) => s.op !== 'metadata');
     if (unsafe) return err(forgeError('handover.structure', `Nur Vorlagen dürfen sich ändern (${unsafe.description})`));
     if (!plan.value.plan.steps.length) return ok({ revision: active.app.revision });
-    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'studio' });
+    const txId = newTxId(this.ws);
+    const r = await applyMigration(this.ws, appId, next, { actor: this.session.actor, confirmedSteps: [], expectedDefinitionHash: plan.value.plan.definitionHash, source: 'studio', txId });
     if (!r.ok) return r;
     this.svc.invalidate(appId);
     const draft = await loadDraft(this.ws, appId);
@@ -4966,8 +5064,7 @@ export class SessionService {
       if (d.app) d.app = { ...d.app, revision: r.value.model.def.app.revision + 1 };
       await saveDraft(this.ws, appId, JSON.stringify(d), this.session.actor);
     }
-    const txId = await this.lastTx();
-    if (txId) await this.svc.emitTx(txId, this.session.origin);
+    await this.svc.emitTx(txId, this.session.origin);
     return ok({ revision: r.value.model.def.app.revision });
   }
 
@@ -5257,6 +5354,19 @@ export interface FavoriteView extends NexusFavorite {
   label: string;
   appName: string;
   detail: string;
+}
+
+/** Offener Eintrag einer Aufgabenquelle. */
+interface OpenDue {
+  appId: string;
+  appName: string;
+  tableId: string;
+  tableName: string;
+  recordId: string;
+  label: string;
+  day: string | null;
+  time: string | null;
+  canComplete: boolean;
 }
 
 /** Ein fälliger Eintrag (ADR-0085). */

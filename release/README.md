@@ -6,8 +6,8 @@
 nicht der Datei – unter derselben Adresse (z. B. `http://localhost:3000/` oder derselbe Webspace) sind nach dem Umstieg alle Daten da.
 Zur Sicherheit vorher ein Backup erstellen. Die alte `forge.html` danach löschen und das Home-Bildschirm-Symbol neu anlegen.
 
-**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan nach ADR-0099: 0.7 Gerätetest, 0.8 verschlüsselter Sync, 0.9 Härtung, 1.0 Ende März 2027, danach iPhone und Alltag). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
-Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
+**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan nach ADR-0114: 0.7 Gerätetest, 0.8 Mitteilungen und Abgleich auch bei geschlossenem CUONG OS, 0.9 Härtung, 1.0 Ende März 2027, danach ein Eingang für alles und mehrere Personen). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
+Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.7.md`.
 
 **So nutzen:**
 - **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/cuong-os.html` in Safari öffnen.
@@ -23,9 +23,22 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 `node cuong-os-apple.mjs --check` ausführen: Das liest nur, fragt nach dem Zugriff und zeigt Kalender, Listen und Adressbücher. Danach
 `node cuong-os-apple.mjs` starten und geöffnet lassen. In CUONG OS unter „Integrationen → Apple Kalender, Erinnerungen & Kontakte“ Adresse
 (`http://127.0.0.1:8790`) und Schlüssel eintragen, Kalender, Listen und Adressbücher verbinden, „Vorschau“ ansehen, „Jetzt abgleichen“. Danach läuft der
-Abgleich alle fünf Minuten, solange CUONG OS auf diesem Mac geöffnet ist; das iPhone gleicht über iCloud mit. Terminserien und Termine mit
+Abgleich alle fünf Minuten, solange CUONG OS auf diesem Mac geöffnet ist (mit dem Anwendungsserver immer); das iPhone gleicht über iCloud mit. Terminserien und Termine mit
 Teilnehmern werden nur gelesen; von Kontakten gehen Name, Firma, Geburtstag, erste Telefonnummer und E-Mail hin und her. Vor dem ersten Abgleich ein Backup erstellen. **Noch nicht auf einem echten Mac geprüft.**
 Zum Ausprobieren ohne echte Daten: `node cuong-os-apple.mjs --demo`.
+
+**Anwendungsserver mit zentraler Datenbank (ADR-0113):** Statt je Gerät eine eigene Datenbank zu führen, kann CUONG OS auf einem Rechner im eigenen
+Netz laufen; alle Geräte arbeiten dann mit derselben SQLite-Datenbank. `cuong-os-server.mjs` und `cuong-os.html` in einen Ordner legen,
+`node cuong-os-server.mjs` starten (Node 22.13 oder neuer), die angezeigte Adresse öffnen und mit dem Einrichtungscode ein Passwort festlegen.
+Vorhandene Daten kommen per Backup und „Aus Datei öffnen …“ hinüber. Dauerbetrieb auf dem Mac mini, https über Tailscale, Sicherung und Update:
+`anwendungsserver.md` mit `cuong-os-server.plist`. Ohne Verbindung zum Server ist keine Arbeit möglich; wer offline arbeiten will, nutzt weiter
+die HTML-Datei mit der Synchronisation. **Noch nicht auf einem echten Mac oder iPhone geprüft.**
+
+**Mitteilungen bei geschlossenem CUONG OS (ADR-0115):** Mit dem Anwendungsserver kommen Termine, Aufgaben mit Uhrzeit, Hinweise aus Automationen
+und morgens eine Tagesübersicht als Mitteilung auf iPhone, iPad und Mac, auch wenn CUONG OS überall geschlossen ist. Einschalten auf jedem
+Gerät unter „Daten & Sicherung → Mitteilungen“; dort stehen auch Ruhezeit, Uhrzeiten und „Ohne Inhalt“ für den Sperrbildschirm. Nötig sind
+https (z. B. `tailscale serve`) und auf dem iPhone CUONG OS auf dem Home-Bildschirm. Auch der Abgleich mit Apple läuft dann auf dem Server.
+Anleitung: `anwendungsserver.md`, Abschnitt 5. **Noch nicht auf einem echten iPhone oder Mac geprüft.**
 
 **Synchronisation zwischen Geräten (ADR-0082):** `node cuong-os-sync.mjs` auf einem Rechner im eigenen Netz starten (Node 18 oder neuer,
 z. B. Mac mini; Optionen `--port 8788`, `--data <Ordner>`; Schlüssel aus `FORGE_SYNC_TOKEN` oder beim Start ausgegeben). Über Tailscale

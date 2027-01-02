@@ -1,6 +1,6 @@
 # ADR-0100: Ende-zu-Ende-Verschlüsselung des Syncs
 
-- **Status:** Vorgeschlagen (Anwender, 2026-12-20: Verschlüsselung ist **wählbar, nicht Pflicht**; Fragen 2 und 3 unter „Zu entscheiden“ stehen aus; Umsetzung in 0.8 nach ADR-0099)
+- **Status:** Vorgeschlagen, ohne Termin zurückgestellt durch [ADR-0114](0114-versionsplan-2027-drei-spruenge.md) und kein Kriterium mehr für 1.0 (Anwender, 2026-12-20: Verschlüsselung ist **wählbar, nicht Pflicht**; Fragen 2 und 3 unter „Zu entscheiden“ stehen aus)
 - **Präzisiert:** ADR-0099 Punkt 4 – „Der Sync ist Ende-zu-Ende-verschlüsselt“ heißt: Die Verschlüsselung ist verfügbar und nachgewiesen, nicht für jeden Raum vorgeschrieben
 - **Kategorie:** [EMPFEHLUNG]
 - **Datum:** 2026-12-20

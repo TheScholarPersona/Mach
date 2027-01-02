@@ -22,6 +22,8 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Speicher, OPFS, Einzeldatei, `file://` | ADR-0011, ADR-0021, ADR-0053, [Spike S1·S3·S6](spikes/S1-S3-S6-sqlite-opfs-singlefile.md) |
 | Sicherung, Verschlüsselung | [09](architecture/09-backup-und-wiederherstellung.md), ADR-0017, ADR-0029 |
 | Synchronisation zwischen Geräten (eigener Sync-Server) | [06](architecture/06-persistenz-und-synchronisation.md), ADR-0013, ADR-0082, ADR-0083, `release/sync-server-mac-mini.md`, `packages/data-engine/src/sync.ts`, `packages/app-service/src/sync-client.ts`, `tools/forge-sync/sync-server.mjs` |
+| Anwendungsserver mit zentraler Datenbank | ADR-0113, `release/anwendungsserver.md`, `apps/forge-server`, `packages/rpc/src/core.ts`, `packages/adapter-node`, `apps/forge-web/src/rpc-http.ts`, `apps/forge-web/src/ui/server.ts`, `tests/e2e/server.e2e.mjs` |
+| Mitteilungen bei geschlossenem CUONG OS, Arbeit ohne offene Seite | ADR-0115, `packages/app-service/src/notifications.ts`, `apps/forge-server/src/notifier.ts`, `apps/forge-server/src/web-push.ts`, `apps/forge-server/src/background.ts`, `apps/forge-server/src/push-worker.js`, `apps/forge-web/src/ui/notifications.ts`, `tests/e2e/mitteilungen.e2e.mjs` |
 | Apple Kalender, Erinnerungen und Kontakte (Hilfsprogramm auf dem Mac) | ADR-0106, ADR-0108, `tools/forge-apple/apple-bridge.mjs` (Kopie in `release/`), `packages/app-service/src/apple-sync.ts`, `packages/app-service/src/apple-client.ts`, `packages/data-engine/src/external-links.ts`, `apps/forge-web/src/ui/apple.ts` |
 | Befehlsmenü und Schnellanlage (Cmd/Strg+K) | ADR-0084, ADR-0025, `packages/app-service/src/command-menu.ts`, `apps/forge-web/src/ui/command-menu.ts` |
 | Nexus persönlich (Favoriten, Fällig, Hinweise, Karten) | ADR-0085, `packages/app-service/src/nexus-personal.ts`, `apps/forge-web/src/ui/nexus.ts`, `apps/forge-web/src/ui/nexus-customize.ts`, `apps/forge-web/src/ui/favorites.ts` |
@@ -37,7 +39,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | SharePoint-Paket (Apps als Listen) | ADR-0095, `packages/app-service/src/sharepoint-export.ts`, `exportSharePoint` in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/exchange.ts` |
 | Planung (Tag, Woche, Jahr, Fokus, Ziele) | ADR-0096, ADR-0097, `packages/app-service/src/planning.ts`, Planungsabschnitt in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/planning.ts` |
 | Offline-Start (Service Worker) | ADR-0098, `tools/forge-offline/cuong-os-sw.js` (Kopie in `release/`), `apps/forge-web/src/ui/offline.ts`, `bootScript` in `tools/build/forge-single-file.ts`, `assessOffline` in `packages/app-service/src/health.ts` |
-| Versionsplan, Gerätetest, Freigabe 1.0 | ADR-0099, [`roadmap-2027.md`](roadmap-2027.md), [`geraetetest-0.7.md`](geraetetest-0.7.md); Sync-Verschlüsselung ADR-0100 (Vorschlag) |
+| Versionsplan, Gerätetest, Freigabe 1.0 | ADR-0114, [`roadmap-2027.md`](roadmap-2027.md), [`geraetetest-0.7.md`](geraetetest-0.7.md); Sync-Verschlüsselung ADR-0100 (Entwurf, zurückgestellt) |
 | Texte, Übersetzung | ADR-0068, `apps/forge-web/src/i18n/en.json`, `node tools/check-i18n.mjs` |
 | Feature-Katalog | [Workflow „Feature-Katalog“](workflows/feature-katalog/CONTEXT.md), Stage für Stage; Regeln in [feature-katalog.md](feature-katalog.md) |
 | CI rot | `gh api repos/{owner}/{repo}/commits/{sha}/check-runs`, dann [Feedback-Protokoll](feedback/protokoll.md) nach bekannten Ursachen durchsuchen |

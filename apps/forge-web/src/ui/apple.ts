@@ -1,5 +1,6 @@
 /**
  * Apple Kalender, Erinnerungen und Kontakte (ADR-0106): Abschnitt unter „Integrationen“ und der regelmäßige Abgleich im Hintergrund.
+ * Auf dem Anwendungsserver gleicht dieser selbst ab (ADR-0115); die Seite zeigt dann nur neue Ergebnisse.
  * Gelesen und geschrieben wird über das Hilfsprogramm auf dem Mac (cuong-os-apple.mjs); geplant wird im Dienst (Worker).
  */
 import { APPLE_DEFAULT_URL, appleFieldsProblem, suggestAppleFields, type AppleDirection, type AppleKind, type AppleLink, type AppleLinkReport, type AppleLists, type AppleReport, type AppleSettingsView } from '@forge/app-service';
@@ -7,8 +8,11 @@ import type { AppDefinition } from '@forge/definition';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { button, confirmBox, el, toast } from './dom.ts';
 import { __ } from './i18n.ts';
+import { SERVER_MODE } from './server.ts';
 
 const APPLE_INTERVAL_MS = 5 * 60_000;
+/** Server-Betrieb: So oft fragt die Seite nach einem neuen Ergebnis. */
+const WATCH_INTERVAL_MS = 60_000;
 
 const directionText = (d: AppleDirection): string => (d === 'both' ? __('beide Richtungen') : d === 'import' ? __('nur von Apple hierher') : __('nur von hier zu Apple'));
 
@@ -72,6 +76,7 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
     else if (opts.dryRun) preview = r.value;
     else {
       preview = null;
+      seen = r.value.at;
       toast(r.value.confirmDeletes ? __('Bitte die Löschungen bestätigen') : changes(r.value) ? __('Abgeglichen: {n} Änderungen', { n: changes(r.value) }) : __('Abgeglichen – nichts Neues'), r.value.confirmDeletes ? 'bad' : 'ok');
     }
     render(await api.appleSettings());
@@ -173,7 +178,7 @@ export async function renderApplePanel(panel: HTMLElement, api: ForgeApi, onApps
   const grid = el('div', 'form-grid');
   grid.append(labeled(__('Adresse des Apple-Hilfsprogramms'), url), labeled(__('Schlüssel des Apple-Hilfsprogramms'), token));
   const on = el('label', 'check');
-  on.append(enabled, el('span', 'field-label', __('Eingeschaltet (alle fünf Minuten abgleichen, solange CUONG OS offen ist)')));
+  on.append(enabled, el('span', 'field-label', SERVER_MODE ? __('Eingeschaltet (der Server gleicht alle fünf Minuten ab)') : __('Eingeschaltet (alle fünf Minuten abgleichen, solange CUONG OS offen ist)')));
   const save = el('button', 'primary', __('Speichern'));
   save.type = 'submit';
   save.dataset.role = 'apple-save';
@@ -244,6 +249,7 @@ export async function runAppleNow(api: ForgeApi): Promise<number> {
     toast(r.error.message, 'bad');
     return 0;
   }
+  seen = r.value.at;
   const problem = r.value.links.flatMap((l) => l.problems)[0];
   if (r.value.confirmDeletes) toast(__('Abgleich mit Apple wartet auf Bestätigung – siehe Integrationen'), 'bad');
   else if (problem) toast(problem, 'bad');
@@ -259,6 +265,8 @@ let lastRun = 0;
 let appliedCb: (n: number) => void = () => {};
 let waitingCb: () => void = () => {};
 let waitingShown = false;
+/** Zeitpunkt des zuletzt hier gezeigten Ergebnisses (Server-Betrieb); undefined = noch keines gelesen. */
+let seen: string | undefined;
 
 /** Startet (oder beendet) den regelmäßigen Abgleich gemäß den Einstellungen. */
 export function restartAppleLoop(api: ForgeApi, onApplied?: (n: number) => void, onWaiting?: () => void): void {
@@ -268,12 +276,13 @@ export function restartAppleLoop(api: ForgeApi, onApplied?: (n: number) => void,
   timer = null;
   void api.appleSettings().then((s) => {
     if (!s.enabled || !s.hasToken) return;
-    timer = setInterval(() => void runOnce(api), APPLE_INTERVAL_MS);
-    void runOnce(api);
+    const run = SERVER_MODE ? watchServer : runOnce;
+    timer = setInterval(() => void run(api), SERVER_MODE ? WATCH_INTERVAL_MS : APPLE_INTERVAL_MS);
+    void run(api);
     if (listening) return;
     listening = true;
     // Zurück im Fenster: gleich abgleichen, aber höchstens einmal je Minute
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && timer && Date.now() - lastRun > 60_000 && void runOnce(api));
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && timer && Date.now() - lastRun > 60_000 && void run(api));
   });
 }
 
@@ -282,8 +291,21 @@ async function runOnce(api: ForgeApi): Promise<void> {
   lastRun = Date.now();
   if (!(await api.appleSettings()).links.length) return;
   const r = await api.appleSync();
-  if (!r.ok) return; // Fehler stehen unter „Integrationen“; kein Hinweis bei jedem Versuch (z. B. Mac nicht erreichbar)
-  if (changesHere(r.value) && r.value.executed) appliedCb(changesHere(r.value));
-  if (r.value.confirmDeletes && !waitingShown) waitingCb();
-  waitingShown = !!r.value.confirmDeletes;
+  if (r.ok) announce(r.value); // Fehler stehen unter „Integrationen“; kein Hinweis bei jedem Versuch (z. B. Mac nicht erreichbar)
+}
+
+async function watchServer(api: ForgeApi): Promise<void> {
+  if (document.visibilityState === 'hidden') return;
+  lastRun = Date.now();
+  const r = (await api.appleSettings()).lastReport;
+  if (!r || r.at === seen) return;
+  // Beim Start zeigt die Seite den Stand dieses Ergebnisses schon
+  announce(seen === undefined ? { ...r, links: [] } : r);
+  seen = r.at;
+}
+
+function announce(r: AppleReport): void {
+  if (changesHere(r) && r.executed) appliedCb(changesHere(r));
+  if (r.confirmDeletes && !waitingShown) waitingCb();
+  waitingShown = !!r.confirmDeletes;
 }

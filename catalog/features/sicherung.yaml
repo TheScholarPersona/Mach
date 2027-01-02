@@ -589,7 +589,7 @@ features:
       - Speicherorte im Browser entstehen nur aus der ID; die erste Datenbank behält ihre bisherigen Speicherorte.
       - Gewechselt wird mit Neuladen; jede Datenbank hat eigene Dateien, Schnappschüsse, Einstellungen und eigenen Verlauf.
     technical:
-      components: [packages/app-service/src/database-registry.ts, packages/adapter-sqlite-wasm/src/index.ts, apps/forge-web/src/worker/forge.worker.ts, apps/forge-web/src/ui/databases.ts]
+      components: [packages/app-service/src/database-registry.ts, packages/adapter-sqlite-wasm/src/index.ts, packages/rpc/src/core.ts, apps/forge-web/src/ui/databases.ts]
       api: [listDatabases, createDatabase, renameDatabase, deleteDatabase, switchDatabase, openDatabaseFromBackup]
       routes: [settings]
     acceptance:
@@ -915,5 +915,215 @@ features:
       - kind: e2e
         file: tests/e2e/forge-web.e2e.mjs
         test: SharePoint-Paket unvollständig
+        covers: [oberflaeche]
+    comparisons: { studio-3.0: neu }
+  - id: sicherung.anwendungsserver
+    title: Anwendungsserver mit zentraler Datenbank
+    group: sicherung.server
+    summary: 'Hält eine gemeinsame SQLite-Datenbank für alle Geräte auf einem eigenen Rechner – mit Anmeldung, Schutz vor gegenseitigem Überschreiben und täglichem Backup; die Browser-Fassung bleibt daneben nutzbar (ADR-0113).'
+    usage:
+      - channel: oberflaeche
+        text: 'Adresse des Servers öffnen und anmelden; „Daten & Sicherung → Server“ für Passwort, Abmelden und den Stand des täglichen Backups.'
+      - channel: dateien
+        text: 'release/cuong-os-server.mjs zusammen mit cuong-os.html; Anleitung in release/anwendungsserver.md, Dienst mit cuong-os-server.plist.'
+    rules:
+      - text: Die Einrichtung verlangt den Code aus dem Serverprotokoll und ist nur einmal möglich.
+        code: auth.already_setup
+      - text: Nach fünf falschen Passwörtern ist der Absender zeitweise gesperrt.
+        code: auth.locked
+      - Ein Datenbankwechsel gilt für alle Geräte; Seiten mit der vorherigen Datenbank müssen neu laden.
+      - Ohne Verbindung zum Server ist keine Arbeit möglich.
+    dependsOn: [sicherung.datenbanken, sicherung.backup]
+    technical:
+      components: [apps/forge-server/src/server.ts, apps/forge-server/src/auth.ts, apps/forge-server/src/data.ts, packages/rpc/src/core.ts, packages/adapter-node/src/sqlite.ts, apps/forge-web/src/rpc-http.ts, apps/forge-web/src/ui/server.ts]
+      routes: [settings]
+      notes: [ADR-0113, release/anwendungsserver.md]
+    acceptance:
+      - id: anmeldung
+        kind: regel
+        code: auth.already_setup
+        text: Ohne Anmeldung gibt es keinen Zugriff; eine zweite Einrichtung wird mit auth.already_setup abgelehnt.
+      - id: sperre
+        kind: regel
+        code: auth.locked
+        text: Nach fünf Fehlversuchen wird auch das richtige Passwort zeitweise mit auth.locked abgelehnt.
+      - id: gemeinsam
+        kind: effekt
+        text: Mehrere Geräte arbeiten mit denselben Daten; eine veraltete Änderung wird abgelehnt, Daten überstehen einen Neustart.
+      - id: wechsel
+        kind: effekt
+        text: Nach einem Datenbankwechsel schreibt kein anderes Gerät in die falsche Datenbank.
+      - id: backup
+        kind: effekt
+        text: Der Server sichert täglich bei Änderungen und begrenzt die Zahl der Backups.
+      - id: ausfall
+        kind: effekt
+        text: Fällt der Server aus, erscheint ein Hinweis; die Eingabe bleibt und lässt sich danach speichern.
+    evidence:
+      - kind: integration
+        file: apps/forge-server/test/server.test.ts
+        test: 'Einrichtung nur mit Code, danach nicht erneut; ohne Anmeldung kein Zugriff'
+        covers: [anmeldung]
+      - kind: integration
+        file: apps/forge-server/test/server.test.ts
+        test: 'sperrt nach fünf Fehlversuchen auch das richtige Passwort für eine Weile'
+        covers: [sperre]
+      - kind: integration
+        file: apps/forge-server/test/server.test.ts
+        test: 'zwei Geräte arbeiten auf einer Datenbank; gleichzeitige Änderung wird als Konflikt abgelehnt; Neustart behält alles'
+        covers: [gemeinsam]
+      - kind: integration
+        file: apps/forge-server/test/server.test.ts
+        test: 'Datenbank gewechselt: andere Geräte schreiben nicht in die falsche'
+        covers: [wechsel]
+      - kind: integration
+        file: apps/forge-server/test/server.test.ts
+        test: 'tägliches Backup: nur bei Änderungen, begrenzte Zahl, zählt nicht als eigenes Backup'
+        covers: [backup]
+      - kind: e2e
+        file: tests/e2e/server.e2e.mjs
+        test: 'Ausfall: Hinweis „Server nicht erreichbar“'
+        covers: [ausfall]
+      - kind: e2e
+        file: tests/e2e/server.e2e.mjs
+        test: 'Neustart: offenes Formular lässt sich wieder speichern'
+        covers: [ausfall]
+      - kind: e2e
+        file: tests/e2e/server.e2e.mjs
+        test: 'Zweites Gerät sieht dieselbe App'
+        covers: [gemeinsam]
+    comparisons: { studio-3.0: neu }
+  - id: sicherung.mitteilungen
+    title: Mitteilungen bei geschlossenem CUONG OS
+    group: sicherung.server
+    summary: 'Der Anwendungsserver meldet Termine, Aufgaben mit Uhrzeit und Hinweise aus Automationen auf iPhone, iPad und Mac und schickt täglich eine Tagesübersicht, auch wenn CUONG OS überall geschlossen ist (ADR-0115).'
+    usage:
+      - channel: oberflaeche
+        text: '„Daten & Sicherung → Mitteilungen“: je Gerät einschalten und testen; Arten, Vorlauf, Tagesübersicht, Ruhezeit und „Ohne Inhalt“ gelten für alle Geräte. Antippen öffnet den Eintrag.'
+      - channel: dateien
+        text: 'Anleitung in release/anwendungsserver.md, Abschnitt 5; Geräte und Werte liegen in mitteilungen.json im Datenordner des Servers.'
+    rules:
+      - Jeder Anlass wird genau einmal gemeldet, auch über einen Neustart des Servers; ein verschobener Eintrag ist ein neuer Anlass.
+      - Einzeln gemeldet wird nur, was eine Uhrzeit hat und nach dem Einschalten fällig wird. Alles andere steht in der Tagesübersicht.
+      - In der Ruhezeit warten Hinweise und Verspätetes; was eine eigene Uhrzeit hat, kommt pünktlich.
+      - Abmelden, Entfernen und Passwortänderung beenden die Zustellung an das Gerät.
+      - 'Braucht https und auf dem iPhone CUONG OS auf dem Home-Bildschirm (iOS ab 16.4). Geprüft mit Chromium und einem nachgebauten Push-Dienst, noch nicht auf einem echten iPhone oder Mac.'
+    dependsOn: [sicherung.anwendungsserver]
+    technical:
+      components: [packages/app-service/src/notifications.ts, packages/app-service/src/crm-reminders.ts, packages/app-service/src/service.ts, apps/forge-server/src/notifier.ts, apps/forge-server/src/web-push.ts, apps/forge-server/src/background.ts, apps/forge-server/src/web-app.ts, apps/forge-server/src/push-worker.js, apps/forge-web/src/ui/notifications.ts, packages/rpc/src/server-contract.ts]
+      routes: [settings]
+      notes: [ADR-0115, release/anwendungsserver.md]
+    acceptance:
+      - id: einmal
+        kind: effekt
+        text: Ein Termin meldet sich 15 Minuten vorher auf jedem Gerät genau einmal, auch wenn der Server dazwischen neu startet.
+      - id: geschlossen
+        kind: effekt
+        text: Mitteilungen kommen an, ohne dass irgendwo eine Seite geöffnet ist.
+      - id: uebersicht
+        kind: effekt
+        text: Die Tagesübersicht kommt einmal am Tag zur eingestellten Zeit und nennt Termine, Fälliges, Kontakte, Fokus und Ziel des Tages.
+      - id: ruhezeit
+        kind: regel
+        text: In der Ruhezeit warten Hinweise und Verspätetes bis zu ihrem Ende, Pünktliches nicht.
+      - id: stoerung
+        kind: effekt
+        text: Ist der Push-Dienst gestört, wartet die Nachricht und kommt später einmal; der Grund steht beim Gerät. Verfallenes wird nicht verschickt.
+      - id: geraete
+        kind: effekt
+        text: Nach Abmelden, Entfernen oder Passwortänderung bekommt ein Gerät nichts mehr; die nächste Anmeldung setzt die Zustellung fort.
+      - id: schutz
+        kind: regel
+        text: Der Text ist bis zum Gerät verschlüsselt, „ohne Inhalt“ verschickt keine Titel, und angenommen werden nur bekannte Push-Dienste.
+      - id: antippen
+        kind: effekt
+        text: Antippen öffnet den gemeldeten Eintrag, auch nach einer nötigen Anmeldung; ein angefangenes Formular geht dabei nicht verloren.
+      - id: oberflaeche
+        kind: effekt
+        text: Ein- und Ausschalten, Testmitteilung und Geräteliste funktionieren am Rechner und auf 390 px; wo es nicht geht, steht der nächste Schritt.
+    evidence:
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'Termin 15 Minuten vorher an alle Geräte, genau einmal – auch über einen Neustart; Antippen führt zum Eintrag'
+        covers: [einmal]
+      - kind: integration
+        file: packages/app-service/test/notifications.test.ts
+        test: 'Termin genau einmal, 15 Minuten vorher; verschoben ist er ein neuer Anlass; ganztägige melden sich nicht'
+        covers: [einmal]
+      - kind: integration
+        file: packages/app-service/test/notifications.test.ts
+        test: 'Aufgabe zur Uhrzeit aus dem eigenen Uhrzeit-Feld; ohne Uhrzeit, erledigt oder von vor dem Einschalten nicht'
+        covers: [einmal]
+      - kind: integration
+        file: packages/app-service/test/notifications.test.ts
+        test: 'Tagesübersicht: einmal am Tag zur eingestellten Zeit mit Terminen, Fälligem, Kontakten, Fokus und Ziel des Tages'
+        covers: [uebersicht]
+      - kind: integration
+        file: packages/app-service/test/notifications.test.ts
+        test: 'Aufgabe aus einem Zeitpunktfeld; Verspätetes wartet auf das Ende der Ruhezeit, Pünktliches nicht'
+        covers: [ruhezeit]
+      - kind: integration
+        file: packages/app-service/test/notifications.test.ts
+        test: 'Hinweise und Freigaben aus Automationen: ungelesen, einmal, in der Ruhezeit erst danach'
+        covers: [ruhezeit, einmal]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'Push-Dienst gestört: die Nachricht wartet – auch über einen Neustart – und kommt dann einmal; der Grund steht beim Gerät'
+        covers: [stoerung]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'Verfallenes wird nicht mehr verschickt, zu Großes verworfen'
+        covers: [stoerung]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'Zustellung ruht nach Abmelden, Passwortänderung und Abmeldung beim Push-Dienst; die nächste Anmeldung setzt sie fort'
+        covers: [geraete]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'Gerät von einem anderen aus entfernen: Es bekommt nichts mehr und erfährt es beim nächsten Öffnen'
+        covers: [geraete]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'verschlüsselt das Beispiel aus RFC 8291 Byte für Byte gleich'
+        covers: [schutz]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'Werte gelten sofort und nach einem Neustart; „ohne Inhalt“ verschickt keine Titel'
+        covers: [schutz]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'nur mit Anmeldung, nur von der eigenen Seite, nur bekannte Push-Dienste und gültige Schlüssel'
+        covers: [schutz]
+      - kind: e2e
+        file: tests/e2e/mitteilungen.e2e.mjs
+        test: 'Ohne offene Seite und nach einem Neustart des Servers kommt der Termin an'
+        covers: [geschlossen]
+      - kind: e2e
+        file: tests/e2e/mitteilungen.e2e.mjs
+        test: 'Ohne offene Seite kommt die Tagesübersicht zur eingestellten Zeit'
+        covers: [geschlossen, uebersicht]
+      - kind: e2e
+        file: tests/e2e/mitteilungen.e2e.mjs
+        test: 'Antippen öffnet nach der Anmeldung den gemeldeten Eintrag'
+        covers: [antippen]
+      - kind: e2e
+        file: tests/e2e/mitteilungen.e2e.mjs
+        test: 'Nach „Abbrechen“ ist die Eingabe noch da'
+        covers: [antippen]
+      - kind: e2e
+        file: tests/e2e/mitteilungen.e2e.mjs
+        test: 'Testmitteilung kommt verschlüsselt an und wird angezeigt'
+        covers: [oberflaeche, schutz]
+      - kind: e2e
+        file: tests/e2e/mitteilungen.e2e.mjs
+        test: 'Mitteilungen passen auf 390 px, alle Bedienelemente sind groß genug'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/mitteilungen.e2e.mjs
+        test: 'iPhone in Safari: Anleitung für den Home-Bildschirm statt eines Schalters'
+        covers: [oberflaeche]
+      - kind: e2e
+        file: tests/e2e/server.e2e.mjs
+        test: 'Ohne https: Mitteilungen nennen den nötigen Schritt statt eines Schalters'
         covers: [oberflaeche]
     comparisons: { studio-3.0: neu }

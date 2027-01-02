@@ -682,7 +682,7 @@ features:
       - Einlesen ist eine Transaktion und lässt sich rückgängig machen.
       - Zitate werden über alle Literatur-Apps aufgelöst; nicht gefundene Schlüssel sind gekennzeichnet.
     technical:
-      components: [schema/templates/literatur.forgetemplate.json, apps/forge-web/src/templates/index.ts, packages/app-service/src/bibliography.ts, packages/app-service/src/literature.ts, packages/app-service/src/service.ts, packages/view-model/src/markdown.ts, apps/forge-web/src/ui/literature.ts, apps/forge-web/src/ui/markdown.ts, apps/forge-web/src/ui/editors.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/main.ts, apps/forge-web/src/worker/forge.worker.ts]
+      components: [schema/templates/literatur.forgetemplate.json, apps/forge-web/src/templates/index.ts, packages/app-service/src/bibliography.ts, packages/app-service/src/literature.ts, packages/app-service/src/service.ts, packages/view-model/src/markdown.ts, apps/forge-web/src/ui/literature.ts, apps/forge-web/src/ui/markdown.ts, apps/forge-web/src/ui/editors.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/main.ts, packages/rpc/src/core.ts]
       api: [importBibliography, exportBibliography, citeResolve, citeUsages, literatureInfo]
       routes: [app:data]
     acceptance:
@@ -782,7 +782,7 @@ features:
       - text: Nur Apps aus der Vorlage „ICM-Workflow“ liefern Stage-Contracts.
         code: icm.not_icm
     technical:
-      components: [schema/templates/icm.forgetemplate.json, apps/forge-web/src/templates/index.ts, packages/app-service/src/icm.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/icm.ts, apps/forge-web/src/ui/folder-link.ts, apps/forge-web/src/ui/app.ts, apps/forge-web/src/worker/forge.worker.ts]
+      components: [schema/templates/icm.forgetemplate.json, apps/forge-web/src/templates/index.ts, packages/app-service/src/icm.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/icm.ts, apps/forge-web/src/ui/folder-link.ts, apps/forge-web/src/ui/app.ts, packages/rpc/src/core.ts]
       api: [icmInfo, icmContracts]
       routes: [app:data]
     acceptance:

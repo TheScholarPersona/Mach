@@ -21,7 +21,7 @@ Jeder Bestandteil gehört genau einem Bereich (`owns`) und ist in einem katalogi
 
 **Bedienwege:** `oberflaeche`, `studio`, `api` (Dienst-Schnittstelle), `dateien` (Backup, Vorlagen, HTML, CSV), `entwicklung`.
 
-**Nachweisarten:** `unit`, `integration`, `property` (Vitest, `packages/*/test`) und `e2e` (Prüfungen in `tests/e2e/forge-web.e2e.mjs`; Testname = Meldung der Prüfung ohne „[light]/[dark]“ – sie gilt nur als bestanden, wenn sie in beiden Durchläufen bestand).
+**Nachweisarten:** `unit`, `integration`, `property` (Vitest, `packages/*/test`) und `e2e` (Prüfungen unter `tests/e2e/`, meist in `forge-web.e2e.mjs`; Testname = Meldung der Prüfung ohne „[light]/[dark]“ – sie gilt nur als bestanden, wenn sie in beiden Durchläufen bestand).
 
 ## Regeln (Kurzfassung)
 

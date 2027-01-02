@@ -8,8 +8,8 @@
 ## Ablauf
 - **Kern zuerst** (`packages/*`): reine Funktionen, SQL nur in `packages/data-engine`, Datenänderungen nur als Command in einer
   Transaktion mit Journal (bei Importen über `importData`).
-- **Neue Dienstmethode:** `packages/app-service/src/service.ts` → Export in `index.ts` → `apps/forge-web/src/worker/protocol.ts` →
-  `forge.worker.ts` → Aufruf in der UI.
+- **Neue Dienstmethode:** `packages/app-service/src/service.ts` → Export in `index.ts` → `packages/rpc/src/protocol.ts` →
+  `packages/rpc/src/core.ts` (gilt für Worker und Anwendungsserver) → Aufruf in der UI.
 - **UI** (`apps/forge-web/src/ui/`): DOM nur über `el()` und `textContent`, kein `innerHTML` mit Daten. Jeder sichtbare Text als
   `__('Deutscher Text', {params})`. Deutsche Texte nicht nachträglich umformulieren, denn E2E prüft sie wörtlich.
 - **Vorlage:** `schema/templates/<name>.forgetemplate.json`, in `apps/forge-web/src/templates/index.ts` registrieren, Beispieldaten mit

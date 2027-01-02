@@ -1,0 +1,21 @@
+{
+  "name": "@forge/server",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "description": "CUONG-OS-Anwendungsserver: derselbe Kern wie im Browser, zentrale SQLite-Datei, Anmeldung. Build-Ergebnis: dist/cuong-os-server.mjs (ADR-0113).",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@forge/adapter-node": "workspace:*",
+    "@forge/app-service": "workspace:*",
+    "@forge/foundation": "workspace:*",
+    "@forge/ports": "workspace:*",
+    "@forge/rpc": "workspace:*",
+    "@forge/vault": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "7.3.8"
+  }
+}

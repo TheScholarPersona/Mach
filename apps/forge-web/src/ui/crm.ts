@@ -6,30 +6,15 @@ import type { ForgeApi } from '../worker/protocol.ts';
 import { button, confirmBox, el, newOpId, toast, webLink } from './dom.ts';
 import { input, labeled } from './controls.ts';
 import { download } from './files.ts';
+import { SERVER_MODE } from './server.ts';
 import crmTemplate from '../../../../schema/templates/crm.forgetemplate.json';
+import { crmPerson, crmReminders, lastTalk, nextBirthday, type CrmPerson, type CrmReminder as Reminder, type CrmTalk as Talk } from '@forge/app-service';
 import { addDays, isoDay } from '@forge/view-model';
 import { __ } from './i18n.ts';
 
-interface Talk {
-  id: string;
-  date: string;
-  kind: string;
-  note: string;
-}
-interface Reminder {
-  id: string;
-  date: string;
-  reason: string;
-  source?: string;
-  done?: boolean;
-  hidden?: boolean;
-}
-interface Person {
+interface Person extends CrmPerson {
   row: RecordData;
-  data: Record<string, string>;
   groups: string[];
-  talks: Talk[];
-  reminders: Reminder[];
 }
 const kinds = ['Treffen', 'Telefonat', 'Nachricht', 'E-Mail', 'Videoanruf'];
 // Gespeicherte Werte bleiben deutsch; übersetzt wird nur die Anzeige (ADR-0068).
@@ -50,36 +35,8 @@ function reasonLabel(r: { id: string; reason: string }) {
   if (r.id.startsWith('geburtstag-') && r.reason.startsWith('Geburtstag am ')) return __('Geburtstag am {datum}', { datum: r.reason.slice('Geburtstag am '.length) });
   return r.reason;
 }
-const newest = (p: Person) => p.talks.reduce((last, t) => (t.date > last ? t.date : last), '');
 const status = (r: Reminder, day: string) =>
   r.done ? 'Erledigt' : r.date < day ? 'Überfällig' : r.date === day ? 'Heute' : 'Geplant';
-function birthday(p: Person, day: string) {
-  const [d, m] = (p.data.geburtstag ?? '').split('.').map(Number);
-  if (!d || !m) return '';
-  let y = Number(day.slice(0, 4));
-  for (; y < Number(day.slice(0, 4)) + 9; y++) {
-    const when = isoDay(y, m, d);
-    if (when >= day && new Date(when + 'T12:00:00Z').getUTCDate() === d) return when;
-  }
-  return '';
-}
-function appointments(p: Person, day: string) {
-  const result = p.reminders.filter((r) => !r.id.startsWith('rhythmus-') && !r.id.startsWith('geburtstag-'));
-  const recurring = (id: string, date: string, reason: string) =>
-    result.push(p.reminders.find((r) => r.id === id) ?? { id, date, reason });
-  const base = newest(p) || p.data.start;
-  if (base && Number(p.data.rhythmus) > 0) {
-    const date = addDays(base, Number(p.data.rhythmus));
-    recurring('rhythmus-' + date, date, 'Kontaktrhythmus');
-  }
-  const bd = birthday(p, day);
-  if (bd) recurring('geburtstag-' + bd, addDays(bd, -Number(p.data.vorlauf || 0)), 'Geburtstag am ' + dateLabel(bd));
-  for (const r of p.reminders) {
-    const deferredBirthday = r.id.startsWith('geburtstag-') && r.date > r.id.slice('geburtstag-'.length);
-    if ((r.done || deferredBirthday) && !result.some((x) => x.id === r.id)) result.push(r);
-  }
-  return result.filter((r) => !r.hidden).sort((a, b) => a.date.localeCompare(b.date));
-}
 
 type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 function choice(options: [string, string][], value = '') {
@@ -199,10 +156,8 @@ export async function startCrm(
         const data = Object.fromEntries(contacts.fields.map((f) => [f.key, String(row.values[f.id] ?? '')]));
         return {
           row,
-          data,
+          ...crmPerson(data),
           groups: JSON.parse(data.gruppen || '[]'),
-          talks: JSON.parse(data.verlauf || '[]'),
-          reminders: JSON.parse(data.termine || '[]'),
         };
       });
     draw();
@@ -390,7 +345,7 @@ export async function startCrm(
       }),
       el('h2', undefined, p.data.name),
       el('p', 'meta', names(p).join(' · ')),
-      el('p', 'meta', newest(p) ? __('Letzter Kontakt {datum}', { datum: dateLabel(newest(p)) }) : __('Noch kein Gespräch erfasst.')),
+      el('p', 'meta', lastTalk(p) ? __('Letzter Kontakt {datum}', { datum: dateLabel(lastTalk(p)) }) : __('Noch kein Gespräch erfasst.')),
     );
     const bar = el('div', 'toolbar');
     bar.append(
@@ -400,7 +355,7 @@ export async function startCrm(
     );
     body.append(bar, links(p));
     heading(__('Offene Erinnerungen'));
-    const pending = appointments(p, localDay()).filter((r) => !r.done);
+    const pending = crmReminders(p, localDay()).filter((r) => !r.done);
     for (const r of pending) reminderRow(p, r, true);
     if (!pending.length) empty(__('Keine offenen Erinnerungen.'));
     heading(__('Verlauf'));
@@ -475,7 +430,7 @@ export async function startCrm(
       const query = term.trim().toLocaleLowerCase('de');
       const hits = active()
         .map((p) => {
-          const next = appointments(p, localDay()).find((r) => !r.done)?.date ?? '';
+          const next = crmReminders(p, localDay()).find((r) => !r.done)?.date ?? '';
           const texts = [
             p.data.name,
             p.data.alias,
@@ -488,7 +443,7 @@ export async function startCrm(
             ...p.talks.map((t) => t.note),
           ];
           const match = texts.find((s) => s?.toLocaleLowerCase('de').includes(query));
-          return { p, next, match, last: newest(p) };
+          return { p, next, match, last: lastTalk(p) };
         })
         .filter((x) => x.match !== undefined && (!group || x.p.groups.includes(group)) && (!openOnly || x.next));
       hits.sort(
@@ -537,6 +492,29 @@ export async function startCrm(
     body.append(bar, list);
     refresh();
   }
+  /** Ohne Anwendungsserver: Hinweis des Browsers beim Öffnen von „Heute“; mit Server übernehmen das die Mitteilungen (ADR-0115). */
+  function browserHint() {
+    empty(
+      __('Fällige Erinnerungen erscheinen immer unter Heute. Ein freiwilliger Browserhinweis erscheint beim Öffnen von Heute auf diesem Gerät. Dafür muss CUONG OS geöffnet sein.'),
+    );
+    const key = 'cuong.crm.hinweise.' + app;
+    const opt = input('checkbox', '');
+    opt.checked =
+      localStorage.getItem(key) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    opt.onchange = async () => {
+      try {
+        if (opt.checked && (typeof Notification === 'undefined' || (await Notification.requestPermission()) !== 'granted')) {
+          opt.checked = false;
+          toast(__('Browserhinweise sind hier nicht verfügbar.'));
+        }
+        localStorage.setItem(key, opt.checked ? '1' : '0');
+      } catch {
+        opt.checked = false;
+        toast(__('Browserhinweise sind hier nicht verfügbar.'));
+      }
+    };
+    body.append(labeled(__('Browserhinweis aktivieren'), opt));
+  }
   function settings() {
     heading(__('Gruppen'));
     function groupForm(r?: RecordData) {
@@ -574,26 +552,8 @@ export async function startCrm(
       body.append(row);
     }
     heading(__('Benachrichtigungen'));
-    empty(
-      __('Fällige Erinnerungen erscheinen immer unter Heute. Ein freiwilliger Browserhinweis erscheint beim Öffnen von Heute auf diesem Gerät. Dafür muss CUONG OS geöffnet sein.'),
-    );
-    const key = 'cuong.crm.hinweise.' + app;
-    const opt = input('checkbox', '');
-    opt.checked =
-      localStorage.getItem(key) === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted';
-    opt.onchange = async () => {
-      try {
-        if (opt.checked && (typeof Notification === 'undefined' || (await Notification.requestPermission()) !== 'granted')) {
-          opt.checked = false;
-          toast(__('Browserhinweise sind hier nicht verfügbar.'));
-        }
-        localStorage.setItem(key, opt.checked ? '1' : '0');
-      } catch {
-        opt.checked = false;
-        toast(__('Browserhinweise sind hier nicht verfügbar.'));
-      }
-    };
-    body.append(labeled(__('Browserhinweis aktivieren'), opt));
+    if (SERVER_MODE) empty(__('Fällige Erinnerungen erscheinen immer unter Heute und in der Tagesübersicht der Mitteilungen. Einschalten unter „Daten & Sicherung“.'));
+    else browserHint();
     heading(__('Export'));
     body.append(
       action(__('CRM-Daten exportieren'), () =>
@@ -670,7 +630,7 @@ export async function startCrm(
     if (section === 'Einstellungen') return settings();
     const day = localDay();
     const all = active()
-      .flatMap((person) => appointments(person, day).map((r) => ({ person, r })))
+      .flatMap((person) => crmReminders(person, day).map((r) => ({ person, r })))
       .sort((a, b) => a.r.date.localeCompare(b.r.date));
     const bar = el('div', 'toolbar');
     if (section === 'Heute') bar.append(action(__('Kontakt hinzufügen'), () => personForm()));
@@ -693,6 +653,7 @@ export async function startCrm(
     if (today) {
       const due = all.filter((x) => !x.r.done && x.r.date <= day);
       if (
+        !SERVER_MODE &&
         due.length &&
         notified !== day &&
         localStorage.getItem('cuong.crm.hinweise.' + app) === '1' &&
@@ -708,7 +669,7 @@ export async function startCrm(
       }
       heading(__('Bevorstehende Geburtstage'));
       const birthdays = active()
-        .map((person) => ({ person, date: birthday(person, day) }))
+        .map((person) => ({ person, date: nextBirthday(person, day) }))
         .filter((x) => x.date && x.date <= addDays(day, 30))
         .sort((a, b) => a.date.localeCompare(b.date));
       if (!birthdays.length) empty(__('Keine Geburtstage in den nächsten 30 Tagen.'));

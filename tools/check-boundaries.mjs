@@ -17,8 +17,12 @@ const ALLOWED = {
   '@forge/vault': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/data-engine'],
   '@forge/app-service': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula', '@forge/data-engine', '@forge/vault', '@forge/view-model'],
   '@forge/studio-core': ['@forge/foundation', '@forge/field-types', '@forge/definition', '@forge/formula'],
+  // RPC (ADR-0113): eine Verdrahtung des Kerns für Worker und Anwendungsserver; Speicher kommt über Ports
+  '@forge/rpc': ['@forge/foundation', '@forge/ports', '@forge/definition', '@forge/data-engine', '@forge/vault', '@forge/app-service'],
+  '@forge/adapter-node': ['@forge/foundation', '@forge/ports'],
   // Die Hülle setzt alles zusammen (docs/architecture/05 §2: forge-web → alle). Die UI-Dateien selbst schreiben kein SQL.
-  '@forge/web': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula', '@forge/data-engine', '@forge/adapter-sqlite-wasm', '@forge/vault', '@forge/app-service', '@forge/studio-core', '@forge/view-model'],
+  '@forge/web': ['@forge/foundation', '@forge/ports', '@forge/field-types', '@forge/definition', '@forge/formula', '@forge/data-engine', '@forge/adapter-sqlite-wasm', '@forge/vault', '@forge/app-service', '@forge/studio-core', '@forge/view-model', '@forge/rpc'],
+  '@forge/server': ['@forge/foundation', '@forge/ports', '@forge/vault', '@forge/app-service', '@forge/rpc', '@forge/adapter-node'],
 };
 
 /** Zusätzlich erlaubt, aber NUR in Testdateien (test/): konkrete Adapter für Integrationstests. */
@@ -27,6 +31,7 @@ const TEST_ONLY = {
   '@forge/vault': ['@forge/adapter-sqlite-wasm'],
   '@forge/app-service': ['@forge/adapter-sqlite-wasm', '@forge/studio-core'],
   '@forge/studio-core': ['@forge/data-engine', '@forge/adapter-sqlite-wasm'],
+  '@forge/adapter-node': ['@forge/data-engine', '@forge/app-service', '@forge/adapter-sqlite-wasm'],
 };
 
 const root = resolve(new URL('..', import.meta.url).pathname);

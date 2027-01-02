@@ -21,6 +21,8 @@ export { AUTOMATION_ORIGINS, isDue, shouldFire, resolveAssignments, conditionMat
 
 export { newTableCsv } from './csv-import.ts';
 export { affirmationsView, pickDayCard, dayCardOf, cardText, withAffirmations, affirmationTables, type AffirmationsView, type AffirmationCard, type CardDraw } from './affirmations.ts';
+export { crmPerson, crmReminders, lastTalk, nextBirthday, type CrmPerson, type CrmReminder, type CrmTalk } from './crm-reminders.ts';
+export { catchUpFrom, eventIsDue, EVENT_LEADS, heldBack, inQuietHours, notificationText, NOTIFY_DEFAULTS, parseTargetHash, readNotifySettings, targetHash, toMessages, type DayOverview, type NotifyKind, type NotifyLang, type NotifyMessage, type NotifySettings, type NotifyTarget, type Occasion } from './notifications.ts';
 export { dayHistory, dayEntryOf, dayHandovers, dayTable, withDayPlan, type DayHandoverInput, DAY_RESULTS, type DayEntry, type DayInput, type DayResult } from './day-plan.ts';
 export { lifeOsOverview, formatTenths, CADENCES, type LifeOsOverview, type LifeOsInput, type AreaScore, type Mean, type Cadence, type HabitFrequency } from './lifeos.ts';
 export { agentName, buildOpenApi, type AgentProposal, type AppProposalItem, type ApiGrantMode } from './agent-api.ts';

@@ -12,6 +12,7 @@ import { __ } from './i18n.ts';
 import { renderLocalAiPanel } from './local-ai.ts';
 import { renderApplePanel } from './apple.ts';
 import { pageHead } from './motif.ts';
+import { SERVER_MODE } from './server.ts';
 
 /** Freigaben für das Boot-Skript im localStorage ablegen; true = geändert (Neuladen nötig). */
 export function mirrorNetworkAllow(list: string[]): boolean {
@@ -29,7 +30,7 @@ export function mirrorNetworkAllow(list: string[]): boolean {
 export function effectiveConnectSrc(): string[] {
   const csp = document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '';
   const m = /connect-src ([^;]+)/.exec(csp);
-  return m ? m[1]!.trim().split(/\s+/).filter((x) => x !== "'none'") : [];
+  return m ? m[1]!.trim().split(/\s+/).filter((x) => x !== "'none'" && !(SERVER_MODE && x === location.origin)) : [];
 }
 
 function reloadHint(): HTMLElement {

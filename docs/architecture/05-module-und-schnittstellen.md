@@ -8,6 +8,7 @@ pnpm-Workspaces, TypeScript `strict` (inkl. `noUncheckedIndexedAccess`), ES-Modu
 forge/
 ├─ apps/
 │  ├─ forge-web/ (@forge/web)                 Shell: Routing, Bootstrapping, Worker-Start; Single-File-Build → dist/forge.html (+ optional sw.js)
+│  ├─ forge-server/ (@forge/server)           Anwendungsserver (ADR-0113, ADR-0115): Anmeldung, RPC über HTTP, tägliches Backup, Mitteilungen und Apple-Abgleich ohne offene Seite → dist/cuong-os-server.mjs
 │  └─ forge-cli/                 (ab 0.2) Node-CLI: validate, export, import, backup verify, integrity
 ├─ packages/
 │  ├─ foundation/                Result, IDs, UUIDv7, HLC, kanonisches JSON + SHA-256, exakte Dezimalzahlen – keine Abhängigkeiten außer @noble/hashes
@@ -18,9 +19,9 @@ forge/
 │  ├─ app-service/               Anwendungsfälle: Commands, Queries, Publish, Undo, Events; Rechteprüfung Studio/Runtime
 │  ├─ vault/                     Blob-Store-Logik, Backup-Paket, Export/Import (JSON/CSV/Markdown), Prüfsummen, Verschlüsselung (age-encryption, ADR-0029)
 │  ├─ ports/                     reine Interfaces: StoragePort, BlobPort, SyncPort, ClockPort, RandomPort, AIPort, NotifierPort
-│  ├─ rpc/                       serialisierbares Protokoll Haupt-Thread ↔ Worker (später ↔ Server)
+│  ├─ rpc/                       serialisierbares Protokoll Oberfläche ↔ Kern, Verdrahtung des Kerns (`createForgeCore`) und Übertragungsformat für HTTP; genutzt von Worker und Server (ADR-0113)
 │  ├─ adapter-sqlite-wasm/       StoragePort auf SQLite-WASM: Node (Tests, im Speicher) und Browser (Worker, OPFS ab Phase 3)
-│  ├─ (adapter-sqlite-node/)     [OFFEN] nur falls Server/CLI Dateien direkt öffnen müssen (node:sqlite)
+│  ├─ adapter-node/              StoragePort auf `node:sqlite`, Dateien und Schnappschüsse im Dateisystem; für den Anwendungsserver (ADR-0113)
 │  ├─ studio-core/               Reine Operationen auf Definitionsentwürfen (Tabellen/Felder/Auswahl anlegen, ändern, archivieren, löschen inkl. Verweisbereinigung); ohne DOM, property-getestet
 │  ├─ view-model/                Reine Ansichtslogik der Runtime (ohne DOM): Abfrage aus gespeicherter Ansicht, Kanban-Spalten, Kalenderraster, Zeitleiste (Stufe C)
 │  ├─ ui-kit/                    Design-Tokens, Grundkomponenten, Tastaturbedienung, a11y
@@ -54,6 +55,8 @@ Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
 | view-model | | ✓ | ✓ | | | | | | | |
 | adapter-* | ✓ | | | | ✓ (nur Typen) | | | | | |
 | runtime-ui / studio-ui | | ✓ | ✓ | ✓ (nur Anzeige/Parser) | | | | ✓ | ✓ | |
+| rpc | ✓ | ✓ | | | ✓ | ✓ | ✓ | | | |
+| forge-server | ✓ | | | | | ✓ (nur Regeln und Wortlaut der Mitteilungen) | ✓ | ✓ | | ✓ (nur adapter-node) |
 | forge-web | alle | | | | | | | | | ✓ |
 
 Zusätzlich darf `app-service` das reine Paket `view-model` importieren (Markdown und Wiki-Verweise, Stufe G1, [ADR-0030](../adr/0030-wiki-markdown.md)); `view-model` selbst bleibt ohne Abhängigkeit zu `app-service` (kein Zyklus).

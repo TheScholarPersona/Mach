@@ -7,7 +7,7 @@ export { createApp, loadActiveApp, rebuildViews, type PublishedApp, type Revisio
 export { createRecord, updateRecord, deleteRecord, restoreRecord, purgeRecord, getRecord, type RecordData, type FieldValues } from './records.ts';
 export { compileQuery, compileAliveWhere, runQuery, MAX_LIMIT, type QuerySpec, type QueryResult, type CompiledQuery } from './query.ts';
 export { type RemoteOrigin } from './journal.ts';
-export { writeJournal, journalOfTx, journalByClientOpId, isUndone, recentTransactions, journalCount, type JournalKind, type WriteContext, type StoredJournalEntry } from './journal.ts';
+export { writeJournal, journalOfTx, journalByClientOpId, isUndone, recentTransactions, journalCount, newTxId, type JournalKind, type WriteContext, type StoredJournalEntry } from './journal.ts';
 export { inWriteTransaction, ForgeFailure, fail } from './write.ts';
 export { tableName, columnName, linkTableName, viewName, shadowColumnName, q } from './sql.ts';
 export { listRevisions, listRecordsForExport, journalHighWatermark, integrityCheck, getWorkspaceSettings, updateWorkspaceSettings, schemaReport, type StoredRevision, type SchemaReport } from './export.ts';
@@ -31,4 +31,4 @@ export { relationUsage } from './migration/studio-data.ts';
 
 export { readAppReferences, changeAppReference, type ReferencePoint } from './app-references.ts';
 export { SYNC_KINDS, collectOutgoing, markSynced, blobsInOp, missingBlobs, isSyncOp, applyRemoteOps, retryPending, listSyncConflicts, resolveSyncConflict, syncCounts, resetOutgoing, detachCopy, type SyncOp, type SyncKind, type OutgoingBatch, type ApplyHooks, type ApplySummary, type SyncConflict, type SyncCounts } from './sync.ts';
-export { listExternalPairs, saveExternalPair, deleteExternalPair, dropExternalLink, moveExternalPair, type ExternalPair } from './external-links.ts';
+export { linkedRecords, listExternalPairs, saveExternalPair, deleteExternalPair, dropExternalLink, moveExternalPair, type ExternalPair } from './external-links.ts';

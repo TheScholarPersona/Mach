@@ -16,9 +16,10 @@ export interface NoticeTarget {
   recordId?: string;
 }
 
-/** Schaltfläche „Hinweise“ für die Kopfzeile; aktualisiert sich über `refresh`. */
-export function noticesButton(api: ForgeApi, open: (t: NoticeTarget) => void, appName: (appId: string) => string): { root: HTMLButtonElement; refresh: () => Promise<void> } {
-  const b = withIcon(button(__('Hinweise'), 'ghost top-action notices-button', () => openNoticesDialog(api, open, appName, () => refresh())), 'bell');
+/** Schaltfläche „Hinweise“ für die Kopfzeile; aktualisiert sich über `refresh`, `show` öffnet die Liste. `setup`: Mitteilungen einstellen (Server-Betrieb). */
+export function noticesButton(api: ForgeApi, open: (t: NoticeTarget) => void, appName: (appId: string) => string, setup?: () => void): { root: HTMLButtonElement; refresh: () => Promise<void>; show: () => void } {
+  const show = () => openNoticesDialog(api, open, appName, () => refresh(), setup);
+  const b = withIcon(button(__('Hinweise'), 'ghost top-action notices-button', show), 'bell');
   b.dataset.role = 'notices';
   const badge = el('span', 'notice-count');
   badge.dataset.role = 'notices-count';
@@ -34,7 +35,7 @@ export function noticesButton(api: ForgeApi, open: (t: NoticeTarget) => void, ap
     b.title = parts.length ? parts.join(' · ') : __('Keine neuen Hinweise');
   };
   void refresh();
-  return { root: b, refresh };
+  return { root: b, refresh, show };
 }
 
 /** Prüft auf neue ungelesene Hinweise und meldet sie mit einem Toast. `seen` merkt sich bereits gemeldete. */
@@ -85,7 +86,7 @@ function approvalItem(x: AutomationApproval, appName: string, act: (approve: boo
   return li;
 }
 
-export function openNoticesDialog(api: ForgeApi, open: (t: NoticeTarget) => void, appName: (appId: string) => string, onChanged: () => Promise<void>): void {
+export function openNoticesDialog(api: ForgeApi, open: (t: NoticeTarget) => void, appName: (appId: string) => string, onChanged: () => Promise<void>, setup?: () => void): void {
   const { d, form } = dialog('notices-dialog');
   const list = el('ul', 'notice-list');
   const waitingBox = el('section', 'approvals');
@@ -129,6 +130,14 @@ export function openNoticesDialog(api: ForgeApi, open: (t: NoticeTarget) => void
   });
   readAll.dataset.role = 'notices-read-all';
   const bar = el('div', 'actions');
+  if (setup) {
+    const b = button(__('Mitteilungen einstellen'), 'ghost', () => {
+      d.close();
+      setup();
+    });
+    b.dataset.role = 'notices-setup';
+    bar.append(b);
+  }
   bar.append(readAll, button(__('Schließen'), 'primary', () => d.close()));
   form.append(el('h2', undefined, __('Hinweise')), waitingBox, list, bar);
   void render().then(() => d.showModal());

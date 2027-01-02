@@ -10,6 +10,7 @@ import { runBackup } from './backup.ts';
 import { __ } from './i18n.ts';
 import { offlineState } from './offline.ts';
 import { pageHead } from './motif.ts';
+import { serverStatus } from './server.ts';
 
 export const STATUS_TEXT: Record<HealthItem['status'], { icon: string; label: string }> = {
   ok: { icon: '✓', label: __('In Ordnung') },
@@ -19,6 +20,8 @@ export const STATUS_TEXT: Record<HealthItem['status'], { icon: string; label: st
 };
 
 export async function browserFacts(info: InitInfo, selfTestFailures: string[]): Promise<BrowserFacts> {
+  // Anwendungsserver (ADR-0113): Speicher dieses Browsers spielt keine Rolle
+  if (info.server) return { opfs: true, persisted: null, usage: null, quota: null, selfTestFailures, server: { autoBackup: (await serverStatus()).autoBackup ?? { lastAt: null, error: null } } };
   let persisted: boolean | null = null;
   let usage: number | null = null;
   let quota: number | null = null;
