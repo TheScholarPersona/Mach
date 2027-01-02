@@ -2903,6 +2903,29 @@ document.getElementById('seed').onclick = async () => { try {
   await page.click('.toast.show .toast-action');
   check(await appears(page, '[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")'), `${tag} Planung: Rückgängig nach „Morgen“ wirkt nicht`);
   await toastGone();
+  // Datum tippen: Es gilt erst mit der Eingabetaste, nicht nach jeder Ziffer (02.02. gilt in jeder Reihenfolge von Tag und Monat)
+  const planDate = page.locator('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig") [data-role="plan-move"]');
+  const planYear = new Date().getFullYear() + 1;
+  const due = await planDate.inputValue();
+  await planDate.focus();
+  await page.keyboard.press('Backspace');
+  await page.locator('[data-role="plan-range"]').click();
+  await planDate.evaluate((e) => e.blur());
+  check((await planDate.inputValue()) === due && !(await page.locator('.toast.show').count()), `${tag} Planung: ein halb gelöschtes Datum nimmt der Aufgabe ihre Fälligkeit`);
+  await planDate.focus();
+  await page.keyboard.type(`0202${planYear}`, { delay: 60 });
+  check((await planDate.inputValue()) === `${planYear}-02-02` && (await planDate.evaluate((e) => e === document.activeElement)), `${tag} Planung: Beim Tippen eines Datums verschwindet das Feld`);
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.toast:has-text("02.02. verschoben")') && await planDate.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Planung: Getipptes Datum verschiebt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await planDate.waitFor({ timeout: 3000 }).then(() => true, () => false), `${tag} Planung: Rückgängig nach dem getippten Datum wirkt nicht`);
+  await toastGone();
+  // Im Kalender ausgewählt (ohne Tastatur) gilt es von selbst
+  await planDate.fill(`${planYear}-02-02`);
+  check(await appears(page, '.toast:has-text("02.02. verschoben")'), `${tag} Planung: Ausgewähltes Datum verschiebt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  await planDate.waitFor({ timeout: 3000 }).catch(() => {});
+  await toastGone();
   await page.click('[data-role="plan-mode-week"]');
   check(await appears(page, '[data-role="plan-week"] .plan-col.today [data-role="plan-task"]:has-text("E2E heute fällig")') && await appears(page, '[data-role="plan-week"] .plan-col.today .plan-chip.focus:has-text("E2E heute fällig")'), `${tag} Planung: Woche zeigt Aufgabe oder Fokus von heute nicht`);
   check(await appears(page, '[data-role="plan-range"]:has-text("Woche")') && await appears(page, '[data-role="plan-progress"]'), `${tag} Planung: Wochenzeitraum oder Fortschritt fehlt`);

@@ -8,6 +8,18 @@ Siehe [README](README.md) für Ablauf und Vorlage. Neueste Einträge oben.
 
 ## Umgesetzt
 
+### F-013 Datums- und Zeitfelder übernehmen jede getippte Ziffer
+- Beobachtung: Wer in „Planung“ ein Datum tippte, verschob die Aufgabe schon mit der ersten Ziffer; das Feld verschwand, und die Aufgabe stand
+  auf einem falschen Tag. Derselbe Fehler steckte im ersten Stand der Skyline und fiel dort auf: Aus 16:45 wurde 17:45. Bei den Mitteilungen
+  wurde jede halbe Uhrzeit gespeichert, ohne sichtbare Folge.
+- Betroffene Stage: 02_umsetzen
+- Ursache: Textfelder melden `change` erst beim Verlassen. Felder für Datum und Uhrzeit melden es schon, sobald der Wert vollständig ist, und
+  das ist er bei einem vorbelegten Feld nach jeder Ziffer. Die vorhandenen Browserprüfungen setzten den Wert in einem Schritt und sahen es nicht.
+- Änderung: Was sofort gespeichert wird, läuft bei diesen Feldern über `onSettled`: Eingabetaste, Verlassen oder eine Pause.
+- Test: „Planung: Beim Tippen eines Datums verschwindet das Feld“ in `tests/e2e/forge-web.e2e.mjs` und „Skyline: Wer eine Uhrzeit tippt, behält
+  das Feld und bekommt genau diese Uhrzeit“ in `tests/e2e/skyline.e2e.mjs`.
+- Status: umgesetzt (`onSettled` in `apps/forge-web/src/ui/dom.ts`).
+
 ### F-012 HTML-Apps starten im Server-Betrieb nicht mehr
 - Beobachtung: Nach dem Einbau der Mitteilungen meldete jede eingebettete HTML-App „Der Runner hat nicht geantwortet“, aber nur mit
   Anwendungsserver. Der Browsertest des Servers fand es vor dem Commit.

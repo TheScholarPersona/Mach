@@ -5,7 +5,7 @@
 import { EVENT_LEADS, OFFLINE_WORKER_FILE, parseTargetHash, type NotifySettings, type NotifyTarget } from '@forge/app-service';
 import { SERVER_PATHS, type PushDevice, type PushRegistered, type PushRegistration, type PushState } from '@forge/rpc';
 import type { ForgeApi } from '../worker/protocol.ts';
-import { button, confirmBox, el, toast } from './dom.ts';
+import { button, confirmBox, el, onSettled, toast } from './dom.ts';
 import { __, lang } from './i18n.ts';
 import { post } from './server.ts';
 
@@ -187,8 +187,10 @@ function settingsBox(s: NotifySettings, apple: { event: boolean; reminder: boole
   const time = (key: Time, label: string) => {
     const i = Object.assign(el('input'), { type: 'time', name: key, value: s[key] });
     i.setAttribute('aria-label', label);
-    i.addEventListener('change', () => void (i.value && save({ [key]: i.value }, () => (i.value = s[key]))));
-    i.addEventListener('blur', () => (i.value ||= s[key]));
+    onSettled(i, (left) => {
+      if (i.value && i.value !== s[key]) save({ [key]: i.value }, () => (i.value = s[key]));
+      else if (left) i.value = s[key];
+    });
     return i;
   };
   const lead = el('select');

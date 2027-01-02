@@ -657,6 +657,9 @@ features:
       - id: browser
         kind: effekt
         text: Im Browser nimmt der Stern in den Fokus, „Heute“ plant ein, „Morgen“ verschiebt (beides mit Rückgängig), die Woche zeigt Aufgabe und Fokus von heute und öffnet den Tag.
+      - id: datum-tippen
+        kind: effekt
+        text: Ein getipptes Datum gilt mit der Eingabetaste oder beim Verlassen des Feldes, ein im Kalender gewähltes von selbst; ein halb getipptes ändert nichts.
       - id: uhrzeit
         kind: effekt
         text: Die Planung nennt die Uhrzeit eines Zeitblocks.
@@ -697,6 +700,18 @@ features:
         file: tests/e2e/forge-web.e2e.mjs
         test: 'Planung: Woche zeigt Aufgabe oder Fokus von heute nicht'
         covers: [browser]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: ein halb gelöschtes Datum nimmt der Aufgabe ihre Fälligkeit'
+        covers: [datum-tippen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Beim Tippen eines Datums verschwindet das Feld'
+        covers: [datum-tippen]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Planung: Ausgewähltes Datum verschiebt die Aufgabe nicht'
+        covers: [datum-tippen]
     comparisons: { studio-3.0: neu }
 
   - id: suche.jahresplanung

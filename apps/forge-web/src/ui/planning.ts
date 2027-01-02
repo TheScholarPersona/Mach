@@ -5,7 +5,7 @@
  */
 import type { CalendarEvent, GoalSource, PlanDay, PlanFocusItem, PlanOverview, TaskItem, YearGoal, YearOverview } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
-import { button, el, toast } from './dom.ts';
+import { button, el, onSettled, toast } from './dom.ts';
 import { dialog } from './exchange.ts';
 import { __ } from './i18n.ts';
 import { icon } from './icons.ts';
@@ -83,7 +83,10 @@ export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open:
 
   const move = async (it: TaskItem, day: string | null): Promise<void> => {
     const r = await api.rescheduleTask(it.appId, it.tableId, it.recordId, day);
-    if (!r.ok) return void toast(r.error.message, 'bad');
+    if (!r.ok) {
+      toast(r.error.message, 'bad');
+      return paint();
+    }
     await withUndo(day ? __('„{title}“ auf {day} verschoben', { title: it.label, day: fmt(day, { weekday: 'short', day: '2-digit', month: '2-digit' }) }) : __('„{title}“ ohne Datum', { title: it.label }), r.value.txId);
   };
 
@@ -159,7 +162,14 @@ export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open:
     date.value = it.day ?? '';
     date.dataset.role = 'plan-move';
     date.setAttribute('aria-label', __('Verschieben: {title}', { title: it.label }));
-    date.addEventListener('change', () => void move(it, date.value || null));
+    let sent = it.day;
+    onSettled(date, (left) => {
+      const to = date.value || null;
+      // Ein halb getipptes Datum meldet das Feld als leer: Die Aufgabe behält ihr Datum
+      if (to === sent || date.validity.badInput) return void (left && (date.value = sent ?? ''));
+      sent = to;
+      void move(it, to);
+    }, true);
     acts.append(date);
     li.append(acts);
     return li;

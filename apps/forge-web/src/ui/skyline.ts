@@ -7,7 +7,7 @@ import type { SkylineDay, SkylineHouse, SkylineOverview, SkylineWaiting } from '
 import { DAY_END, freeMinutes, nextGap, sunTimes } from '@forge/view-model';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { openCalendarCustomize } from './calendar.ts';
-import { button, el, toast, type ToastAction } from './dom.ts';
+import { button, el, onSettled, toast, type ToastAction } from './dom.ts';
 import { __, lang } from './i18n.ts';
 import { icon } from './icons.ts';
 import type { NexusTarget } from './nexus.ts';
@@ -23,8 +23,6 @@ const MORNING = 510;
 const EVENING = 1260;
 /** Stellt das Programm selbst neu, holt es beim nächsten Blick auf die Seite den aktuellen Stand. */
 const STALE_MS = 30_000;
-/** So lange nach der letzten Ziffer gilt eine getippte Uhrzeit. */
-const TYPED_MS = 900;
 
 const words = (day: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(WORDS, o).format(new Date(`${day}T12:00:00`));
 const two = (n: number) => String(n).padStart(2, '0');
@@ -348,23 +346,11 @@ export async function skyline(host: SkylineHost, search: HTMLElement): Promise<{
     at.step = '300';
     at.dataset.role = 'sky-at';
     at.setAttribute('aria-label', __('Beginn'));
-    // Beim Tippen meldet das Feld jede Ziffer als Änderung. Übernommen wird nach einer Pause, mit der Eingabetaste oder beim Verlassen
-    let pause: ReturnType<typeof setTimeout> | undefined;
-    const take = (): boolean => {
-      clearTimeout(pause);
+    onSettled(at, (left) => {
       const { start, end } = now();
       const next = Math.min(at.valueAsNumber / 60_000, 1440 - (end - start));
-      const changed = next >= 0 && next !== start;
-      if (changed) void setBlock(h, { at: clock(next), minutes: end - start }, on);
-      return changed;
-    };
-    at.addEventListener('change', () => {
-      clearTimeout(pause);
-      pause = setTimeout(take, TYPED_MS);
-    });
-    at.addEventListener('keydown', (e) => void (e.key === 'Enter' && take()));
-    at.addEventListener('blur', () => {
-      if (!take()) at.value = clock(now().start);
+      if (next >= 0 && next !== start) void setBlock(h, { at: clock(next), minutes: end - start }, on);
+      else if (left) at.value = clock(start);
     });
     const minutes = el('select', 'sky-field');
     minutes.dataset.role = 'sky-minutes';

@@ -62,6 +62,30 @@ export function toast(message: string, kind: 'ok' | 'bad' = 'ok', action?: Toast
   toastTimer = setTimeout(() => t!.classList.remove('show'), action ? 6000 : 2600);
 }
 
+/**
+ * Datum oder Uhrzeit sofort übernehmen, aber erst, wenn die Eingabe fertig ist. Solche Felder melden schon die erste getippte Ziffer als
+ * Änderung, im aufgeklappten Kalender jede Pfeiltaste. `take` läuft mit der Eingabetaste, beim Verlassen (`left`) und nach einer Pause.
+ * `waitForEnter`: Beim Tippen zählt die Pause nicht, weil das Feld nach dem Übernehmen ersetzt wird.
+ */
+export function onSettled(input: HTMLInputElement, take: (left: boolean) => void, waitForEnter = false): void {
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  let typed = false;
+  const now = (left: boolean) => {
+    clearTimeout(pause);
+    take(left);
+  };
+  input.addEventListener('keydown', (e) => {
+    typed = !e.altKey && /^(\d|ArrowUp|ArrowDown|Backspace|Delete)$/.test(e.key);
+    if (e.key === 'Enter') now(false);
+  });
+  input.addEventListener('pointerdown', () => (typed = false));
+  input.addEventListener('change', () => {
+    clearTimeout(pause);
+    if (!typed || !waitForEnter) pause = setTimeout(now, 900, false);
+  });
+  input.addEventListener('blur', () => now(true));
+}
+
 /** Idempotenzschlüssel für Commands (app-service): einmal je Bedienvorgang. */
 export const newOpId = (): string => {
   const c = globalThis.crypto;
