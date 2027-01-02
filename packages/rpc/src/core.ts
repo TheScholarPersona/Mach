@@ -4,7 +4,7 @@
  * Hier steht KEINE Fachlogik und KEIN SQL.
  * Rollen: Runtime-Aufrufe laufen als `user`, Installation und Wiederherstellung als `designer`.
  */
-import { err, forgeError, ok, unwrap, type Result } from '@forge/foundation';
+import { err, forgeError, ok, unwrap, type Clock, type Result } from '@forge/foundation';
 import { openWorkspace, type Workspace } from '@forge/data-engine';
 import type { BlobPort, HttpPort, SnapshotPort, StoragePort } from '@forge/ports';
 import {
@@ -54,6 +54,8 @@ export interface ForgeHost {
   afterSwitch?(): Promise<void>;
   /** Betrieb als Anwendungsserver – die Oberfläche passt Texte und Funktionen an. */
   server?: boolean;
+  /** Uhr; ohne Angabe die des Rechners. */
+  clock?: Clock;
 }
 
 export interface ForgeCore {
@@ -132,6 +134,7 @@ export function createForgeCore(host: ForgeHost): ForgeCore {
     try {
       ws = unwrap(
         await openWorkspace(opened.storage, {
+          ...(host.clock ? { clock: host.clock } : {}),
           beforePlatformMigration: async (bytes, from, to) => void (await opened.snapshots.put(bytes, { reason: `Vor Plattform-Update ${from} → ${to}`, createdAt: new Date().toISOString() })),
         }),
       );

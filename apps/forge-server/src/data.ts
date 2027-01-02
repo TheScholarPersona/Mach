@@ -6,11 +6,14 @@
  *   <Daten>/forge-blobs[-<id>]/         Dateien und Bilder
  *   <Daten>/forge-snapshots[-<id>]/     Schnappschüsse vor Strukturänderungen
  *   <Daten>/backups/                    tägliche Backups (.forgebackup)
+ *   <Daten>/konto.json, sitzungen.json  Anmeldung (auth.ts)
+ *   <Daten>/mitteilungen.json           Geräte und Werte der Mitteilungen (notifier.ts, ADR-0115)
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { FileBlobStore, FileSnapshotStore, isSqliteFile, NodeSqliteStorage, writeFileAtomic } from '@forge/adapter-node';
+import type { Clock } from '@forge/foundation';
 import type { HttpPort } from '@forge/ports';
 import { createForgeCore, type ForgeCore } from '@forge/rpc';
 import { createBackup } from '@forge/vault';
@@ -55,7 +58,7 @@ export class DataFolder {
 
   constructor(
     readonly dir: string,
-    private readonly opts: { version: string; http?: HttpPort; keepBackups?: number },
+    private readonly opts: { version: string; http?: HttpPort; keepBackups?: number; clock?: Clock },
   ) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // Reste eines Abbruchs entfernen – nur eigene Dateien: `--data` kann auf einen Ordner zeigen, in dem schon anderes liegt
@@ -69,6 +72,7 @@ export class DataFolder {
       server: true,
       forgeVersion: opts.version,
       http: opts.http ?? serverHttp,
+      ...(opts.clock ? { clock: opts.clock } : {}),
       readRegistry: async () => {
         const path = join(dir, REGISTRY_FILE);
         if (!existsSync(path)) return null;

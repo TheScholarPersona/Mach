@@ -1,16 +1,19 @@
 /**
- * HTTP-Teil des Anwendungsservers (ADR-0113): liefert `cuong-os.html` aus, meldet Geräte an und reicht RPC-Aufrufe an den
- * gemeinsamen Kern weiter. Kein CORS: Nur die Seite von dieser Adresse darf zugreifen.
+ * HTTP-Teil des Anwendungsservers (ADR-0113): liefert `cuong-os.html` aus, meldet Geräte an, reicht RPC-Aufrufe an den
+ * gemeinsamen Kern weiter und verwaltet die Geräte für Mitteilungen (ADR-0115). Kein CORS: Nur die Seite von dieser Adresse
+ * darf zugreifen.
  */
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { promisify } from 'node:util';
 import { gzip, gzipSync } from 'node:zlib';
 import type { Result } from '@forge/foundation';
-import { decodeMessage, encodeMessage, SERVER_META, SERVER_PATHS, type ServerStatus } from '@forge/rpc';
+import { decodeMessage, encodeMessage, SERVER_META, SERVER_PATHS, type PushRegistered, type PushRegistration, type ServerStatus } from '@forge/rpc';
 import type { Auth } from './auth.ts';
 import type { DataFolder } from './data.ts';
-import { Gate } from './gate.ts';
+import type { Gate } from './gate.ts';
+import type { Notifier } from './notifier.ts';
+import { MANIFEST_PATH, WEB_APP_FILES } from './web-app.ts';
 
 const COOKIE = 'cuong_os_session';
 /** Größte Nachricht, z. B. ein hochgeladenes Backup. */
@@ -28,11 +31,11 @@ class HttpError extends Error {
   }
 }
 
-/** Kennzeichen vor dem Boot-Skript einsetzen; die Hashes der Skripte (CSP) bleiben gültig, weil kein Skript geändert wird. */
+/** Kennzeichen und Manifest vor dem Boot-Skript einsetzen; die Hashes der Skripte (CSP) bleiben gültig, weil kein Skript geändert wird. */
 export function markServerPage(html: string): string {
   const at = html.indexOf('<head>');
   if (at < 0) throw new Error('cuong-os.html hat keinen <head>');
-  return `${html.slice(0, at + 6)}\n<meta name="${SERVER_META}" content="1">${html.slice(at + 6)}`;
+  return `${html.slice(0, at + 6)}\n<meta name="${SERVER_META}" content="1">\n<link rel="manifest" href="${MANIFEST_PATH}">${html.slice(at + 6)}`;
 }
 
 async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
@@ -75,6 +78,15 @@ function requireSameOrigin(req: IncomingMessage): void {
   if (!host || host !== req.headers.host) throw new HttpError(403, 'Anfrage kommt nicht von dieser Adresse');
 }
 
+/** Angaben eines Geräts auf Typ und Länge prüfen; Push-Dienst und Schlüssel prüft der Notifier. */
+function registration(b: Record<string, unknown>): PushRegistration {
+  const text = (v: unknown, max: number): string => {
+    if (typeof v !== 'string' || !v.trim() || v.length > max) throw new HttpError(400, 'Angaben des Geräts sind unvollständig');
+    return v.trim();
+  };
+  return { id: b.id === null ? null : text(b.id, 64), name: text(b.name, 80), lang: b.lang === 'en' ? 'en' : 'de', endpoint: text(b.endpoint, 2048), p256dh: text(b.p256dh, 200), auth: text(b.auth, 100) };
+}
+
 const statusOf = (r: Result<unknown>) => (r.ok ? 200 : r.error.code === 'auth.locked' || r.error.code === 'auth.busy' ? 429 : 403);
 
 export interface ServerOptions {
@@ -82,13 +94,15 @@ export interface ServerOptions {
   version: string;
   auth: Auth;
   data: DataFolder;
+  /** Gemeinsam mit der Arbeit im Hintergrund, damit auch sie einen Wechsel der Datenbank abwartet. */
+  gate: Gate;
+  notifier: Notifier;
 }
 
-export function createAppServer({ html, version, auth, data }: ServerOptions): Server {
+export function createAppServer({ html, version, auth, data, gate, notifier }: ServerOptions): Server {
   const page = Buffer.from(markServerPage(html));
   const pageGz = gzipSync(page);
   const etag = `"${createHash('sha256').update(page).digest('hex').slice(0, 32)}"`;
-  const gate = new Gate();
   const api = data.core.api as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
 
   const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -154,6 +168,13 @@ export function createAppServer({ html, version, auth, data }: ServerOptions): S
         const loggedIn = auth.check(cookie(req));
         return json(res, 200, { server: 'cuong-os-server', version, needsSetup: auth.needsSetup, loggedIn, ...(loggedIn ? { autoBackup: data.backup } : {}) } satisfies ServerStatus);
       }
+      if (path === SERVER_PATHS.push) {
+        const s = auth.session(cookie(req));
+        if (!s) throw new HttpError(401, 'Bitte anmelden');
+        return json(res, 200, notifier.view(s.userId));
+      }
+      const file = WEB_APP_FILES.get(path);
+      if (file) return void res.writeHead(200, file.headers).end(req.method === 'HEAD' ? undefined : file.body);
       throw new HttpError(404, 'Nicht gefunden');
     }
     if (req.method !== 'POST') throw new HttpError(405, 'Nicht erlaubt');
@@ -165,16 +186,33 @@ export function createAppServer({ html, version, auth, data }: ServerOptions): S
       return json(res, statusOf(r), r.ok ? { ok: true } : r, r.ok ? { 'set-cookie': sessionCookie(req, r.value) } : {});
     }
     const token = cookie(req);
-    if (!token || !auth.check(token)) throw new HttpError(401, 'Bitte anmelden');
+    const session = auth.session(token);
+    if (!token || !session) throw new HttpError(401, 'Bitte anmelden');
     if (path === SERVER_PATHS.rpc) return rpc(req, res);
     if (path === SERVER_PATHS.logout) {
       auth.logout(token);
+      notifier.pause((s) => s === session.id);
       return json(res, 200, { ok: true }, { 'set-cookie': sessionCookie(req, null) });
     }
     if (path === SERVER_PATHS.password) {
       const b = await readJson(req);
       const r = await auth.changePassword(token, String(b.current ?? ''), String(b.next ?? ''), sender(req));
+      if (r.ok) notifier.pause((s) => s !== session.id);
       return json(res, statusOf(r), r.ok ? { ok: true } : r);
+    }
+    if (path === SERVER_PATHS.pushDevice) {
+      const r = notifier.register(session.userId, session.id, new URL(req.headers.origin!).origin, registration(await readJson(req)));
+      return json(res, r.ok ? 200 : 400, r.ok ? ({ ok: true, id: r.value } satisfies PushRegistered) : r);
+    }
+    if (path === SERVER_PATHS.pushSettings) {
+      notifier.setSettings(session.userId, await readJson(req));
+      return json(res, 200, { ok: true });
+    }
+    if (path === SERVER_PATHS.pushRemove || path === SERVER_PATHS.pushTest) {
+      const id = String((await readJson(req)).id ?? '');
+      if (path === SERVER_PATHS.pushRemove) notifier.remove(session.userId, id);
+      const r = path === SERVER_PATHS.pushTest ? notifier.test(session.userId, id) : { ok: true as const };
+      return json(res, r.ok ? 200 : 400, r.ok ? { ok: true } : r);
     }
     throw new HttpError(404, 'Nicht gefunden');
   }

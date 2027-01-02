@@ -64,7 +64,29 @@ Die angezeigte Adresse (z. B. `https://mac-mini.tailnet-name.ts.net:8443`) auf d
 
 `--host 0.0.0.0` macht den Server direkt im Heimnetz erreichbar, aber **unverschlüsselt**: Passwort und Daten können dort mitgelesen werden.
 
-## 5. Sichern
+## 5. Mitteilungen einschalten
+
+Der Server meldet Termine, Aufgaben mit Uhrzeit und Hinweise aus Automationen und schickt morgens um 7 Uhr eine Tagesübersicht, auch wenn
+CUONG OS überall geschlossen ist (ADR-0115). Auf jedem Gerät einmal:
+
+1. CUONG OS über die https-Adresse aus Abschnitt 4 öffnen. Auf iPhone und iPad vom Symbol auf dem Home-Bildschirm, mit iOS oder iPadOS 16.4
+   oder neuer.
+2. „Daten & Sicherung → Mitteilungen → Auf diesem Gerät einschalten“ wählen und die Frage des Geräts erlauben.
+3. „Testmitteilung senden“ antippen und das Gerät sperren. Nach zehn Sekunden erscheint die Mitteilung.
+
+Was gemeldet wird, die Ruhezeit und die Uhrzeit der Übersicht stellen Sie an derselben Stelle ein; das gilt für alle Geräte.
+
+- Einzeln gemeldet wird nur, was eine Uhrzeit hat. Einträge mit bloßem Datum stehen in der Tagesübersicht.
+- Der Mac mini muss wach und mit dem Internet verbunden sein. Der Text ist bis zum Gerät verschlüsselt; zugestellt wird er über den
+  Hersteller des Browsers, auf iPhone und Mac also über Apple.
+- Kommt nichts an, steht der Grund in der Liste der Geräte, zum Beispiel eine Ablehnung durch Apple.
+- Geräte und Einstellungen liegen in `server-daten/mitteilungen.json`, nicht in den Backups. Nach einem Umzug ohne diese Datei schalten Sie
+  Mitteilungen auf jedem Gerät neu ein.
+
+**Apple Kalender, Erinnerungen und Kontakte:** Läuft `cuong-os-apple.mjs` auf demselben Mac mini und ist der Abgleich unter „Integrationen“
+eingeschaltet, gleicht der Server alle fünf Minuten selbst ab.
+
+## 6. Sichern
 
 - Der Server legt täglich ein Backup in `server-daten/backups` ab, wenn sich etwas geändert hat, und behält die letzten sieben je Datenbank.
   Es liegt auf **demselben Datenträger** und ist **unverschlüsselt**, wie die Datenbank selbst.
@@ -74,11 +96,11 @@ Die angezeigte Adresse (z. B. `https://mac-mini.tailnet-name.ts.net:8443`) auf d
 
 Zurückspielen: „Daten & Sicherung → Backup wiederherstellen …“ und eine Datei aus `backups` wählen.
 
-## 6. Aktualisieren
+## 7. Aktualisieren
 
 Backup erstellen, `cuong-os-server.mjs` **und** `cuong-os.html` aus demselben Release ersetzen, Dienst neu starten, Seiten neu laden.
 
-## 7. Passwort vergessen
+## 8. Passwort vergessen
 
 Dienst anhalten und einmal von Hand starten:
 
@@ -94,6 +116,8 @@ Im Browser mit dem neuen Einrichtungscode ein Passwort festlegen, beenden und de
 - Änderungen anderer Geräte erscheinen nach dem Neuladen oder Seitenwechsel. Ändern zwei Geräte denselben Eintrag, wird die zweite Änderung
   abgelehnt und die Eingabe bleibt stehen.
 - Ein Wechsel der Datenbank gilt für alle Geräte.
-- Synchronisation, Apple-Abgleich und Relay laufen nur, solange eine Seite geöffnet ist. Zeitgesteuerte Automationen laufen immer.
+- Synchronisation und Relay laufen nur, solange eine Seite geöffnet ist. Zeitgesteuerte Automationen, Mitteilungen und der Apple-Abgleich
+  laufen immer.
+- Gemeldet wird nur aus der geöffneten Datenbank. Auf einem Gerät gelesene Mitteilungen bleiben auf den anderen stehen.
 - Ohne Verbindung zum Server ist keine Arbeit möglich.
 - Browser unterscheiden Anmeldungen nach Rechnername, nicht nach Port. Betreiben Sie unter demselben Namen nur Dienste, denen Sie vertrauen.

@@ -31,4 +31,4 @@ export { relationUsage } from './migration/studio-data.ts';
 
 export { readAppReferences, changeAppReference, type ReferencePoint } from './app-references.ts';
 export { SYNC_KINDS, collectOutgoing, markSynced, blobsInOp, missingBlobs, isSyncOp, applyRemoteOps, retryPending, listSyncConflicts, resolveSyncConflict, syncCounts, resetOutgoing, detachCopy, type SyncOp, type SyncKind, type OutgoingBatch, type ApplyHooks, type ApplySummary, type SyncConflict, type SyncCounts } from './sync.ts';
-export { listExternalPairs, saveExternalPair, deleteExternalPair, dropExternalLink, moveExternalPair, type ExternalPair } from './external-links.ts';
+export { linkedRecords, listExternalPairs, saveExternalPair, deleteExternalPair, dropExternalLink, moveExternalPair, type ExternalPair } from './external-links.ts';

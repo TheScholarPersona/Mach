@@ -11,7 +11,8 @@ import type { HttpHooks } from '../rpc-http.ts';
 /** Die Seite kommt vom Anwendungsserver (er setzt das Kennzeichen beim Ausliefern). */
 export const SERVER_MODE = !!document.querySelector(`meta[name="${SERVER_META}"]`);
 
-type Answer = { ok: true } | { ok: false; error: { code: string; message: string } };
+/** Antwort auf eine Anfrage außerhalb der RPC-Aufrufe; `T` = Angaben bei Erfolg. */
+export type Answer<T = object> = ({ ok: true } & T) | { ok: false; error: { code: string; message: string } };
 
 export async function serverStatus(): Promise<ServerStatus> {
   const r = await fetch(SERVER_PATHS.status, { cache: 'no-store', credentials: 'same-origin' });
@@ -19,10 +20,10 @@ export async function serverStatus(): Promise<ServerStatus> {
   return (await r.json()) as ServerStatus;
 }
 
-async function post(path: string, body: unknown): Promise<Answer> {
+export async function post<T = object>(path: string, body: unknown): Promise<Answer<T>> {
   try {
     const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', credentials: 'same-origin' });
-    return (await r.json()) as Answer;
+    return (await r.json()) as Answer<T>;
   } catch {
     return { ok: false, error: { code: 'http.offline', message: __('Der Server ist nicht erreichbar.') } };
   }

@@ -34,7 +34,8 @@ mit eigenen Apps und optionaler KI. 2027 kommen drei Sprünge dazu. Grundlage is
   - SharePoint-Paket, Planung für Tag, Woche und Jahr, Offline-Start (ADR-0095 bis ADR-0098).
   - HTML-App als Reiter, Erscheinungsbild nach dem Corporate Design, Abgleich mit Apple Kalender, Erinnerungen und Kontakten,
     „Mein Tag“ mit Affirmation und AI Handover (ADR-0102 bis ADR-0112).
-- [FEST] **Im Entwicklungsbranch, noch nicht in `main`:** Anwendungsserver mit zentraler SQLite-Datenbank, Stufe 1 (ADR-0113).
+- [FEST] **Im Entwicklungsbranch, noch nicht in `main`:** Anwendungsserver mit zentraler SQLite-Datenbank, Stufe 1 (ADR-0113), und darauf
+  Mitteilungen und Apple-Abgleich bei geschlossenem CUONG OS (ADR-0115).
 - [OFFEN] **Noch nicht nachgewiesen:**
   - Manueller Gesamttest auf iPhone, iPad und Mac, einschließlich Anwendungsserver.
   - Durchgängiger Wiederherstellungstest auf den Zielgeräten.
@@ -52,9 +53,9 @@ beheben. Ohne diesen Test stützen sich alle Sprünge auf Ungeprüftes.
 
 ### 0.8 – CUONG OS arbeitet auch, wenn es geschlossen ist (Februar)
 
-- **Heute:** Zeitgesteuerte Automationen laufen auf dem Server durchgehend. Mitteilungen und der Abgleich mit Apple brauchen eine
-  geöffnete Seite.
-- **Danach:**
+- **Stand [FEST]:** Umgesetzt nach [ADR-0115](adr/0115-arbeitet-auch-geschlossen.md), automatisch geprüft mit Chromium. Der Nachweis auf
+  echten Geräten steht aus ([Checkliste](geraetetest-0.7.md), Teil H).
+- **Inhalt:**
   - Mitteilungen auf iPhone, iPad und Mac für fällige Aufgaben, Termine und Hinweise aus Automationen; je Gerät einschaltbar, mit Ruhezeit.
   - Der Server gleicht Apple Kalender, Erinnerungen und Kontakte selbst ab.
   - Morgens liegt eine Tagesübersicht bereit: Termine, Fälliges, Fokus und Ziel des Tages.
@@ -63,8 +64,7 @@ beheben. Ohne diesen Test stützen sich alle Sprünge auf Ungeprüftes.
     Neustart des Servers,
   - eine Änderung in Apple Kalender ohne geöffnete Seite nach spätestens zehn Minuten in CUONG OS steht,
   - die Tagesübersicht zur eingestellten Zeit vorliegt.
-- **Vorher zu entscheiden (ADR) [OFFEN]:** Web Push oder Kalender-Abo als Ersatz; welcher Text auf dem Sperrbildschirm stehen darf;
-  App-Manifest, das der Server ausliefert; wie Seite und Server nicht doppelt abgleichen.
+- **Rückfalllösung [EMPFEHLUNG]:** Kommen Mitteilungen auf dem iPhone nicht zuverlässig an, folgt ein Kalender-Abo, das Apple selbst meldet.
 
 ### 0.9 – Härtung (März)
 
@@ -140,7 +140,7 @@ Ein zurückgestellter Punkt kommt nur über ein neues ADR in den Plan.
 
 1. Gerätetest nach [Checkliste 0.7](geraetetest-0.7.md), zuerst Teil G; Befunde als Issues oder in `docs/feedback/`.
 2. Anwendungsserver und diesen Plan (ADR-0113, ADR-0114) nach `main` bringen.
-3. ADR für Mitteilungen und Hintergrundarbeit entscheiden, dann 0.8 umsetzen.
+3. Mitteilungen (ADR-0115) auf iPhone und Mac nachweisen, Teil H der Checkliste; danach gilt 0.8 als fertig.
 4. Liste der Härtungspunkte für 0.9 aus den Befunden ableiten.
 
 ## Freigabekriterien für 1.0

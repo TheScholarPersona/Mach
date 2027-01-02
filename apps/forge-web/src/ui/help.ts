@@ -21,6 +21,13 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Ändern zwei Geräte denselben Eintrag gleichzeitig, lehnt CUONG OS die zweite Änderung ab, statt die erste zu überschreiben. Änderungen anderer Geräte erscheinen nach dem Neuladen oder Seitenwechsel.'),
     __('• Ohne Verbindung zum Server lässt sich nicht arbeiten. Wer offline arbeiten will, nutzt CUONG OS im Browser mit der Synchronisation.'),
   ]],
+  [__('Mitteilungen'), [
+    __('• Mitteilungen gibt es nur mit dem Anwendungsserver. Er meldet Termine, Aufgaben mit Uhrzeit, Hinweise aus Automationen und jeden Morgen eine Tagesübersicht, auch wenn CUONG OS geschlossen ist.'),
+    __('• Einschalten unter „Daten & Sicherung → Mitteilungen“, auf jedem Gerät einzeln. Die Adresse des Servers muss dafür mit https beginnen, z. B. über „tailscale serve“.'),
+    __('• iPhone und iPad: CUONG OS in Safari über „Teilen → Zum Home-Bildschirm“ ablegen, von dort öffnen, anmelden und dann einschalten. Nötig ist iOS oder iPadOS 16.4 oder neuer.'),
+    __('• Einzeln gemeldet wird nur, was eine Uhrzeit hat. Termine und Aufgaben mit bloßem Datum stehen in der Tagesübersicht.'),
+    __('• Kommt nichts an, „Testmitteilung senden“ antippen. Ein Fehler beim Versand steht danach in der Liste der Geräte.'),
+  ]],
   [__('Sichern und wiederherstellen'), [
     __('• „Backup“ oben rechts erstellt eine Datei mit allen Apps, Einträgen, Dateien und dem Verlauf. Auf iPhone und iPad: „In Dateien sichern“.'),
     __('• Unter „Daten & Sicherung“ lassen sich Backups mit Passwort oder Schlüssel verschlüsseln. Ohne Passwort ist ein verschlüsseltes Backup nicht lesbar.'),
@@ -39,6 +46,7 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Auf dem Mac „node cuong-os-apple.mjs --check“ ausführen (nur lesen) und den Zugriff auf Kalender, Erinnerungen und Kontakte erlauben; danach „node cuong-os-apple.mjs“ starten und geöffnet lassen. Es braucht Node.js.'),
     __('• Unter „Integrationen → Apple Kalender, Erinnerungen & Kontakte“ Adresse und Schlüssel eintragen und Kalender, Listen oder Adressbücher verbinden. Ohne eigene Wahl entstehen die Apps „Kalender & Erinnerungen“ (auch unter Kalender, Aufgaben und Planung sichtbar) und „Kontakte“.'),
     __('• Abgeglichen wird alle fünf Minuten, solange CUONG OS sichtbar ist, und auf Knopfdruck. Wurde dasselbe Feld auf beiden Seiten geändert, gilt die spätere Änderung; der überschriebene Wert steht im letzten Abgleich.'),
+    __('• Mit dem Anwendungsserver läuft der Abgleich auch bei geschlossenem CUONG OS. Das Hilfsprogramm muss dann auf demselben Mac laufen wie der Server.'),
     __('• Terminserien und Termine mit Teilnehmern werden nur gelesen – sonst verschickte der Mac Einladungen oder Absagen. Mehr als zehn Löschungen auf einmal brauchen deine Bestätigung.'),
     __('• Kontakte: Name, Firma, Geburtstag sowie die erste Telefonnummer und E-Mail-Adresse. Weitere Nummern bleiben bei Apple unberührt; Notizen gibt der Mac nicht frei, sie bleiben nur hier.'),
     __('• Den Abgleich nur auf einem Gerät einschalten; andere Geräte bekommen die Einträge über die Synchronisation.'),

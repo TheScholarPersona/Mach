@@ -23,7 +23,7 @@ der Teilen-Dialog → „In Dateien sichern“ (z. B. iCloud Drive). Die Daten l
 `node cuong-os-apple.mjs --check` ausführen: Das liest nur, fragt nach dem Zugriff und zeigt Kalender, Listen und Adressbücher. Danach
 `node cuong-os-apple.mjs` starten und geöffnet lassen. In CUONG OS unter „Integrationen → Apple Kalender, Erinnerungen & Kontakte“ Adresse
 (`http://127.0.0.1:8790`) und Schlüssel eintragen, Kalender, Listen und Adressbücher verbinden, „Vorschau“ ansehen, „Jetzt abgleichen“. Danach läuft der
-Abgleich alle fünf Minuten, solange CUONG OS auf diesem Mac geöffnet ist; das iPhone gleicht über iCloud mit. Terminserien und Termine mit
+Abgleich alle fünf Minuten, solange CUONG OS auf diesem Mac geöffnet ist (mit dem Anwendungsserver immer); das iPhone gleicht über iCloud mit. Terminserien und Termine mit
 Teilnehmern werden nur gelesen; von Kontakten gehen Name, Firma, Geburtstag, erste Telefonnummer und E-Mail hin und her. Vor dem ersten Abgleich ein Backup erstellen. **Noch nicht auf einem echten Mac geprüft.**
 Zum Ausprobieren ohne echte Daten: `node cuong-os-apple.mjs --demo`.
 
@@ -33,6 +33,12 @@ Netz laufen; alle Geräte arbeiten dann mit derselben SQLite-Datenbank. `cuong-o
 Vorhandene Daten kommen per Backup und „Aus Datei öffnen …“ hinüber. Dauerbetrieb auf dem Mac mini, https über Tailscale, Sicherung und Update:
 `anwendungsserver.md` mit `cuong-os-server.plist`. Ohne Verbindung zum Server ist keine Arbeit möglich; wer offline arbeiten will, nutzt weiter
 die HTML-Datei mit der Synchronisation. **Noch nicht auf einem echten Mac oder iPhone geprüft.**
+
+**Mitteilungen bei geschlossenem CUONG OS (ADR-0115):** Mit dem Anwendungsserver kommen Termine, Aufgaben mit Uhrzeit, Hinweise aus Automationen
+und morgens eine Tagesübersicht als Mitteilung auf iPhone, iPad und Mac, auch wenn CUONG OS überall geschlossen ist. Einschalten auf jedem
+Gerät unter „Daten & Sicherung → Mitteilungen“; dort stehen auch Ruhezeit, Uhrzeiten und „Ohne Inhalt“ für den Sperrbildschirm. Nötig sind
+https (z. B. `tailscale serve`) und auf dem iPhone CUONG OS auf dem Home-Bildschirm. Auch der Abgleich mit Apple läuft dann auf dem Server.
+Anleitung: `anwendungsserver.md`, Abschnitt 5. **Noch nicht auf einem echten iPhone oder Mac geprüft.**
 
 **Synchronisation zwischen Geräten (ADR-0082):** `node cuong-os-sync.mjs` auf einem Rechner im eigenen Netz starten (Node 18 oder neuer,
 z. B. Mac mini; Optionen `--port 8788`, `--data <Ordner>`; Schlüssel aus `FORGE_SYNC_TOKEN` oder beim Start ausgegeben). Über Tailscale

@@ -8,6 +8,16 @@ Siehe [README](README.md) für Ablauf und Vorlage. Neueste Einträge oben.
 
 ## Umgesetzt
 
+### F-012 HTML-Apps starten im Server-Betrieb nicht mehr
+- Beobachtung: Nach dem Einbau der Mitteilungen meldete jede eingebettete HTML-App „Der Runner hat nicht geantwortet“, aber nur mit
+  Anwendungsserver. Der Browsertest des Servers fand es vor dem Commit.
+- Betroffene Stage: 02_umsetzen
+- Ursache: Der Runner lädt dieselbe Datei in einem abgeschotteten Rahmen, also laufen dort auch alle Module. Ein Modul griff schon beim
+  Laden auf `navigator.serviceWorker` zu; in diesem Rahmen wirft das, und die Seite blieb stehen.
+- Änderung: Browser-Schnittstellen nicht beim Laden eines Moduls ansprechen, sondern aus `main()`, das im Runner nicht läuft.
+- Test: „HTML-App: Zustand liegt auf dem Server“ in `tests/e2e/server.e2e.mjs`.
+- Status: umgesetzt (`listenForTaps` in `apps/forge-web/src/ui/notifications.ts`).
+
 ### F-011 E2E-Lauf über Mitternacht
 - Beobachtung: CI rot bei einem Lauf von 23:55 bis 00:02 Uhr (UTC). Der Browsertest wartete vergeblich auf den Hinweis der Automation
   „Datum erreicht“; derselbe Stand war lokal grün.

@@ -492,13 +492,13 @@ features:
       - Mehr als zehn Löschungen in einem Durchgang brauchen eine Bestätigung.
       - text: Ohne eingeschalteten Abgleich wird nichts übertragen.
         code: apple.off
-      - Läuft nur, solange der Mac an ist, das Hilfsprogramm läuft und CUONG OS dort geöffnet ist. Das macOS-Skript ist gegen eine nachgebaute Schnittstelle geprüft, noch nicht auf einem echten Mac.
+      - Läuft nur, solange der Mac an ist, das Hilfsprogramm läuft und CUONG OS dort geöffnet ist; mit dem Anwendungsserver auf diesem Mac auch bei geschlossenem CUONG OS. Das macOS-Skript ist gegen eine nachgebaute Schnittstelle geprüft, noch nicht auf einem echten Mac.
       - Termine 30 Tage zurück bis 365 Tage voraus, Vorkommen von Serien bis 90 Tage voraus.
     technical:
-      components: [tools/forge-apple/apple-bridge.mjs, packages/app-service/src/apple-sync.ts, packages/app-service/src/apple-client.ts, packages/app-service/src/service.ts, packages/data-engine/src/external-links.ts, packages/data-engine/src/platform/migrations.ts, apps/forge-web/src/ui/apple.ts, apps/forge-web/src/ui/integrations.ts, packages/rpc/src/core.ts]
+      components: [tools/forge-apple/apple-bridge.mjs, packages/app-service/src/apple-sync.ts, packages/app-service/src/apple-client.ts, packages/app-service/src/service.ts, packages/data-engine/src/external-links.ts, packages/data-engine/src/platform/migrations.ts, apps/forge-web/src/ui/apple.ts, apps/forge-web/src/ui/integrations.ts, packages/rpc/src/core.ts, apps/forge-server/src/background.ts]
       api: [appleSettings, setAppleSettings, appleLists, connectApple, disconnectApple, appleSync]
       routes: [integrations]
-      notes: [ADR-0106]
+      notes: [ADR-0106, ADR-0115]
     acceptance:
       - id: abgleich
         kind: effekt
@@ -525,7 +525,18 @@ features:
       - id: oberflaeche
         kind: effekt
         text: In der Oberfläche werden Listen verbunden, eine Vorschau gezeigt und abgeglichen; Termine stehen im Kalender, Erinnerungen in den Aufgaben.
+      - id: server
+        kind: effekt
+        text: Im Betrieb mit dem Anwendungsserver läuft der Abgleich alle fünf Minuten ohne geöffnete Seite.
     evidence:
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'gleicht alle fünf Minuten ab und nur, wenn der Abgleich eingeschaltet ist'
+        covers: [server]
+      - kind: integration
+        file: apps/forge-server/test/notifications.test.ts
+        test: 'Termin vom iPhone: Der Server holt ihn aus Apple Kalender und meldet ihn, ohne dass eine Seite offen ist'
+        covers: [server]
       - kind: integration
         file: packages/app-service/test/apple-sync.test.ts
         test: 'erster Abgleich: App entsteht, Termine und Erinnerungen kommen an, ein zweiter Durchgang ändert nichts'

@@ -2,7 +2,7 @@ import { openSync, writeSync, fsyncSync, closeSync, renameSync, rmSync, readFile
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes as randomBytes$4, timingSafeEqual, scrypt as scrypt$1, createHash } from "node:crypto";
+import { randomBytes as randomBytes$4, timingSafeEqual, scrypt as scrypt$1, createHash, createPrivateKey, generateKeyPairSync, sign, createECDH, createCipheriv, hkdfSync } from "node:crypto";
 import { createRequire as createRequire$1 } from "module";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
@@ -678,7 +678,7 @@ function inInt64(units) {
 }
 function divRound(n, d, mode) {
   if (d === 0n) return err$2(forgeError("decimal.div_zero", "Division durch null"));
-  const sign = n < 0n !== d < 0n ? -1n : 1n;
+  const sign2 = n < 0n !== d < 0n ? -1n : 1n;
   const an = n < 0n ? -n : n;
   const ad = d < 0n ? -d : d;
   let q2 = an / ad;
@@ -689,7 +689,7 @@ function divRound(n, d, mode) {
     if (mode === "half_up" && twice >= ad) q2 += 1n;
     if (mode === "half_even" && (twice > ad || twice === ad && q2 % 2n === 1n)) q2 += 1n;
   }
-  return ok(sign * q2);
+  return ok(sign2 * q2);
 }
 function parseDecimal(input, scale, rounding = "reject") {
   checkScale(scale);
@@ -1163,21 +1163,83 @@ class Auth {
     const t = this.now();
     return t - s.seenAt < SESSION_IDLE_MS && t - s.createdAt < SESSION_MAX_MS;
   }
-  check(token) {
-    if (!token || !this.user) return false;
+  /** Gültige Sitzung: wer, und unter welcher Kennung (ihr Hash – der Schlüssel selbst bleibt beim Gerät). */
+  session(token) {
+    if (!token || !this.user) return null;
     const h = sha(token);
     const s = this.sessions.find((x2) => x2.hash === h);
-    if (!s || !this.valid(s)) return false;
+    if (!s || !this.valid(s)) return null;
     if (this.now() - s.seenAt > 36e5) {
       s.seenAt = this.now();
       this.saveSessions();
     }
-    return true;
+    return { id: s.hash, userId: s.userId };
+  }
+  check(token) {
+    return this.session(token) !== null;
   }
   logout(token) {
     const h = sha(token);
     this.sessions = this.sessions.filter((s) => s.hash !== h);
     this.saveSessions();
+  }
+}
+const MINUTE$1 = 6e4;
+const APPLE_EVERY_MS = 5 * MINUTE$1;
+const dueFrom = (data, gate) => (settings, since2, known) => gate.run("dueNotifications", async () => {
+  await data.core.open();
+  return data.core.service().session({ actor: "user:local", role: "user", origin: "ui" }).dueNotifications(settings, since2, known);
+});
+class Background {
+  constructor(data, gate, notifier, now = Date.now) {
+    this.data = data;
+    this.gate = gate;
+    this.notifier = notifier;
+    this.now = now;
+  }
+  data;
+  gate;
+  notifier;
+  now;
+  timer = null;
+  lastApple = 0;
+  /** Laufende Arbeiten; dieselbe startet nicht ein zweites Mal. */
+  running = /* @__PURE__ */ new Map();
+  start() {
+    this.timer = setTimeout(() => {
+      this.start();
+      void this.tick();
+    }, MINUTE$1 - this.now() % MINUTE$1 + 50);
+    this.timer.unref();
+  }
+  /** Stößt fällige Arbeiten nebeneinander an: Ein langsamer Abgleich hält keine Mitteilung auf. Endet, wenn alle fertig sind. */
+  async tick() {
+    this.run("mitteilungen", () => this.notifier.tick());
+    if (this.now() - this.lastApple >= APPLE_EVERY_MS - 1e4) {
+      this.lastApple = this.now();
+      this.run("apple", () => this.apple());
+    }
+    await Promise.all(this.running.values());
+  }
+  run(name, work) {
+    if (this.running.has(name)) return;
+    const p = work().catch((e) => console.error(`Hintergrund (${name}): ${e?.message ?? e}`)).finally(() => this.running.delete(name));
+    this.running.set(name, p);
+  }
+  /** Ergebnis und Fehler hält der Kern fest; sie stehen wie bisher unter „Integrationen“. */
+  async apple() {
+    await this.gate.run("appleSync", async () => {
+      await this.data.core.open();
+      const s = await this.data.core.api.appleSettings();
+      if (s.enabled && s.hasToken && s.links.length) await this.data.core.api.appleSync();
+    });
+  }
+  /** Hält die Uhr an und wartet kurz auf Laufendes, bevor die Datenbank schließt. */
+  async stop(maxWaitMs = 3e3) {
+    if (this.timer) clearTimeout(this.timer);
+    let limit;
+    await Promise.race([Promise.all(this.running.values()), new Promise((r) => limit = setTimeout(r, maxWaitMs))]);
+    clearTimeout(limit);
   }
 }
 const PLATFORM_MIGRATIONS = [
@@ -1690,7 +1752,7 @@ const percent = defineType({
   compare: cmpBig,
   operators: ORDERED_OPS
 });
-const pad$3 = (n, w = 2) => String(n).padStart(w, "0");
+const pad$4 = (n, w = 2) => String(n).padStart(w, "0");
 function validDate(y, m, d) {
   if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1) return false;
   const dt = new Date(Date.UTC(2e3, m - 1, d));
@@ -1701,7 +1763,7 @@ function parseDateText(s) {
   let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (m) return validDate(+m[1], +m[2], +m[3]) ? s : null;
   m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
-  if (m && validDate(+m[3], +m[2], +m[1])) return `${m[3]}-${pad$3(+m[2])}-${pad$3(+m[1])}`;
+  if (m && validDate(+m[3], +m[2], +m[1])) return `${m[3]}-${pad$4(+m[2])}-${pad$4(+m[1])}`;
   return null;
 }
 const DATE_CANON = /^\d{4}-\d{2}-\d{2}$/;
@@ -1736,7 +1798,7 @@ const time = defineType({
     if (typeof input !== "string") return invalid$2("type", "Uhrzeit als Text erwartet (HH:MM)");
     const m = /^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/.exec(input.trim());
     if (!m || +m[1] > 23 || +m[2] > 59 || m[3] !== void 0 && +m[3] > 59) return invalid$2("time", `Ungültige Uhrzeit: „${input}“`);
-    return ok(`${pad$3(+m[1])}:${m[2]}${m[3] !== void 0 ? `:${m[3]}` : ""}`);
+    return ok(`${pad$4(+m[1])}:${m[2]}${m[3] !== void 0 ? `:${m[3]}` : ""}`);
   },
   toSql: (v) => v === null ? null : v,
   fromSql: (v) => nullable(v, (x2) => typeof x2 === "string" && TIME_CANON.test(x2) ? ok(x2) : invalid$2("sql", "Uhrzeit HH:MM[:SS] erwartet")),
@@ -11231,10 +11293,10 @@ function asNum(v, what) {
   if (v && v.k === "bool") return { u: v.v ? 1n : 0n, s: 0 };
   throw new FormulaError("#TYP!", `${what}: Zahl erwartet`);
 }
-function add$2(a, b, sign) {
+function add$2(a, b, sign2) {
   if (a === null || b === null) return null;
   const x2 = align(asNum(a, "Rechnung"), asNum(b, "Rechnung"));
-  return num(x2.a + sign * x2.b, x2.s);
+  return num(x2.a + sign2 * x2.b, x2.s);
 }
 function capScale(u, s) {
   if (s <= MAX_SCALE) return num(u, s);
@@ -13139,11 +13201,11 @@ async function computeWidget(tx, model, w, opts2 = {}) {
 }
 const EMPTY_CHOICE = "__empty__";
 const DAY$6 = 864e5;
-const pad$2 = (n) => String(n).padStart(2, "0");
+const pad$3 = (n) => String(n).padStart(2, "0");
 const iso = (ms2) => new Date(ms2).toISOString().slice(0, 10);
 const ms$1 = (day) => Date.parse(`${day}T00:00:00Z`);
 const add$1 = (day, n) => iso(ms$1(day) + n * DAY$6);
-const monthStart$1 = (y, m) => `${y}-${pad$2(m)}-01`;
+const monthStart$1 = (y, m) => `${y}-${pad$3(m)}-01`;
 const monthEnd = (y, m) => add$1(m === 12 ? `${y + 1}-01-01` : monthStart$1(y, m + 1), -1);
 function periodRange(preset, today) {
   const y = +today.slice(0, 4);
@@ -14053,6 +14115,11 @@ async function listExternalPairs(tx, linkId) {
   const rows = await tx.all("SELECT external_id, record_id, base FROM _forge_external_link WHERE link_id = ? ORDER BY external_id", [linkId]);
   return rows.map((r) => ({ externalId: r.external_id, recordId: r.record_id, base: JSON.parse(r.base) }));
 }
+async function linkedRecords(tx, linkIds2) {
+  const out = /* @__PURE__ */ new Set();
+  for (const id of linkIds2) for (const r of await tx.all("SELECT record_id FROM _forge_external_link WHERE link_id = ?", [id])) out.add(r.record_id);
+  return out;
+}
 async function saveExternalPair(tx, linkId, p, syncedAt) {
   await tx.run("DELETE FROM _forge_external_link WHERE link_id = ? AND record_id = ? AND external_id <> ?", [linkId, p.recordId, p.externalId]);
   await tx.run(
@@ -14087,15 +14154,15 @@ function parseMarkdown(text2) {
   const src = (text2.length > MARKDOWN_MAX_LENGTH ? text2.slice(0, MARKDOWN_MAX_LENGTH) : text2).replace(/\r\n?/g, "\n");
   return parseBlocks(src.split("\n"), 0);
 }
-function startsBlock(line) {
-  return FENCE.test(line) || HEADING.test(line) || HR.test(line) || QUOTE.test(line) || ITEM.test(line);
+function startsBlock(line2) {
+  return FENCE.test(line2) || HEADING.test(line2) || HR.test(line2) || QUOTE.test(line2) || ITEM.test(line2);
 }
 function parseBlocks(lines, depth) {
   const out = [];
   let i2 = 0;
   while (i2 < lines.length) {
-    const line = lines[i2];
-    if (!line.trim()) {
+    const line2 = lines[i2];
+    if (!line2.trim()) {
       i2++;
       continue;
     }
@@ -14103,7 +14170,7 @@ function parseBlocks(lines, depth) {
       out.push({ t: "para", c: [{ t: "text", v: lines.slice(i2).join("\n") }] });
       break;
     }
-    const fence = FENCE.exec(line);
+    const fence = FENCE.exec(line2);
     if (fence) {
       const mark = fence[1];
       const body = [];
@@ -14113,18 +14180,18 @@ function parseBlocks(lines, depth) {
       out.push({ t: "code", lang: fence[2] ?? "", v: body.join("\n") });
       continue;
     }
-    const h = HEADING.exec(line);
+    const h = HEADING.exec(line2);
     if (h) {
       out.push({ t: "heading", level: h[1].length, c: parseInline(h[2] ?? "", depth) });
       i2++;
       continue;
     }
-    if (HR.test(line)) {
+    if (HR.test(line2)) {
       out.push({ t: "hr" });
       i2++;
       continue;
     }
-    if (QUOTE.test(line)) {
+    if (QUOTE.test(line2)) {
       const inner = [];
       while (i2 < lines.length && lines[i2].trim()) {
         const q2 = QUOTE.exec(lines[i2]);
@@ -14135,7 +14202,7 @@ function parseBlocks(lines, depth) {
       out.push({ t: "quote", c: parseBlocks(inner, depth + 1) });
       continue;
     }
-    if (ITEM.test(line)) {
+    if (ITEM.test(line2)) {
       const r = parseList(lines, i2, depth);
       out.push(r.block);
       i2 = r.next;
@@ -14369,17 +14436,17 @@ function renameWikiLinks(text2, oldTitle, newTitle) {
   if (!target || !old) return { text: text2, count: 0 };
   let count2 = 0;
   let fence = null;
-  const lines = text2.split("\n").map((line) => {
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+  const lines = text2.split("\n").map((line2) => {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line2);
     if (fence) {
-      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && /^ {0,3}[`~]+\s*$/.test(line)) fence = null;
-      return line;
+      if (f && f[1][0] === fence[0] && f[1].length >= fence.length && /^ {0,3}[`~]+\s*$/.test(line2)) fence = null;
+      return line2;
     }
-    if (f && FENCE.test(line)) {
+    if (f && FENCE.test(line2)) {
       fence = f[1];
-      return line;
+      return line2;
     }
-    return line.split(/(`+[^`]*`+)/).map(
+    return line2.split(/(`+[^`]*`+)/).map(
       (part) => part.startsWith("`") ? part : part.replace(/(?<!!)\[\[([^[\]|\n]+)(\|[^[\]\n]*)?\]\]/g, (all, t, alias) => {
         if (normalizeTitle(t) !== old) return all;
         count2++;
@@ -14509,6 +14576,15 @@ function viewQuery(table, view, opts2 = {}) {
   const orderBy = opts2.sort && sortable(opts2.sort.fieldId) ? [opts2.sort] : saved.length ? saved : [{ fieldId: table.primaryFieldId, dir: "asc" }];
   return { ...parts.length === 1 ? { where: parts[0] } : parts.length > 1 ? { where: { op: "and", args: parts } } : {}, orderBy };
 }
+const DAY_MS = 864e5;
+const pad$2 = (n) => String(n).padStart(2, "0");
+const isoDay = (y, m, d) => {
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return `${t.getUTCFullYear()}-${pad$2(t.getUTCMonth() + 1)}-${pad$2(t.getUTCDate())}`;
+};
+const dayNumber = (day) => Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) / DAY_MS;
+const dayFromNumber = (n) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+const addDays$2 = (day, n) => dayFromNumber(dayNumber(day) + n);
 const BIB_MAX_ENTRIES = 5e3;
 const BIB_MAX_BYTES = 10 * 1024 * 1024;
 function emptyEntry(kind = "misc") {
@@ -14735,7 +14811,7 @@ function parseBibtex(src) {
     }
     const type = head[1].toLowerCase();
     let p = at + head[0].length;
-    const line = src.slice(0, at).split("\n").length;
+    const line2 = src.slice(0, at).split("\n").length;
     if (type === "comment" || type === "preamble") {
       let depth = 1;
       for (; p < src.length && depth > 0; p++) depth += src[p] === "{" || src[p] === "(" ? 1 : src[p] === "}" || src[p] === ")" ? -1 : 0;
@@ -14752,13 +14828,13 @@ function parseBibtex(src) {
           continue;
         }
       }
-      problems.push(`Zeile ${line}: @string nicht lesbar`);
+      problems.push(`Zeile ${line2}: @string nicht lesbar`);
       i2 = p;
       continue;
     }
     const keyM = /^\s*([^,\s{}()]*)\s*,/.exec(src.slice(p));
     if (!keyM) {
-      problems.push(`Zeile ${line}: Eintrag @${type} ohne Schlüssel oder Komma`);
+      problems.push(`Zeile ${line2}: Eintrag @${type} ohne Schlüssel oder Komma`);
       i2 = p;
       continue;
     }
@@ -14789,7 +14865,7 @@ function parseBibtex(src) {
       p = v.end;
     }
     if (broken) {
-      problems.push(`Zeile ${line}: Eintrag „${keyM[1] || type}“ ist unvollständig`);
+      problems.push(`Zeile ${line2}: Eintrag „${keyM[1] || type}“ ist unvollständig`);
       const next = src.indexOf("\n@", p);
       i2 = next < 0 ? src.length : next + 1;
       continue;
@@ -14817,7 +14893,7 @@ function parseBibtex(src) {
     e.keywords = keywordsOf(txt("keywords"));
     if (e.kind === "misc" && e.url && !e.publisher) e.kind = "web";
     if (!e.title) {
-      problems.push(`Zeile ${line}: Eintrag „${e.key || type}“ ohne Titel übersprungen`);
+      problems.push(`Zeile ${line2}: Eintrag „${e.key || type}“ ohne Titel übersprungen`);
       continue;
     }
     entries.push(e);
@@ -14880,12 +14956,12 @@ function parseRis(src) {
   };
   const lines = src.replace(/^\uFEFF/, "").split(/\r?\n/);
   let last = null;
-  for (const [n, line] of lines.entries()) {
-    const m = /^([A-Z][A-Z0-9]) {2}-( (.*))?$/.exec(line);
+  for (const [n, line2] of lines.entries()) {
+    const m = /^([A-Z][A-Z0-9]) {2}-( (.*))?$/.exec(line2);
     if (!m) {
-      if (cur && last && line.trim()) {
+      if (cur && last && line2.trim()) {
         const list2 = cur.tags.get(last);
-        list2[list2.length - 1] = `${list2[list2.length - 1]} ${line.trim()}`;
+        list2[list2.length - 1] = `${list2[list2.length - 1]} ${line2.trim()}`;
       }
       continue;
     }
@@ -15533,10 +15609,10 @@ function parseFrontmatter(text2) {
   const entries = [];
   try {
     for (let i2 = 1; i2 < end; i2++) {
-      const line = lines[i2];
-      if (!line.trim() || /^\s*#/.test(line)) continue;
-      const m = /^([^\s:#][^:]*?)\s*:(?:\s+(.*)|\s*)$/.exec(line);
-      if (!m) throw new Error(`Zeile ${i2 + 1}: „${line.trim().slice(0, 40)}“ ist keine Angabe „schlüssel: wert“`);
+      const line2 = lines[i2];
+      if (!line2.trim() || /^\s*#/.test(line2)) continue;
+      const m = /^([^\s:#][^:]*?)\s*:(?:\s+(.*)|\s*)$/.exec(line2);
+      if (!m) throw new Error(`Zeile ${i2 + 1}: „${line2.trim().slice(0, 40)}“ ist keine Angabe „schlüssel: wert“`);
       const key2 = m[1].trim();
       const raw = (m[2] ?? "").trim();
       const rest = raw.startsWith("#") ? "" : raw;
@@ -18180,102 +18256,33 @@ function withDayPlan(active, ctx) {
   );
   return def;
 }
-const DAY$4 = 864e5;
-const ms = (iso2) => Date.parse(`${iso2}T00:00:00Z`);
-const days$1 = (from, to) => Math.round((ms(to) - ms(from)) / DAY$4);
-const addDays$1 = (iso2, n) => new Date(ms(iso2) + n * DAY$4).toISOString().slice(0, 10);
-const weekStart = (iso2) => addDays$1(iso2, -((new Date(ms(iso2)).getUTCDay() + 6) % 7));
-const monthStart = (iso2) => `${iso2.slice(0, 7)}-01`;
-function mean(values, total) {
-  if (!values.length) return { tenths: null, rated: 0, total };
-  const sum = values.reduce((a, b) => a + b, 0);
-  return { tenths: Math.round(sum * 10 / values.length), rated: values.length, total };
+const crmPerson = (data) => ({ data, talks: JSON.parse(data.verlauf || "[]"), reminders: JSON.parse(data.termine || "[]") });
+const lastTalk = (p) => p.talks.reduce((last, t) => t.date > last ? t.date : last, "");
+function nextBirthday(p, day) {
+  const [d, m] = (p.data.geburtstag ?? "").split(".").map(Number);
+  if (!d || !m) return "";
+  const year = Number(day.slice(0, 4));
+  for (let y = year; y < year + 9; y++) {
+    const when = isoDay(y, m, d);
+    if (when >= day && (/* @__PURE__ */ new Date(`${when}T12:00:00Z`)).getUTCDate() === d) return when;
+  }
+  return "";
 }
-const CADENCES = [
-  { cadence: "tag", label: "Täglich", everyDays: 1 },
-  { cadence: "woche", label: "Wöchentlich", everyDays: 7 },
-  { cadence: "monat", label: "Monatlich", everyDays: 31 },
-  { cadence: "quartal", label: "Quartal", everyDays: 92 },
-  { cadence: "jahr", label: "Jährlich", everyDays: 366 }
-];
-function adherence(h, sums, today) {
-  const periods = [];
-  if (h.frequency === "tag") for (let i2 = 27; i2 >= 0; i2--) periods.push([addDays$1(today, -i2), addDays$1(today, -i2)]);
-  else if (h.frequency === "woche") for (let i2 = 3; i2 >= 0; i2--) {
-    const s = addDays$1(weekStart(today), -7 * i2);
-    periods.push([s, addDays$1(s, 6)]);
+function crmReminders(p, day) {
+  const result = p.reminders.filter((r) => !r.id.startsWith("rhythmus-") && !r.id.startsWith("geburtstag-"));
+  const recurring = (id, date2, reason) => result.push(p.reminders.find((r) => r.id === id) ?? { id, date: date2, reason });
+  const base = lastTalk(p) || p.data.start;
+  if (base && Number(p.data.rhythmus) > 0) {
+    const date2 = addDays$2(base, Number(p.data.rhythmus));
+    recurring(`rhythmus-${date2}`, date2, "Kontaktrhythmus");
   }
-  else for (let i2 = 2; i2 >= 0; i2--) {
-    const d = new Date(ms(monthStart(today)));
-    d.setUTCMonth(d.getUTCMonth() - i2);
-    const s = d.toISOString().slice(0, 10);
-    const e = new Date(d);
-    e.setUTCMonth(e.getUTCMonth() + 1);
-    periods.push([s, addDays$1(e.toISOString().slice(0, 10), -1)]);
+  const birthday = nextBirthday(p, day);
+  if (birthday) recurring(`geburtstag-${birthday}`, addDays$2(birthday, -Number(p.data.vorlauf || 0)), `Geburtstag am ${birthday.split("-").reverse().join(".")}`);
+  for (const r of p.reminders) {
+    const deferredBirthday = r.id.startsWith("geburtstag-") && r.date > r.id.slice("geburtstag-".length);
+    if ((r.done || deferredBirthday) && !result.some((x2) => x2.id === r.id)) result.push(r);
   }
-  const met = periods.filter(([a, b]) => sums(a, b) >= h.target).length;
-  return Math.round(met * 100 / periods.length);
-}
-function lifeOsOverview(x2) {
-  const latest = /* @__PURE__ */ new Map();
-  for (const a of x2.assessments) {
-    const cur = latest.get(a.area);
-    if (!cur || a.date > cur.date) latest.set(a.area, { date: a.date, score: a.score });
-  }
-  const areaScore = (a) => {
-    const l = latest.get(a.id);
-    return { id: a.id, name: a.name, score: l?.score ?? null, date: l?.date ?? null, due: !l || days$1(l.date, x2.today) > 31 };
-  };
-  const byOrder = (p, q2) => (p.order ?? 999) - (q2.order ?? 999) || p.name.localeCompare(q2.name, "de");
-  const pillars = x2.pillars.map((p) => {
-    const areas = x2.areas.filter((a) => a.pillar === p.id).sort(byOrder).map(areaScore);
-    return { id: p.id, label: p.label, areas, mean: mean(areas.flatMap((a) => a.score === null ? [] : [a.score]), areas.length) };
-  });
-  const all = x2.areas.map(areaScore);
-  const overall = mean(all.flatMap((a) => a.score === null ? [] : [a.score]), all.length);
-  const priorities = x2.goals.filter((g) => g.priority && g.active);
-  const supporting = (goal) => x2.habits.filter((h) => h.active && h.supporting && h.goal === goal).length;
-  const focusWarnings = [];
-  if (priorities.length > 3) focusWarnings.push(`${priorities.length} aktive Jahres-Prioritäten – höchstens drei. Welche kann warten?`);
-  for (const g of priorities) {
-    const n = supporting(g.id);
-    if (n > 3) focusWarnings.push(`„${g.title}“ hat ${n} unterstützende Gewohnheiten – höchstens drei.`);
-  }
-  const open = x2.tasks.filter((t) => !t.done);
-  const overdue = (t) => !!t.due && t.due < x2.today;
-  const tasks = open.filter((t) => t.today || overdue(t) || t.due === x2.today).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999")).map((t) => ({ id: t.id, title: t.title, due: t.due, overdue: overdue(t) }));
-  const byHabit = /* @__PURE__ */ new Map();
-  for (const c of x2.checkins) byHabit.set(c.habit, [...byHabit.get(c.habit) ?? [], c]);
-  const habits = x2.habits.filter((h) => h.active).map((h) => {
-    const list2 = byHabit.get(h.id) ?? [];
-    const sums = (from2, to) => list2.filter((c) => c.date >= from2 && c.date <= to).reduce((s, c) => s + c.qty, 0);
-    const from = h.frequency === "tag" ? x2.today : h.frequency === "woche" ? weekStart(x2.today) : monthStart(x2.today);
-    const done = sums(from, x2.today);
-    return { id: h.id, name: h.name, frequency: h.frequency, done, target: h.target, complete: done >= h.target, adherence: adherence(h, sums, x2.today) };
-  });
-  const reviews = CADENCES.map(({ cadence, label, everyDays }) => {
-    const last = x2.reviews.filter((r) => r.cadence === cadence).map((r) => r.date).sort().at(-1) ?? null;
-    return { cadence, label, last, due: !last || days$1(last, x2.today) >= everyDays };
-  });
-  const hints = [];
-  const unrated = all.filter((a) => a.score === null);
-  if (unrated.length) hints.push(`${unrated.length} von ${all.length} Lebensbereichen sind noch unbewertet.`);
-  for (const g of priorities) if (!g.vision) hints.push(`Jahres-Priorität „${g.title}“ ist mit keiner Vision verbunden.`);
-  const goalVisions = new Set(x2.goals.filter((g) => g.active).map((g) => g.vision));
-  for (const v of x2.visions) if (v.active && !goalVisions.has(v.id)) hints.push(`Aktive Vision „${v.title}“ hat kein aktives Ziel.`);
-  const covered = new Set(priorities.flatMap((g) => g.areas));
-  const lowest = all.filter((a) => a.score !== null && a.score < 50 && !covered.has(a.id)).sort((a, b) => a.score - b.score);
-  for (const a of lowest.slice(0, 3)) hints.push(`„${a.name}“ steht bei ${a.score} – keine Jahres-Priorität kümmert sich darum. Bewusst so?`);
-  for (const h of x2.habits) if (h.active && h.supporting && !priorities.some((g) => g.id === h.goal)) hints.push(`Gewohnheit „${h.name}“ ist unterstützend, gehört aber zu keiner aktiven Jahres-Priorität.`);
-  return {
-    pillars,
-    overall,
-    priorities: priorities.map((g) => ({ id: g.id, title: g.title, progress: g.progress, habits: supporting(g.id) })),
-    focusWarnings,
-    today: { tasks, habits },
-    reviews,
-    hints
-  };
+  return result.filter((r) => !r.hidden).sort((a, b) => a.date.localeCompare(b.date));
 }
 const AUTOMATION_ORIGINS = /* @__PURE__ */ new Set(["ui", "integration"]);
 const SCHEDULE_BATCH = 500;
@@ -18373,7 +18380,7 @@ function computeFormula(ast, t, rec, today) {
   });
   return r.ok ? r : { ok: false, message: r.message };
 }
-function addDays(day, days2) {
+function addDays$1(day, days2) {
   const d = /* @__PURE__ */ new Date(`${day}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + days2);
   return d.toISOString().slice(0, 10);
@@ -18381,12 +18388,12 @@ function addDays(day, days2) {
 function dateReachedWhere(a, today, lastRunDay) {
   if (a.trigger.kind !== "date_reached") return null;
   const off = a.trigger.offsetDays ?? 0;
-  let from = lastRunDay ? addDays(lastRunDay, 1) : today;
-  const earliest = addDays(today, -30);
+  let from = lastRunDay ? addDays$1(lastRunDay, 1) : today;
+  const earliest = addDays$1(today, -30);
   if (from < earliest) from = earliest;
   if (from > today) return null;
   const field2 = a.trigger.fieldId;
-  const range = { op: "and", args: [{ op: "gte", field: field2, value: addDays(from, -off) }, { op: "lte", field: field2, value: addDays(today, -off) }] };
+  const range = { op: "and", args: [{ op: "gte", field: field2, value: addDays$1(from, -off) }, { op: "lte", field: field2, value: addDays$1(today, -off) }] };
   return a.condition ? { op: "and", args: [range, a.condition] } : range;
 }
 function local(ms2) {
@@ -18403,6 +18410,225 @@ function isDue(trigger, lastRunMs, nowMs) {
   const [h, m] = (trigger.at ?? "07:00").split(":").map(Number);
   if (now.minute < h * 60 + m) return false;
   return !last || last.day !== now.day || last.minute < h * 60 + m;
+}
+const EVENT_LEADS = [0, 5, 10, 15, 30, 60, 120, 1440];
+const NOTIFY_DEFAULTS = {
+  events: true,
+  eventLead: 15,
+  tasks: true,
+  notices: true,
+  overview: true,
+  overviewAt: "07:00",
+  quiet: true,
+  quietFrom: "22:00",
+  quietTo: "07:00",
+  private: false,
+  appleEvents: true,
+  appleReminders: false
+};
+const SWITCHES = ["events", "tasks", "notices", "overview", "quiet", "private", "appleEvents", "appleReminders"];
+const TIMES = ["overviewAt", "quietFrom", "quietTo"];
+function readNotifySettings(raw, base = NOTIFY_DEFAULTS) {
+  const o = raw && typeof raw === "object" ? raw : {};
+  const out = { ...base };
+  for (const k of SWITCHES) if (typeof o[k] === "boolean") out[k] = o[k];
+  for (const k of TIMES) if (typeof o[k] === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(o[k])) out[k] = o[k];
+  if (EVENT_LEADS.includes(o.eventLead)) out.eventLead = o.eventLead;
+  return out;
+}
+const EVENT_GRACE_MS = 5 * 6e4;
+const CATCH_UP_MS = 24 * 36e5;
+const OVERVIEW_SPAN_MS = 5 * 36e5;
+const LATE_MS = 5 * 6e4;
+const momentOf = (day, time2) => (/* @__PURE__ */ new Date(`${day}T${time2}:00`)).getTime();
+const clockTime = (ms2) => {
+  const { minute } = local(ms2);
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+};
+function inQuietHours(s, ms2) {
+  if (!s.quiet) return false;
+  const now = clockTime(ms2);
+  return s.quietFrom <= s.quietTo ? now >= s.quietFrom && now < s.quietTo : now >= s.quietFrom || now < s.quietTo;
+}
+const heldBack = (s, kind, dueAt, now) => kind !== "event" && inQuietHours(s, now) && (kind === "notice" || kind === "approval" || now - dueAt > LATE_MS);
+const eventIsDue = (start, leadMinutes, since2, now) => start >= since2 && start - leadMinutes * 6e4 <= now && now < start + EVENT_GRACE_MS;
+const catchUpFrom = (since2, now) => Math.max(since2, now - CATCH_UP_MS);
+const targetHash = (t) => `#ziel=${(t.kind === "record" ? [t.kind, t.appId, t.tableId, t.recordId] : t.kind === "app" ? [t.kind, t.appId] : [t.kind]).join("/")}`;
+const SINGLE_MAX = 3;
+const BUNDLE_TARGET = { event: { kind: "planning" }, task: { kind: "tasks" }, notice: { kind: "notices" }, approval: { kind: "notices" } };
+function toMessages(occasions, now) {
+  const out = [];
+  for (const kind of ["event", "task", "notice", "approval"]) {
+    const all = occasions.filter((x2) => x2.kind === kind).sort((a, b) => a.at - b.at);
+    for (const group of all.length > SINGLE_MAX ? [all] : all.map((x2) => [x2])) {
+      const last = group[group.length - 1];
+      out.push({
+        kind,
+        keys: group.map((x2) => x2.key),
+        dueAt: last.at,
+        expiresAt: kind === "event" ? last.at + EVENT_GRACE_MS : now + CATCH_UP_MS,
+        target: group.length === 1 ? last.target : BUNDLE_TARGET[kind],
+        content: { occasions: group }
+      });
+    }
+  }
+  return out;
+}
+function line(s, max2) {
+  const chars = [...s.replace(/[\s\p{Cc}]+/gu, " ").trim()];
+  return chars.length > max2 ? `${chars.slice(0, max2 - 1).join("")}…` : chars.join("");
+}
+const TITLE_MAX = 100;
+const NAME_MAX = 40;
+const LIST_MAX = 3;
+function notificationText(m, o) {
+  const en = o.lang === "en";
+  const t = (de, english) => en ? english : de;
+  const count2 = (n, de, english) => `${n} ${(en ? english : de)[n === 1 ? 0 : 1]}`;
+  const date2 = (ms2, opts2) => new Intl.DateTimeFormat(en ? "en-GB" : "de-DE", opts2).format(ms2);
+  const list2 = (names) => {
+    const more = names.length - LIST_MAX;
+    return names.slice(0, LIST_MAX).map((x22) => line(x22, NAME_MAX)).join(", ") + (more > 0 ? t(` und ${more} mehr`, ` and ${more} more`) : "");
+  };
+  const when = (ms2) => {
+    const day = local(ms2).day === local(o.now).day ? "" : t(`am ${date2(ms2, { weekday: "long" })} `, `on ${date2(ms2, { weekday: "long" })} `);
+    return t(`${day}um ${clockTime(ms2)} Uhr`, `${day}at ${clockTime(ms2)}`);
+  };
+  if ("overview" in m.content) {
+    const d = m.content.overview;
+    const title = date2(m.dueAt, { weekday: "long", day: "numeric", month: "long" });
+    const counts = {
+      events: count2(d.events.length, ["Termin", "Termine"], ["event", "events"]),
+      tasks: count2(d.tasks.length, ["Aufgabe", "Aufgaben"], ["task", "tasks"]),
+      contacts: count2(d.contacts.length, ["Kontakt", "Kontakte"], ["contact", "contacts"]),
+      overdue: t(`${d.overdue} überfällig`, `${d.overdue} overdue`)
+    };
+    const nothing = !d.events.length && !d.tasks.length && !d.overdue && !d.contacts.length ? [t("Keine Termine, nichts fällig", "No events, nothing due")] : [];
+    if (o.private) return { title, body: [...nothing, ...["events", "tasks", "overdue", "contacts"].filter((k) => k === "overdue" ? d.overdue : d[k].length).map((k) => counts[k])].join(", ") };
+    const body = [
+      ...nothing,
+      d.events.length && `${counts.events}: ${list2(d.events.map((e) => e.time ? `${e.time} ${e.label}` : e.label))}`,
+      d.tasks.length && `${counts.tasks}: ${list2(d.tasks)}`,
+      d.overdue && counts.overdue,
+      d.contacts.length && `${counts.contacts}: ${list2(d.contacts)}`,
+      d.focus.length && t(`Fokus: ${list2(d.focus)}`, `Focus: ${list2(d.focus)}`),
+      d.goal !== void 0 && `${t("Ziel des Tages", "Goal of the day")}: ${d.goal ? line(d.goal, TITLE_MAX) : t("noch offen", "still open")}`
+    ];
+    return { title, body: body.filter(Boolean).join("\n") };
+  }
+  const all = m.content.occasions;
+  const x2 = all[0];
+  if (all.length > 1) {
+    const title = {
+      event: () => count2(all.length, ["Termin", "Termine"], ["event", "events"]),
+      task: () => count2(all.length, ["Aufgabe", "Aufgaben"], ["task", "tasks"]),
+      notice: () => count2(all.length, ["Hinweis", "Hinweise"], ["notice", "notices"]),
+      approval: () => count2(all.length, ["Freigabe nötig", "Freigaben nötig"], ["approval needed", "approvals needed"])
+    }[x2.kind]();
+    return { title, body: o.private ? "" : list2(all.map((y) => y.kind === "event" ? `${clockTime(y.at)} ${y.title}` : y.title)) };
+  }
+  const head = { event: t("Termin", "Event"), task: t("Aufgabe", "Task"), notice: t("Hinweis aus einer Automation", "Notice from an automation"), approval: t("Freigabe nötig", "Approval needed") }[x2.kind];
+  const timed = x2.kind === "event" || x2.kind === "task" ? `${head} ${when(x2.at)}` : head;
+  if (o.private) return { title: timed, body: "" };
+  if (x2.kind === "approval") return { title: line(`${head}: ${x2.title}`, TITLE_MAX), body: line(x2.detail, TITLE_MAX) };
+  return { title: line(x2.title, TITLE_MAX), body: line(x2.kind === "notice" ? x2.detail : `${timed} · ${x2.detail}`, TITLE_MAX) };
+}
+const DAY$4 = 864e5;
+const ms = (iso2) => Date.parse(`${iso2}T00:00:00Z`);
+const days$1 = (from, to) => Math.round((ms(to) - ms(from)) / DAY$4);
+const addDays = (iso2, n) => new Date(ms(iso2) + n * DAY$4).toISOString().slice(0, 10);
+const weekStart = (iso2) => addDays(iso2, -((new Date(ms(iso2)).getUTCDay() + 6) % 7));
+const monthStart = (iso2) => `${iso2.slice(0, 7)}-01`;
+function mean(values, total) {
+  if (!values.length) return { tenths: null, rated: 0, total };
+  const sum = values.reduce((a, b) => a + b, 0);
+  return { tenths: Math.round(sum * 10 / values.length), rated: values.length, total };
+}
+const CADENCES = [
+  { cadence: "tag", label: "Täglich", everyDays: 1 },
+  { cadence: "woche", label: "Wöchentlich", everyDays: 7 },
+  { cadence: "monat", label: "Monatlich", everyDays: 31 },
+  { cadence: "quartal", label: "Quartal", everyDays: 92 },
+  { cadence: "jahr", label: "Jährlich", everyDays: 366 }
+];
+function adherence(h, sums, today) {
+  const periods = [];
+  if (h.frequency === "tag") for (let i2 = 27; i2 >= 0; i2--) periods.push([addDays(today, -i2), addDays(today, -i2)]);
+  else if (h.frequency === "woche") for (let i2 = 3; i2 >= 0; i2--) {
+    const s = addDays(weekStart(today), -7 * i2);
+    periods.push([s, addDays(s, 6)]);
+  }
+  else for (let i2 = 2; i2 >= 0; i2--) {
+    const d = new Date(ms(monthStart(today)));
+    d.setUTCMonth(d.getUTCMonth() - i2);
+    const s = d.toISOString().slice(0, 10);
+    const e = new Date(d);
+    e.setUTCMonth(e.getUTCMonth() + 1);
+    periods.push([s, addDays(e.toISOString().slice(0, 10), -1)]);
+  }
+  const met = periods.filter(([a, b]) => sums(a, b) >= h.target).length;
+  return Math.round(met * 100 / periods.length);
+}
+function lifeOsOverview(x2) {
+  const latest = /* @__PURE__ */ new Map();
+  for (const a of x2.assessments) {
+    const cur = latest.get(a.area);
+    if (!cur || a.date > cur.date) latest.set(a.area, { date: a.date, score: a.score });
+  }
+  const areaScore = (a) => {
+    const l = latest.get(a.id);
+    return { id: a.id, name: a.name, score: l?.score ?? null, date: l?.date ?? null, due: !l || days$1(l.date, x2.today) > 31 };
+  };
+  const byOrder = (p, q2) => (p.order ?? 999) - (q2.order ?? 999) || p.name.localeCompare(q2.name, "de");
+  const pillars = x2.pillars.map((p) => {
+    const areas = x2.areas.filter((a) => a.pillar === p.id).sort(byOrder).map(areaScore);
+    return { id: p.id, label: p.label, areas, mean: mean(areas.flatMap((a) => a.score === null ? [] : [a.score]), areas.length) };
+  });
+  const all = x2.areas.map(areaScore);
+  const overall = mean(all.flatMap((a) => a.score === null ? [] : [a.score]), all.length);
+  const priorities = x2.goals.filter((g) => g.priority && g.active);
+  const supporting = (goal) => x2.habits.filter((h) => h.active && h.supporting && h.goal === goal).length;
+  const focusWarnings = [];
+  if (priorities.length > 3) focusWarnings.push(`${priorities.length} aktive Jahres-Prioritäten – höchstens drei. Welche kann warten?`);
+  for (const g of priorities) {
+    const n = supporting(g.id);
+    if (n > 3) focusWarnings.push(`„${g.title}“ hat ${n} unterstützende Gewohnheiten – höchstens drei.`);
+  }
+  const open = x2.tasks.filter((t) => !t.done);
+  const overdue = (t) => !!t.due && t.due < x2.today;
+  const tasks = open.filter((t) => t.today || overdue(t) || t.due === x2.today).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999")).map((t) => ({ id: t.id, title: t.title, due: t.due, overdue: overdue(t) }));
+  const byHabit = /* @__PURE__ */ new Map();
+  for (const c of x2.checkins) byHabit.set(c.habit, [...byHabit.get(c.habit) ?? [], c]);
+  const habits = x2.habits.filter((h) => h.active).map((h) => {
+    const list2 = byHabit.get(h.id) ?? [];
+    const sums = (from2, to) => list2.filter((c) => c.date >= from2 && c.date <= to).reduce((s, c) => s + c.qty, 0);
+    const from = h.frequency === "tag" ? x2.today : h.frequency === "woche" ? weekStart(x2.today) : monthStart(x2.today);
+    const done = sums(from, x2.today);
+    return { id: h.id, name: h.name, frequency: h.frequency, done, target: h.target, complete: done >= h.target, adherence: adherence(h, sums, x2.today) };
+  });
+  const reviews = CADENCES.map(({ cadence, label, everyDays }) => {
+    const last = x2.reviews.filter((r) => r.cadence === cadence).map((r) => r.date).sort().at(-1) ?? null;
+    return { cadence, label, last, due: !last || days$1(last, x2.today) >= everyDays };
+  });
+  const hints = [];
+  const unrated = all.filter((a) => a.score === null);
+  if (unrated.length) hints.push(`${unrated.length} von ${all.length} Lebensbereichen sind noch unbewertet.`);
+  for (const g of priorities) if (!g.vision) hints.push(`Jahres-Priorität „${g.title}“ ist mit keiner Vision verbunden.`);
+  const goalVisions = new Set(x2.goals.filter((g) => g.active).map((g) => g.vision));
+  for (const v of x2.visions) if (v.active && !goalVisions.has(v.id)) hints.push(`Aktive Vision „${v.title}“ hat kein aktives Ziel.`);
+  const covered = new Set(priorities.flatMap((g) => g.areas));
+  const lowest = all.filter((a) => a.score !== null && a.score < 50 && !covered.has(a.id)).sort((a, b) => a.score - b.score);
+  for (const a of lowest.slice(0, 3)) hints.push(`„${a.name}“ steht bei ${a.score} – keine Jahres-Priorität kümmert sich darum. Bewusst so?`);
+  for (const h of x2.habits) if (h.active && h.supporting && !priorities.some((g) => g.id === h.goal)) hints.push(`Gewohnheit „${h.name}“ ist unterstützend, gehört aber zu keiner aktiven Jahres-Priorität.`);
+  return {
+    pillars,
+    overall,
+    priorities: priorities.map((g) => ({ id: g.id, title: g.title, progress: g.progress, habits: supporting(g.id) })),
+    focusWarnings,
+    today: { tasks, habits },
+    reviews,
+    hints
+  };
 }
 const DATA_FORMAT = "forge.data";
 const DATA_FORMAT_VERSION = 1;
@@ -19806,7 +20032,7 @@ async function createBackup(ws, opts2) {
     }
   }
   const createdAt2 = ws.nowIso();
-  const manifest = {
+  const manifest2 = {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
     createdAt: createdAt2,
@@ -19827,9 +20053,9 @@ async function createBackup(ws, opts2) {
     })),
     files: Object.fromEntries(Object.entries(files).map(([p, b]) => [p, { sha256: sha256Bytes(b), size: b.byteLength }]))
   };
-  const bytes = zip({ "manifest.json": text(JSON.stringify(manifest, null, 2)), ...files });
+  const bytes = zip({ "manifest.json": text(JSON.stringify(manifest2, null, 2)), ...files });
   const stamp = createdAt2.slice(0, 19).replace(/[:T]/g, "-");
-  return { bytes, manifest, fileName: `forge-${ws.name.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase()}-${stamp}${BACKUP_EXTENSION}` };
+  return { bytes, manifest: manifest2, fileName: `forge-${ws.name.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase()}-${stamp}${BACKUP_EXTENSION}` };
 }
 async function verifyBackup(bytes, opts2) {
   const errors = [];
@@ -19843,36 +20069,36 @@ async function verifyBackup(bytes, opts2) {
   }
   const manifestBytes = files["manifest.json"];
   if (!manifestBytes) return fail2("manifest.json fehlt – keine CUONG-OS-Sicherung");
-  let manifest;
+  let manifest2;
   try {
-    manifest = JSON.parse(fromText(manifestBytes));
+    manifest2 = JSON.parse(fromText(manifestBytes));
   } catch {
     return fail2("manifest.json ist kein gültiges JSON");
   }
-  if (manifest.format !== BACKUP_FORMAT) return fail2("Keine CUONG-OS-Sicherung (format ≠ forge.backup)");
-  if (manifest.formatVersion > BACKUP_FORMAT_VERSION) return fail2(`Backup-Format ${manifest.formatVersion} ist neuer als diese CUONG-OS-Version – bitte CUONG OS aktualisieren`);
-  if (manifest.encryption !== null) return fail2("Verschlüsselte Backups werden von dieser Version noch nicht unterstützt");
-  if (manifest.platformSchemaVersion > PLATFORM_SCHEMA_VERSION) return fail2("Backup stammt von einer neueren CUONG-OS-Version – bitte CUONG OS aktualisieren");
-  for (const [path, meta] of Object.entries(manifest.files ?? {})) {
+  if (manifest2.format !== BACKUP_FORMAT) return fail2("Keine CUONG-OS-Sicherung (format ≠ forge.backup)");
+  if (manifest2.formatVersion > BACKUP_FORMAT_VERSION) return fail2(`Backup-Format ${manifest2.formatVersion} ist neuer als diese CUONG-OS-Version – bitte CUONG OS aktualisieren`);
+  if (manifest2.encryption !== null) return fail2("Verschlüsselte Backups werden von dieser Version noch nicht unterstützt");
+  if (manifest2.platformSchemaVersion > PLATFORM_SCHEMA_VERSION) return fail2("Backup stammt von einer neueren CUONG-OS-Version – bitte CUONG OS aktualisieren");
+  for (const [path, meta] of Object.entries(manifest2.files ?? {})) {
     const f = files[path];
     if (!f) errors.push(`Datei fehlt: ${path}`);
     else if (f.byteLength !== meta.size || sha256Bytes(f) !== meta.sha256) errors.push(`Prüfsumme falsch (beschädigt oder verändert): ${path}`);
   }
   const blobs = {};
-  for (const [path, meta] of Object.entries(manifest.files ?? {})) {
+  for (const [path, meta] of Object.entries(manifest2.files ?? {})) {
     if (!path.startsWith("blobs/")) continue;
     const name = path.slice(6);
     if (!/^[0-9a-f]{64}$/.test(name) || name !== meta.sha256) errors.push(`Dateiname passt nicht zum Inhalt: ${path}`);
     else if (files[path]) blobs[name] = files[path];
   }
-  if (manifest.missingBlobs?.length) warnings.push(`${manifest.missingBlobs.length} Dateien fehlten schon beim Erstellen des Backups`);
-  for (const path of Object.keys(files)) if (path !== "manifest.json" && !(path in (manifest.files ?? {}))) warnings.push(`Unbekannte Zusatzdatei ignoriert: ${path}`);
+  if (manifest2.missingBlobs?.length) warnings.push(`${manifest2.missingBlobs.length} Dateien fehlten schon beim Erstellen des Backups`);
+  for (const path of Object.keys(files)) if (path !== "manifest.json" && !(path in (manifest2.files ?? {}))) warnings.push(`Unbekannte Zusatzdatei ignoriert: ${path}`);
   const sqlite2 = files["workspace.sqlite"];
   if (!sqlite2) errors.push("workspace.sqlite fehlt");
-  if (errors.length || !sqlite2) return { ok: false, errors, warnings, manifest };
+  if (errors.length || !sqlite2) return { ok: false, errors, warnings, manifest: manifest2 };
   const content = await checkContent(sqlite2, opts2, {
     blobs,
-    knownMissing: manifest.missingBlobs ?? [],
+    knownMissing: manifest2.missingBlobs ?? [],
     ndjsonLines: (appKey, tableKey) => {
       const nd = files[`export/apps/${appKey}/data/${tableKey}.ndjson`];
       return nd ? fromText(nd).split("\n").filter(Boolean).length : -1;
@@ -19880,8 +20106,8 @@ async function verifyBackup(bytes, opts2) {
   });
   errors.push(...content.errors);
   warnings.push(...content.warnings);
-  if (errors.length || !content.apps) return { ok: false, errors, warnings, manifest };
-  return { ok: true, errors, warnings, manifest, sqlite: sqlite2, blobs, summary: { createdAt: manifest.createdAt, workspaceName: manifest.workspaceName, apps: content.apps, sizeBytes: sqlite2.byteLength } };
+  if (errors.length || !content.apps) return { ok: false, errors, warnings, manifest: manifest2 };
+  return { ok: true, errors, warnings, manifest: manifest2, sqlite: sqlite2, blobs, summary: { createdAt: manifest2.createdAt, workspaceName: manifest2.workspaceName, apps: content.apps, sizeBytes: sqlite2.byteLength } };
 }
 function looksLikeSqlite(bytes) {
   const magic = "SQLite format 3\0";
@@ -20095,14 +20321,14 @@ function expand$1(hash, prk, info, length = 32, _recycled) {
   const okm = _recycled && blocks === 1 ? prk : new Uint8Array(blocks * olen);
   const { iHash, oHash } = hmac$1.create(hash, prk);
   const T = _recycled ? prk : new Uint8Array(olen);
-  const worker = blocks > 1 ? _recycled?.iHash || hash.create() : void 0;
+  const worker2 = blocks > 1 ? _recycled?.iHash || hash.create() : void 0;
   for (let counter = 0; counter < blocks - 1; counter++) {
     HKDF_COUNTER$1[0] = counter + 1;
-    const iWork = iHash._cloneInto(worker);
+    const iWork = iHash._cloneInto(worker2);
     if (counter)
       iWork.update(T);
     iWork.update(info).update(HKDF_COUNTER$1).digestInto(T);
-    oHash._cloneInto(worker).update(T).digestInto(T);
+    oHash._cloneInto(worker2).update(T).digestInto(T);
     okm.set(T, olen * counter);
   }
   HKDF_COUNTER$1[0] = blocks;
@@ -20113,7 +20339,7 @@ function expand$1(hash, prk, info, length = 32, _recycled) {
   okm.set(T, olen * (blocks - 1));
   iHash.destroy();
   oHash.destroy();
-  worker?.destroy();
+  worker2?.destroy();
   if (T !== okm)
     clean$2(T);
   clean$2(HKDF_COUNTER$1);
@@ -23303,7 +23529,7 @@ function ecdsa$1(Point, hash, ecdsaOpts = {}) {
     }
     return { seed, k2sig };
   }
-  function sign(message2, secretKey, opts2 = {}) {
+  function sign2(message2, secretKey, opts2 = {}) {
     const { seed, k2sig } = prepSig(message2, secretKey, opts2);
     const drbg = createHmacDrbg$1(hash.outputLen, Fn.BYTES, hmac$12);
     const sig = drbg(seed, k2sig);
@@ -23349,7 +23575,7 @@ function ecdsa$1(Point, hash, ecdsaOpts = {}) {
     utils,
     lengths,
     Point,
-    sign,
+    sign: sign2,
     verify,
     recoverPublicKey,
     Signature,
@@ -26815,7 +27041,7 @@ function ecdsa(Point, hash, ecdsaOpts = {}) {
     }
     return { seed, k2sig };
   }
-  function sign(message2, secretKey, opts3 = {}) {
+  function sign2(message2, secretKey, opts3 = {}) {
     const { seed, k2sig } = prepSig(message2, secretKey, opts3);
     const drbg = createHmacDrbg(hash_.outputLen, Fn.BYTES, hmac2);
     const sig = drbg(seed, k2sig);
@@ -26868,7 +27094,7 @@ function ecdsa(Point, hash, ecdsaOpts = {}) {
     utils,
     lengths,
     Point,
-    sign,
+    sign: sign2,
     verify,
     recoverPublicKey,
     Signature,
@@ -27472,22 +27698,22 @@ class LineReader {
     this.s = stream2.getReader();
   }
   async readLine() {
-    const line = [];
+    const line2 = [];
     while (true) {
       const i2 = this.buf.indexOf("\n".charCodeAt(0));
       if (i2 >= 0) {
-        line.push(this.buf.subarray(0, i2));
+        line2.push(this.buf.subarray(0, i2));
         this.transcript.push(this.buf.subarray(0, i2 + 1));
         this.buf = this.buf.subarray(i2 + 1);
-        return asciiString(flatten(line));
+        return asciiString(flatten(line2));
       }
       if (this.buf.length > 0) {
-        line.push(this.buf);
+        line2.push(this.buf);
         this.transcript.push(this.buf);
       }
       const next = await this.s.read();
       if (next.done) {
-        this.buf = flatten(line);
+        this.buf = flatten(line2);
         return null;
       }
       this.buf = next.value;
@@ -27507,7 +27733,7 @@ function asciiString(bytes) {
   return new TextDecoder().decode(bytes);
 }
 function flatten(arr) {
-  const len = arr.reduce(((sum, line) => sum + line.length), 0);
+  const len = arr.reduce(((sum, line2) => sum + line2.length), 0);
   const out = new Uint8Array(len);
   let n = 0;
   for (const a of arr) {
@@ -27601,12 +27827,12 @@ async function parseNextStanza(hdr) {
     if (nextLine === null) {
       throw Error("invalid stanza");
     }
-    const line = base64nopad.decode(nextLine);
-    if (line.length > 48) {
+    const line2 = base64nopad.decode(nextLine);
+    if (line2.length > 48) {
       throw Error("invalid stanza");
     }
-    bodyLines.push(line);
-    if (line.length < 48) {
+    bodyLines.push(line2);
+    if (line2.length < 48) {
       break;
     }
   }
@@ -29868,43 +30094,55 @@ class SessionService {
   async dueItems(days2 = DUE_DAYS_DEFAULT) {
     const span = Math.min(DUE_DAYS_MAX, Math.max(0, Math.floor(Number(days2) || 0)));
     const today = this.today();
-    const { due } = await this.nexusSettings();
+    const open = await this.openDue(DUE_PER_SOURCE, (f, type) => [
+      { op: "is_not_empty", field: f.id },
+      { op: "lt", field: f.id, value: dueUpperBound(today, span, type) }
+    ]);
+    const items2 = open.rows.flatMap(({ time: _, day, ...x2 }) => {
+      const bucket = dueBucket(day, today, span);
+      return bucket && day ? [{ ...x2, day, bucket }] : [];
+    });
+    items2.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.label.localeCompare(b.label, "de"));
+    return { today, days: span, sources: (await this.nexusSettings()).due.length, items: items2.slice(0, DUE_LIMIT), truncated: open.truncated || items2.length > DUE_LIMIT };
+  }
+  /**
+   * Nicht erledigte Einträge der Aufgabenquellen, je Quelle nach Datum – Grundlage für „Fällig“, Aufgaben und Mitteilungen.
+   * `range` grenzt über das Datumsfeld ein.
+   */
+  async openDue(limit, range) {
     const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
-    const items2 = [];
+    const rows = [];
+    const sources = [];
     let truncated = false;
-    for (const s of due) {
+    for (const s of (await this.nexusSettings()).due) {
       const appName = apps.get(s.appId);
       if (appName === void 0) continue;
-      const model = await this.svc.model(s.appId);
-      const tm = model.tables.get(s.tableId);
+      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
       if (!tm || dueSourceProblem(s, tm.table)) continue;
       const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId);
       const type = dateField.type;
+      const timeField = type === "date" ? tm.table.fields.find((f) => f.type === "time" && !f.archived) : void 0;
+      const args2 = range(dateField, type);
+      sources.push({ appId: s.appId, appName, table: tm.table, type });
       const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : void 0;
-      const args2 = [
-        { op: "is_not_empty", field: dateField.id },
-        { op: "lt", field: dateField.id, value: dueUpperBound(today, span, type) }
-      ];
       if (doneField) {
         const values = doneValues(doneField);
         if (doneField.type === "boolean") args2.push({ op: "neq", field: doneField.id, value: true });
         else if (values.length) args2.push({ op: "nin", field: doneField.id, value: values });
       }
       await this.ws.storage.transaction(async (tx) => {
-        const q2 = await runQuery(tx, tm, { tableId: s.tableId, where: { op: "and", args: args2 }, orderBy: [{ fieldId: dateField.id, dir: "asc" }], limit: DUE_PER_SOURCE });
+        const q2 = await runQuery(tx, tm, { tableId: s.tableId, ...args2.length ? { where: { op: "and", args: args2 } } : {}, orderBy: [{ fieldId: dateField.id, dir: "asc" }], limit });
         if (q2.total > q2.records.length) truncated = true;
         const labels = await recordLabels(tx, tm, q2.records.map((r) => r.id));
         for (const r of q2.records) {
           if (isDone(doneField, r.values[doneField?.id ?? ""])) continue;
-          const day = dayOf$1(r.values[dateField.id], type);
-          const bucket = dueBucket(day, today, span);
-          if (!bucket || !day) continue;
-          items2.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", day, bucket, canComplete: !!doneField });
+          const value = r.values[dateField.id];
+          const time2 = type === "datetime" ? localTime(value) : timeField ? String(r.values[timeField.id] ?? "").slice(0, 5) : null;
+          rows.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", day: dayOf$1(value, type), time: time2 && time2 !== "00:00" ? time2 : null, canComplete: !!doneField });
         }
       }, "read");
     }
-    items2.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.label.localeCompare(b.label, "de"));
-    return { today, days: span, sources: due.length, items: items2.slice(0, DUE_LIMIT), truncated: truncated || items2.length > DUE_LIMIT };
+    return { rows, sources, truncated };
   }
   /** Fälligen Eintrag abhaken: setzt das Erledigt-Feld als gewöhnlichen Command (Journal, Rückgängig, Sync). */
   async completeDue(appId, tableId, recordId) {
@@ -29923,39 +30161,11 @@ class SessionService {
   /** Alle offenen Einträge der Aufgabenquellen (auch später und ohne Datum), nach Tag sortiert. */
   async tasks() {
     const today = this.today();
-    const { due } = await this.nexusSettings();
-    const apps = new Map((await this.listApps()).map((a) => [a.id, a.name]));
-    const items2 = [];
-    const sources = [];
-    let truncated = false;
-    for (const s of due) {
-      const appName = apps.get(s.appId);
-      if (appName === void 0) continue;
-      const tm = (await this.svc.model(s.appId)).tables.get(s.tableId);
-      if (!tm || dueSourceProblem(s, tm.table)) continue;
-      const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId);
-      const type = dateField.type;
-      const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : void 0;
-      sources.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, quick: quickCreateProblem(tm.table) === null, dateType: type });
-      const args2 = [];
-      if (doneField) {
-        const values = doneValues(doneField);
-        if (doneField.type === "boolean") args2.push({ op: "neq", field: doneField.id, value: true });
-        else if (values.length) args2.push({ op: "nin", field: doneField.id, value: values });
-      }
-      await this.ws.storage.transaction(async (tx) => {
-        const q2 = await runQuery(tx, tm, { tableId: s.tableId, ...args2.length ? { where: { op: "and", args: args2 } } : {}, orderBy: [{ fieldId: dateField.id, dir: "asc" }], limit: TASKS_PER_SOURCE });
-        if (q2.total > q2.records.length) truncated = true;
-        const labels = await recordLabels(tx, tm, q2.records.map((r) => r.id));
-        for (const r of q2.records) {
-          if (isDone(doneField, r.values[doneField?.id ?? ""])) continue;
-          const day = dayOf$1(r.values[dateField.id], type);
-          items2.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", day, bucket: taskBucket(day, today), canComplete: !!doneField });
-        }
-      }, "read");
-    }
+    const open = await this.openDue(TASKS_PER_SOURCE, () => []);
+    const items2 = open.rows.map(({ time: _, ...x2 }) => ({ ...x2, bucket: taskBucket(x2.day, today) }));
+    const sources = open.sources.map(({ appId, appName, table, type }) => ({ appId, appName, tableId: table.id, tableName: table.name, quick: quickCreateProblem(table) === null, dateType: type }));
     items2.sort((a, b) => a.day === b.day ? a.label.localeCompare(b.label, "de") : a.day === null ? 1 : b.day === null ? -1 : a.day < b.day ? -1 : 1);
-    return { today, sources, items: items2.slice(0, TASKS_LIMIT), truncated: truncated || items2.length > TASKS_LIMIT };
+    return { today, sources, items: items2.slice(0, TASKS_LIMIT), truncated: open.truncated || items2.length > TASKS_LIMIT };
   }
   /** Neue Aufgabe in einer Aufgabenquelle: Titel ins Primärfeld, optional Datum (ein `record.create`). */
   async addTask(appId, tableId, title, day) {
@@ -31833,7 +32043,7 @@ class SessionService {
     if (!a) return err$2(forgeError("automation.missing", "Automation nicht gefunden – erst veröffentlichen"));
     if (a.trigger.kind !== "schedule" && a.trigger.kind !== "date_reached") return err$2(forgeError("automation.not_schedule", "Nur zeitgesteuerte Automationen lassen sich von Hand starten"));
     const today = this.today();
-    const where = a.trigger.kind === "date_reached" ? dateReachedWhere(a, today, addDays(today, -1)) ?? void 0 : void 0;
+    const where = a.trigger.kind === "date_reached" ? dateReachedWhere(a, today, addDays$1(today, -1)) ?? void 0 : void 0;
     return ok(await this.runScheduled(model, a, "manual", true, where));
   }
   /**
@@ -31856,7 +32066,7 @@ class SessionService {
     let scanned;
     let truncated = false;
     if (a.trigger.kind === "schedule" || a.trigger.kind === "date_reached") {
-      const where = a.trigger.kind === "date_reached" ? dateReachedWhere(a, today, addDays(today, -1)) ?? void 0 : a.condition;
+      const where = a.trigger.kind === "date_reached" ? dateReachedWhere(a, today, addDays$1(today, -1)) ?? void 0 : a.condition;
       const res2 = await this.query(appId, { tableId: t.id, ...where ? { where } : {}, limit: SCHEDULE_BATCH });
       mode = a.trigger.kind === "date_reached" ? "today" : "all";
       records = res2.records;
@@ -32098,6 +32308,106 @@ class SessionService {
     const prev = await this.automationRuns();
     await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
     return run;
+  }
+  // ================= Mitteilungen (ADR-0115) =================
+  /**
+   * Was jetzt zu melden ist. `known` nennt schon gemeldete Anlässe, `since` den Beginn der Mitteilungen – Früheres wird nicht
+   * nachgeholt. Nur lesen. Scheitert ein Teil (z. B. eine beschädigte App), kommen die übrigen trotzdem; `problem` nennt den Grund.
+   */
+  async dueNotifications(settings, since2, known) {
+    const now = this.ws.clock.nowMs();
+    const found = [];
+    let overview = null;
+    let problem = null;
+    const part = async (on, run) => {
+      if (on) await run().catch((e) => void (problem = e?.message ?? String(e)));
+    };
+    const add2 = (x2) => {
+      if (!known(x2.key) && !heldBack(settings, x2.kind, x2.at, now)) found.push(x2);
+    };
+    const recordTarget = (x2) => ({ kind: "record", appId: x2.appId, tableId: x2.tableId, recordId: x2.recordId });
+    await part(settings.events, async () => {
+      const cal = unwrap(await this.calendarEvents(local(now - EVENT_GRACE_MS).day, local(now + settings.eventLead * 6e4).day));
+      const { due } = await this.nexusSettings();
+      const apple = settings.appleEvents ? null : await this.appleRecords("event");
+      for (const e of cal.events) {
+        if (!e.time || apple?.has(e.recordId) || due.some((d) => d.appId === e.appId && d.tableId === e.tableId)) continue;
+        const at2 = momentOf(e.start, e.time);
+        if (eventIsDue(at2, settings.eventLead, since2, now)) add2({ key: `e:${e.recordId}:${e.start}T${e.time}`, kind: "event", title: e.label, detail: e.appName, at: at2, target: recordTarget(e) });
+      }
+    });
+    const from = catchUpFrom(since2, now);
+    await part(settings.tasks, async () => {
+      const days2 = { from: local(from).day, to: local(now).day };
+      const open = await this.openDue(TASKS_PER_SOURCE, (f, type) => [{ op: "gte", field: f.id, value: dayBound(days2.from, type) }, { op: "lt", field: f.id, value: dayBound(shiftDay(days2.to, 1), type) }]);
+      const apple = settings.appleReminders ? null : await this.appleRecords("reminder");
+      for (const x2 of open.rows) {
+        if (!x2.day || !x2.time || apple?.has(x2.recordId)) continue;
+        const at2 = momentOf(x2.day, x2.time);
+        if (at2 >= from && at2 <= now) add2({ key: `t:${x2.recordId}:${x2.day}T${x2.time}`, kind: "task", title: x2.label, detail: x2.appName, at: at2, target: recordTarget(x2) });
+      }
+    });
+    await part(settings.notices, async () => {
+      for (const n of [...await this.automationNotices()].reverse()) {
+        const at2 = Date.parse(n.at);
+        if (!n.read && at2 >= from) add2({ key: `n:${n.id}`, kind: "notice", title: n.message, detail: [n.label, n.name].filter(Boolean).join(" · "), at: at2, target: n.recordId ? recordTarget({ ...n, recordId: n.recordId }) : { kind: "notices" } });
+      }
+      for (const x2 of [...await this.automationApprovals()].reverse()) {
+        const at2 = Date.parse(x2.at);
+        if (at2 >= from) add2({ key: `a:${x2.id}`, kind: "approval", title: x2.name, detail: x2.label ?? "", at: at2, target: { kind: "notices" } });
+      }
+    });
+    const today = this.today();
+    const at = momentOf(today, settings.overviewAt);
+    const key2 = `o:${today}`;
+    await part(settings.overview && at >= since2 && now >= at && now < at + OVERVIEW_SPAN_MS && !known(key2) && !heldBack(settings, "overview", at, now), async () => {
+      const day = await this.dayOverview(today);
+      overview = { kind: "overview", keys: [key2], dueAt: at, expiresAt: at + OVERVIEW_SPAN_MS, target: day.cockpit ? { kind: "app", appId: day.cockpit } : { kind: "planning" }, content: { overview: day.overview } };
+    });
+    return { messages: [...overview ? [overview] : [], ...toMessages(found, now)], problem };
+  }
+  /** Inhalt der Tagesübersicht; `cockpit` = Life-OS-App, in der „Mein Tag“ eingerichtet ist. */
+  async dayOverview(today) {
+    const plan = unwrap(await this.planning(today, 1));
+    const day = plan.days[0];
+    const overview = {
+      events: day.events.map((e) => ({ label: e.label, time: e.start === today ? e.time : null })),
+      tasks: day.tasks.map((t) => t.label),
+      overdue: plan.overdue.length,
+      contacts: [],
+      focus: day.focus.filter((f) => !f.done).map((f) => f.label)
+    };
+    let cockpit = null;
+    for (const app of await this.listApps()) {
+      const model = await this.svc.model(app.id);
+      const days2 = !cockpit && model.def["x-cuong-lifeos"] === 1 ? await this.dayEntries(model) : null;
+      if (days2) {
+        cockpit = app.id;
+        overview.goal = dayEntryOf(days2, today)?.goal || null;
+      }
+      const contacts = model.def["x-cuong-crm"] === 1 ? model.def.tables.find((t) => t.key === "kontakte" && !t.archived) : void 0;
+      if (contacts) overview.contacts.push(...await this.contactsDue(model, contacts, today));
+    }
+    return { overview, cockpit };
+  }
+  /** Namen der Kontakte mit offenen Erinnerungen bis heute, die neuesten zuerst. */
+  async contactsDue(model, table, today) {
+    const due = [];
+    for (const r of await this.allRecords(model, requireTable(model, table.id))) {
+      try {
+        const data = Object.fromEntries(table.fields.map((f) => [f.key, String(r.values[f.id] ?? "")]));
+        const last = crmReminders(crmPerson(data), today).filter((x2) => !x2.done && x2.date <= today).at(-1);
+        if (last) due.push({ name: String(r.values[table.primaryFieldId] ?? ""), date: last.date });
+      } catch {
+      }
+    }
+    return due.sort((a, b) => a.date === b.date ? a.name.localeCompare(b.name, "de") : a.date < b.date ? 1 : -1).map((x2) => x2.name);
+  }
+  /** Einträge, die gerade mit Apple abgeglichen werden – Apple meldet sie selbst. */
+  async appleRecords(kind) {
+    const s = await this.storedApple();
+    const links = s.enabled ? s.links.filter((l) => l.kind === kind).map((l) => l.id) : [];
+    return this.ws.storage.transaction((tx) => linkedRecords(tx, links), "read");
   }
   // ================= Ordner verbinden (ADR-0072) =================
   /**
@@ -34147,6 +34457,7 @@ function createForgeCore(host) {
     try {
       ws = unwrap(
         await openWorkspace(opened.storage, {
+          ...host.clock ? { clock: host.clock } : {},
           beforePlatformMigration: async (bytes, from, to) => void await opened.snapshots.put(bytes, { reason: `Vor Plattform-Update ${from} → ${to}`, createdAt: (/* @__PURE__ */ new Date()).toISOString() })
         })
       );
@@ -34605,7 +34916,13 @@ const SERVER_PATHS = {
   login: "/_cuong/login",
   logout: "/_cuong/logout",
   password: "/_cuong/password",
-  rpc: "/_cuong/rpc"
+  rpc: "/_cuong/rpc",
+  // Mitteilungen (ADR-0115)
+  push: "/_cuong/push",
+  pushDevice: "/_cuong/push/device",
+  pushRemove: "/_cuong/push/remove",
+  pushSettings: "/_cuong/push/settings",
+  pushTest: "/_cuong/push/test"
 };
 const REGISTRY_FILE = "cuong-databases.json";
 const NAME = /^[a-z0-9_-]{1,80}$/;
@@ -34643,6 +34960,7 @@ class DataFolder {
       server: true,
       forgeVersion: opts2.version,
       http: opts2.http ?? serverHttp,
+      ...opts2.clock ? { clock: opts2.clock } : {},
       readRegistry: async () => {
         const path = join(dir, REGISTRY_FILE);
         if (!existsSync(path)) return null;
@@ -34831,6 +35149,378 @@ class Gate {
     this.idle = null;
   }
 }
+const MAX_TEXT = 3993;
+const RECORD_SIZE = 4096;
+const TIMEOUT_MS = 1e4;
+const TOKEN_VALID_MS = 12 * 36e5;
+const TOKEN_REUSE_MS = 6 * 36e5;
+const SERVICES = ["push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com"];
+function isPushService(endpoint, extraOrigin = null) {
+  let u;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (extraOrigin && u.origin === extraOrigin) return true;
+  return u.protocol === "https:" && !u.port && !u.username && !u.password && SERVICES.some((s) => u.hostname === s || u.hostname.endsWith(`.${s}`));
+}
+function encryptPush(text2, to, fixed) {
+  const plain = Buffer.from(text2, "utf8");
+  if (plain.length > MAX_TEXT) throw new Error("Mitteilung ist zu lang");
+  const receiver = Buffer.from(to.p256dh, "base64url");
+  const secret = Buffer.from(to.auth, "base64url");
+  if (receiver.length !== 65 || secret.length !== 16) throw new Error("Schlüssel des Geräts sind ungültig");
+  const ecdh2 = createECDH("prime256v1");
+  ecdh2.generateKeys();
+  const own = ecdh2.getPublicKey();
+  const salt = randomBytes$4(16);
+  const derive2 = (key2, using, info, length) => Buffer.from(hkdfSync("sha256", key2, using, info, length));
+  const shared = derive2(ecdh2.computeSecret(receiver), secret, Buffer.concat([Buffer.from("WebPush: info\0"), receiver, own]), 32);
+  const cipher = createCipheriv("aes-128-gcm", derive2(shared, salt, Buffer.from("Content-Encoding: aes128gcm\0"), 16), derive2(shared, salt, Buffer.from("Content-Encoding: nonce\0"), 12));
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(RECORD_SIZE);
+  return Buffer.concat([salt, size, Buffer.from([own.length]), own, cipher.update(plain), cipher.update(Buffer.from([2])), cipher.final(), cipher.getAuthTag()]);
+}
+class Vapid {
+  constructor(jwk, contact, now = Date.now) {
+    this.contact = contact;
+    this.now = now;
+    this.key = createPrivateKey({ key: jwk, format: "jwk" });
+    this.publicKey = Buffer.concat([Buffer.from([4]), Buffer.from(String(jwk.x), "base64url"), Buffer.from(String(jwk.y), "base64url")]).toString("base64url");
+  }
+  contact;
+  now;
+  /** Öffentlicher Schlüssel, unkomprimiert, base64url. */
+  publicKey;
+  key;
+  tokens = /* @__PURE__ */ new Map();
+  static newKey() {
+    return generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ format: "jwk" });
+  }
+  authorization(endpoint) {
+    const aud = new URL(endpoint).origin;
+    let token = this.tokens.get(aud);
+    if (!token || token.until <= this.now()) {
+      const part = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
+      const claims = `${part({ typ: "JWT", alg: "ES256" })}.${part({ aud, exp: Math.floor((this.now() + TOKEN_VALID_MS) / 1e3), sub: this.contact })}`;
+      token = { value: `${claims}.${sign("sha256", Buffer.from(claims), { key: this.key, dsaEncoding: "ieee-p1363" }).toString("base64url")}`, until: this.now() + TOKEN_REUSE_MS };
+      this.tokens.set(aud, token);
+    }
+    return `vapid t=${token.value}, k=${this.publicKey}`;
+  }
+}
+const retryAfter = (v) => {
+  const ms2 = /^\d+$/.test(v ?? "") ? Number(v) * 1e3 : Date.parse(v ?? "") - Date.now();
+  return Number.isFinite(ms2) ? Math.min(Math.max(ms2, 0), 36e5) : 0;
+};
+async function sendPush(text2, to, o) {
+  let body;
+  try {
+    body = new Uint8Array(encryptPush(text2, to));
+  } catch (e) {
+    return { status: "refused", reason: e.message };
+  }
+  let res2;
+  let detail;
+  try {
+    res2 = await fetch(to.endpoint, {
+      method: "POST",
+      headers: { authorization: o.vapid.authorization(to.endpoint), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: String(Math.max(0, Math.round(o.ttlSeconds))), topic: o.topic, urgency: "high" },
+      body,
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
+    detail = (await res2.text()).replace(/[^\x20-\x7e]+/g, " ").trim().slice(0, 160);
+  } catch (e) {
+    return { status: "failed", reason: `Push-Dienst nicht erreichbar (${e.cause?.code ?? e.message})`, retryAfterMs: 0 };
+  }
+  if (res2.ok) return { status: "ok" };
+  if (res2.status === 404 || res2.status === 410) return { status: "gone" };
+  const reason = `Push-Dienst antwortet mit ${res2.status}${detail ? `: ${detail}` : ""}`;
+  return res2.status === 413 ? { status: "refused", reason } : { status: "failed", reason, retryAfterMs: retryAfter(res2.headers.get("retry-after")) };
+}
+const FILE = "mitteilungen.json";
+const MINUTE = 6e4;
+const RETRY_MINUTES = [1, 2, 4, 8, 15];
+const HANDLED_MS = 3 * 24 * 60 * MINUTE;
+const MAX_DEVICES = 20;
+class Notifier {
+  constructor(dir, opts2) {
+    this.opts = opts2;
+    this.path = join(dir, FILE);
+    this.now = opts2.now ?? Date.now;
+    this.state = this.load();
+    this.vapid = new Vapid(this.state.vapid, opts2.contact, this.now);
+  }
+  opts;
+  path;
+  state;
+  vapid;
+  now;
+  /** Versand nacheinander – zwei gleichzeitige Durchgänge verschickten dieselbe Nachricht zweimal. */
+  running = Promise.resolve();
+  problem = null;
+  load() {
+    if (existsSync(this.path)) {
+      try {
+        const s = JSON.parse(readFileSync(this.path, "utf8"));
+        if (s.version !== 1 || typeof s.vapid?.d !== "string" || typeof s.people !== "object") throw new Error("unbekannter Aufbau");
+        for (const p of Object.values(s.people)) p.settings = readNotifySettings(p.settings);
+        return s;
+      } catch (e) {
+        const aside = `${this.path}.unlesbar`;
+        renameSync(this.path, aside);
+        console.error(`Mitteilungen: ${this.path} ist unlesbar (${e.message}) und liegt jetzt unter ${aside}.`);
+      }
+    }
+    const fresh = { version: 1, vapid: Vapid.newKey(), people: {} };
+    this.save(fresh);
+    return fresh;
+  }
+  save(state = this.state) {
+    writeFileAtomic(this.path, new TextEncoder().encode(JSON.stringify(state)));
+  }
+  person(userId) {
+    return this.state.people[userId] ??= { settings: readNotifySettings(null), since: this.now(), devices: [], handled: {}, queue: [] };
+  }
+  view(userId) {
+    const p = this.person(userId);
+    const iso2 = (ms2) => new Date(ms2).toISOString();
+    return {
+      publicKey: this.vapid.publicKey,
+      settings: p.settings,
+      devices: p.devices.map((d) => ({ id: d.id, name: d.name, paused: !d.session, addedAt: iso2(d.addedAt), lastOkAt: d.lastOkAt === null ? null : iso2(d.lastOkAt), error: d.error })),
+      now: iso2(this.now()),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      problem: this.problem
+    };
+  }
+  /**
+   * Gerät einschalten (ohne Kennung) oder beim Öffnen auffrischen: neue Empfangsadresse, Sprache und Anmeldung.
+   * Liefert die Kennung, oder null, wenn das Gerät inzwischen entfernt wurde.
+   */
+  register(userId, session, origin, r) {
+    if (!isPushService(r.endpoint, this.opts.pushService)) return err$2(forgeError("push.service", "Den Push-Dienst dieses Browsers kennt der Server nicht"));
+    try {
+      encryptPush("", r);
+    } catch {
+      return err$2(forgeError("push.keys", "Die Anmeldung des Browsers ist unvollständig – bitte erneut einschalten"));
+    }
+    const p = this.person(userId);
+    const before = JSON.stringify(p.devices);
+    const wasActive = p.devices.some((d2) => d2.session);
+    let d = p.devices.find((x2) => x2.id === r.id);
+    if (!d) {
+      if (r.id) return ok(null);
+      if (p.devices.length >= MAX_DEVICES) return err$2(forgeError("push.devices", `Höchstens ${MAX_DEVICES} Geräte – bitte zuerst eines entfernen`));
+      d = { id: randomBytes$4(12).toString("base64url"), addedAt: this.now(), lastOkAt: null, error: null, ...this.fields(r), origin, session };
+      p.devices = [...p.devices.filter((x2) => x2.endpoint !== r.endpoint), d];
+    } else Object.assign(d, { ...d.endpoint === r.endpoint ? {} : { error: null }, ...this.fields(r), origin, session });
+    if (!wasActive) p.since = this.now();
+    if (JSON.stringify(p.devices) !== before) this.save();
+    return ok(d.id);
+  }
+  fields(r) {
+    return { name: r.name, lang: r.lang, endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth };
+  }
+  remove(userId, id) {
+    const p = this.person(userId);
+    const d = p.devices.find((x2) => x2.id === id);
+    if (!d) return;
+    this.silence(p, d);
+    p.devices = p.devices.filter((x2) => x2 !== d);
+    this.save();
+  }
+  setSettings(userId, raw) {
+    const p = this.person(userId);
+    p.settings = readNotifySettings(raw, p.settings);
+    this.save();
+  }
+  /** Abgemeldet, Passwort geändert oder zurückgesetzt: Die Zustellung ruht, bis sich das Gerät wieder anmeldet. */
+  pause(affected) {
+    let changed = false;
+    for (const p of Object.values(this.state.people)) {
+      for (const d of p.devices) {
+        if (!d.session || !affected(d.session)) continue;
+        this.silence(p, d);
+        changed = true;
+      }
+    }
+    if (changed) this.save();
+  }
+  silence(p, d) {
+    d.session = null;
+    p.queue = p.queue.filter((m) => m.device !== d.id);
+  }
+  /** Testmitteilung nur an dieses Gerät, auch in der Ruhezeit. */
+  test(userId, id) {
+    const p = this.person(userId);
+    const d = p.devices.find((x2) => x2.id === id && x2.session);
+    if (!d) return err$2(forgeError("push.device", "Auf diesem Gerät sind Mitteilungen nicht eingeschaltet"));
+    setTimeout(() => {
+      if (!d.session) return;
+      const now = this.now();
+      const at = new Intl.DateTimeFormat(d.lang === "en" ? "en-GB" : "de-DE", { timeStyle: "medium" }).format(now);
+      const text2 = d.lang === "en" ? { title: "Notifications work", body: `Sent by your server at ${at}` } : { title: "Mitteilungen funktionieren", body: `Vom Server gesendet um ${at} Uhr` };
+      p.queue.push({ device: d.id, kind: "test", ...this.message(d, `test:${now}`, text2, "#ziel=settings"), dueAt: now, expiresAt: now + 2 * MINUTE, tries: 0, nextAt: now });
+      void this.serial(() => this.deliver(p));
+    }, this.opts.testDelayMs ?? 1e4).unref();
+    return ok(null);
+  }
+  /** Deklarative Mitteilung: Safari ab 18.4 zeigt sie ohne unser Zutun, alle anderen Browser über den Service Worker. */
+  message(d, key2, text2, hash) {
+    const topic = createHash("sha256").update(key2).digest("base64url").slice(0, 32);
+    return { topic, payload: JSON.stringify({ web_push: 8030, notification: { ...text2, navigate: `${d.origin}/${hash}`, tag: topic, lang: d.lang } }) };
+  }
+  serial(run) {
+    const next = this.running.then(run).catch((e) => console.error(`Mitteilungen: ${e?.message ?? e}`));
+    this.running = next;
+    return next;
+  }
+  /** Jede Minute: Fälliges einreihen, Wartendes verschicken. Wirft nie. */
+  tick() {
+    return this.serial(async () => {
+      for (const p of Object.values(this.state.people)) {
+        p.queue = p.queue.filter((m) => m.expiresAt > this.now());
+        if (p.devices.some((d) => d.session)) await this.collect(p);
+        await this.deliver(p);
+      }
+    });
+  }
+  async collect(p) {
+    const { messages, problem } = await this.opts.due(p.settings, p.since, (key2) => Object.hasOwn(p.handled, key2)).catch((e) => ({ messages: [], problem: e?.message ?? String(e) }));
+    if (problem && problem !== this.problem) console.error(`Mitteilungen: ${problem}`);
+    this.problem = problem;
+    if (!messages.length) return;
+    const now = this.now();
+    for (const m of messages) {
+      for (const key2 of m.keys) p.handled[key2] = now;
+      for (const d of p.devices) {
+        if (!d.session) continue;
+        const text2 = notificationText(m, { lang: d.lang, private: p.settings.private, now });
+        p.queue.push({ device: d.id, kind: m.kind, ...this.message(d, m.keys.join("\n"), text2, targetHash(m.target)), dueAt: m.dueAt, expiresAt: m.expiresAt, tries: 0, nextAt: now });
+      }
+    }
+    p.queue = p.queue.slice(-200);
+    for (const [key2, at] of Object.entries(p.handled)) if (at < now - HANDLED_MS) delete p.handled[key2];
+    this.save();
+  }
+  async deliver(p) {
+    await Promise.all(p.devices.map(async (d) => {
+      while (d.session) {
+        const now = this.now();
+        const m = p.queue.find((x2) => x2.device === d.id && x2.nextAt <= now && x2.expiresAt > now && (x2.kind === "test" || !heldBack(p.settings, x2.kind, x2.dueAt, now)));
+        if (!m) return;
+        const { endpoint } = d;
+        const r = await sendPush(m.payload, d, { vapid: this.vapid, ttlSeconds: (m.expiresAt - now) / 1e3, topic: m.topic });
+        if (r.status === "gone" && d.endpoint !== endpoint) continue;
+        if (r.status === "failed") {
+          const wait = RETRY_MINUTES[Math.min(m.tries++, RETRY_MINUTES.length - 1)] * MINUTE - 1e4;
+          m.nextAt = now + Math.max(wait, r.retryAfterMs);
+          d.error = r.reason;
+        } else {
+          p.queue = p.queue.filter((x2) => x2 !== m);
+          if (r.status === "ok") Object.assign(d, { lastOkAt: now, error: null });
+          else if (r.status === "refused") d.error = r.reason;
+          else this.silence(p, d);
+        }
+        this.save();
+        if (r.status === "failed") return;
+      }
+    }));
+  }
+}
+const icon192 = "data:image/png;base64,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";
+const icon512 = "data:image/png;base64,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";
+const worker = `/* global self, caches, fetch, setTimeout, Response */
+/**
+ * CUONG OS – Service Worker des Anwendungsservers (ADR-0115), ausgeliefert als /cuong-os-sw.js.
+ * Zeigt Mitteilungen an, öffnet beim Antippen die passende Stelle und zeigt ohne Server eine kurze Hinweisseite.
+ * Er speichert keine Daten. Die Seite meldet ihn erst an, wenn jemand Mitteilungen einschaltet.
+ */
+'use strict';
+
+const WAIT_MS = 10_000;
+
+self.addEventListener('install', () => self.skipWaiting());
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      // Seitenkopien aus einem früheren Betrieb als Einzeldatei an derselben Adresse (ADR-0098)
+      for (const name of await caches.keys()) if (name.startsWith('cuong-os-offline-')) await caches.delete(name);
+      await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let n = null;
+  try {
+    n = event.data.json().notification;
+  } catch {
+    /* unlesbar: trotzdem etwas anzeigen – Safari beendet sonst nach einigen Malen die Zustellung */
+  }
+  n ||= {};
+  event.waitUntil(self.registration.showNotification(n.title || 'CUONG OS', { body: n.body, tag: n.tag, lang: n.lang, icon: '/cuong-os-icon-192.png', data: { navigate: n.navigate } }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.navigate || '/', self.location.origin);
+  const hash = url.origin === self.location.origin ? url.hash : '';
+  event.waitUntil(
+    (async () => {
+      const pages = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((c) => c.frameType === 'top-level');
+      const page = pages.find((c) => c.focused) || pages[0];
+      if (!page) return self.clients.openWindow(\`/\${hash}\`);
+      page.postMessage({ cuongZiel: hash });
+      return page.focus();
+    })(),
+  );
+});
+
+/** Hinweisseite statt der leeren Fehlerseite; als Web-App auf dem iPhone gäbe es dort keinen Weg zurück. */
+function unreachable() {
+  const de = self.navigator.language.toLowerCase().startsWith('de');
+  const t = de
+    ? ['Server nicht erreichbar', 'Läuft der Rechner mit dem CUONG-OS-Server? Ist dieses Gerät im selben Netz, zum Beispiel über Tailscale?', 'Erneut versuchen']
+    : ['Server not reachable', 'Is the computer with the CUONG OS server running? Is this device on the same network, for example through Tailscale?', 'Try again'];
+  return new Response(
+    \`<!doctype html><html lang="\${de ? 'de' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>CUONG OS</title>
+<style>:root{--bg:#f7f7f5;--text:#262c3d;--link:#121f4b}@media (prefers-color-scheme:dark){:root{--bg:#0b1433;--text:#f7f7f5;--link:#b9b0e6}}body{margin:0;min-height:100vh;display:grid;align-items:center;background:var(--bg);color:var(--text);font:16px/1.5 Helvetica,Arial,sans-serif}main{max-width:30rem;padding:2rem}h1{font:400 1.75rem/1.2 Georgia,serif;margin:0 0 1rem}a{display:inline-block;margin-top:1rem;padding:.75rem 1.25rem;border:1px solid;color:var(--link);text-decoration:none}</style></head>
+<body><main><h1>\${t[0]}</h1><p>\${t[1]}</p><a href="/">\${t[2]}</a></main></body></html>\`,
+    { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } },
+  );
+}
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode !== 'navigate') return;
+  const late = new Promise((resolve) => setTimeout(() => resolve(unreachable()), WAIT_MS));
+  event.respondWith(Promise.race([fetch(event.request).catch(unreachable), late]));
+});
+`;
+const MANIFEST_PATH = "/manifest.webmanifest";
+const manifest = {
+  id: "/",
+  name: "CUONG OS",
+  short_name: "CUONG OS",
+  lang: "de",
+  start_url: "/",
+  scope: "/",
+  display: "standalone",
+  background_color: "#121f4b",
+  theme_color: "#121f4b",
+  icons: [192, 512].map((n) => ({ src: `/cuong-os-icon-${n}.png`, sizes: `${n}x${n}`, type: "image/png" }))
+};
+const png = (dataUri) => ({ body: Buffer.from(dataUri.slice(dataUri.indexOf(",") + 1), "base64"), headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
+const WEB_APP_FILES = /* @__PURE__ */ new Map([
+  [MANIFEST_PATH, { body: Buffer.from(JSON.stringify(manifest)), headers: { "content-type": "application/manifest+json", "cache-control": "no-cache" } }],
+  ["/cuong-os-icon-192.png", png(icon192)],
+  ["/cuong-os-icon-512.png", png(icon512)],
+  [`/${OFFLINE_WORKER_FILE}`, { body: Buffer.from(worker), headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "content-security-policy": "default-src 'none'; connect-src 'self'; img-src 'self'" } }]
+]);
 const COOKIE = "cuong_os_session";
 const MAX_RPC_BYTES = 600 * 1024 * 1024;
 const MAX_JSON_BYTES = 16 * 1024;
@@ -34847,7 +35537,8 @@ function markServerPage(html) {
   const at = html.indexOf("<head>");
   if (at < 0) throw new Error("cuong-os.html hat keinen <head>");
   return `${html.slice(0, at + 6)}
-<meta name="${SERVER_META}" content="1">${html.slice(at + 6)}`;
+<meta name="${SERVER_META}" content="1">
+<link rel="manifest" href="${MANIFEST_PATH}">${html.slice(at + 6)}`;
 }
 async function readBody(req, max2) {
   if (Number(req.headers["content-length"] ?? 0) > max2) throw new HttpError(413, "Nachricht ist zu groß");
@@ -34883,12 +35574,18 @@ function requireSameOrigin(req) {
   }
   if (!host || host !== req.headers.host) throw new HttpError(403, "Anfrage kommt nicht von dieser Adresse");
 }
+function registration(b) {
+  const text2 = (v, max2) => {
+    if (typeof v !== "string" || !v.trim() || v.length > max2) throw new HttpError(400, "Angaben des Geräts sind unvollständig");
+    return v.trim();
+  };
+  return { id: b.id === null ? null : text2(b.id, 64), name: text2(b.name, 80), lang: b.lang === "en" ? "en" : "de", endpoint: text2(b.endpoint, 2048), p256dh: text2(b.p256dh, 200), auth: text2(b.auth, 100) };
+}
 const statusOf = (r) => r.ok ? 200 : r.error.code === "auth.locked" || r.error.code === "auth.busy" ? 429 : 403;
-function createAppServer({ html, version, auth, data }) {
+function createAppServer({ html, version, auth, data, gate, notifier }) {
   const page = Buffer.from(markServerPage(html));
   const pageGz = gzipSync(page);
   const etag = `"${createHash("sha256").update(page).digest("hex").slice(0, 32)}"`;
-  const gate = new Gate();
   const api = data.core.api;
   const json2 = (res2, status, body, headers = {}) => void res2.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }).end(JSON.stringify(body));
   const readJson = async (req) => {
@@ -34947,6 +35644,13 @@ function createAppServer({ html, version, auth, data }) {
         const loggedIn = auth.check(cookie(req));
         return json2(res2, 200, { server: "cuong-os-server", version, needsSetup: auth.needsSetup, loggedIn, ...loggedIn ? { autoBackup: data.backup } : {} });
       }
+      if (path === SERVER_PATHS.push) {
+        const s = auth.session(cookie(req));
+        if (!s) throw new HttpError(401, "Bitte anmelden");
+        return json2(res2, 200, notifier.view(s.userId));
+      }
+      const file2 = WEB_APP_FILES.get(path);
+      if (file2) return void res2.writeHead(200, file2.headers).end(req.method === "HEAD" ? void 0 : file2.body);
       throw new HttpError(404, "Nicht gefunden");
     }
     if (req.method !== "POST") throw new HttpError(405, "Nicht erlaubt");
@@ -34958,16 +35662,33 @@ function createAppServer({ html, version, auth, data }) {
       return json2(res2, statusOf(r), r.ok ? { ok: true } : r, r.ok ? { "set-cookie": sessionCookie(req, r.value) } : {});
     }
     const token = cookie(req);
-    if (!token || !auth.check(token)) throw new HttpError(401, "Bitte anmelden");
+    const session = auth.session(token);
+    if (!token || !session) throw new HttpError(401, "Bitte anmelden");
     if (path === SERVER_PATHS.rpc) return rpc(req, res2);
     if (path === SERVER_PATHS.logout) {
       auth.logout(token);
+      notifier.pause((s) => s === session.id);
       return json2(res2, 200, { ok: true }, { "set-cookie": sessionCookie(req, null) });
     }
     if (path === SERVER_PATHS.password) {
       const b = await readJson(req);
       const r = await auth.changePassword(token, String(b.current ?? ""), String(b.next ?? ""), sender(req));
+      if (r.ok) notifier.pause((s) => s !== session.id);
       return json2(res2, statusOf(r), r.ok ? { ok: true } : r);
+    }
+    if (path === SERVER_PATHS.pushDevice) {
+      const r = notifier.register(session.userId, session.id, new URL(req.headers.origin).origin, registration(await readJson(req)));
+      return json2(res2, r.ok ? 200 : 400, r.ok ? { ok: true, id: r.value } : r);
+    }
+    if (path === SERVER_PATHS.pushSettings) {
+      notifier.setSettings(session.userId, await readJson(req));
+      return json2(res2, 200, { ok: true });
+    }
+    if (path === SERVER_PATHS.pushRemove || path === SERVER_PATHS.pushTest) {
+      const id = String((await readJson(req)).id ?? "");
+      if (path === SERVER_PATHS.pushRemove) notifier.remove(session.userId, id);
+      const r = path === SERVER_PATHS.pushTest ? notifier.test(session.userId, id) : { ok: true };
+      return json2(res2, r.ok ? 200 : 400, r.ok ? { ok: true } : r);
     }
     throw new HttpError(404, "Nicht gefunden");
   }
@@ -34986,9 +35707,11 @@ const USAGE = `CUONG-OS-Anwendungsserver ${"0.6.0"}
 
   node cuong-os-server.mjs [--port 8000] [--host 127.0.0.1] [--data ./cuong-os-daten] [--html ./cuong-os.html]
 
-  --passwort-zuruecksetzen   Passwort und Anmeldungen verwerfen (Daten bleiben); danach neu einrichten`;
+  --passwort-zuruecksetzen   Passwort und Anmeldungen verwerfen (Daten bleiben); danach neu einrichten
+  --kontakt mailto:…         Absenderangabe für die Push-Dienste der Mitteilungen (Adresse mit mailto: oder https:)
+  --push-dienst https://…    weiteren Push-Dienst zulassen, falls ein Browser einen unbekannten nutzt`;
 function args(list2) {
-  const out = { port: "8000", host: "127.0.0.1", data: "./cuong-os-daten", html: fileURLToPath(new URL("./cuong-os.html", import.meta.url)) };
+  const out = { port: "8000", host: "127.0.0.1", data: "./cuong-os-daten", html: fileURLToPath(new URL("./cuong-os.html", import.meta.url)), kontakt: "mailto:cuong-os@example.com", "push-dienst": "" };
   for (let i2 = 0; i2 < list2.length; i2++) {
     const name = list2[i2].replace(/^--/, "");
     if (name === "passwort-zuruecksetzen" || name === "hilfe" || name === "help") out[name] = "1";
@@ -34998,6 +35721,12 @@ function args(list2) {
 ${USAGE}`);
   }
   return out;
+}
+function pushService(given) {
+  if (!given) return null;
+  const u = URL.canParse(given) ? new URL(given) : null;
+  if (!u || !(u.protocol === "https:" || u.protocol === "http:" && ["127.0.0.1", "localhost"].includes(u.hostname))) throw new Error(`Ungültiger Push-Dienst: ${given}`);
+  return u.origin;
 }
 async function main() {
   const a = args(process.argv.slice(2));
@@ -35013,6 +35742,8 @@ async function main() {
   }
   const port = Number(a.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`Ungültiger Port: ${a.port}`);
+  if (!/^(mailto:[^\s@]+@[^\s@]+|https:\/\/\S+)$/.test(a.kontakt)) throw new Error(`Ungültiger Kontakt: ${a.kontakt} – erwartet wird mailto:name@example.com oder https://…`);
+  const extraPushService = pushService(a["push-dienst"]);
   let html;
   try {
     html = readFileSync(a.html, "utf8");
@@ -35028,16 +35759,21 @@ async function main() {
     if (e.codeName === "SQLITE_BUSY") throw new Error(`Die Datenbank in ${dir} ist schon geöffnet – läuft der Server bereits?`, { cause: e });
     throw e;
   }
+  const gate = new Gate();
+  const notifier = new Notifier(dir, { contact: a.kontakt, pushService: extraPushService, due: dueFrom(data, gate) });
   if (a["passwort-zuruecksetzen"]) {
     Auth.reset(dir);
+    notifier.pause(() => true);
     console.log("Passwort und Anmeldungen sind zurückgesetzt. Die Daten sind unverändert.");
   }
   const auth = new Auth(dir);
-  const server = createAppServer({ html, version: "0.6.0", auth, data });
+  const server = createAppServer({ html, version: "0.6.0", auth, data, gate, notifier });
   await new Promise((done, fail2) => {
     server.once("error", (e) => fail2(e.code === "EADDRINUSE" ? new Error(`Port ${port} ist belegt – mit --port einen anderen wählen`) : e));
     server.listen(port, a.host, done);
   });
+  const background = new Background(data, gate, notifier);
+  background.start();
   const addr = server.address();
   const local2 = a.host === "127.0.0.1" || a.host === "localhost" || a.host === "::1";
   console.log(`CUONG-OS-Anwendungsserver läuft auf http://${local2 ? "localhost" : a.host}:${typeof addr === "object" && addr ? addr.port : port}`);
@@ -35055,7 +35791,7 @@ Im Browser öffnen, Code eingeben und ein Passwort festlegen.`);
     server.closeIdleConnections();
     server.once("close", () => {
       clearTimeout(force);
-      data.close().then(
+      background.stop().then(() => data.close()).then(
         () => process.exit(0),
         (e) => {
           console.error(e);

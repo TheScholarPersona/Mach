@@ -44,6 +44,9 @@ importers:
       '@forge/adapter-node':
         specifier: workspace:*
         version: link:../../packages/adapter-node
+      '@forge/app-service':
+        specifier: workspace:*
+        version: link:../../packages/app-service
       '@forge/foundation':
         specifier: workspace:*
         version: link:../../packages/foundation

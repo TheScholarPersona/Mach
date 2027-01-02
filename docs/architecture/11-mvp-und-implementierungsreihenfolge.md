@@ -152,7 +152,7 @@ Ausführlich mit Freigabekriterien: [Roadmap 2027](../roadmap-2027.md).
 | Version | Richtwert | Inhalt |
 |---|---|---|
 | **0.7** | Januar 2027 | Gerätetest (`docs/geraetetest-0.7.md`) auf den eigenen Geräten, jetzt mit Anwendungsserver; Befunde beheben |
-| **0.8** | Februar | CUONG OS arbeitet auch, wenn es geschlossen ist: Mitteilungen auf dem iPhone, Apple-Abgleich auf dem Server, Tagesübersicht |
+| **0.8** | Februar | CUONG OS arbeitet auch, wenn es geschlossen ist: Mitteilungen auf dem iPhone, Apple-Abgleich auf dem Server, Tagesübersicht; umgesetzt (ADR-0115), Nachweis auf echten Geräten offen |
 | **0.9** | März | Härtung: Updates mit alten Datenbanken, Integritätsprüfung, Server und Hintergrundarbeit, Benutzerhandbuch |
 | **1.0** | Ende März | Freigabe |
 | **1.1** | April–Juni | Ein Eingang für alles, Bedienung mit dem Daumen |

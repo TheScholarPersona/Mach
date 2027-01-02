@@ -8,7 +8,7 @@ pnpm-Workspaces, TypeScript `strict` (inkl. `noUncheckedIndexedAccess`), ES-Modu
 forge/
 ├─ apps/
 │  ├─ forge-web/ (@forge/web)                 Shell: Routing, Bootstrapping, Worker-Start; Single-File-Build → dist/forge.html (+ optional sw.js)
-│  ├─ forge-server/ (@forge/server)           Anwendungsserver (ADR-0113): Anmeldung, RPC über HTTP, tägliches Backup → dist/cuong-os-server.mjs
+│  ├─ forge-server/ (@forge/server)           Anwendungsserver (ADR-0113, ADR-0115): Anmeldung, RPC über HTTP, tägliches Backup, Mitteilungen und Apple-Abgleich ohne offene Seite → dist/cuong-os-server.mjs
 │  └─ forge-cli/                 (ab 0.2) Node-CLI: validate, export, import, backup verify, integrity
 ├─ packages/
 │  ├─ foundation/                Result, IDs, UUIDv7, HLC, kanonisches JSON + SHA-256, exakte Dezimalzahlen – keine Abhängigkeiten außer @noble/hashes
@@ -56,7 +56,7 @@ Erlaubte Importe (✓). Alles andere ist verboten und wird in CI geprüft.
 | adapter-* | ✓ | | | | ✓ (nur Typen) | | | | | |
 | runtime-ui / studio-ui | | ✓ | ✓ | ✓ (nur Anzeige/Parser) | | | | ✓ | ✓ | |
 | rpc | ✓ | ✓ | | | ✓ | ✓ | ✓ | | | |
-| forge-server | ✓ | | | | | | ✓ | ✓ | | ✓ (nur adapter-node) |
+| forge-server | ✓ | | | | | ✓ (nur Regeln und Wortlaut der Mitteilungen) | ✓ | ✓ | | ✓ (nur adapter-node) |
 | forge-web | alle | | | | | | | | | ✓ |
 
 Zusätzlich darf `app-service` das reine Paket `view-model` importieren (Markdown und Wiki-Verweise, Stufe G1, [ADR-0030](../adr/0030-wiki-markdown.md)); `view-model` selbst bleibt ohne Abhängigkeit zu `app-service` (kein Zyklus).

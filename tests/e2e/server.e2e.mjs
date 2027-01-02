@@ -1,67 +1,23 @@
-/* global document, window, navigator, setTimeout */
+/* global document, window, navigator */
 // E2E des Anwendungsservers (ADR-0113): startet die gebaute Datei dist/cuong-os-server.mjs als eigenen Prozess und bedient sie
 // mit zwei Geräten (Rechner hell, Handy 390 px dunkel): Einrichtung, Anmeldung, gemeinsame Daten, Konflikt, HTML-App,
-// Ausfall und Neustart des Servers, abgelaufene Anmeldung, Datenbankwechsel.
+// Ausfall und Neustart des Servers, abgelaufene Anmeldung, Datenbankwechsel. Mitteilungen: mitteilungen.e2e.mjs.
 import './setup/debug-env.mjs';
 import { chromium } from 'playwright';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Buffer } from 'node:buffer';
+import { appears, checklist, HTML, noOverflow, openDevice, PASSWORD, ready, serverFolder, shot, shotAll } from './setup/server.mjs';
 
-const SERVER = fileURLToPath(new URL('../../apps/forge-server/dist/cuong-os-server.mjs', import.meta.url));
-const HTML = fileURLToPath(new URL('../../apps/forge-web/dist/cuong-os.html', import.meta.url));
 const template = readFileSync(new URL('../../schema/templates/lifeos.forgetemplate.json', import.meta.url));
-const dir = mkdtempSync(join(tmpdir(), 'cuong-e2e-server-'));
-const data = join(dir, 'daten');
-const PASSWORD = 'e2e-langes-passwort';
-const shots = process.env.E2E_SHOTS;
+const folder = serverFolder();
+const { dir, data } = folder;
+const { check, failures, finish } = checklist('tests/e2e/server.e2e.mjs', 'e2e-server-junit.xml');
 
-const failures = [];
-const results = new Map();
-const check = (cond, msg) => {
-  if (!cond) failures.push(msg);
-  results.set(msg, (results.get(msg) ?? true) && !!cond);
-};
-const xmlEsc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-process.on('exit', () => {
-  const out = new URL('../../reports/', import.meta.url);
-  mkdirSync(out, { recursive: true });
-  const cases = [...results].map(([name, ok]) => `  <testcase classname="tests/e2e/server.e2e.mjs" name="${xmlEsc(name)}">${ok ? '' : '<failure message="Prüfung fehlgeschlagen"/>'}</testcase>`);
-  writeFileSync(new URL('e2e-server-junit.xml', out), `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="e2e"><testsuite name="tests/e2e/server.e2e.mjs" tests="${results.size}" failures="${failures.length}">\n${cases.join('\n')}\n</testsuite></testsuites>\n`);
-});
-
-async function startServer(port = 0) {
-  const child = spawn(process.execPath, [SERVER, '--port', String(port), '--data', data, '--html', HTML], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let log = '';
-  child.stdout.on('data', (c) => (log += c));
-  child.stderr.on('data', (c) => (log += c));
-  for (let i = 0; i < 100 && !/läuft auf http/.test(log) && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 100));
-  const url = /läuft auf (http:\S+)/.exec(log)?.[1];
-  if (!url) throw new Error(`Server startet nicht: ${log}`);
-  await new Promise((r) => setTimeout(r, 100));
-  return { url, port: Number(new URL(url).port), code: /Einrichtungscode: (\S+)/.exec(log)?.[1] ?? null, log: () => log, stop: async () => { const gone = once(child, 'exit'); child.kill('SIGTERM'); return (await gone)[0]; } };
-}
-
-let server = await startServer();
+let server = await folder.start();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--host-resolver-rules=MAP cuong.test 127.0.0.1', '--no-proxy-server'] });
 const errors = [];
-async function device(name, opts) {
-  const ctx = await browser.newContext({ locale: 'de-DE', ...opts });
-  const page = await ctx.newPage();
-  page.setDefaultTimeout(10_000);
-  page.on('pageerror', (e) => !/Der Server ist nicht erreichbar|Datenbank wurde gewechselt/.test(e.message) && errors.push(`${name}: ${e}`));
-  // 401, 403, 409 und der absichtliche Serverausfall melden sich als „Failed to load resource“
-  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|\/_cuong\/status.*Content Security Policy/.test(m.text()) && errors.push(`${name}: ${m.text()}`));
-  return { ctx, page };
-}
-const appears = (page, sel, timeout = 8000) => page.waitForSelector(sel, { timeout }).then(() => true, () => false);
-const ready = (page) => page.waitForSelector('body[data-ready="true"]');
-const shot = (page, name) => (shots ? page.screenshot({ path: join(shots, `${name}.png`) }) : null);
-const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const device = (name, opts) => openDevice(browser, name, opts, errors);
 
 try {
   const A = await device('Rechner', { viewport: { width: 1600, height: 900 }, colorScheme: 'light' });
@@ -153,7 +109,7 @@ try {
   await a.click('dialog[open] button:has-text("Speichern")');
   check((await appears(a, '[data-role="server-offline"]')) && (await a.evaluate(() => document.querySelector('[data-role="server-offline"]').matches(':popover-open'))), 'Ausfall: Hinweis „Server nicht erreichbar“');
   await shot(a, 'ausfall');
-  server = await startServer(port);
+  server = await folder.start(port);
   check(server.code === null, 'Neustart: keine erneute Einrichtung');
   check(await a.waitForSelector('[data-role="server-offline"]', { state: 'detached', timeout: 15000 }).then(() => true, () => false), 'Neustart: Hinweis verschwindet von selbst');
   await a.click('dialog[open] button:has-text("Speichern")');
@@ -190,7 +146,7 @@ try {
   check((await appears(a, '[data-health-id="server_backup"]')) && (await a.textContent('[data-health-id="storage"]')).includes('Anwendungsserver'), 'Systemzustand beschreibt den Server-Betrieb');
   await a.click('[data-role="settings-link"]');
   await a.waitForSelector('[data-role="server-panel"]');
-  if (shots) await a.waitForTimeout(700);
+  if (process.env.E2E_SHOTS) await a.waitForTimeout(700);
   await shot(a, 'bereich-server');
   await Promise.all([a.waitForEvent('load'), a.click('.db-item:not(.active) [data-role="db-open"]')]);
   await ready(a);
@@ -222,6 +178,8 @@ try {
   check(await appears(c, '.content :text("Ohne https angelegt")'), 'Ohne https: Einträge lassen sich anlegen');
   const [cdl] = await Promise.all([c.waitForEvent('download'), c.click('.top-action:has-text("Backup"), [data-role="backup"]')]);
   check((await cdl.failure()) === null, 'Ohne https: Backup lässt sich erstellen');
+  await c.click('[data-role="settings-link"]');
+  check((await appears(c, '[data-role="notify-panel"] .notice-text:has-text("über https öffnen")')) && !(await c.$('[data-role="notify-on"]')), 'Ohne https: Mitteilungen nennen den nötigen Schritt statt eines Schalters');
 
   // Abmelden
   await a.click('[data-role="settings-link"]');
@@ -232,14 +190,10 @@ try {
   if (errors.length) console.error(errors.join('\n'));
 } catch (e) {
   failures.push(`Abbruch: ${e.message}`);
-  if (shots) for (const [i, c] of browser.contexts().entries()) await c.pages()[0]?.screenshot({ path: join(shots, `abbruch-${i}.png`) }).catch(() => {});
+  await shotAll(browser);
 } finally {
   await browser.close();
   await server.stop().catch(() => {});
-  rmSync(dir, { recursive: true, force: true });
+  folder.remove();
 }
-if (failures.length) {
-  console.error(`E2E (Anwendungsserver) FEHLGESCHLAGEN:\n- ${failures.join('\n- ')}`);
-  process.exit(1);
-}
-console.log(`E2E (Anwendungsserver) bestanden: ${results.size} Prüfungen.`);
+finish('Anwendungsserver');

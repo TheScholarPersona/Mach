@@ -10,7 +10,7 @@
 - Bei Fehlern den betroffenen Teil einzeln wiederholen (`pnpm lint`, `pnpm typecheck`, `pnpm vitest run <datei>`, `pnpm e2e`),
   Ursache beheben, dann den vollen Lauf wiederholen.
 - Der Browsertest lässt sich aufteilen: `E2E_PART=light`, `dark` und `rest` mit `node tests/e2e/forge-web.e2e.mjs` nebeneinander starten.
-  Zusammen prüfen sie dasselbe wie ein ganzer Lauf; dazu immer `node tests/e2e/server.e2e.mjs`.
+  Zusammen prüfen sie dasselbe wie ein ganzer Lauf; dazu immer `node tests/e2e/server.e2e.mjs` und `node tests/e2e/mitteilungen.e2e.mjs`.
 - Ein Formatierer kann Dateien nach dem Schreiben umformatieren: vor gezielten Änderungen die Datei neu lesen.
 
 ## Outputs

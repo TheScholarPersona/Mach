@@ -1,69 +1,16 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { decodeMessage, encodeMessage, SERVER_META } from '@forge/rpc';
+import { describe, expect, it } from 'vitest';
+import { encodeMessage, SERVER_META } from '@forge/rpc';
 import { Auth, SESSION_IDLE_MS } from '../src/auth.ts';
 import { DataFolder } from '../src/data.ts';
 import { Gate } from '../src/gate.ts';
-import { createAppServer, markServerPage } from '../src/server.ts';
+import { markServerPage } from '../src/server.ts';
 import { SERVER_META as BUILD_META } from '../../../tools/build/forge-single-file.ts';
+import { HTML, newDir, open, PW, start } from './start.ts';
 
-const root = mkdtempSync(join(tmpdir(), 'cuong-server-'));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
 const template = JSON.parse(readFileSync(new URL('../../../schema/templates/lifeos.forgetemplate.json', import.meta.url), 'utf8')) as unknown;
-const HTML = '<!doctype html><html><head><script>1</script></head><body></body></html>';
-const PW = 'ein langes Passwort';
-let n = 0;
-const open: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const c of open.splice(0)) await c();
-});
-
-async function start(dir = join(root, String(n++))) {
-  const data = new DataFolder(dir, { version: 'test' });
-  await data.open();
-  const auth = new Auth(dir);
-  const server = createAppServer({ html: HTML, version: 'test', auth, data });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  let closed = false;
-  const close = async () => {
-    if (closed) return;
-    closed = true;
-    server.closeAllConnections();
-    await new Promise((r) => server.close(r));
-    await data.close();
-  };
-  open.push(close);
-  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    fetch(base + path, { method: 'POST', headers: { origin: base, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
-  const device = async (r: Response) => {
-    const cookie = r.headers.get('set-cookie')!.split(';')[0]!;
-    let db = '';
-    const raw = (method: string, args: unknown[], headers: Record<string, string> = {}) =>
-      fetch(`${base}/_cuong/rpc`, { method: 'POST', headers: { origin: base, cookie, 'content-type': 'application/octet-stream', 'x-cuong-database': db, ...headers }, body: encodeMessage({ method, args }) });
-    const call = async (method: string, ...args: unknown[]): Promise<any> => {
-      const res = await raw(method, args);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const m = decodeMessage(new Uint8Array(await res.arrayBuffer())) as { ok: boolean; value: unknown; error: string };
-      if (!m.ok) throw new Error(m.error);
-      return m.value;
-    };
-    const init = async () => {
-      const info = await call('init');
-      db = info.database.id;
-      return info;
-    };
-    await init();
-    return { cookie, raw, call, init };
-  };
-  const setup = async () => device(await post('/_cuong/setup', { code: auth.setupCode, password: PW }));
-  const login = async () => device(await post('/_cuong/login', { password: PW }));
-  return { dir, data, auth, base, post, setup, login, close };
-}
 
 describe('Anmeldung', () => {
   it('Einrichtung nur mit Code, danach nicht erneut; ohne Anmeldung kein Zugriff', async () => {
@@ -89,7 +36,7 @@ describe('Anmeldung', () => {
   });
 
   it('sperrt nach fünf Fehlversuchen auch das richtige Passwort für eine Weile', async () => {
-    const dir = join(root, String(n++));
+    const dir = newDir();
     let t = 1_000_000;
     const data = new DataFolder(dir, { version: 'test' });
     await data.close();
@@ -225,7 +172,7 @@ describe('Gemeinsame Daten', () => {
   });
 
   it('tägliches Backup: nur bei Änderungen, begrenzte Zahl, zählt nicht als eigenes Backup', async () => {
-    const dir = join(root, String(n++));
+    const dir = newDir();
     const data = new DataFolder(dir, { version: 'test', keepBackups: 2 });
     await data.open();
     open.push(() => data.close());
@@ -253,7 +200,7 @@ describe('Gemeinsame Daten', () => {
   });
 
   it('Datenordner mit fremden Dateien: bleibt unberührt, auch ein Unterordner „tmp“', async () => {
-    const dir = join(root, String(n++));
+    const dir = newDir();
     mkdirSync(join(dir, 'tmp'), { recursive: true });
     mkdirSync(join(dir, 'cuong-os-tmp'));
     writeFileSync(join(dir, 'tmp', 'wichtig.txt'), 'bleibt');

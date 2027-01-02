@@ -202,16 +202,21 @@ export class Auth {
     return t - s.seenAt < SESSION_IDLE_MS && t - s.createdAt < SESSION_MAX_MS;
   }
 
-  check(token: string | null): boolean {
-    if (!token || !this.user) return false;
+  /** Gültige Sitzung: wer, und unter welcher Kennung (ihr Hash – der Schlüssel selbst bleibt beim Gerät). */
+  session(token: string | null): { id: string; userId: string } | null {
+    if (!token || !this.user) return null;
     const h = sha(token);
     const s = this.sessions.find((x) => x.hash === h);
-    if (!s || !this.valid(s)) return false;
+    if (!s || !this.valid(s)) return null;
     if (this.now() - s.seenAt > 3_600_000) {
       s.seenAt = this.now();
       this.saveSessions();
     }
-    return true;
+    return { id: s.hash, userId: s.userId };
+  }
+
+  check(token: string | null): boolean {
+    return this.session(token) !== null;
   }
 
   logout(token: string): void {

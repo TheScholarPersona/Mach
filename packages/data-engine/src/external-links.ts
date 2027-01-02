@@ -17,6 +17,13 @@ export async function listExternalPairs(tx: SqlTx, linkId: string): Promise<Exte
   return rows.map((r) => ({ externalId: r.external_id, recordId: r.record_id, base: JSON.parse(r.base) as Record<string, unknown> }));
 }
 
+/** Eigene Einträge mit Zuordnung in einer der Verknüpfungen. */
+export async function linkedRecords(tx: SqlTx, linkIds: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const id of linkIds) for (const r of await tx.all<{ record_id: string }>('SELECT record_id FROM _forge_external_link WHERE link_id = ?', [id])) out.add(r.record_id);
+  return out;
+}
+
 export async function saveExternalPair(tx: SqlTx, linkId: string, p: ExternalPair, syncedAt: string): Promise<void> {
   // Ein Eintrag gehört je Verknüpfung zu höchstens einer fremden Kennung (z. B. nach dem Neuanlegen auf der anderen Seite)
   await tx.run('DELETE FROM _forge_external_link WHERE link_id = ? AND record_id = ? AND external_id <> ?', [linkId, p.recordId, p.externalId]);

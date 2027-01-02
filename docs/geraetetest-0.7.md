@@ -66,13 +66,26 @@ Nach der [Anleitung zum Anwendungsserver](../release/anwendungsserver.md). Vorhe
 30. ☐ Starten und einrichten (Abschnitt 1): Einrichtungscode eingeben, Passwort festlegen. Oben rechts steht „Server · zentral“.
 31. ☐ Daten übernehmen (Abschnitt 2): Nach „Aus Datei öffnen …“ sind Einträge, Fotos und Rückverweise da.
 32. ☐ Als Dienst einrichten (Abschnitt 3). Mac mini neu starten und anmelden: CUONG OS ist ohne weiteren Handgriff wieder erreichbar.
-33. ☐ Zugang über Tailscale (Abschnitt 4): Anmelden auf iPhone, iPad und MacBook. Auf dem iPhone „Teilen → Zum Home-Bildschirm“, dann vom Symbol starten. **iOS-Version notieren** – davon hängt ab, wie Mitteilungen in 0.8 gebaut werden.
+33. ☐ Zugang über Tailscale (Abschnitt 4): Anmelden auf iPhone, iPad und MacBook. Auf dem iPhone „Teilen → Zum Home-Bildschirm“, dann vom Symbol starten. **iOS-Version notieren** – Mitteilungen (Teil H) brauchen mindestens 16.4.
 34. ☐ Eintrag mit Foto auf dem iPhone anlegen: Auf dem Mac ist er nach dem Neuladen da.
 35. ☐ **Gleichzeitig ändern:** Denselben Eintrag auf zwei Geräten öffnen, erst auf dem einen, dann auf dem anderen speichern. Die zweite Änderung wird abgelehnt, die Eingabe bleibt stehen.
 36. ☐ **Ausfall:** Auf dem iPhone ein Formular ausfüllen, Tailscale ausschalten, speichern. Ein Hinweis erscheint, die Eingabe bleibt. Nach dem Einschalten lässt sie sich speichern.
 37. ☐ Am nächsten Tag: iPhone öffnen, die Anmeldung besteht noch. Im Ordner `server-daten/backups` liegt eine neue Datei.
 38. ☐ **Zurückspielen:** Diese Datei über „Aus Datei öffnen …“ als eigene Datenbank laden: Inhalte und Fotos sind da. Danach die gewohnte Datenbank wieder öffnen.
 39. ☐ Passwort ändern: Die anderen Geräte müssen sich neu anmelden.
+
+## H. Mitteilungen bei geschlossenem CUONG OS (ADR-0115)
+
+Nach Teil G und der [Anleitung](../release/anwendungsserver.md), Abschnitt 5. Der Mac mini bleibt wach und am Netz.
+
+40. ☐ **iPhone:** CUONG OS vom Home-Bildschirm öffnen, „Daten & Sicherung → Mitteilungen → Auf diesem Gerät einschalten“, die Frage erlauben. Das Gerät steht danach in der Liste.
+41. ☐ „Testmitteilung senden“ und das iPhone sofort sperren: Nach zehn Sekunden erscheint sie auf dem Sperrbildschirm. Antippen öffnet CUONG OS bei „Mitteilungen“.
+42. ☐ **Mac:** In Safari einschalten und testen, auch mit geschlossenem Fenster.
+43. ☐ **Termin:** In einer Tabelle mit Zeitpunktfeld, die unter „Kalender“ als Quelle gewählt ist (z. B. „Kalender & Erinnerungen“), einen Termin in 20 Minuten anlegen. CUONG OS überall schließen: 15 Minuten vorher kommt auf jedem Gerät **genau eine** Mitteilung. Antippen öffnet den Eintrag.
+44. ☐ **Neustart:** Wie 43, den Dienst nach dem Anlegen neu starten: Die Mitteilung kommt trotzdem, und nur einmal.
+45. ☐ **Tagesübersicht:** Am nächsten Morgen um 7 Uhr kommt sie an; Termine, Fälliges und Ziel des Tages stimmen.
+46. ☐ **Apple:** Das Hilfsprogramm läuft auf dem Mac mini, der Abgleich ist eingeschaltet, CUONG OS ist überall geschlossen. Einen Termin auf dem iPhone in Apple Kalender ändern: Nach spätestens zehn Minuten steht er beim nächsten Öffnen in CUONG OS.
+47. ☐ Auf dem iPhone abmelden: Dort kommt nichts mehr an, auf dem Mac schon. Nach dem Anmelden laufen Mitteilungen weiter.
 
 ## Rückmeldung
 

@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@forge/adapter-node": "workspace:*",
+    "@forge/app-service": "workspace:*",
     "@forge/foundation": "workspace:*",
     "@forge/ports": "workspace:*",
     "@forge/rpc": "workspace:*",

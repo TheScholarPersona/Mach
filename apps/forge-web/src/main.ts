@@ -17,10 +17,12 @@ import { MIND_EVENT, renderMindPage, type MindFocus } from './ui/mind.ts';
 import { connect } from './rpc.ts';
 import { connectHttp } from './rpc-http.ts';
 import { ensureLogin, httpHooks, SERVER_MODE, serverPanel } from './ui/server.ts';
+import { followNotifications, listenForTaps, notificationsPanel, resumeNotifications } from './ui/notifications.ts';
 import { runSelfTest, type Check } from './selftest.ts';
 import { startApp } from './ui/app.ts';
 import { startStudio } from './ui/studio.ts';
 import { newAppDefinition } from '@forge/studio-core';
+import type { NotifyTarget } from '@forge/app-service';
 import { button, confirmBox, el, toast } from './ui/dom.ts';
 import { deliver } from './ui/files.ts';
 import { preRestorePassphrase, protectionPanel, runBackup } from './ui/backup.ts';
@@ -269,6 +271,26 @@ async function boot(): Promise<void> {
     void go({ kind: 'mind', focus: f });
   });
 
+  let showNotices: () => void = () => {};
+  const setupNotifications = async () => {
+    await go({ kind: 'settings' });
+    workspace.querySelector('[data-role="notify-panel"]')?.scrollIntoView();
+  };
+  /** Zur Stelle, die eine angetippte Mitteilung nennt (ADR-0115). */
+  const openTarget = async (t: NotifyTarget): Promise<void> => {
+    if (!('appId' in t)) {
+      if (t.kind === 'settings') return setupNotifications();
+      if (t.kind !== 'notices') return go({ kind: t.kind });
+      if (!topbar.childElementCount) await render(); // gleich beim Start: erst die Startseite darunter
+      return showNotices();
+    }
+    if (!(await api.listApps()).some((a) => a.id === t.appId)) {
+      toast(__('Die App zu dieser Mitteilung gibt es in der geöffneten Datenbank nicht.'), 'bad');
+      return render();
+    }
+    await go({ kind: 'app', appId: t.appId, mode: 'data', ...(t.kind === 'record' ? { open: { appId: t.appId, tableId: t.tableId, recordId: t.recordId } } : {}) });
+  };
+
   /** „+ Neue App“ (Stufe E3): leere App oder aus einer Vorlage (eingebaut, gespeichert, Datei). */
   async function newApp(): Promise<void> {
     const apps = await api.listApps();
@@ -310,6 +332,7 @@ async function boot(): Promise<void> {
       { id: 'place:mind', label: 'Mind', group: 'place', keywords: [__('Wissensgraph'), 'graph'], run: () => go({ kind: 'mind' }) },
       { id: 'place:health', label: __('Systemzustand'), group: 'place', keywords: ['health', __('Status')], run: () => go({ kind: 'health' }) },
       { id: 'place:settings', label: __('Daten & Sicherung'), group: 'place', keywords: ['backup', __('Datenbank'), 'sync', __('Synchronisation'), __('Einstellungen')], run: () => go({ kind: 'settings' }) },
+      ...(SERVER_MODE ? [{ id: 'place:notifications', label: __('Mitteilungen'), group: 'place' as const, keywords: ['push', 'notifications', __('Benachrichtigungen'), __('Ruhezeit'), __('Tagesübersicht'), 'iPhone'], run: setupNotifications }] : []),
       { id: 'place:integrations', label: __('Integrationen'), group: 'place', keywords: ['api', 'mcp', __('KI'), __('Vorschläge'), __('Netz-Freigaben')], run: () => go({ kind: 'integrations' }) },
       { id: 'place:help', label: __('Hilfe'), group: 'place', keywords: ['help', __('Anleitung')], run: () => go({ kind: 'help' }) },
       { id: 'cmd:new-app', label: __('Neue App'), group: 'command', keywords: [__('Vorlage'), __('anlegen')], run: () => newApp() },
@@ -490,8 +513,9 @@ async function boot(): Promise<void> {
       actions.append(tabs);
     }
     // Hinweise aus Automationen (ADR-0071)
-    const bell = noticesButton(api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: { appId: t.appId, tableId: t.tableId, ...(t.recordId ? { recordId: t.recordId } : {}) } }), (id) => apps.find((a) => a.id === id)?.name ?? __('App'));
+    const bell = noticesButton(api, (t) => void go({ kind: 'app', appId: t.appId, mode: 'data', open: { appId: t.appId, tableId: t.tableId, ...(t.recordId ? { recordId: t.recordId } : {}) } }), (id) => apps.find((a) => a.id === id)?.name ?? __('App'), SERVER_MODE ? () => void setupNotifications() : undefined);
     refreshBell = bell.refresh;
+    showNotices = bell.show;
     actions.append(commandMenuButton(menu), bell.root, storage, backupBtn);
     topbar.replaceChildren(trail, actions);
   }
@@ -615,7 +639,7 @@ async function boot(): Promise<void> {
         await render();
       };
       const dbs = await databasesPanel(api, info, { onChanged: dbChanged, onBackup: render });
-      content.replaceChildren(h, ...(SERVER_MODE ? [await serverPanel()] : []), dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, renderSidebar), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
+      content.replaceChildren(h, ...(SERVER_MODE ? [await serverPanel(), await notificationsPanel(api)] : []), dbs, dataPanel(api, lastBackupAt, restored, render), await syncPanel(api, renderSidebar), protectionPanel(api, __('Arbeitsbereich {id}', { id: info.workspaceId }), render), snapshotPanel(api, () => restored()), diagnostics(api, info));
       return;
     }
     const r = route;
@@ -642,7 +666,8 @@ async function boot(): Promise<void> {
     },
     () => toast(__('Synchronisation: neuer Konflikt'), 'bad', { label: __('Ansehen'), run: () => void go({ kind: 'settings' }) }),
   );
-  // Apple Kalender und Erinnerungen (ADR-0106): alle fünf Minuten, solange das Fenster sichtbar ist
+  // Apple Kalender und Erinnerungen (ADR-0106): alle fünf Minuten, solange das Fenster sichtbar ist; auf dem Server gleicht er selbst
+  // ab, und hier erscheint nur das Ergebnis (ADR-0115)
   restartAppleLoop(
     api,
     (n) => {
@@ -656,14 +681,16 @@ async function boot(): Promise<void> {
     toast(p.method === 'app' ? __('{agent} schlägt die neue App „{app}“ vor', { agent: p.agent, app: p.tableName }) : p.method === 'extend' ? __('{agent} schlägt eine Ergänzung der App „{app}“ vor', { agent: p.agent, app: p.tableName }) : __('{agent} schlägt eine Änderung in „{table}“ vor', { agent: p.agent, table: p.tableName }), 'ok', { label: __('Ansehen'), run: () => void go({ kind: 'integrations' }) });
     void (route.kind === 'integrations' ? render() : renderSidebar());
   });
-  await render();
+  // Mitteilung angetippt: gleich dorthin statt zur Startseite
+  if (!SERVER_MODE || !(await followNotifications(openTarget))) await render();
+  if (SERVER_MODE) void resumeNotifications().catch(() => {});
   if (!info.persistent) toast(__('Achtung: keine dauerhafte Speicherung – siehe Daten & Sicherung'), 'bad');
 }
 
 async function main(): Promise<void> {
   applyLang();
-  // Offline-Start (ADR-0098): Seite im Browser vorhalten, sobald cuong-os-sw.js daneben liegt
-  if (!SERVER_MODE) startOffline();
+  if (SERVER_MODE) listenForTaps();
+  else startOffline(); // Seite im Browser vorhalten, sobald cuong-os-sw.js daneben liegt (ADR-0098)
   root.replaceChildren(el('p', 'loading', __('CUONG OS wird gestartet …')));
   const run = async () => {
     try {
