@@ -8,6 +8,16 @@ Siehe [README](README.md) für Ablauf und Vorlage. Neueste Einträge oben.
 
 ## Umgesetzt
 
+### F-011 E2E-Lauf über Mitternacht
+- Beobachtung: CI rot bei einem Lauf von 23:55 bis 00:02 Uhr (UTC). Der Browsertest wartete vergeblich auf den Hinweis der Automation
+  „Datum erreicht“; derselbe Stand war lokal grün.
+- Betroffene Stage: 04_pruefen
+- Ursache: Der Test merkt sich „heute“ und benutzt es Minuten später für einen Eintrag. Lag Mitternacht dazwischen, war das Datum von
+  gestern, und die Automation fand nichts. Nachgestellt: Ein Wechsel der Zeitzone vor dieser Stelle ergibt dieselbe Meldung an derselben Zeile.
+- Änderung: Beginnt der Durchlauf weniger als 45 Minuten vor Mitternacht, läuft er in einer Zeitzone, in der es gerade nach 22 Uhr ist.
+- Test: `tools/test/no-midnight.test.mjs` prüft die Wahl der Zone für alle Ausgangszonen.
+- Status: umgesetzt (`tests/e2e/setup/no-midnight.mjs`).
+
 ### F-010 Dokumentprüfung verlangt Build-Ausgaben vor dem Build
 - Beobachtung: CI rot nach dem Workflow „Feature-Katalog“: `catalog/dist/…` „gibt es nicht“; lokal grün, weil `dist/` vom letzten
   Build noch lag.

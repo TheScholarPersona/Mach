@@ -4,6 +4,7 @@
 // keine Netzwerkanfragen, keine Konsolenfehler, kein horizontales Scrollen bei 390 px.
 // Hinweis: Playwright-Chromium ≠ Safari auf iOS; Apple-Geräte werden manuell geprüft (docs/architecture/10 §4).
 import './setup/debug-env.mjs';
+import './setup/no-midnight.mjs';
 import { studioDataFixture } from './setup/studio-data.mjs';
 import { fahrzeugverwaltungTemplate } from './setup/fahrzeugverwaltung.ts';
 import { chromium } from 'playwright';
