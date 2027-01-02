@@ -1,8 +1,9 @@
 # Roadmap-Varianten 2027 – vier Wege zur Auswahl
 
 **Stand: 19. Dezember 2026 · Entscheidungsgrundlage.** Gewählt wurde am 20. Dezember 2026 **A, danach B**; verbindlich ist
-[ADR-0099](../adr/0099-versionsplan-2027.md), umgesetzt in [roadmap-2027.md](../roadmap-2027.md). Die Varianten bleiben als Nachweis
-der Abwägung; C und D sind zurückgestellt, nicht verworfen.
+[ADR-0099](../adr/0099-versionsplan-2027.md). Seit dem 2. Januar 2027 gilt
+[ADR-0114](../adr/0114-versionsplan-2027-drei-spruenge.md) mit drei Sprüngen auf dem Anwendungsserver, umgesetzt in
+[roadmap-2027.md](../roadmap-2027.md). Die Varianten bleiben als Nachweis der Abwägung; C und D sind zurückgestellt, nicht verworfen.
 
 ## Gemeinsamer Ausgangspunkt [FEST]
 

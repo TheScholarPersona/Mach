@@ -143,21 +143,25 @@ Die Automationen aus dem alten 0.8 sind vorgezogen. Die Stabilitätszusage aus A
 | `forge-cli` (Backup prüfen, Export ohne Browser) | fehlt | 0.9 |
 | Analyse des Grist-Formats | kein Spike-Bericht | entfällt [EMPFEHLUNG]: Datenmodell hat sich bewährt |
 
-### 4.4 Versionsplan ab 0.6 (seit 2026-12-20, ADR-0099)
+### 4.4 Versionsplan ab 0.6 (seit 2027-01-02, ADR-0114)
 
-[FEST] Der Plan aus ADR-0056 (0.7 Datenmodell, 0.8 Synchronisation, 0.9 Integrationen, 1.0 KI) ist durch
-[ADR-0099](../adr/0099-versionsplan-2027.md) ersetzt. Ausführlich mit Freigabekriterien: [Roadmap 2027](../roadmap-2027.md).
+[FEST] Der Plan aus ADR-0056 (0.7 Datenmodell, 0.8 Synchronisation, 0.9 Integrationen, 1.0 KI) wurde durch
+[ADR-0099](../adr/0099-versionsplan-2027.md) und dieser durch [ADR-0114](../adr/0114-versionsplan-2027-drei-spruenge.md) ersetzt.
+Ausführlich mit Freigabekriterien: [Roadmap 2027](../roadmap-2027.md).
 
 | Version | Richtwert | Inhalt |
 |---|---|---|
-| **0.7** | Januar 2027 | Konsolidierung: Gerätetest (`docs/geraetetest-0.7.md`) und Sync-Test auf den eigenen Geräten, Befunde beheben |
-| **0.8** | Februar | Ende-zu-Ende-Verschlüsselung des Syncs, Gerätebeitritt, Wiederherstellungstests |
-| **0.9** | März | Härtung: Updates mit alten Datenbanken, Integritätsprüfung, Benutzerhandbuch |
+| **0.7** | Januar 2027 | Gerätetest (`docs/geraetetest-0.7.md`) auf den eigenen Geräten, jetzt mit Anwendungsserver; Befunde beheben |
+| **0.8** | Februar | CUONG OS arbeitet auch, wenn es geschlossen ist: Mitteilungen auf dem iPhone, Apple-Abgleich auf dem Server, Tagesübersicht |
+| **0.9** | März | Härtung: Updates mit alten Datenbanken, Integritätsprüfung, Server und Hintergrundarbeit, Benutzerhandbuch |
 | **1.0** | Ende März | Freigabe |
-| **1.1–2.0** | April–Dezember | iPhone und Alltag: Bedienung mit dem Daumen, Erinnerungen, Inhalte aus anderen Apps, Rückblicke |
+| **1.1** | April–Juni | Ein Eingang für alles, Bedienung mit dem Daumen |
+| **1.2** | Juli–September | Mehrere Personen mit eigenen Anmeldungen und Rechten |
+| **1.3–2.0** | Oktober–Dezember | Planung im Alltag, Rückblicke |
 
-[FEST] Zurückgestellt ohne Termin: Autonummer, Adresse und Geo (Meldung „geplant nach 1.0“), `forge-cli`, Node-RED-Baustein,
-Integrations-API auf dem Sync-Server, KI-Ausbau. Die Spalte „Ziel“ in §4.3 zeigt den Stand vor ADR-0099.
+[FEST] Zurückgestellt ohne Termin: Ende-zu-Ende-Verschlüsselung des Syncs, KI-Ausbau, Offline-Arbeit mit dem Anwendungsserver,
+`forge-cli`, Node-RED-Baustein, Integrations-API auf dem Sync-Server, Autonummer, Adresse und Geo (Meldung „geplant nach 1.0“).
+Die Spalte „Ziel“ in §4.3 zeigt den Stand vor ADR-0099.
 
 [FEST] Es gibt **keinen Referenzfall** als App mehr (die frühere „Immobilienverwaltung“ entfällt, ADR-0056). Abnahme jeder Version sind der Feature-Katalog mit seinen Nachweisen,
 die Kompatibilitäts-Fixtures (ADR-0049) und der Gerätetest. Die Fahrzeugverwaltung unter `schema/examples/` bleibt ausschließlich **Testdatensatz**.

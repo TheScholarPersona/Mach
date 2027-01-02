@@ -1,10 +1,14 @@
 # Gerätetest 0.7 – Checkliste für iPhone, iPad, Mac und Mac mini
 
-**Zweck:** Nachweis für 0.7 nach [ADR-0099](adr/0099-versionsplan-2027.md). Playwright prüft CUONG OS nur in Chromium. Safari auf iPhone, iPad
+**Zweck:** Nachweis für 0.7 nach [ADR-0114](adr/0114-versionsplan-2027-drei-spruenge.md). Playwright prüft CUONG OS nur in Chromium. Safari auf iPhone, iPad
 und Mac verhält sich bei Speicher, Dateien, Service Worker und Teilen-Dialog anders. Diese Liste ersetzt für 0.7 die ältere
 [Checkliste 0.1](geraetetest-0.1.md) und ergänzt sie um Sync, Offline-Start und Alltag.
 
-**Aufwand:** etwa zwei Stunden, verteilt auf zwei Tage (Teil D braucht eine Nacht Offline-Arbeit).
+**Reihenfolge:** Für den Betrieb mit dem Anwendungsserver zuerst **Teil G**, danach E und F auf derselben Adresse. A bis D prüfen die HTML-Datei ohne
+Anwendungsserver; sie bleiben Voraussetzung für 1.0, können aber später folgen.
+
+**Aufwand:** Teil G etwa eine Stunde und ein Blick am nächsten Tag. Alles zusammen etwa drei Stunden, verteilt auf zwei Tage (Teil D braucht eine
+Nacht Offline-Arbeit).
 **Ergebnis je Punkt:** ✅ / ❌ mit kurzer Beschreibung, Gerät, Betriebssystem- und Safari-Version. Bei ❌ ein Bildschirmfoto und
 „Systemzustand → Diagnose kopieren“ beilegen.
 
@@ -55,7 +59,23 @@ und Mac verhält sich bei Speicher, Dateien, Service Worker und Teilen-Dialog an
 28. ☐ Mit Tabulator durch Nexus, Liste und Formular; der Fokus ist immer sichtbar; Escape schließt Dialoge; ⌘K öffnet das Befehlsmenü.
 29. ☐ VoiceOver-Stichprobe: Navigation, „+ Neu“, Formularfelder und Markier-Kästchen werden sinnvoll vorgelesen.
 
+## G. Anwendungsserver (Mac mini, ADR-0113)
+
+Nach der [Anleitung zum Anwendungsserver](../release/anwendungsserver.md). Vorher im bisherigen CUONG OS ein Backup erstellen.
+
+30. ☐ Starten und einrichten (Abschnitt 1): Einrichtungscode eingeben, Passwort festlegen. Oben rechts steht „Server · zentral“.
+31. ☐ Daten übernehmen (Abschnitt 2): Nach „Aus Datei öffnen …“ sind Einträge, Fotos und Rückverweise da.
+32. ☐ Als Dienst einrichten (Abschnitt 3). Mac mini neu starten und anmelden: CUONG OS ist ohne weiteren Handgriff wieder erreichbar.
+33. ☐ Zugang über Tailscale (Abschnitt 4): Anmelden auf iPhone, iPad und MacBook. Auf dem iPhone „Teilen → Zum Home-Bildschirm“, dann vom Symbol starten. **iOS-Version notieren** – davon hängt ab, wie Mitteilungen in 0.8 gebaut werden.
+34. ☐ Eintrag mit Foto auf dem iPhone anlegen: Auf dem Mac ist er nach dem Neuladen da.
+35. ☐ **Gleichzeitig ändern:** Denselben Eintrag auf zwei Geräten öffnen, erst auf dem einen, dann auf dem anderen speichern. Die zweite Änderung wird abgelehnt, die Eingabe bleibt stehen.
+36. ☐ **Ausfall:** Auf dem iPhone ein Formular ausfüllen, Tailscale ausschalten, speichern. Ein Hinweis erscheint, die Eingabe bleibt. Nach dem Einschalten lässt sie sich speichern.
+37. ☐ Am nächsten Tag: iPhone öffnen, die Anmeldung besteht noch. Im Ordner `server-daten/backups` liegt eine neue Datei.
+38. ☐ **Zurückspielen:** Diese Datei über „Aus Datei öffnen …“ als eigene Datenbank laden: Inhalte und Fotos sind da. Danach die gewohnte Datenbank wieder öffnen.
+39. ☐ Passwort ändern: Die anderen Geräte müssen sich neu anmelden.
+
 ## Rückmeldung
 
 Ergebnisse, auch Teilergebnisse, als Text zurückgeben. Jedes ❌ wird ein Befund für 0.7. Wiederkehrende Ursachen kommen nach
-[`docs/feedback/`](feedback/README.md). Teil G (verschlüsselter Sync, ADR-0100) kommt mit 0.8 dazu.
+[`docs/feedback/`](feedback/README.md). Prüfungen für den verschlüsselten Sync (in ADR-0100 noch „Teil G“ genannt) kommen erst mit
+dessen Umsetzung dazu; sie ist zurückgestellt (ADR-0114).

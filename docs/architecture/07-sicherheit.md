@@ -8,7 +8,7 @@
 | Vertraulichkeit (Finanzen, Verträge, Personen) | hoch | sensible Daten (Immobilien, Mieter) |
 | Unversehrtheit der Anwendung (kein fremder Code) | hoch | KI-generierte und importierte Definitionen |
 
-**Annahmen [ANNAHME]:** Ein Anwender, wenige Geräte, die ihm gehören. Mehrbenutzerbetrieb ist kein Ziel bis 1.0; das Rechtemodell (Studio/Runtime) ist jedoch so angelegt, dass es erweitert werden kann. Mieterdaten sind personenbezogene Daten Dritter: Löschung und Export müssen möglich sein (DSGVO-Pflichten treffen den Anwender als Vermieter).
+**Annahmen [ANNAHME]:** Ein Anwender, wenige Geräte, die ihm gehören. Mehrbenutzerbetrieb ist kein Ziel bis 1.0; das Rechtemodell (Studio/Runtime) ist jedoch so angelegt, dass es erweitert werden kann. Mehrere Personen sind für 1.2 geplant (ADR-0114); vor deren Code werden diese Annahmen und die Bedrohungen erweitert. Mieterdaten sind personenbezogene Daten Dritter: Löschung und Export müssen möglich sein (DSGVO-Pflichten treffen den Anwender als Vermieter).
 
 ## 2. Bedrohungen und Gegenmaßnahmen
 

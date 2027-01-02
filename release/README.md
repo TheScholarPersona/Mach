@@ -6,8 +6,8 @@
 nicht der Datei – unter derselben Adresse (z. B. `http://localhost:3000/` oder derselbe Webspace) sind nach dem Umstieg alle Daten da.
 Zur Sicherheit vorher ein Backup erstellen. Die alte `forge.html` danach löschen und das Home-Bildschirm-Symbol neu anlegen.
 
-**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan nach ADR-0099: 0.7 Gerätetest, 0.8 verschlüsselter Sync, 0.9 Härtung, 1.0 Ende März 2027, danach iPhone und Alltag). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
-Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.1.md`.
+**Version 0.6.0** – Versionszählung nach erreichtem Umfang (ADR-0056; Plan nach ADR-0114: 0.7 Gerätetest, 0.8 Mitteilungen und Abgleich auch bei geschlossenem CUONG OS, 0.9 Härtung, 1.0 Ende März 2027, danach ein Eingang für alles und mehrere Personen). Seit 0.1.0 gilt die Stabilitätszusage: Backups, Exporte und Vorlagen dieser Version bleiben in allen späteren
+Versionen lesbar (ADR-0049). Eine Kurzhilfe steht in CUONG OS unter „Hilfe“. Gerätetest für iPhone, iPad und Mac: `docs/geraetetest-0.7.md`.
 
 **So nutzen:**
 - **MacBook:** im Ordner `npx serve release` ausführen und `http://localhost:3000/cuong-os.html` in Safari öffnen.
