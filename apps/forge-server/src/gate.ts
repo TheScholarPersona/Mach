@@ -7,7 +7,7 @@
 import type { ForgeApi } from '@forge/rpc';
 
 const SETTINGS: ReadonlySet<keyof ForgeApi> = new Set<keyof ForgeApi>([
-  'createDatabase', 'renameDatabase', 'deleteDatabase', 'openDatabaseFromBackup', 'updateNexusSettings', 'toggleFavorite', 'setPlanFocus', 'setGoalSources',
+  'createDatabase', 'renameDatabase', 'deleteDatabase', 'openDatabaseFromBackup', 'updateNexusSettings', 'toggleFavorite', 'setPlanFocus', 'setPlanBlock', 'setGoalSources',
   'setOnboardingDismissed', 'markNoticesRead', 'decideProposal', 'setNetworkAllow', 'saveConnection', 'deleteConnection', 'setSyncSettings', 'setAppleSettings', 'disconnectApple',
   'setLocalAiSettings', 'setRestApiSettings', 'setBackupProtection', 'saveTemplate', 'deleteTemplate', 'saveHandovers', 'saveDraft', 'discardDraft', 'publish', 'saveHtmlState',
 ]);

@@ -37,8 +37,8 @@ export interface ToastAction {
   run: () => void | Promise<void>;
 }
 
-/** Kurzmeldung; optional mit einer Aktion (z. B. „Rückgängig“), dann länger sichtbar. */
-export function toast(message: string, kind: 'ok' | 'bad' = 'ok', action?: ToastAction): void {
+/** Kurzmeldung; optional mit einer Aktion (z. B. „Rückgängig“), dann länger sichtbar. `lift`: Abstand vom unteren Rand in Pixeln. */
+export function toast(message: string, kind: 'ok' | 'bad' = 'ok', action?: ToastAction, lift = 0): void {
   let t = document.getElementById('toast');
   if (!t) {
     t = el('div', 'toast');
@@ -56,6 +56,7 @@ export function toast(message: string, kind: 'ok' | 'bad' = 'ok', action?: Toast
     });
     t.append(b);
   }
+  t.style.setProperty('--lift', `${lift}px`);
   t.className = `toast show ${kind}${action ? ' has-action' : ''}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t!.classList.remove('show'), action ? 6000 : 2600);

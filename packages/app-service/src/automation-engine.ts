@@ -71,6 +71,8 @@ export interface AutomationRun {
   message: string;
   /** Transaktionen der Aktionen in Ausführungsreihenfolge – Rückgängig in umgekehrter Reihenfolge. */
   txIds: string[];
+  /** Transaktion, auf die der Lauf reagiert hat (angelegt, geändert). */
+  causeTxId?: string;
 }
 
 const specOf = (f: FieldDef): FieldSpec => ({ type: f.type, options: f.options as FieldSpec['options'], validation: f.validation });

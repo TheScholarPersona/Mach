@@ -40,6 +40,13 @@ Gerät unter „Daten & Sicherung → Mitteilungen“; dort stehen auch Ruhezeit
 https (z. B. `tailscale serve`) und auf dem iPhone CUONG OS auf dem Home-Bildschirm. Auch der Abgleich mit Apple läuft dann auf dem Server.
 Anleitung: `anwendungsserver.md`, Abschnitt 5. **Noch nicht auf einem echten iPhone oder Mac geprüft.**
 
+**Skyline auf der Startseite (ADR-0116):** Der Tag ist eine Stadt: Jeder Termin und jede Aufgabe mit Uhrzeit ist ein Haus, freie Zeit ist Himmel, das
+Licht folgt der Uhr. Breite heißt Dauer, die Bauform folgt dem Kalender oder Lebensbereich, Häuser im Fokus sind am höchsten. Aufgaben ohne Uhrzeit
+stehen darunter: Antippen plant sie mit 30 Minuten in die nächste Lücke ein. Eingeplante Häuser lassen sich ziehen; Beginn und Dauer stehen auch als
+Felder da. „Erledigt, Licht aus“ löscht die Fenster, nachts steht dafür ein Stern am Himmel. Himmel oder Regler ziehen ändert die Uhrzeit, „Jetzt“ führt
+zurück, „Tag abspielen“ lässt den Tag laufen. Woraus die Stadt entsteht, bestimmen die Quellen unter „Kalender“ und „Aufgaben“. Zeitblöcke ändern die
+Fälligkeit nicht; mit dem Anwendungsserver gelten sie auf allen Geräten, sonst auf dem jeweiligen Gerät. **Noch nicht auf einem echten iPhone oder Mac geprüft.**
+
 **Synchronisation zwischen Geräten (ADR-0082):** `node cuong-os-sync.mjs` auf einem Rechner im eigenen Netz starten (Node 18 oder neuer,
 z. B. Mac mini; Optionen `--port 8788`, `--data <Ordner>`; Schlüssel aus `FORGE_SYNC_TOKEN` oder beim Start ausgegeben). Über Tailscale
 erreichbar machen, z. B. mit `tailscale serve --bg --https=8789 8788`. In CUONG OS die Adresse unter „Integrationen → Netz-Freigaben“

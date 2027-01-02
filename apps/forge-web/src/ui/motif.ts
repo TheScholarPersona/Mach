@@ -1,12 +1,10 @@
 /**
- * Linienmotiv in Bewegung (ADR-0104, ADR-0105): viele Linien laufen in einen Punkt und öffnen sich wieder.
- * Die Kurven stammen unverändert aus der Motivdatei des Corporate Designs; bewegt werden nur ihre Stützpunkte.
+ * Linienmotiv (ADR-0104, ADR-0107): viele Linien laufen in einen Punkt und öffnen sich wieder.
+ * Die Kurven stammen unverändert aus der Motivdatei des Corporate Designs.
  */
-import { button, el } from './dom.ts';
-import { __ } from './i18n.ts';
+import { el } from './dom.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
-const PAUSE_KEY = 'forge.motif.paused';
 /** Die ersten 29 Linien bilden das Hauptband, die übrigen das Nebenband. */
 const MAIN = 29;
 /** Je Linie: Startpunkt und zwei kubische Bögen (14 Zahlen). */
@@ -55,21 +53,13 @@ const LINES = [
   '540 540 625 485 689 502 754 480 819 458 855 444 900 415',
 ].map((l) => l.split(' ').map(Number));
 
-function storedPause(): boolean {
-  try {
-    return localStorage.getItem(PAUSE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function lineAt(a: readonly number[], i: number, t: number): string {
+/** Die Stützpunkte sind von Linie zu Linie leicht versetzt, dadurch öffnet sich das Bündel weich. */
+function linePath(a: readonly number[], i: number): string {
   const side = i >= MAIN;
-  const u = side ? (i - MAIN) / (LINES.length - MAIN - 1) : i / (MAIN - 1);
-  const q = t + u * 1.9 + (side ? 1.6 : 0);
+  const q = side ? ((i - MAIN) / (LINES.length - MAIN - 1)) * 1.9 + 1.6 : (i / (MAIN - 1)) * 1.9;
   const { sin, cos } = Math;
-  const dx = side ? 18 * sin(q) : 29 * sin(t);
-  const dy = side ? 27 * cos(q) : 24 * sin(t * 1.4);
+  const dx = side ? 18 * sin(q) : 0;
+  const dy = side ? 27 * cos(q) : 0;
   const v = [...a];
   const add = (k: number, d: number) => void (v[k] = (v[k] ?? 0) + d);
   add(0, 23 * sin(q));
@@ -86,63 +76,6 @@ function lineAt(a: readonly number[], i: number, t: number): string {
   return `M${p.slice(0, 2).join(' ')}C${p.slice(2).join(' ')}`;
 }
 
-/** Motiv samt Schalter zum Anhalten. Ruht außerhalb des Sichtbereichs und bei „Bewegung reduzieren“. */
-export function lineMotif(): { art: SVGSVGElement; toggle: HTMLButtonElement } {
-  const art = document.createElementNS(NS, 'svg');
-  art.setAttribute('viewBox', '0 0 850 500');
-  art.setAttribute('preserveAspectRatio', 'none'); // füllt die Bühne, damit die Linien erst am Rand enden
-  art.setAttribute('class', 'hero-motif');
-  art.setAttribute('aria-hidden', 'true');
-  const paths = LINES.map((_, i) => {
-    const p = document.createElementNS(NS, 'path');
-    if (i % 8 === 2) p.setAttribute('class', 'light');
-    art.append(p);
-    return p;
-  });
-  let t = 0;
-  let last = 0;
-  let visible = false;
-  let frame = 0;
-  let paused = storedPause() || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const draw = () => paths.forEach((p, i) => p.setAttribute('d', lineAt(LINES[i]!, i, t)));
-  const step = (now: number) => {
-    frame = 0;
-    if (paused || !visible || !art.isConnected) return;
-    // 30 Bilder je Sekunde genügen für die ruhige Bewegung und schonen den Akku
-    if (now - last >= 32) {
-      if (last) t += Math.min(now - last, 80) * 0.0003;
-      last = now;
-      draw();
-    }
-    frame = requestAnimationFrame(step);
-  };
-  const play = () => {
-    last = 0;
-    if (!frame) frame = requestAnimationFrame(step);
-  };
-  new IntersectionObserver((entries) => {
-    visible = entries.at(-1)?.isIntersecting ?? false;
-    if (visible) play();
-  }).observe(art);
-  const toggle = button('', 'ghost small hero-motion', () => {
-    paused = !paused;
-    try {
-      localStorage.setItem(PAUSE_KEY, paused ? '1' : '0');
-    } catch {
-      /* ohne Browserspeicher gilt die Wahl nur bis zum Neuladen */
-    }
-    label();
-    play();
-  });
-  const label = () => {
-    toggle.textContent = paused ? __('Bewegung starten') : __('Bewegung anhalten');
-  };
-  toggle.dataset.role = 'motif-toggle';
-  label();
-  draw();
-  return { art, toggle };
-}
-
 /**
  * Seitenkopf als Bühne (ADR-0107): Nachtblau, Text links, rechts das Motiv vom Rand angeschnitten. Es ruht;
  * nur beim Seitenwechsel zeichnen sich die Linien einmal (style.css, `.enter`).
@@ -156,7 +89,7 @@ export function pageHead(cls: string): HTMLElement {
   art.setAttribute('aria-hidden', 'true');
   LINES.forEach((a, i) => {
     const p = document.createElementNS(NS, 'path');
-    p.setAttribute('d', lineAt(a, i, 0));
+    p.setAttribute('d', linePath(a, i));
     p.setAttribute('pathLength', '1');
     if (i % 8 === 2) p.setAttribute('class', 'light');
     p.style.setProperty('--i', String(i));

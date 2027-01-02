@@ -23,11 +23,11 @@ function definition(edit?: (d: AppDefinition) => void): AppDefinition {
 /** Ortszeit (die Automationen rechnen in der Zeitzone der Laufzeit) – Tests laufen so in jeder Zeitzone. */
 const local = (d: number, h: number, mi = 0, month = 12) => new Date(2026, month - 1, d, h, mi).getTime();
 
-async function setup(opts: { def?: AppDefinition; status?: number; start?: number } = {}) {
+async function setup(opts: { def?: AppDefinition; status?: number; start?: number; answer?: Promise<void> } = {}) {
   const now = { t: opts.start ?? local(2, 10) };
   const ws = unwrap(await openWorkspace(await createMemoryStorage(), { clock: { nowMs: () => now.t } }));
   const calls: HttpRequest[] = [];
-  const svc = new ForgeService(ws, { forgeVersion: '0.0.0', openTempStorage: () => createMemoryStorage('wsp_tmp0000000'), http: { request: async (r) => (calls.push(r), { status: opts.status ?? 200, contentType: 'application/json', text: '{}' }) } });
+  const svc = new ForgeService(ws, { forgeVersion: '0.0.0', openTempStorage: () => createMemoryStorage('wsp_tmp0000000'), http: { request: async (r) => (calls.push(r), await opts.answer, { status: opts.status ?? 200, contentType: 'application/json', text: '{}' }) } });
   const designer = svc.session({ actor: 'user:local', role: 'designer', origin: 'ui' });
   const user = svc.session({ actor: 'user:local', role: 'user', origin: 'ui' });
   unwrap(await designer.installApp(opts.def ?? definition()));
@@ -115,6 +115,55 @@ describe('Automationen (ADR-0051)', () => {
     for (const tx of [...run!.txIds].reverse()) unwrap(await user.undo(tx));
     expect(await protokoll()).toHaveLength(0);
     expect((await user.getRecord(APP, AUF, a.id))!.values[F.erledigt] ?? null).toBeNull();
+  });
+
+  it('Rückgängig nimmt zurück, was eine Automation darauf am selben Eintrag ergänzt hat; spätere Änderungen von Hand sperren es (ADR-0116)', async () => {
+    const { user, create, update, protokoll } = await setup();
+    const a = await create({ [F.titel]: 'Dach prüfen' });
+    const done = async () => {
+      const cur = (await user.getRecord(APP, AUF, a.id))!;
+      const r = await user.execute({ type: 'record.update', appId: APP, tableId: AUF, recordId: a.id, patch: { [F.status]: S.erledigt } as never, expectedVersion: cur.version });
+      if (!r.ok) throw new Error(r.error.message);
+      await user.automationsIdle();
+      return r.txId;
+    };
+    const tx = await done();
+    expect((await user.getRecord(APP, AUF, a.id))!.values[F.erledigt]).toBe('2026-12-02');
+    unwrap(await user.undo(tx));
+    const back = (await user.getRecord(APP, AUF, a.id))!;
+    expect([back.values[F.status], back.values[F.erledigt] ?? null, back.values[F.titel]]).toEqual([S.offen, null, 'Dach prüfen']);
+    expect(await protokoll()).toHaveLength(1); // ein angelegter Eintrag in einer anderen Tabelle bleibt
+    const twice = await user.undo(tx);
+    expect(!twice.ok && twice.error.code).toBe('undo.already');
+
+    const again = await done();
+    await update(a.id, { [F.titel]: 'Dach und Keller prüfen' });
+    const conflict = await user.undo(again);
+    expect(!conflict.ok && conflict.error.code).toBe('undo.conflict');
+    expect((await user.getRecord(APP, AUF, a.id))!.values[F.status]).toBe(S.erledigt);
+  });
+
+  it('Rückgängig nach dem Anlegen, obwohl eine Automation den neuen Eintrag ergänzt hat (ADR-0116)', async () => {
+    const { user } = await setup();
+    const r = await user.execute({ type: 'record.create', appId: APP, tableId: AUF, values: { [F.titel]: 'Neu' } as never });
+    if (!r.ok) throw new Error(r.error.message);
+    await user.automationsIdle();
+    expect((await user.getRecord(APP, AUF, r.record!.id))!.values[F.status]).toBe(S.offen);
+    unwrap(await user.undo(r.txId));
+    expect(await user.getRecord(APP, AUF, r.record!.id)).toBeNull();
+  });
+
+  it('Rückgängig wartet auf eine Automation, die noch auf die Änderung reagiert (ADR-0116)', async () => {
+    let answer = () => {};
+    const { user, create, calls } = await setup({ answer: new Promise((r) => (answer = r)) });
+    const a = await create({ [F.titel]: 'Dach prüfen' });
+    const r = await user.execute({ type: 'record.update', appId: APP, tableId: AUF, recordId: a.id, patch: { [F.status]: S.erledigt } as never, expectedVersion: a.version });
+    if (!r.ok) throw new Error(r.error.message);
+    while (!calls.length) await new Promise((next) => setTimeout(next, 5)); // Felder gesetzt, der Webhook antwortet noch nicht
+    const undo = user.undo(r.txId);
+    answer();
+    unwrap(await undo);
+    expect((await user.getRecord(APP, AUF, a.id))!.values[F.status]).toBe(S.offen);
   });
 
   it('Webhook an nicht freigegebene Adresse wird abgelehnt', async () => {

@@ -47,4 +47,7 @@ FORGE_BENCH=1 pnpm vitest run --silent=false --reporter=verbose packages/app-ser
 Stand 28.12.2026 (rund 28 500 Einträge, 68 600 Journal-Einträge, Node, im Arbeitsspeicher, Median): Nexus 140 ms, Systemzustand 338 ms, Planung 32 ms,
 Life OS 24 ms, Aufgaben 18 ms, Kalender 13 ms, erste Listenseite 10 ms, Suche 8 ms. Im Browser mit OPFS dauert die Startseite 817 ms.
 
+Stand 02.01.2027, derselbe Test auf einem langsameren Rechner: Skyline (ADR-0116) 56 ms, zum Vergleich Nexus 226 ms und Planung 58 ms. Mit 20 000 Terminen
+und 20 000 Aufgaben braucht die Skyline 60 bis 75 ms.
+
 - [EMPFEHLUNG] Die Startseite führt bei jedem Öffnen die vollständige Integritätsprüfung aus und liest das ganze Journal. Beides lässt sich vermeiden; das ist der erste Schritt des geplanten Umbaus.

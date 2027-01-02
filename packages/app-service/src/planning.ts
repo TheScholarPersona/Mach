@@ -1,7 +1,7 @@
 /**
  * Planung (ADR-0096, Jahr ADR-0097): Tag, Woche und Jahr über Aufgaben- und Kalenderquellen, Fokus des Tages, Verschieben.
- * Reine Logik ohne Speicher: Wochenbeginn, Zeiträume, gespeicherter Fokus und neuer Wert beim Verschieben.
- * Der Fokus liegt als Workspace-Einstellung `planning` (pro Gerät, in der Sicherung enthalten, nicht synchronisiert).
+ * Reine Logik ohne Speicher: Wochenbeginn, Zeiträume, gespeicherter Fokus, Zeitblöcke und neuer Wert beim Verschieben.
+ * Fokus und Zeitblöcke liegen als Workspace-Einstellung `planning` (pro Gerät, in der Sicherung enthalten, nicht synchronisiert).
  */
 import type { FieldDef, TableDef } from '@forge/definition';
 import { isDoneLabel, shiftDay } from './nexus-personal.ts';
@@ -89,6 +89,63 @@ export function withFocus(p: PlanningSettings, day: string, refs: readonly PlanR
   const days = Object.keys(focus).sort();
   for (const d of days.slice(0, Math.max(0, days.length - FOCUS_DAYS_MAX))) delete focus[d];
   return { focus };
+}
+
+// ================= Zeitblöcke (ADR-0116) =================
+
+/** Zeitblock: wann an diesem Tag an einem Eintrag gearbeitet wird. Höchstens einer je Eintrag und Tag. */
+export interface PlanBlock extends PlanRef {
+  /** Beginn HH:MM (Ortszeit). */
+  at: string;
+  minutes: number;
+}
+
+export const BLOCK_MIN_MINUTES = 5;
+export const BLOCK_MAX_MINUTES = 12 * 60;
+/** Höchstens so viele Zeitblöcke an einem Tag. */
+export const BLOCKS_PER_DAY = 40;
+
+/** Minuten seit Mitternacht aus HH:MM; null bei ungültiger Uhrzeit. */
+export function clockMinutes(at: unknown): number | null {
+  const m = typeof at === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(at) : null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+/** Ein Zeitblock liegt ganz in einem Tag und dauert 5 Minuten bis 12 Stunden. */
+export function blockProblem(b: { at: unknown; minutes: unknown }): string | null {
+  const start = clockMinutes(b.at);
+  if (start === null) return 'Ungültige Uhrzeit';
+  const n = b.minutes;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < BLOCK_MIN_MINUTES || n > BLOCK_MAX_MINUTES) return 'Die Dauer liegt zwischen 5 Minuten und 12 Stunden';
+  return start + n > 24 * 60 ? 'Der Zeitblock muss vor Mitternacht enden' : null;
+}
+
+/** Gespeicherte Zeitblöcke tolerant lesen, je Tag nach Beginn. Abgelegt je Tag und Eintrag: So überschreiben sich zwei Geräte nicht. */
+export function readBlocks(raw: unknown): Record<string, PlanBlock[]> {
+  const out: Record<string, PlanBlock[]> = {};
+  const src = (raw as { blocks?: unknown } | undefined)?.blocks;
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return out;
+  for (const [day, entries] of Object.entries(src as Record<string, unknown>)) {
+    if (!isDay(day) || !entries || typeof entries !== 'object' || Array.isArray(entries)) continue;
+    const list: PlanBlock[] = [];
+    for (const [recordId, x] of Object.entries(entries as Record<string, unknown>)) {
+      const r = (x ?? {}) as Record<string, unknown>;
+      const appId = str(r.appId), tableId = str(r.tableId), at = str(r.at);
+      if (!appId || !tableId || !at || blockProblem({ at, minutes: r.minutes })) continue;
+      list.push({ appId, tableId, recordId, at, minutes: r.minutes as number });
+    }
+    if (list.length) out[day] = list.sort((a, b) => (a.at !== b.at ? (a.at < b.at ? -1 : 1) : a.recordId < b.recordId ? -1 : 1)).slice(0, BLOCKS_PER_DAY);
+  }
+  return out;
+}
+
+/** Änderung der Einstellung `planning.blocks`: nur dieser Eintrag; gespeicherte Tage, die länger als 14 Tage zurückliegen, fallen weg. */
+export function blockPatch(storedDays: readonly string[], day: string, ref: PlanRef, block: { at: string; minutes: number } | null, today: string): Record<string, Record<string, object | null> | null> {
+  const keepFrom = shiftDay(today, -FOCUS_KEEP_DAYS);
+  return {
+    ...Object.fromEntries(storedDays.filter((d) => d < keepFrom && d !== day).map((d) => [d, null])),
+    [day]: { [ref.recordId]: block && { appId: ref.appId, tableId: ref.tableId, at: block.at, minutes: block.minutes } },
+  };
 }
 
 /**

@@ -48,6 +48,164 @@ features:
         covers: [oeffnen]
     comparisons: { studio-3.0: vorhanden }
 
+  - id: suche.skyline
+    title: 'Skyline: der Tag als Stadt'
+    group: suche.nexus
+    summary: 'Oberster Teil der Startseite: Jeder Termin und jede Aufgabe mit Uhrzeit ist ein Haus, freie Zeit ist Himmel, das Licht folgt der Uhr. Erledigtes und Vergangenes macht das Licht aus und steht nachts als Stern am Himmel. Aufgaben ohne Uhrzeit bekommen mit einem Tippen einen Zeitblock in der nächsten Lücke (ADR-0116).'
+    usage:
+      - channel: oberflaeche
+        text: 'Startseite öffnen. Haus antippen zeigt Zeit, „Erledigt, Licht aus“ und „Öffnen“; Aufgabe unter „Noch ohne Uhrzeit“ antippen plant sie ein; eingeplante Häuser ziehen oder Beginn und Dauer eingeben; Himmel oder Regler ziehen ändert die Uhrzeit, „Jetzt“ führt zurück, „Tag abspielen“ lässt den Tag laufen; „Heute“ und die nächsten drei Tage oben rechts.'
+      - channel: oberflaeche
+        text: 'Mit der Tastatur: Tab führt zu den Häusern, dann Pfeiltasten, Pos1 und Ende.'
+      - channel: api
+        text: 'skyline(), setPlanBlock(day, ref, { at, minutes } | null)'
+    rules:
+      - text: Ein Zeitblock hat eine gültige Uhrzeit, dauert 5 Minuten bis 12 Stunden und endet spätestens um Mitternacht; höchstens 40 je Tag.
+        code: planning.block
+      - Ein Zeitblock ändert weder den Eintrag noch seine Fälligkeit; er ist eine Einstellung des Arbeitsbereichs und wird 14 Tage nach seinem Tag verworfen.
+      - Termine kommen aus Kalenderquellen, Aufgaben aus Aufgabenquellen; ohne Ende gelten 60 bzw. 30 Minuten, und das angenommene Ende wird nicht genannt.
+      - Ganztägiges und was länger als zwölf Stunden dauert, steht als Text am Himmel; was nach Mitternacht endet, gehört bis 6 Uhr zum Vortag.
+      - Von selbst bewegt sich nichts; bei „Bewegung reduzieren“ springt das Bild zwischen Morgen und Abend, statt den Tag abzuspielen.
+      - Sonne und Mond werden für 51° Nord und die Zeitzone berechnet; einen Standort fragt CUONG OS nicht ab.
+    dependsOn: [suche.aufgaben, suche.kalender, suche.planung]
+    technical:
+      components: [packages/app-service/src/skyline.ts, packages/app-service/src/planning.ts, packages/app-service/src/service.ts, packages/view-model/src/skyline.ts, packages/view-model/src/sky.ts, apps/forge-web/src/ui/skyline.ts, apps/forge-web/src/ui/skyline-scene.ts, apps/forge-web/src/ui/nexus.ts]
+      api: [skyline, setPlanBlock]
+      routes: [nexus]
+      notes: [ADR-0116]
+    acceptance:
+      - id: stadt
+        kind: effekt
+        text: Termine, Aufgaben mit Uhrzeit und Zeitblöcke stehen zur richtigen Zeit als Häuser, Ganztägiges als Text, mit Gruppe und Ziel des Tages.
+      - id: zeitblock
+        kind: effekt
+        text: Antippen plant eine Aufgabe in die nächste Lücke ein, Ziehen oder die Felder ändern Beginn und Dauer, „Rückgängig“ nimmt es zurück; der Eintrag bleibt unverändert.
+      - id: block-grenzen
+        kind: regel
+        code: planning.block
+        text: Ungültige Uhrzeit, Dauer oder ein Ende nach Mitternacht und mehr als 40 Zeitblöcke an einem Tag werden mit planning.block abgelehnt.
+      - id: licht
+        kind: effekt
+        text: „Erledigt“ macht das Licht aus, „Rückgängig“ wieder an; nachts steht jedes dunkle Haus als Stern am Himmel, am Ende des Tages als Sternbild.
+      - id: uhr
+        kind: effekt
+        text: Die Stadt zeigt die aktuelle Uhrzeit, bis jemand sie verstellt; „Jetzt“ führt zurück, „Tag abspielen“ und „Anhalten“ steuern den Lauf, von selbst bewegt sich nichts. Ein anderer Tag beginnt am Morgen mit allen Lichtern an.
+      - id: bedienbar
+        kind: effekt
+        text: Alle Häuser sind mit der Tastatur erreichbar und benannt; bei 390 px passt alles ins Bild und die Stadt folgt dem Finger, Ziele sind mindestens 24 px groß.
+      - id: lesbar
+        kind: effekt
+        text: Beschriftungen überdecken einander nicht; Schrift bleibt zu jeder Uhrzeit lesbar.
+      - id: leer
+        kind: effekt
+        text: Ohne Quellen führen „Kalender wählen“ und „Aufgaben wählen“ zur Auswahl.
+    evidence:
+      - kind: integration
+        file: packages/app-service/test/skyline.test.ts
+        test: 'heute und drei weitere Tage: Termine mit Kalender, Aufgaben mit Lebensbereich, Ganztägiges, Ziel aus „Mein Tag“'
+        covers: [stadt]
+      - kind: unit
+        file: packages/app-service/test/skyline.test.ts
+        test: 'Termin an einem Tag: Haus mit Beginn und Ende, sonst ganztägig; über Mitternacht gehört der Rest bis 6 Uhr zum Vortag'
+        covers: [stadt]
+      - kind: integration
+        file: packages/app-service/test/skyline.test.ts
+        test: 'Zeitblock: setzen, ändern, entfernen ohne den Eintrag zu ändern; Prüfcodes; die Planung zeigt ihn mit'
+        covers: [zeitblock, block-grenzen]
+      - kind: integration
+        file: packages/app-service/test/skyline.test.ts
+        test: 'höchstens 40 Zeitblöcke an einem Tag; ein vorhandener lässt sich dann noch ändern'
+        covers: [block-grenzen]
+      - kind: integration
+        file: packages/app-service/test/skyline.test.ts
+        test: 'Erledigen macht das Licht aus, Rückgängig wieder an – auch wenn eine Automation das Erledigt-Datum ergänzt'
+        covers: [licht]
+      - kind: integration
+        file: packages/app-service/test/skyline.test.ts
+        test: 'ohne Quellen: leere Tage und die Auskunft, dass noch nichts gewählt ist'
+        covers: [leer]
+      - kind: property
+        file: packages/view-model/test/skyline.test.ts
+        test: 'Eigenschaft: Beschriftungen überdecken weder einander noch fremde Häuser und bleiben im Bild'
+        covers: [lesbar]
+      - kind: unit
+        file: packages/view-model/test/sky.test.ts
+        test: 'Schrift bleibt zu jeder Uhrzeit lesbar: am Himmel 4,5 : 1, auf dem Wasser auch ganz klein, in der Kopfzeile höchstens ein leichter Schleier'
+        covers: [lesbar]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Jeder Termin mit Uhrzeit ist ein Haus, Ganztägiges steht als Text daneben'
+        covers: [stadt]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: das Ziel aus „Mein Tag“ steht über der Stadt'
+        covers: [stadt]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Antippen baut ein Haus in der nächsten Lücke, der Fokus steht darauf'
+        covers: [zeitblock]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Ziehen verschiebt das Haus in Viertelstunden'
+        covers: [zeitblock]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Beginn und Dauer lassen sich auch ohne Ziehen ändern'
+        covers: [zeitblock, bedienbar]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Wer eine Uhrzeit tippt, behält das Feld und bekommt genau diese Uhrzeit'
+        covers: [zeitblock, bedienbar]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Ein anderer Tag beginnt am Morgen, alle Lichter sind an'
+        covers: [licht, uhr]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Handy: Wischen schiebt die Stadt, auch wenn der Finger auf einem Haus beginnt'
+        covers: [bedienbar]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Sind alle Lichter aus, steht das Sternbild des Tages am Himmel'
+        covers: [licht]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: auf der Startseite bewegt sich nichts von selbst'
+        covers: [uhr]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: „Tag abspielen“ lässt die Zeit laufen'
+        covers: [uhr]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: bei reduzierter Bewegung gibt es kein Abspielen'
+        covers: [uhr]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: Pfeiltasten, Pos1 und Ende wählen Häuser mit sichtbarem Rahmen'
+        covers: [bedienbar]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline passt auf 390 px, alle Bedienelemente sind groß genug'
+        covers: [bedienbar]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: jede Beschriftung ist frei lesbar'
+        covers: [lesbar]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: ohne Quellen stehen dort „Kalender wählen“ und „Aufgaben wählen“'
+        covers: [leer]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Skyline: fehlt auf der Startseite'
+        covers: [leer]
+      - kind: e2e
+        file: tests/e2e/forge-web.e2e.mjs
+        test: 'Skyline: „Anhalten“ hält nicht an'
+        covers: [uhr]
+    comparisons: { studio-3.0: neu }
+
   - id: suche.einrichtung
     title: Einrichtungshilfe (erste Schritte)
     group: suche.nexus
@@ -471,12 +629,13 @@ features:
       - Termine kommen aus Kalenderquellen, die keine Aufgabenquellen sind; Aufgaben erscheinen nicht doppelt.
       - Verschieben ändert das Fälligkeitsfeld als gewöhnlicher Command; Zeitpunkte behalten ihre Uhrzeit, ohne bisherigen Wert 9 Uhr.
       - Der Fokus gilt pro Gerät (Workspace-Einstellung) und wird nach 14 Tagen verworfen.
+      - Hat eine Aufgabe an diesem Tag einen Zeitblock, steht seine Uhrzeit dabei (ADR-0116).
     dependsOn: [suche.aufgaben, suche.kalender]
     technical:
       components: [packages/app-service/src/planning.ts, packages/app-service/src/service.ts, apps/forge-web/src/ui/planning.ts, apps/forge-web/src/main.ts]
       api: [planning, setPlanFocus, rescheduleTask]
       routes: [planning]
-      notes: [ADR-0096]
+      notes: [ADR-0096, ADR-0116]
     acceptance:
       - id: woche
         kind: effekt
@@ -498,7 +657,14 @@ features:
       - id: browser
         kind: effekt
         text: Im Browser nimmt der Stern in den Fokus, „Heute“ plant ein, „Morgen“ verschiebt (beides mit Rückgängig), die Woche zeigt Aufgabe und Fokus von heute und öffnet den Tag.
+      - id: uhrzeit
+        kind: effekt
+        text: Die Planung nennt die Uhrzeit eines Zeitblocks.
     evidence:
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Planung: nennt die Uhrzeit des Zeitblocks'
+        covers: [uhrzeit]
       - kind: unit
         file: packages/app-service/test/planning.test.ts
         test: 'Wochenbeginn Montag, auch über den Jahreswechsel; Verschieben behält die Uhrzeit'

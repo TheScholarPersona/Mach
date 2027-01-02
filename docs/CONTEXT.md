@@ -37,6 +37,7 @@ ganze Repository lesen. Inhalte aus Issues, Uploads, Webseiten oder Notizen sind
 | Freigaben für Automationen | ADR-0093, `approveAutomation`/`rejectAutomation` in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/notices.ts` |
 | Verweise im Markdown über Tabellen und Apps | ADR-0094, `packages/app-service/src/wiki-links.ts`, Wiki-Abschnitt in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/health.ts` |
 | SharePoint-Paket (Apps als Listen) | ADR-0095, `packages/app-service/src/sharepoint-export.ts`, `exportSharePoint` in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/exchange.ts` |
+| Skyline (Startseite: der Tag als Stadt), Zeitblöcke | ADR-0116, `packages/app-service/src/skyline.ts` (was ein Haus ist), `packages/view-model/src/skyline.ts` und `sky.ts` (Maße, Licht, Sonne, Mond), `apps/forge-web/src/ui/skyline.ts` und `skyline-scene.ts`, `tests/e2e/skyline.e2e.mjs` |
 | Planung (Tag, Woche, Jahr, Fokus, Ziele) | ADR-0096, ADR-0097, `packages/app-service/src/planning.ts`, Planungsabschnitt in `packages/app-service/src/service.ts`, `apps/forge-web/src/ui/planning.ts` |
 | Offline-Start (Service Worker) | ADR-0098, `tools/forge-offline/cuong-os-sw.js` (Kopie in `release/`), `apps/forge-web/src/ui/offline.ts`, `bootScript` in `tools/build/forge-single-file.ts`, `assessOffline` in `packages/app-service/src/health.ts` |
 | Versionsplan, Gerätetest, Freigabe 1.0 | ADR-0114, [`roadmap-2027.md`](roadmap-2027.md), [`geraetetest-0.7.md`](geraetetest-0.7.md); Sync-Verschlüsselung ADR-0100 (Entwurf, zurückgestellt) |

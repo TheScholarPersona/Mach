@@ -206,7 +206,7 @@ fieldset.multi { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wra
 .badge.ok { color: var(--ok); background: var(--ok-bg); }
 .badge.bad { color: var(--bad); background: var(--bad-bg); }
 .badge.warn { color: var(--warn); background: var(--warn-bg); }
-.toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 0; font-weight: 600; transition: opacity 0.2s, transform 0.2s; max-width: calc(100vw - 32px); z-index: 10; }
+.toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom), var(--lift, 0px)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none; background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 0; font-weight: 600; transition: opacity 0.2s, transform 0.2s; max-width: calc(100vw - 32px); z-index: 10; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.bad { background: var(--bad); color: var(--accent-text); }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
@@ -563,22 +563,7 @@ input.invalid { border-color: var(--bad); }
 /* Nexus-Startseite (Stufe E2) */
 .nexus { display: grid; gap: 18px; }
 .nexus-hero { position: relative; }
-/* Linienmotiv (ADR-0105): eigene Bühne, kommt von rechts, wird angeschnitten; der Text bleibt links davon */
-.hero-stage { position: relative; overflow: hidden; min-height: 440px; display: flex; align-items: center; padding: 48px 40px; }
-.hero-motif { position: absolute; right: 0; bottom: 0; height: 100%; width: 64%; overflow: hidden; pointer-events: none; }
-.hero-motif path { vector-effect: non-scaling-stroke; fill: none; stroke: var(--cn-stahlblau); stroke-width: 1.3; }
-.hero-motif path.light { stroke: var(--cn-flieder); stroke-width: 1.6; }
-.hero-text { position: relative; width: min(46%, 560px); display: grid; gap: 14px; }
-.hero-title { margin: 0; font-size: clamp(2.4rem, 3.6vw, 3.75rem); line-height: 1.08; text-wrap: balance; }
-.hero-sub { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.5; }
-.hero-label { font-size: 0.8rem; color: var(--muted); margin-top: 18px; }
-.hero-search { position: relative; }
-.hero-search-icon { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.hero-search input.nexus-search { padding-left: 34px; border-width: 0 0 1px; border-color: var(--cn-flieder); min-height: 52px; }
-.hero-search input.nexus-search:focus-visible { box-shadow: 0 1px 0 0 var(--cn-flieder); }
-button.hero-motion { position: absolute; right: 16px; bottom: 12px; border-color: transparent; background: var(--cn-nachtblau); color: var(--muted); font-size: 0.8rem; }
-.nexus-hero .nexus-results { padding: 0 40px 24px; }
-.hero-facts { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.hero-facts { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .hero-fact { padding: 18px 24px 20px; border-left: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; }
 .hero-fact:first-child { border-left: 0; padding-left: 40px; }
 .hero-fact dt { font-size: 0.8rem; color: var(--muted); }
@@ -587,13 +572,6 @@ button.hero-motion { position: absolute; right: 16px; bottom: 12px; border-color
 .hero-fact.ok dd { color: var(--ok); }
 .hero-fact.warn dd { color: var(--warn); }
 @media (max-width: 1000px) {
-  /* Schmal: Text oben, das Motiv darunter auf eigener Fläche */
-  .hero-stage { display: block; min-height: 0; padding: 32px 20px 236px; }
-  .hero-motif { width: 100%; height: 216px; border-top: 1px solid var(--line); }
-  .hero-text { width: auto; }
-  .hero-title { font-size: clamp(2.2rem, 9.5vw, 3rem); }
-  button.hero-motion { right: auto; left: 10px; bottom: 164px; }
-  .nexus-hero .nexus-results { padding: 16px 20px; }
   .hero-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero-fact, .hero-fact:first-child { padding: 14px 20px 16px; }
   .hero-fact:nth-child(odd) { border-left: 0; }
@@ -609,7 +587,6 @@ button.hero-motion { position: absolute; right: 16px; bottom: 12px; border-color
 .nexus-side { display: grid; gap: 16px; align-content: start; }
 .nexus-head { display: grid; gap: 8px; }
 .nexus-head .muted { margin: 0; }
-.nexus-search { font-size: 1.05rem; min-height: 50px; border-radius: 0; }
 .nexus-results:empty { display: none; }
 .hit-list, .recent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .hit, .recent { width: 100%; text-align: left; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--text); min-height: 44px; }
@@ -1404,11 +1381,11 @@ main:has(> .shell), main.shell { max-width: none; } /* die Hülle füllt breite 
 
 /* Bewegung: nur beim Seitenwechsel und beim Öffnen von Dialogen */
 @media (prefers-reduced-motion: no-preference) {
-  .enter > *, .enter > .view > *, .enter > .nexus > *, .enter .hero-text > * { animation: cn-rise 0.45s var(--ease) backwards; }
+  .enter > *, .enter > .view > *, .enter > .nexus > * { animation: cn-rise 0.45s var(--ease) backwards; }
   .enter > .view, .enter > .nexus, .enter > .nexus > .nexus-hero { animation: none; }
-  .enter > .nexus > :nth-child(2), .enter .hero-text > :nth-child(2) { animation-delay: 0.06s; }
-  .enter > .nexus > :nth-child(3), .enter .hero-text > :nth-child(3) { animation-delay: 0.12s; }
-  .enter > .nexus > :nth-child(n + 4), .enter .hero-text > :nth-child(n + 4) { animation-delay: 0.18s; }
+  .enter > .nexus > :nth-child(2) { animation-delay: 0.06s; }
+  .enter > .nexus > :nth-child(3) { animation-delay: 0.12s; }
+  .enter > .nexus > :nth-child(n + 4) { animation-delay: 0.18s; }
   dialog.sheet[open] { animation: cn-rise 0.25s var(--ease) backwards; }
 }
 @keyframes cn-rise { from { opacity: 0; transform: translateY(10px); } }
@@ -1605,7 +1582,6 @@ button.docs-kind.active { background: var(--accent-strong); color: var(--accent-
   .nexus-card, .lo-card, .widget, .data-panel, .empty { background-image: linear-gradient(160deg, color-mix(in srgb, var(--cn-stahlblau) 20%, transparent), transparent 46%); }
 }
 /* Licht hinter dem Linienmotiv, immer rechts neben dem Text */
-.hero-stage { background-image: radial-gradient(44% 58% at 82% 52%, var(--glow-lilac), transparent 100%), radial-gradient(62% 70% at 68% 112%, var(--glow-steel), transparent 100%); }
 .stage { background-image: radial-gradient(26% 52% at 88% 52%, var(--glow-lilac), transparent 100%), radial-gradient(44% 74% at 82% 112%, var(--glow-steel), transparent 100%); }
 .sidebar { background-image: linear-gradient(180deg, transparent 12%, color-mix(in srgb, var(--cn-tinte) 82%, transparent)); }
 .nav-item.active { background-color: transparent; background-image: linear-gradient(90deg, color-mix(in srgb, var(--cn-flieder) 26%, transparent), color-mix(in srgb, var(--cn-flieder) 4%, transparent)); }
@@ -1620,7 +1596,6 @@ button.primary { background-image: linear-gradient(180deg, color-mix(in srgb, va
 .quick-actions button .icon { transition: transform 0.35s var(--ease); }
 @media (hover: hover) { .quick-actions button:hover .icon { transform: translateY(-3px); } }
 /* Schrift: groß und eng gesetzte Titel, leichte Kennzahlen */
-.hero-title { font-size: clamp(2.5rem, 4.1vw, 4.4rem); line-height: 1.03; letter-spacing: -0.018em; }
 .page-title, .app-name, .studio-title h1 { letter-spacing: -0.014em; }
 .stage .page-title { font-size: clamp(2.2rem, 3.8vw, 3.6rem); }
 .nexus-card h2, .lo-card h2, .data-panel h2, .widget h2, .empty > p:first-child { font-size: 1.55rem; letter-spacing: -0.008em; }
@@ -1628,12 +1603,8 @@ button.primary { background-image: linear-gradient(180deg, color-mix(in srgb, va
 .kpi-value { font-family: 'Helvetica Neue', var(--sans); font-weight: 300; letter-spacing: -0.02em; }
 @media (max-width: 999px) { .stage { background-image: none; } }
 @media (max-width: 760px) {
-  .hero-stage { background-image: radial-gradient(80% 32% at 78% 82%, var(--glow-lilac), transparent 100%); }
-  .hero-title { font-size: clamp(2.3rem, 10vw, 3.2rem); }
   .sidebar { background-image: none; }
 }
-.nexus-hero .hero-search input.nexus-search { background: transparent; }
-button.hero-motion { background: color-mix(in srgb, var(--cn-nachtblau) 72%, transparent); backdrop-filter: blur(10px); }
 
 /* Anwendungsserver (ADR-0113): Anmeldung und Verbindungshinweis */
 body[data-ready="login"] { padding: 0; background: var(--cn-nachtblau); }
@@ -1662,3 +1633,138 @@ body[data-ready="login"] { padding: 0; background: var(--cn-nachtblau); }
 .notify-devices p { margin: 2px 0 0; overflow-wrap: anywhere; }
 .notify-here .form-error:empty { display: none; }
 @media (max-width: 640px) { .notify-extra { margin: 0 0 12px 28px; } }
+
+/* ---------- Skyline (ADR-0116): der Tag als Stadt ----------
+   Farben setzt skyline-scene.ts nach der Uhrzeit, in beiden Farbschemata gleich. Am Himmel gilt --ink, auf dem Wasser Weiß. */
+.skyline { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; height: calc(100svh - 68px); min-height: 660px; max-height: 1000px; color: #fff; background: linear-gradient(var(--zenith), var(--middle) calc(var(--ground) * 0.62), var(--horizon) var(--ground)); --focus: #fff; }
+.sky-stage { position: absolute; inset: 0; z-index: -1; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+.sky-stage:active { cursor: grabbing; }
+.sky-art { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+/* Himmel */
+.sky-art .h1 { stop-color: #fff6e0; stop-opacity: 0.95; } .sky-art .h2 { stop-color: #ffe2b0; stop-opacity: 0.34; } .sky-art .h3 { stop-color: #ffd9a8; stop-opacity: 0; }
+.sky-art .m { stop-color: #dfe6ff; } .sky-art .f { stop-color: #fff; } .sky-art .v { stop-color: #060a26; }
+.sky-veil { opacity: var(--veil); transition: opacity 0.5s; }
+.sky-disc { fill: #fffdf4; }
+.sky-sun { transition: opacity 0.5s; } .dark .sky-sun { opacity: 0; }
+.sky-moon { fill: #f3f5ff; opacity: 0; transition: opacity 1s; } .dark .sky-moon { opacity: 0.95; }
+.sky-stars { fill: #fff; opacity: calc(var(--night) * 0.55); }
+.sky-sign { fill: #fff; opacity: var(--night); }
+.sky-sign path { stroke: #cfd9ff; stroke-width: 1; opacity: 0.6; stroke-dasharray: 1; }
+.sky-sign .glow { fill: #b9c8ff; opacity: 0.2; }
+/* Stadt */
+.sky-hills { fill: var(--hills); } .sky-hills .back { opacity: 0.55; }
+.sky-layer { transition: transform 1.1s cubic-bezier(0.3, 0.1, 0.1, 1), opacity 0.8s; }
+.sky-layer.gone { opacity: 0; }
+.sky-layer.k1 { fill: var(--far1); } .sky-layer.k2 { fill: var(--far2); } .sky-layer.k3 { fill: var(--far3); }
+.glide :is(.sky-layer > g, .sky-houses, .sky-hours, .sky-here, .sky-shown, .sky-mirror) { transition: transform 0.5s var(--ease), translate 0.5s var(--ease); }
+.tower .sky-wall { fill: var(--tower); } .round .sky-wall { fill: var(--round); } .stepped .sky-wall { fill: var(--stepped); } .gabled .sky-wall { fill: var(--gabled); }
+.sky-side { fill: var(--shade); opacity: 0.86; }
+.sky-house:not(.from-left) .sky-side.right, .from-left .sky-side.left { display: none; }
+.sky-bulge { fill: url(#sky-round); } .from-left .sky-bulge { fill: url(#sky-round-left); }
+.sky-art .c1 { stop-color: var(--wall); } .sky-art .c2 { stop-color: var(--shade); }
+.sky-glass { fill: var(--glass); opacity: 0.72; } .off .sky-glass { opacity: calc(0.34 + var(--night) * 0.3); }
+.sky-lights { fill: #fff3c4; opacity: calc(0.16 + var(--night) * 0.84); }
+.sky-lights path { transition: opacity 0.5s calc(var(--i) * 70ms); } .off .sky-lights path { opacity: 0; }
+.sky-mast { fill: var(--shade); } .sky-beacon { fill: #ff4d3d; transition: opacity 0.4s; } .off .sky-beacon { opacity: 0; }
+.sky-ring { fill: none; stroke: transparent; stroke-width: 2; stroke-linejoin: round; }
+.sky-house.near .sky-ring { stroke: color-mix(in srgb, var(--ring) 45%, transparent); } .sky-house.on .sky-ring { stroke: var(--ring); }
+.sky-mirror { --ring: transparent; }
+.sky-park { fill: var(--tree); } .sky-park path { stroke: var(--tree); stroke-width: 1.3; }
+.sky-art .z { stop-color: var(--horizon); } .sky-art .w1 { stop-color: var(--water); } .sky-art .w2 { stop-color: var(--deep); }
+.grow { animation: sky-grow 1.4s cubic-bezier(0.2, 0.75, 0.2, 1) backwards; }
+@keyframes sky-grow { from { transform: translateY(440px); } }
+.sky-quay { fill: var(--quay); } .sky-edge { fill: var(--shade); }
+.sky-hours text { fill: #fff; font-size: 13px; font-weight: 600; text-anchor: middle; }
+.sky-here { stroke: var(--cn-flieder); stroke-width: 2; }
+.sky-shown { fill: #fff; } .skyline:not(.narrow) .sky-shown { display: none; }
+.sky-glint { fill: #fff4d8; }
+/* Ist das Licht aus, tritt die Beschriftung zurück; nachts macht sie dem Sternbild Platz */
+.sky-label { transition: opacity 0.8s, color 0.2s; } .dark .sky-label.off:not(.on) { opacity: 0; }
+.sky-label path { stroke: currentColor; stroke-width: 1; opacity: 0.4; }
+.sky-label text { fill: currentColor; font-size: 14px; font-weight: 600; } .sky-label .when { font-size: 13px; font-weight: 400; }
+.sky-label.off text { font-weight: 400; } .sky-label.on text { font-weight: 700; }
+.dark .sky-label text { paint-order: stroke; stroke: var(--sky); stroke-width: 4px; stroke-linejoin: round; } /* Mond und Sterne dahinter stören nicht beim Lesen */
+/* Häuser als Schaltflächen über dem Bild */
+.sky-houses { position: absolute; inset: 0; pointer-events: none; }
+button.sky-hit { position: absolute; min-height: 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; touch-action: pan-y; }
+button.sky-hit.movable { cursor: ew-resize; }
+button.sky-hit:focus-visible { outline: 2px solid #fff; outline-offset: 3px; box-shadow: 0 0 0 7px rgb(5 8 24 / 0.55); }
+/* Kopf. Springt die Uhrzeit, wechselt der Himmel sofort; die Schrift folgt schnell, damit sie nicht dunkel auf dunkel steht */
+.sky-head { --focus: var(--ink); display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: clamp(18px, 2.5vw, 32px) 40px 0; color: var(--ink); transition: color 0.2s; pointer-events: none; }
+.sky-head button { color: inherit; background: none; border: 0; pointer-events: auto; }
+.sky-day { margin: 0; font-size: clamp(3.25rem, 7vw, 6.4rem); line-height: 0.98; letter-spacing: -0.03em; color: inherit; }
+.sky-line { margin: 10px 0 0; font-size: clamp(1rem, 1.35vw, 1.2rem); line-height: 1.4; }
+.sky-notes { display: grid; justify-items: start; margin-top: 4px; }
+.sky-all-day { margin: 0; }
+button.sky-note { min-height: 30px; padding: 2px 0; text-align: left; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.sky-all-day .sky-note { margin-right: 10px; }
+.sky-days { display: flex; gap: 2px; margin-right: -12px; }
+button.sky-day-button { min-width: 44px; min-height: 44px; padding: 0 12px; }
+button.sky-day-button[aria-pressed='true'] { background: linear-gradient(currentColor, currentColor) center bottom / calc(100% - 24px) 2px no-repeat; font-weight: 700; }
+/* Zeitregler auf der Kaimauer, die Uhrzeit groß darunter */
+.sky-rail { position: absolute; top: var(--ground); left: var(--left); width: var(--width); height: 26px; pointer-events: none; }
+.sky-range { appearance: none; -webkit-appearance: none; position: absolute; top: -9px; left: -13px; width: calc(100% + 26px); height: 44px; min-height: 0; margin: 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: ew-resize; }
+.sky-range::-webkit-slider-runnable-track { height: 44px; background: none; }
+.sky-range::-moz-range-track { height: 44px; background: none; }
+.sky-range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: 9px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 10px rgb(5 8 24 / 0.45); }
+.sky-range::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 10px rgb(5 8 24 / 0.45); }
+.sky-clock { position: absolute; top: 31px; left: clamp(36px, var(--at), calc(100% - 36px)); transform: translateX(-50%); font-family: var(--serif); font-size: 1.65rem; line-height: 1; font-variant-numeric: tabular-nums; }
+/* Bedienung auf dem Wasser */
+.sky-foot { flex: none; display: grid; grid-template-columns: minmax(300px, 480px) minmax(0, 1fr); column-gap: 48px; align-items: end; height: 206px; margin-top: auto; padding: 0 40px 22px; pointer-events: none; }
+.sky-foot > * > * { pointer-events: auto; }
+.sky-card, .sky-more, .sky-wait { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.sky-card h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: clamp(1.5rem, 2.1vw, 2.1rem); line-height: 1.14; letter-spacing: -0.01em; color: inherit; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.sky-card-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.sky-meta { margin: 0; font-size: 0.9rem; }
+.sky-card-head .sky-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sky-steps { display: flex; margin-left: auto; }
+button.sky-step { min-width: 40px; min-height: 32px; padding: 0; border: 0; background: none; color: #fff; font-size: 1.5rem; line-height: 1; }
+.sky-acts, .sky-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+button.sky-button, .sky-card .sky-field { min-height: 44px; padding: 0 16px; border: 1px solid rgb(255 255 255 / 0.62); background: rgb(5 8 24 / 0.3); color: #fff; font-weight: 600; }
+button.sky-button.main { border-color: #fff; background: #fff; color: var(--cn-tinte); }
+.sky-card .sky-field { flex: none; width: auto; min-height: 38px; padding: 0 8px; font-weight: 400; color-scheme: dark; background: rgb(5 8 24 / 0.3); }
+.sky-card .sky-field[type='time'] { width: 120px; }
+.sky-field option { color: var(--cn-tinte); background: #fff; }
+.sky-play .icon { width: 18px; height: 18px; fill: currentColor; }
+.sky-wait { gap: 8px; }
+.sky-chips { display: flex; gap: 8px; overflow-x: auto; margin-right: -40px; padding: 2px 40px 2px 2px; scrollbar-width: none; }
+.sky-chips::-webkit-scrollbar { display: none; }
+button.sky-chip { flex: none; display: grid; justify-items: start; gap: 1px; max-width: 260px; min-height: 52px; padding: 6px 13px 7px; border: 1px solid rgb(255 255 255 / 0.36); background: rgb(5 8 24 / 0.3); color: #fff; text-align: left; font-size: 0.9rem; line-height: 1.35; }
+button.sky-chip b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.sky-chip span { font-size: 0.82rem; }
+button.sky-chip.focus { background: #fff; color: var(--cn-tinte); }
+.sky-search { position: relative; flex: 1 1 220px; min-width: 0; }
+.sky-search > .icon { position: absolute; left: 12px; top: 13px; width: 18px; height: 18px; pointer-events: none; }
+.sky-search input.nexus-search { width: 100%; min-height: 44px; padding: 0 12px 0 40px; border: 1px solid rgb(255 255 255 / 0.62); background: rgb(5 8 24 / 0.3); color: #fff; }
+.sky-search input.nexus-search::placeholder { color: #fff; opacity: 1; }
+.sky-search input.nexus-search:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-color: #fff; box-shadow: none; }
+.nexus-results:empty { display: none; }
+.nexus-results { position: absolute; inset: auto 0 calc(100% + 8px); z-index: 2; max-height: min(54svh, 440px); overflow: auto; background: var(--panel); color: var(--text); box-shadow: 0 18px 48px rgb(5 8 24 / 0.5); }
+.nexus-results > .meta { margin: 0; padding: 14px 16px; }
+.mid .sky-foot { height: 232px; column-gap: 28px; grid-template-columns: minmax(290px, 1fr) minmax(0, 1.05fr); } .mid .sky-search { flex-basis: 100%; }
+/* Schmal: Die Stadt fährt mit der Uhrzeit, Regler und Bedienung stehen darunter */
+.skyline.narrow { --city: clamp(340px, calc(100svh - 462px), 480px); height: auto; min-height: 0; max-height: none; padding-bottom: 16px; }
+.narrow .sky-head { position: absolute; inset: 0 0 auto; flex-direction: column; gap: 2px; padding: 16px 16px 0; }
+.narrow .sky-day { font-size: clamp(2.9rem, 13vw, 3.6rem); }
+.narrow .sky-line { margin-top: 6px; }
+.narrow .sky-days { margin-left: -12px; }
+.narrow .sky-rail { position: relative; inset: auto; display: flex; align-items: center; gap: 8px; width: auto; height: 44px; margin: calc(var(--city) + 72px) 16px 0; pointer-events: auto; }
+.narrow .sky-rail button { flex: none; } .narrow .sky-play { width: 44px; padding: 0; } .narrow .sky-play .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.narrow .sky-range { position: static; flex: 1; width: auto; min-width: 0; }
+.narrow .sky-range::-webkit-slider-runnable-track { background: linear-gradient(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.6)) center / 100% 2px no-repeat; }
+.narrow .sky-range::-moz-range-track { background: linear-gradient(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.6)) center / 100% 2px no-repeat; }
+.narrow .sky-clock { position: static; transform: none; min-width: 62px; text-align: right; font-size: 1.4rem; }
+.narrow .sky-foot { display: flex; flex-direction: column; align-items: stretch; gap: 16px; height: auto; margin-top: 12px; padding: 0 16px; }
+.narrow .sky-tools { display: none; }
+.narrow .sky-card-head { flex-wrap: wrap; }
+.narrow .sky-card h2 { font-size: 1.55rem; }
+.narrow .sky-chips { margin: 0 -16px; padding: 2px 16px; }
+.narrow .sky-search { flex: none; }
+@media (max-width: 760px) { .skyline { height: calc(100svh - 56px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .enter .sky-rise:not(.grow) { animation: sky-rise 0.5s calc(var(--at) * 3ms) var(--ease) backwards; }
+  .dark .sky-sign path { animation: sky-draw 0.9s calc(var(--i) * 90ms) ease-out backwards; }
+}
+@keyframes sky-rise { from { transform: translateY(70px); opacity: 0; } }
+@keyframes sky-draw { from { stroke-dashoffset: 1; } }
+@media (prefers-reduced-motion: reduce) { .grow { animation: none; } }

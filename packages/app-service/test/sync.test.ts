@@ -154,6 +154,42 @@ describe('Synchronisation über den Sync-Server (ADR-0082)', () => {
     expect((await a.user.getRecord(APP, FZ, id))!.values[F.km]).toBe(200);
   });
 
+  it('Rückgängig bleibt möglich, wenn der Abgleich nur eine ältere Änderung an einem anderen Feld nachreicht; eine neuere sperrt es (ADR-0116)', async () => {
+    const url = await startServer();
+    let t = Date.UTC(2026, 11, 2, 9);
+    const clock = { nowMs: () => (t += 1) };
+    const a = await deviceOn(url, clock);
+    const b = await deviceOn(url, clock);
+    unwrap(await a.designer.installApp(definition()));
+    for (const d of [a, b]) unwrap(await d.designer.setSyncSettings({ url, space: 'familie', token: TOKEN, enabled: true }));
+    const created = await create(a.user, { [F.km]: 1 });
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.record!.id;
+    const both = async () => {
+      for (const d of [a, b, a]) unwrap(await d.user.syncNow());
+    };
+    const change = async (d: typeof a, patch: Record<string, unknown>) => {
+      const r = await d.user.execute({ type: 'record.update', appId: APP, tableId: FZ, recordId: id, patch: patch as never, expectedVersion: (await d.user.getRecord(APP, FZ, id))!.version });
+      if (!r.ok) throw new Error(r.error.message);
+      return r.txId;
+    };
+    await both();
+
+    await change(b, { [F.hersteller]: 'Opel' }); // älter, kommt aber erst nach der Änderung auf A an
+    const km = await change(a, { [F.km]: 100 });
+    await both();
+    expect((await a.user.getRecord(APP, FZ, id))!.values).toMatchObject({ [F.km]: 100, [F.hersteller]: 'Opel' });
+    unwrap(await a.user.undo(km));
+    expect((await a.user.getRecord(APP, FZ, id))!.values).toMatchObject({ [F.km]: 1, [F.hersteller]: 'Opel' });
+
+    const again = await change(a, { [F.km]: 200 });
+    await both();
+    await change(b, { [F.hersteller]: 'Ford' });
+    await both();
+    const conflict = await a.user.undo(again);
+    expect(!conflict.ok && conflict.error.code).toBe('undo.conflict');
+  });
+
   it('Backup zurückspielen auf einem synchronisierten Gerät: nichts doppelt, nichts verloren, danach nichts mehr offen (ADR-0083)', async () => {
     const url = await startServer();
     let t = Date.UTC(2026, 11, 3, 9);

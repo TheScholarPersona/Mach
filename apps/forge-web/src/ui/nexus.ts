@@ -3,7 +3,6 @@
  * Trefferauszüge kommen mit Steuerzeichen-Markierung aus dem Kern und werden als Textknoten + <mark> gezeichnet (kein innerHTML).
  */
 import { SERVER_MODE } from './server.ts';
-import { lineMotif } from './motif.ts';
 import type { DueItem, NexusCardId, NexusOverview, NexusSettings } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
 import { dueGroups, onboardingComplete, onboardingSteps, type OnboardingAction, type OnboardingStep } from '@forge/view-model';
@@ -15,6 +14,7 @@ import { icon, withIcon, type IconName } from './icons.ts';
 import { __, lang } from './i18n.ts';
 import { favoriteTarget } from './favorites.ts';
 import { openNexusCustomize } from './nexus-customize.ts';
+import { skyline } from './skyline.ts';
 
 const ONBOARDING_LABEL: Record<OnboardingAction, string> = { open_app: __('App öffnen'), new_app: __('Neue App …'), backup: __('Backup erstellen'), persist: __('Speicher schützen'), home_screen: __('So geht’s') };
 
@@ -80,7 +80,7 @@ export interface NexusContext {
   /** Neue App mit KI entwerfen (ADR-0078). */
   newAiApp(): void;
   importHtml(): Promise<void>;
-  openPage(kind: 'timeline' | 'mind' | 'health' | 'settings' | 'tasks'): void;
+  openPage(kind: 'timeline' | 'mind' | 'health' | 'settings' | 'tasks' | 'calendar'): void;
   /** Nach Änderungen, die die Seitenleiste betreffen (Backup-Status). */
   refresh(): Promise<void>;
   /** Hinweise gelesen (ADR-0085): Glocke in der Kopfzeile nachführen. */
@@ -92,7 +92,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   const overview: NexusOverview = await api.nexus(12);
   const totalRecords = overview.apps.reduce((n, a) => n + a.tables.reduce((m, t) => m + t.count, 0), 0);
 
-  // Kopfbereich wie in Studio 3.0 (Stufe U1): Leitsatz, Kennzeichen des Arbeitsbereichs, Suche über alle Apps
+  // Kopf: der Tag als Stadt (ADR-0116), auf dem Wasser die Suche über alle Apps
   const head = el('header', 'nexus-head nexus-hero');
   // Kennzahlen des Arbeitsbereichs als ruhige Leiste unter dem Kopf
   const facts = el('dl', 'hero-facts');
@@ -105,31 +105,26 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   fact(__('Einträge'), totalRecords.toLocaleString(LOCALE), 'figure');
   fact(__('Speicher'), ctx.info.server ? __('SQLite · Server') : ctx.info.persistent ? __('SQLite · OPFS dauerhaft') : __('Nur Arbeitsspeicher'), ctx.info.persistent ? 'ok' : 'warn');
   fact(__('Betrieb'), ctx.info.server ? __('Server · zentral') : __('Einzelplatz · lokal'));
-  const searchLabel = el('label', 'hero-label', __('Suche über alle Apps · lokal'));
-  searchLabel.htmlFor = 'nexus-search';
-  const searchRow = el('div', 'hero-search');
+  // Suche über alle Apps: steht in der Bedienung unter der Stadt, Treffer öffnen sich darüber
+  const searchRow = el('div', 'sky-search');
   const search = el('input', 'search nexus-search');
   search.id = 'nexus-search';
   search.type = 'search';
-  search.placeholder = __('Einträge, Notizen, Dokumente …');
+  search.placeholder = __('In allen Apps suchen');
   search.setAttribute('aria-label', __('In allen Apps suchen'));
-  searchRow.append(icon('search', 'icon hero-search-icon'), search);
   const results = el('div', 'nexus-results');
   results.setAttribute('aria-live', 'polite');
-  const { art, toggle } = lineMotif();
-  const intro = el('div', 'hero-text');
-  intro.append(
-    el('p', 'eyebrow', __('CUONG OS · Persönlicher Arbeitsbereich')),
-    el('h1', 'hero-title', __('Dein persönliches Command Center.')),
-    el('p', 'hero-sub', SERVER_MODE ? __('Daten erfassen, verknüpfen, auswerten – zentral auf Ihrem Server.') : __('Daten erfassen, verknüpfen, auswerten – alles lokal in diesem Browser.')),
-    searchLabel,
-    searchRow,
-  );
-  const stage = el('div', 'hero-stage');
-  stage.append(art, intro, toggle);
-  head.append(stage, results, facts);
-  page.append(head);
-
+  searchRow.append(icon('search'), search, results);
+  const leave = (to: EventTarget | null) => void (results.hidden = !searchRow.contains(to as Node | null));
+  page.addEventListener('pointerdown', (e) => leave(e.target));
+  searchRow.addEventListener('focusin', (e) => leave(e.target));
+  searchRow.addEventListener('focusout', (e) => e.relatedTarget && leave(e.relatedTarget));
+  searchRow.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || results.hidden || !results.hasChildNodes()) return;
+    e.preventDefault();
+    search.focus();
+    results.hidden = true;
+  });
   // Schnellaktionen
   const quick = el('nav', 'quick-actions');
   quick.setAttribute('aria-label', __('Schnellaktionen'));
@@ -148,7 +143,10 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   const settings: NexusSettings = await api.nexusSettings();
   const rerender = () => startNexus(root, api, open, ctx);
   const customize = () => openNexusCustomize(api, settings, rerender);
-  page.append(quick);
+  let paintDue = async (): Promise<void> => {};
+  const city = await skyline({ api, open, page: (kind) => ctx.openPage(kind), customize, changed: () => paintDue() }, searchRow);
+  head.append(city.element, facts);
+  page.append(head, quick);
 
   const appName = new Map(overview.apps.map((a) => [a.appId, a.name] as const));
   const tableName = new Map(overview.apps.flatMap((a) => a.tables.map((t) => [t.tableId, t.name] as const)));
@@ -158,6 +156,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   search.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
+      results.hidden = false;
       const text = search.value.trim();
       const my = ++seq;
       if (!text) return void results.replaceChildren();
@@ -272,7 +271,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
         const sec = el('div', `due-group due-${bucket}`);
         sec.append(el('h3', undefined, `${title[bucket]} (${count})`));
         const ul = el('ul', 'due-list');
-        for (const it of items) ul.append(dueRow(it, paint));
+        for (const it of items) ul.append(dueRow(it, async () => void (await Promise.all([paint(), city.refresh()]))));
         sec.append(ul);
         if (items.length < total) sec.append(button(__('Alle in den Aufgaben zeigen'), 'ghost small due-more', () => ctx.openPage('tasks')));
         body.append(sec);
@@ -280,6 +279,7 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
       if (due.truncated) body.append(el('p', 'meta', __('Es sind weitere Einträge fällig – nur die ersten werden gezeigt.')));
     };
     await paint();
+    paintDue = paint;
     return card;
   }
 
@@ -455,5 +455,5 @@ export async function startNexus(root: HTMLElement, api: ForgeApi, open: (t: Nex
   cols.append(left, right);
   page.append(cols);
   root.replaceChildren(page);
-  search.focus();
+  search.focus({ preventScroll: true });
 }

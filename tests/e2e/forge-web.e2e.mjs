@@ -795,18 +795,21 @@ for (const colorScheme of ['light', 'dark'].filter(runs)) {
   // Startseite ist Nexus (Stufe E2)
   await page.waitForSelector('.nexus');
   check(await page.locator('.nexus .app-card').count() === 0, `${tag} Neuer Arbeitsbereich enthält vorinstallierte Apps`);
-  // ADR-0105: Linienmotiv bewegt sich und lässt sich anhalten
-  const motifLine = () => page.getAttribute('.hero-motif path', 'd');
-  const motifMoves = async () => {
-    const before = await motifLine();
+  // ADR-0116: Die Startseite beginnt mit der Skyline. Von selbst bewegt sich nichts, die Uhr läuft nur auf Wunsch
+  const skyClock = () => page.textContent('.sky-clock');
+  const skyRuns = async () => {
+    const before = await skyClock();
     await page.waitForTimeout(400);
-    return before !== await motifLine();
+    return before !== await skyClock();
   };
-  check(await motifMoves(), `${tag} Linienmotiv bewegt sich nicht`);
-  await page.click('[data-role="motif-toggle"]');
-  await page.waitForTimeout(100);
-  check(!(await motifMoves()), `${tag} Linienmotiv lässt sich nicht anhalten`);
-  await page.click('[data-role="motif-toggle"]');
+  check(await page.locator('.nexus [data-role="skyline"] .sky-art').count() === 1 && await appears(page, '[data-role="sky-card"]:has-text("Noch ist hier nur Himmel")'), `${tag} Skyline: fehlt auf der Startseite`);
+  // Zweimal, weil dazwischen eine neue Minute beginnen kann
+  check(!(await skyRuns()) || !(await skyRuns()), `${tag} Skyline: bewegt sich von selbst`);
+  await page.click('[data-role="sky-play"]');
+  check(await skyRuns(), `${tag} Skyline: „Tag abspielen“ lässt die Uhr nicht laufen`);
+  await page.click('[data-role="sky-play"]');
+  check(!(await skyRuns()), `${tag} Skyline: „Anhalten“ hält nicht an`);
+  await page.click('[data-role="sky-now"]');
   await page.click('[data-role="new-app"]');
   check(await page.locator('[data-template="Fahrzeugverwaltung"]').count() === 0, `${tag} Fahrzeugverwaltung in der Vorlagengalerie`);
   const [fixturePicker] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="template-file"]')]);
