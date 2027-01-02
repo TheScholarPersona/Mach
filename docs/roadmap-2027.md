@@ -34,8 +34,9 @@ mit eigenen Apps und optionaler KI. 2027 kommen drei Sprünge dazu. Grundlage is
   - SharePoint-Paket, Planung für Tag, Woche und Jahr, Offline-Start (ADR-0095 bis ADR-0098).
   - HTML-App als Reiter, Erscheinungsbild nach dem Corporate Design, Abgleich mit Apple Kalender, Erinnerungen und Kontakten,
     „Mein Tag“ mit Affirmation und AI Handover (ADR-0102 bis ADR-0112).
-- [FEST] **Im Entwicklungsbranch, noch nicht in `main`:** Anwendungsserver mit zentraler SQLite-Datenbank, Stufe 1 (ADR-0113), und darauf
-  Mitteilungen und Apple-Abgleich bei geschlossenem CUONG OS (ADR-0115).
+  - Anwendungsserver mit zentraler SQLite-Datenbank, Stufe 1 (ADR-0113), und darauf Mitteilungen und Apple-Abgleich bei geschlossenem
+    CUONG OS (ADR-0115).
+- [FEST] **Im Entwicklungsbranch, noch nicht in `main`:** Skyline, der Tag als Stadt auf der Startseite (ADR-0116).
 - [OFFEN] **Noch nicht nachgewiesen:**
   - Manueller Gesamttest auf iPhone, iPad und Mac, einschließlich Anwendungsserver.
   - Durchgängiger Wiederherstellungstest auf den Zielgeräten.
@@ -45,6 +46,7 @@ mit eigenen Apps und optionaler KI. 2027 kommen drei Sprünge dazu. Grundlage is
 ## Teil A: Bis 1.0 [FEST]
 
 Neue Funktionen kommen vor 1.0 nur dazu, wenn sie zu 0.8 gehören, ein Freigabekriterium erfüllen oder einen Befund beheben (ADR-0114).
+Einzige Ausnahme, auf ausdrücklichen Wunsch: Skyline mit Zeitblöcken ([ADR-0116](adr/0116-skyline-startseite.md)).
 
 ### 0.7 – Gerätetest (Januar)
 
@@ -117,7 +119,8 @@ Reihenfolge [FEST], Inhalte im Einzelnen [EMPFEHLUNG].
 
 ### 1.3 – Planung im Alltag (Oktober–November)
 
-Wochenrückblick, Gewohnheiten als Haken, Zeitblöcke in der Tagesplanung (baut auf ADR-0096 und ADR-0097 auf).
+Wochenrückblick und Gewohnheiten als Haken (baut auf ADR-0096 und ADR-0097 auf). Zeitblöcke gibt es seit ADR-0116; offen ist die
+Mitteilung zu Beginn eines Zeitblocks.
 
 ### 2.0 – Rund ums Jahr (Ende 2027)
 

@@ -23,7 +23,7 @@ forge/
 │  ├─ adapter-sqlite-wasm/       StoragePort auf SQLite-WASM: Node (Tests, im Speicher) und Browser (Worker, OPFS ab Phase 3)
 │  ├─ adapter-node/              StoragePort auf `node:sqlite`, Dateien und Schnappschüsse im Dateisystem; für den Anwendungsserver (ADR-0113)
 │  ├─ studio-core/               Reine Operationen auf Definitionsentwürfen (Tabellen/Felder/Auswahl anlegen, ändern, archivieren, löschen inkl. Verweisbereinigung); ohne DOM, property-getestet
-│  ├─ view-model/                Reine Ansichtslogik der Runtime (ohne DOM): Abfrage aus gespeicherter Ansicht, Kanban-Spalten, Kalenderraster, Zeitleiste (Stufe C)
+│  ├─ view-model/                Reine Ansichtslogik der Runtime (ohne DOM): Abfrage aus gespeicherter Ansicht, Kanban-Spalten, Kalenderraster, Zeitleiste (Stufe C); Maße, Licht, Sonne und Mond der Skyline (ADR-0116)
 │  ├─ ui-kit/                    Design-Tokens, Grundkomponenten, Tastaturbedienung, a11y
 │  ├─ runtime-ui/                Renderer: Formular, Tabellenansicht, Detailansicht, Navigation
 │  ├─ studio-ui/                 Designer: Tabellen/Felder, Formulare, Ansichten, Publish-Dialog mit Migrationsplan
@@ -146,7 +146,7 @@ Abweichend vom Entwurf oben ist der Dienst zweistufig: `new ForgeService(workspa
 |---|---|---|
 | Lesen | `listApps`, `getDefinition(appId, 'active' \| 'draft')`, `query`, `getRecord` | – |
 | Schreiben | `execute(command)` mit `record.create/update/delete/restore/purge` | Pflichtfelder (beim Anlegen alle, beim Ändern nur geänderte), Regeln, Standardwerte; `clientOpId` macht Commands idempotent (auch bei gleichzeitigen Aufrufen); endgültiges Löschen nur mit `confirm: 'purge'` |
-| Rückgängig | `undo(txId)`, `recentTransactions` | Umkehrung als neue Transaktion; Konflikt, wenn der Datensatz seitdem geändert wurde; Strukturänderungen und endgültiges Löschen sind nicht rückgängig zu machen |
+| Rückgängig | `undo(txId)`, `recentTransactions` | Umkehrung als neue Transaktion; Konflikt, wenn der Datensatz seitdem geändert wurde, außer durch eine Automation, die auf genau diese Transaktion reagiert hat (ADR-0116): deren Ergänzung am selben Datensatz wird mit zurückgenommen; Strukturänderungen und endgültiges Löschen sind nicht rückgängig zu machen |
 | Studio | `saveDraft`, `discardDraft`, `planPublish`, `publish`, `installApp` | nur Rolle `designer`; Entwürfe dürfen unvollständig sein; Veröffentlichen entfernt den Entwurf in derselben Transaktion |
 | Backup | `createBackup`, `verifyBackup`, `restoreVerified`, `exportCsv`, `settings` | Wiederherstellen nur `designer`, erzeugt vorher ein Backup des aktuellen Stands |
 | Diagnose | `checkIntegrity`, `storageInfo` | SQLite-Integrität, Fremdschlüssel, Definition ↔ Spalten, leere Pflichtfelder |

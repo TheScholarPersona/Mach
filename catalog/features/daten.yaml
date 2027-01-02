@@ -253,9 +253,12 @@ features:
     rules:
       - text: Wurde der Eintrag danach erneut geändert, wird nicht überschrieben.
         code: undo.conflict
+      - Hat nur eine Automation auf genau diese Änderung reagiert und denselben Eintrag ergänzt, nimmt Rückgängig das mit zurück; läuft sie noch, wird sie abgewartet (ADR-0116).
+      - Was eine Automation an anderen Einträgen angelegt oder geändert hat, bleibt stehen.
     technical:
-      components: [packages/app-service/src/service.ts, apps/forge-web/src/ui/app.ts]
+      components: [packages/app-service/src/service.ts, packages/data-engine/src/journal.ts, apps/forge-web/src/ui/app.ts]
       api: [undo]
+      notes: [ADR-0116]
     acceptance:
       - id: umkehren
         kind: effekt
@@ -264,7 +267,33 @@ features:
         kind: regel
         text: Rückgängig nach einer späteren Änderung oder ein zweites Mal wird abgelehnt.
         code: undo.conflict
+      - id: automation
+        kind: effekt
+        text: Rückgängig wirkt auch, wenn eine Automation den Eintrag nach der Änderung ergänzt hat.
+      - id: abgleich
+        kind: effekt
+        text: Reicht der Abgleich zwischen Geräten nur eine ältere Änderung nach, bleibt Rückgängig möglich.
     evidence:
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'Rückgängig nimmt zurück, was eine Automation darauf am selben Eintrag ergänzt hat; spätere Änderungen von Hand sperren es (ADR-0116)'
+        covers: [automation, konflikt]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'Rückgängig nach dem Anlegen, obwohl eine Automation den neuen Eintrag ergänzt hat (ADR-0116)'
+        covers: [automation]
+      - kind: integration
+        file: packages/app-service/test/automations.test.ts
+        test: 'Rückgängig wartet auf eine Automation, die noch auf die Änderung reagiert (ADR-0116)'
+        covers: [automation]
+      - kind: integration
+        file: packages/app-service/test/sync.test.ts
+        test: 'Rückgängig bleibt möglich, wenn der Abgleich nur eine ältere Änderung an einem anderen Feld nachreicht; eine neuere sperrt es (ADR-0116)'
+        covers: [abgleich, konflikt]
+      - kind: e2e
+        file: tests/e2e/skyline.e2e.mjs
+        test: 'Skyline: „Rückgängig“ macht das Licht wieder an, auch nach einer Automation'
+        covers: [automation]
       - kind: integration
         file: packages/app-service/test/service.test.ts
         test: macht Anlegen und Ändern rückgängig, erkennt Konflikte und Doppelungen

@@ -5,7 +5,7 @@
  */
 import type { CalendarEvent, GoalSource, PlanDay, PlanFocusItem, PlanOverview, TaskItem, YearGoal, YearOverview } from '@forge/app-service';
 import type { ForgeApi } from '../worker/protocol.ts';
-import { button, el, toast } from './dom.ts';
+import { button, el, onSettled, toast } from './dom.ts';
 import { dialog } from './exchange.ts';
 import { __ } from './i18n.ts';
 import { icon } from './icons.ts';
@@ -83,7 +83,10 @@ export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open:
 
   const move = async (it: TaskItem, day: string | null): Promise<void> => {
     const r = await api.rescheduleTask(it.appId, it.tableId, it.recordId, day);
-    if (!r.ok) return void toast(r.error.message, 'bad');
+    if (!r.ok) {
+      toast(r.error.message, 'bad');
+      return paint();
+    }
     await withUndo(day ? __('„{title}“ auf {day} verschoben', { title: it.label, day: fmt(day, { weekday: 'short', day: '2-digit', month: '2-digit' }) }) : __('„{title}“ ohne Datum', { title: it.label }), r.value.txId);
   };
 
@@ -107,6 +110,12 @@ export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open:
     await setFocus(day, [...cur, it]);
   };
 
+  /** Beginn des Zeitblocks an diesem Tag (auf der Startseite eingeplant, ADR-0116). */
+  const planned = (day: string | null, recordId: string): string | null => {
+    const at = o.days.find((d) => d.day === day)?.blocks.find((b) => b.recordId === recordId)?.at;
+    return at ? __('{time} Uhr', { time: at }) : null;
+  };
+
   const openBtn = (label: string, meta: string, t: NexusTarget): HTMLButtonElement => {
     const b = el('button', 'recent');
     b.type = 'button';
@@ -126,7 +135,7 @@ export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open:
       tick.append(icon('check'));
       li.append(tick);
     }
-    const meta = [it.day && it.day !== day ? fmt(it.day, { weekday: 'short', day: '2-digit', month: '2-digit' }) : null, it.tableName, it.appName].filter(Boolean).join(' · ');
+    const meta = [planned(day, it.recordId), it.day && it.day !== day ? fmt(it.day, { weekday: 'short', day: '2-digit', month: '2-digit' }) : null, it.tableName, it.appName].filter(Boolean).join(' · ');
     li.append(openBtn(it.label, meta, { appId: it.appId, tableId: it.tableId, recordId: it.recordId }));
     const acts = el('div', 'plan-acts');
     if (opts.focus && day) {
@@ -153,7 +162,14 @@ export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open:
     date.value = it.day ?? '';
     date.dataset.role = 'plan-move';
     date.setAttribute('aria-label', __('Verschieben: {title}', { title: it.label }));
-    date.addEventListener('change', () => void move(it, date.value || null));
+    let sent = it.day;
+    onSettled(date, (left) => {
+      const to = date.value || null;
+      // Ein halb getipptes Datum meldet das Feld als leer: Die Aufgabe behält ihr Datum
+      if (to === sent || date.validity.badInput) return void (left && (date.value = sent ?? ''));
+      sent = to;
+      void move(it, to);
+    }, true);
     acts.append(date);
     li.append(acts);
     return li;
@@ -177,7 +193,7 @@ export async function renderPlanningPage(root: HTMLElement, api: ForgeApi, open:
       tick.append(icon('check'));
       li.append(tick);
     } else if (f.done) li.append(el('span', 'plan-done-mark', '✓'));
-    li.append(openBtn(f.label, [f.done ? __('erledigt') : null, f.tableName, f.appName].filter(Boolean).join(' · '), { appId: f.appId, tableId: f.tableId, recordId: f.recordId }));
+    li.append(openBtn(f.label, [f.done ? __('erledigt') : planned(day, f.recordId), f.tableName, f.appName].filter(Boolean).join(' · '), { appId: f.appId, tableId: f.tableId, recordId: f.recordId }));
     const rm = button('✕', 'ghost small', () => setFocus(day, focusOf(day).filter((x) => x !== f)), __('Aus dem Fokus: {title}', { title: f.label }));
     rm.dataset.role = 'plan-focus-remove';
     li.append(rm);

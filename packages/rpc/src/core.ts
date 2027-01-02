@@ -362,6 +362,8 @@ export function createForgeCore(host: ForgeHost): ForgeCore {
     planning: (from, days) => rt().planning(from, days),
     setPlanFocus: (day, refs) => rt().setPlanFocus(day, refs),
     rescheduleTask: (appId, tableId, recordId, day) => settled(rt().rescheduleTask(appId, tableId, recordId, day)),
+    skyline: () => rt().skyline(),
+    setPlanBlock: (day, ref, block) => rt().setPlanBlock(day, ref, block),
     goalSources: () => rt().goalSources(),
     goalCandidates: () => rt().goalCandidates(),
     setGoalSources: (list) => rt().setGoalSources(list),

@@ -113,6 +113,7 @@ import {
   inWriteTransaction,
   integrityCheck,
   isUndone,
+  journalAfterTx,
   journalByClientOpId,
   journalCount,
   journalOfTx,
@@ -156,7 +157,8 @@ import { taskBucket, taskDateValue, TASKS_LIMIT, TASKS_PER_SOURCE, type TaskBuck
 import { CALENDAR_LIMIT, CALENDAR_PER_SOURCE, calendarFromDue, calendarRangeProblem, calendarSourceProblem, dayBound, eventEnd, readCalendarSources, type CalendarSource } from './calendar.ts';
 import { DOC_KINDS, DOCS_LIMIT, DOCS_PER_TABLE, docKind, docMatches, documentQueryProblem, type DocKind, type DocumentQuery } from './documents.ts';
 import { SHAREPOINT_SCRIPT, sharePointReadme, sharePointRows, sharePointSchema, type SpSchema } from './sharepoint-export.ts';
-import { sameRef, goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, progressPercent, quarterOf, readGoalSources, suggestGoalSource, type GoalSource, FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, type PlanningSettings, type PlanRef } from './planning.ts';
+import { sameRef, goalDoneValues, goalSourceProblem, GOALS_PER_SOURCE, looksLikeGoals, progressPercent, quarterOf, readGoalSources, suggestGoalSource, type GoalSource, FOCUS_MAX, isDay, planDays, planRangeProblem, readPlanning, rescheduleValue, withFocus, blockPatch, blockProblem, readBlocks, BLOCKS_PER_DAY, type PlanBlock, type PlanningSettings, type PlanRef } from './planning.ts';
+import { groupField, skylineDay, SKYLINE_DAYS, type SkylineDay, type SkylineTaskInput } from './skyline.ts';
 import { linkCandidates, linkPointsTo, linkPrefixes, type LinkTable } from './wiki-links.ts';
 import { assessHealth, overallHealth, type BrowserFacts, type HealthItem, type SyncFacts } from './health.ts';
 import type { Command, CommandResult, DomainEvent, EventFilter, FieldIssue, FieldValues, Role, Session } from './types.ts';
@@ -1019,8 +1021,7 @@ export class SessionService {
       if (!tm || dueSourceProblem(s, tm.table)) continue;
       const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId)!;
       const type = dateField.type as 'date' | 'datetime';
-      // Uhrzeit: im Zeitpunkt selbst oder, neben einem reinen Datum, im ersten Uhrzeit-Feld (so bei „Erinnerungen“, ADR-0106)
-      const timeField = type === 'date' ? tm.table.fields.find((f) => f.type === 'time' && !f.archived) : undefined;
+      const moment = dueMoment(tm.table, dateField);
       const args = range(dateField, type);
       sources.push({ appId: s.appId, appName, table: tm.table, type });
       const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : undefined;
@@ -1035,10 +1036,7 @@ export class SessionService {
         const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
         for (const r of q.records) {
           if (isDone(doneField, r.values[doneField?.id ?? ''])) continue;
-          const value = r.values[dateField.id];
-          // Mitternacht = ohne Uhrzeit, wie bei ganztägigen Terminen
-          const time = type === 'datetime' ? localTime(value) : timeField ? String(r.values[timeField.id] ?? '').slice(0, 5) : null;
-          rows.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', day: dayOf(value, type), time: time && time !== '00:00' ? time : null, canComplete: !!doneField });
+          rows.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', ...moment(r.values), canComplete: !!doneField });
         }
       }, 'read');
     }
@@ -1112,6 +1110,7 @@ export class SessionService {
     const isTaskTable = (appId: string, tableId: string) => settings.due.some((d) => d.appId === appId && d.tableId === tableId);
     const events = cal.value.events.filter((e) => !isTaskTable(e.appId, e.tableId));
     const plan = await this.planningSettings();
+    const { blocks } = await this.planBlocks();
     const out: PlanDay[] = [];
     for (const day of range) {
       out.push({
@@ -1119,6 +1118,7 @@ export class SessionService {
         events: events.filter((e) => e.start <= day && e.end >= day),
         tasks: tasks.items.filter((i) => i.day === day),
         focus: await this.resolveFocus(plan.focus[day] ?? [], settings.due),
+        blocks: blocks[day] ?? [],
       });
     }
     const done = await this.countDone(from, to, settings.due);
@@ -1151,9 +1151,9 @@ export class SessionService {
     return out;
   }
 
-  /** Erledigte Einträge der Aufgabenquellen mit Fälligkeit im Zeitraum (nur Quellen mit Erledigt-Feld). */
-  private async countDone(from: string, to: string, due: readonly DueSource[]): Promise<number> {
-    let n = 0;
+  /** Erledigte Einträge der Aufgabenquellen mit Fälligkeit im Zeitraum: Abfrage je Quelle mit Erledigt-Feld. */
+  private async doneQueries(from: string, to: string, due: readonly DueSource[]): Promise<{ source: DueSource; tm: TableModel; dateField: FieldDef; where: Filter }[]> {
+    const out: { source: DueSource; tm: TableModel; dateField: FieldDef; where: Filter }[] = [];
     for (const s of due) {
       const tm = (await this.svc.model(s.appId).catch(() => undefined))?.tables.get(s.tableId);
       if (!tm || dueSourceProblem(s, tm.table) || !s.doneFieldId) continue;
@@ -1163,10 +1163,14 @@ export class SessionService {
       const type = dateField.type as 'date' | 'datetime';
       const values = doneValues(doneField);
       const doneFilter: Filter | null = doneField.type === 'boolean' ? { op: 'eq', field: doneField.id, value: true } : values.length ? { op: 'in', field: doneField.id, value: values } : null;
-      if (!doneFilter) continue;
-      const where: Filter = { op: 'and', args: [{ op: 'gte', field: dateField.id, value: dayBound(from, type) }, { op: 'lt', field: dateField.id, value: dayBound(shiftDay(to, 1), type) }, doneFilter] };
-      n += await this.ws.storage.transaction(async (tx) => (await runQuery(tx, tm, { tableId: s.tableId, where, limit: 1 })).total, 'read');
+      if (doneFilter) out.push({ source: s, tm, dateField, where: { op: 'and', args: [{ op: 'gte', field: dateField.id, value: dayBound(from, type) }, { op: 'lt', field: dateField.id, value: dayBound(shiftDay(to, 1), type) }, doneFilter] } });
     }
+    return out;
+  }
+
+  private async countDone(from: string, to: string, due: readonly DueSource[]): Promise<number> {
+    let n = 0;
+    for (const { source, tm, where } of await this.doneQueries(from, to, due)) n += await this.ws.storage.transaction(async (tx) => (await runQuery(tx, tm, { tableId: source.tableId, where, limit: 1 })).total, 'read');
     return n;
   }
 
@@ -1185,6 +1189,30 @@ export class SessionService {
     return ok(await this.resolveFocus(next.focus[day] ?? [], (await this.nexusSettings()).due));
   }
 
+  /** Gespeicherte Zeitblöcke; `stored` nennt alle Tage in der Einstellung, auch leere. */
+  private async planBlocks(): Promise<{ blocks: Record<string, PlanBlock[]>; stored: string[] }> {
+    const raw = (await getWorkspaceSettings(this.ws)).planning;
+    return { blocks: readBlocks(raw), stored: Object.keys((raw as { blocks?: object } | undefined)?.blocks ?? {}) };
+  }
+
+  /**
+   * Zeitblock setzen oder entfernen (`null`, ADR-0116): wann an diesem Tag an dem Eintrag gearbeitet wird. Wie der Fokus eine
+   * Einstellung, kein Command – Fälligkeit und Eintrag bleiben unverändert.
+   */
+  async setPlanBlock(day: string, ref: PlanRef, block: { at: string; minutes: number } | null): Promise<Result<PlanBlock | null>> {
+    if (!isDay(day)) return err(forgeError('planning.range', 'Ungültiger Tag'));
+    const to: PlanRef = { appId: String(ref?.appId ?? ''), tableId: String(ref?.tableId ?? ''), recordId: String(ref?.recordId ?? '') };
+    const { blocks, stored } = await this.planBlocks();
+    if (block) {
+      const others = (blocks[day] ?? []).filter((b) => b.recordId !== to.recordId).length;
+      const bad = blockProblem(block) ?? (others >= BLOCKS_PER_DAY ? `Höchstens ${BLOCKS_PER_DAY} Zeitblöcke an einem Tag` : null);
+      if (bad) return err(forgeError('planning.block', bad));
+      if (!(await this.getRecord(to.appId, to.tableId, to.recordId))) return err(forgeError('record.not_found', 'Eintrag nicht gefunden'));
+    }
+    await updateWorkspaceSettings(this.ws, { planning: { blocks: blockPatch(stored, day, to, block, this.today()) } });
+    return ok(block && { ...to, at: block.at, minutes: block.minutes });
+  }
+
   /** Aufgabe auf einen Tag verschieben oder das Datum entfernen (`record.update` mit Journal und Rückgängig). */
   async rescheduleTask(appId: string, tableId: string, recordId: string, day: string | null): Promise<Result<{ txId: string }>> {
     if (day !== null && !isDay(day)) return err(forgeError('tasks.date', `Ungültiges Datum: „${String(day)}“`));
@@ -1198,6 +1226,79 @@ export class SessionService {
     const r = await this.execute({ type: 'record.update', appId, tableId, recordId, patch: { [field.id]: value } as FieldValues, expectedVersion: cur.version });
     if (!r.ok) return err(r.error);
     return ok({ txId: r.txId });
+  }
+
+  // ================= Skyline: der Tag als Stadt (ADR-0116) =================
+
+  /**
+   * Heute und die nächsten drei Tage: Termine, Aufgaben mit Uhrzeit und Zeitblöcke als Häuser, dazu Ganztägiges, Ziel des Tages
+   * und die offenen Aufgaben, die noch keinen Platz haben. Nur lesen.
+   */
+  async skyline(): Promise<SkylineOverview> {
+    const today = this.today();
+    const days = Array.from({ length: SKYLINE_DAYS }, (_, i) => shiftDay(today, i));
+    const last = days[days.length - 1]!;
+    const { due } = await this.nexusSettings();
+    const isTaskTable = (x: { appId: string; tableId: string }) => due.some((d) => d.appId === x.appId && d.tableId === x.tableId);
+
+    const calendar = unwrap(await this.calendarEvents(today, last));
+    const events = calendar.events.filter((e) => !isTaskTable(e));
+    // Datiertes und Undatiertes getrennt: Viele Aufgaben ohne Datum verdrängen so keine fälligen
+    const dated = await this.openDue(TASKS_PER_SOURCE, (f, type) => [{ op: 'is_not_empty', field: f.id }, { op: 'lt', field: f.id, value: dayBound(shiftDay(last, 1), type) }]);
+    const undated = await this.openDue(DUE_PER_SOURCE, (f) => [{ op: 'is_empty', field: f.id }]);
+    const tasks: SkylineTaskInput[] = [...dated.rows, ...undated.rows].map((t) => ({ ...t, done: false }));
+    for (const { source, tm, dateField, where } of await this.doneQueries(today, last, due)) {
+      const moment = dueMoment(tm.table, dateField);
+      await this.ws.storage.transaction(async (tx) => {
+        const q = await runQuery(tx, tm, { tableId: source.tableId, where, limit: TASKS_PER_SOURCE });
+        const labels = await recordLabels(tx, tm, q.records.map((r) => r.id));
+        for (const r of q.records) tasks.push({ appId: source.appId, tableId: source.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', ...moment(r.values), done: true, canComplete: true });
+      }, 'read');
+    }
+
+    const { focus } = await this.planningSettings();
+    const blocks = Object.fromEntries(Object.entries((await this.planBlocks()).blocks).filter(([day]) => day >= today));
+    const items = new Map((await this.resolveFocus([...days.flatMap((d) => focus[d] ?? []), ...Object.values(blocks).flat()], due)).map((x) => [x.recordId, x]));
+    const known = <T extends PlanRef>(list: readonly T[]) => list.flatMap((r) => { const x = items.get(r.recordId); return x ? [{ ...r, label: x.label, tableName: x.tableName, done: x.done, canComplete: x.canComplete }] : []; });
+    const plan = await this.dayPlanApp();
+    const input = {
+      today, events, tasks,
+      focus: Object.fromEntries(days.map((d) => [d, known(focus[d] ?? [])])),
+      blocks: Object.fromEntries(Object.entries(blocks).map(([d, list]) => [d, known(list)])),
+      goals: Object.fromEntries(days.map((d) => [d, (plan && dayEntryOf(plan.days, d)?.goal) || ''])),
+    };
+    const groups = await this.groupsOf([...events, ...tasks.filter((t) => t.time), ...Object.values(input.blocks).flat()]);
+    return {
+      today,
+      days: days.map((d) => skylineDay(d, input, groups)),
+      sources: { calendars: calendar.sources.filter((s) => !isTaskTable(s)).length, tasks: dated.sources.length },
+      cockpit: plan?.appId ?? null,
+      truncated: calendar.truncated || dated.truncated,
+    };
+  }
+
+  /** Gruppe je Eintrag (Kalender, Lebensbereich, Kategorie …); Einträge ohne Angabe fehlen. */
+  private async groupsOf(refs: readonly PlanRef[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const tables = new Map<string, PlanRef[]>();
+    for (const r of refs) tables.set(`${r.appId} ${r.tableId}`, [...(tables.get(`${r.appId} ${r.tableId}`) ?? []), r]);
+    for (const list of tables.values()) {
+      const model = await this.svc.model(list[0]!.appId);
+      const tm = model.tables.get(list[0]!.tableId);
+      const field = tm && groupField(tm.table);
+      if (!tm || !field) continue;
+      const target = field.type === 'reference' ? model.tables.get(tm.fields.get(field.id)?.relation?.to.tableId ?? '') : undefined;
+      if (field.type === 'reference' && !target) continue;
+      await this.ws.storage.transaction(async (tx) => {
+        const values = await recordLabels(tx, tm, list.map((r) => r.recordId), undefined, field.id);
+        const names = target && (await recordLabels(tx, target, Object.values(values).filter(Boolean)));
+        for (const [id, v] of Object.entries(values)) {
+          const name = (names ? names[v] : v)?.trim();
+          if (name) out.set(id, name);
+        }
+      }, 'read');
+    }
+    return out;
   }
 
   // ================= Jahresplanung (ADR-0097) =================
@@ -1362,7 +1463,8 @@ export class SessionService {
           // Beginn und Ende jeweils um Mitternacht = ganztägig (so kommen ganztägige Termine aus Apple Kalender, ADR-0106)
           const wholeDay = st === 'datetime' && et === 'datetime' && localTime(r.values[start.id]) === '00:00' && localTime(r.values[end!.id]) === '00:00';
           const time = st === 'datetime' && !wholeDay ? localTime(r.values[start.id]) : null;
-          events.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', start: day, end: last, time, done: isDone(doneField, r.values[doneField?.id ?? '']) });
+          const endTime = et === 'datetime' && !wholeDay ? localTime(r.values[end!.id]) : null;
+          events.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || '(ohne Namen)', start: day, end: last, time, endTime, done: isDone(doneField, r.values[doneField?.id ?? '']) });
         }
       }, 'read');
     }
@@ -3026,7 +3128,7 @@ export class SessionService {
           continue;
         }
         const r = await this.runAutomationActions(model, a, [after]);
-        await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), ...r });
+        await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), causeTxId: e.txId, ...r });
       }
     }
   }
@@ -3353,8 +3455,8 @@ export class SessionService {
     return (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [id]), 'read'))[id] ?? '';
   }
 
-  private async logAutomationRun(r: { appId: string; a: AutomationDef; trigger: AutomationRun['trigger']; records: number; label?: string; ok: boolean; message: string; txIds: string[] }): Promise<AutomationRun> {
-    const run: AutomationRun = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: r.appId, automationId: r.a.id, name: r.a.name, trigger: r.trigger, records: r.records, ...(r.label ? { label: r.label } : {}), ok: r.ok, message: r.message, txIds: r.txIds };
+  private async logAutomationRun(r: { appId: string; a: AutomationDef; trigger: AutomationRun['trigger']; records: number; label?: string; causeTxId?: string; ok: boolean; message: string; txIds: string[] }): Promise<AutomationRun> {
+    const run: AutomationRun = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: r.appId, automationId: r.a.id, name: r.a.name, trigger: r.trigger, records: r.records, ...(r.label ? { label: r.label } : {}), ok: r.ok, message: r.message, txIds: r.txIds, ...(r.causeTxId ? { causeTxId: r.causeTxId } : {}) };
     const prev = await this.automationRuns();
     await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
     return run;
@@ -3436,18 +3538,24 @@ export class SessionService {
       contacts: [],
       focus: day.focus.filter((f) => !f.done).map((f) => f.label),
     };
-    let cockpit: string | null = null;
+    const own = await this.dayPlanApp();
+    if (own) overview.goal = dayEntryOf(own.days, today)?.goal || null;
     for (const app of await this.listApps()) {
       const model = await this.svc.model(app.id);
-      const days = !cockpit && model.def['x-cuong-lifeos'] === 1 ? await this.dayEntries(model) : null;
-      if (days) {
-        cockpit = app.id;
-        overview.goal = dayEntryOf(days, today)?.goal || null;
-      }
       const contacts = model.def['x-cuong-crm'] === 1 ? model.def.tables.find((t) => t.key === 'kontakte' && !t.archived) : undefined;
       if (contacts) overview.contacts.push(...(await this.contactsDue(model, contacts, today)));
     }
-    return { overview, cockpit };
+    return { overview, cockpit: own?.appId ?? null };
+  }
+
+  /** Life-OS-App, in der „Mein Tag“ eingerichtet ist, mit den Einträgen ihrer Tage. */
+  private async dayPlanApp(): Promise<{ appId: string; days: DayEntry[] } | null> {
+    for (const app of await this.listApps()) {
+      const model = await this.svc.model(app.id);
+      const days = model.def['x-cuong-lifeos'] === 1 ? await this.dayEntries(model) : null;
+      if (days) return { appId: app.id, days };
+    }
+    return null;
   }
 
   /** Namen der Kontakte mit offenen Erinnerungen bis heute, die neuesten zuerst. */
@@ -4097,7 +4205,8 @@ export class SessionService {
 
   /**
    * Macht eine Transaktion rückgängig, indem die Umkehrung als NEUE Transaktion geschrieben wird.
-   * Konflikt, wenn ein betroffener Datensatz seitdem erneut geändert wurde (_hlc ≠ HLC des Eintrags).
+   * Konflikt, wenn ein betroffener Datensatz seitdem erneut geändert wurde. Ausnahme (ADR-0116): Hat eine Automation auf genau
+   * diese Transaktion hin denselben Datensatz ergänzt (etwa „Erledigt am“), gehört das dazu und wird mit zurückgenommen.
    */
   async undo(txId: string): Promise<Result<{ txId: string }>> {
     const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), 'read');
@@ -4107,46 +4216,60 @@ export class SessionService {
     if (entries.some((e) => e.kind === 'app.delete')) return err(forgeError('undo.not_supported', 'Eine gelöschte App kommt über den Schnappschuss „Vor dem Löschen der App …“ unter „Daten & Sicherung“ zurück'));
     if (entries.some((e) => e.kind === 'record.purge' || e.kind === 'tx.undo' || e.payload.purged)) return err(forgeError('undo.not_supported', 'Endgültig gelöschte Daten und Rückgängig-Schritte können nicht rückgängig gemacht werden'));
 
+    const conflict = () => fail(forgeError('undo.conflict', 'Der Datensatz wurde seitdem erneut geändert – Rückgängig nicht möglich'));
     const newTx = this.ws.uuid.next();
-    const r = await inWriteTransaction(
-      this.ws,
-      this.session.actor,
-      async (tx, ctx) => {
-        if (await isUndone(tx, txId)) return fail(forgeError('undo.already', 'Wurde bereits rückgängig gemacht'));
-        for (const e of [...entries].reverse()) {
-          const tm = requireTable(await this.svc.model(e.appId!), e.tableId!);
-          const current = await getRecord(tx, tm, e.recordId!, { includeDeleted: true });
-          if (!current || current.hlc !== e.hlc) return fail(forgeError('undo.conflict', 'Der Datensatz wurde seitdem erneut geändert – Rückgängig nicht möglich'));
-          switch (e.kind) {
-            case 'record.insert':
-              await deleteRecord(tx, ctx, tm, current.id);
-              break;
-            case 'record.delete':
-              await restoreRecord(tx, ctx, tm, current.id);
-              break;
-            case 'record.restore':
-              await deleteRecord(tx, ctx, tm, current.id);
-              break;
-            case 'record.update': {
-              const before = (e.payload.before ?? {}) as Record<string, unknown>;
-              const patch: Record<string, unknown> = {};
-              for (const [fieldId, json] of Object.entries(before)) {
-                const m = tm.fields.get(fieldId);
-                if (!m) continue;
-                const v = m.module.fromJson(json, m.spec);
-                if (!v.ok) return fail(forgeError('undo.value', `Alter Wert für „${m.field.label}“ nicht lesbar`));
-                patch[fieldId] = v.value;
+    const attempt = async () => {
+      const reactions = new Set((await this.automationRuns()).filter((r) => r.causeTxId === txId).flatMap((r) => r.txIds));
+      return inWriteTransaction(
+        this.ws,
+        this.session.actor,
+        async (tx, ctx) => {
+          if (await isUndone(tx, txId)) return fail(forgeError('undo.already', 'Wurde bereits rückgängig gemacht'));
+          const later = await journalAfterTx(tx, txId);
+          if (later.some((e) => e.kind !== 'record.update' || !reactions.has(e.txId))) return conflict();
+          const touched = new Set<string>();
+          for (const e of [...entries, ...later].sort((x, y) => y.seq - x.seq)) {
+            const tm = requireTable(await this.svc.model(e.appId!), e.tableId!);
+            const current = await getRecord(tx, tm, e.recordId!, { includeDeleted: true });
+            if (!current || (!touched.has(current.id) && current.hlc !== e.hlc)) return conflict();
+            touched.add(current.id);
+            switch (e.kind) {
+              case 'record.insert':
+                await deleteRecord(tx, ctx, tm, current.id);
+                break;
+              case 'record.delete':
+                await restoreRecord(tx, ctx, tm, current.id);
+                break;
+              case 'record.restore':
+                await deleteRecord(tx, ctx, tm, current.id);
+                break;
+              case 'record.update': {
+                const before = (e.payload.before ?? {}) as Record<string, unknown>;
+                const patch: Record<string, unknown> = {};
+                for (const [fieldId, json] of Object.entries(before)) {
+                  const m = tm.fields.get(fieldId);
+                  if (!m) continue;
+                  const v = m.module.fromJson(json, m.spec);
+                  if (!v.ok) return fail(forgeError('undo.value', `Alter Wert für „${m.field.label}“ nicht lesbar`));
+                  patch[fieldId] = v.value;
+                }
+                await updateRecord(tx, ctx, tm, current.id, patch as FieldValues, current.version);
+                break;
               }
-              await updateRecord(tx, ctx, tm, current.id, patch as FieldValues, current.version);
-              break;
             }
           }
-        }
-        await writeJournal(tx, ctx, { kind: 'tx.undo', payload: { undoOf: txId } });
-      },
-      undefined,
-      { txId: newTx },
-    );
+          await writeJournal(tx, ctx, { kind: 'tx.undo', payload: { undoOf: txId } });
+        },
+        undefined,
+        { txId: newTx },
+      );
+    };
+    let r = await attempt();
+    // Eine Automation, die gerade noch auf diese Änderung reagiert, vermerkt ihren Lauf erst am Ende
+    if (!r.ok && r.error.code === 'undo.conflict') {
+      await this.svc.automationsIdle();
+      r = await attempt();
+    }
     if (!r.ok) return r;
     await this.svc.emitTx(newTx, this.session.origin);
     return ok({ txId: newTx });
@@ -5404,6 +5527,8 @@ export interface CalendarEvent {
   end: string;
   /** Uhrzeit HH:MM bei Zeitpunkten, sonst null. */
   time: string | null;
+  /** Uhrzeit des Endes HH:MM, wenn die Quelle ein Ende mit Uhrzeit hat. */
+  endTime: string | null;
   done: boolean;
 }
 
@@ -5533,6 +5658,20 @@ export interface CalendarOverview {
 }
 
 /** Lokale Uhrzeit HH:MM eines gespeicherten Zeitpunkts (UTC). */
+/**
+ * Tag und Uhrzeit, zu denen ein Eintrag einer Aufgabenquelle fällig ist. Die Uhrzeit steht im Zeitpunkt selbst oder, neben einem
+ * reinen Datum, im ersten Uhrzeit-Feld (so bei „Erinnerungen“, ADR-0106). Mitternacht = ohne Uhrzeit, wie bei ganztägigen Terminen.
+ */
+function dueMoment(t: TableDef, dateField: FieldDef): (values: RecordData['values']) => { day: string | null; time: string | null } {
+  const type = dateField.type as 'date' | 'datetime';
+  const timeField = type === 'date' ? t.fields.find((f) => f.type === 'time' && !f.archived) : undefined;
+  return (values) => {
+    const value = values[dateField.id];
+    const time = type === 'datetime' ? localTime(value) : timeField ? String(values[timeField.id] ?? '').slice(0, 5) : null;
+    return { day: dayOf(value, type), time: time && time !== '00:00' ? time : null };
+  };
+}
+
 function localTime(v: unknown): string | null {
   const ms = typeof v === 'string' ? Date.parse(v) : NaN;
   if (!Number.isFinite(ms)) return null;
@@ -5595,6 +5734,19 @@ export interface PlanDay {
   /** Offene Aufgaben mit Fälligkeit an diesem Tag. */
   tasks: TaskItem[];
   focus: PlanFocusItem[];
+  /** Zeitblöcke dieses Tages (ADR-0116), auch für Aufgaben mit anderer Fälligkeit. */
+  blocks: PlanBlock[];
+}
+
+/** Skyline (ADR-0116): heute und die nächsten drei Tage. */
+export interface SkylineOverview {
+  today: string;
+  days: SkylineDay[];
+  /** Gewählte Kalender- und Aufgabentabellen; ohne beide zeigt die Startseite, wie man sie wählt. */
+  sources: { calendars: number; tasks: number };
+  /** Life-OS-App, in der „Mein Tag“ eingerichtet ist. */
+  cockpit: string | null;
+  truncated: boolean;
 }
 
 export interface PlanOverview {

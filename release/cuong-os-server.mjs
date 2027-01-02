@@ -10168,7 +10168,7 @@ function filterProblems(f, field2, relations) {
   }
   return out;
 }
-function widgetProblems(w, measureField, groupField, relations) {
+function widgetProblems(w, measureField, groupField2, relations) {
   const out = [];
   if (w.measure.fn !== "count") {
     if (!w.measure.fieldId) out.push({ code: "widget.measure_field", at: "/measure", message: "Summe, Durchschnitt, Minimum und Maximum brauchen ein Zahlenfeld" });
@@ -10184,10 +10184,10 @@ function widgetProblems(w, measureField, groupField, relations) {
     out.push({ code: "widget.group_missing", at: "", message: "Diagramme und Tabellen brauchen ein Feld zum Gruppieren" });
     return out;
   }
-  if (groupField) {
-    const inverse = relations.some((r) => r.to.inverseFieldId === groupField.id) || groupField.options?.multiple === true;
-    if (!GROUP_FIELD_TYPES.includes(groupField.type) || inverse) out.push({ code: "widget.group_type", at: "/groupBy/fieldId", message: `Nach „${groupField.label}“ kann nicht gruppiert werden` });
-    const isDate = DATE_GROUP_TYPES.includes(groupField.type);
+  if (groupField2) {
+    const inverse = relations.some((r) => r.to.inverseFieldId === groupField2.id) || groupField2.options?.multiple === true;
+    if (!GROUP_FIELD_TYPES.includes(groupField2.type) || inverse) out.push({ code: "widget.group_type", at: "/groupBy/fieldId", message: `Nach „${groupField2.label}“ kann nicht gruppiert werden` });
+    const isDate = DATE_GROUP_TYPES.includes(groupField2.type);
     if (isDate && !w.groupBy.bucket) out.push({ code: "widget.bucket_missing", at: "/groupBy", message: "Bei Datumsfeldern bitte ein Zeitraster wählen (Tag, Woche, Monat, Quartal, Jahr)" });
     if (!isDate && w.groupBy.bucket) out.push({ code: "widget.bucket_type", at: "/groupBy/bucket", message: "Ein Zeitraster gibt es nur bei Datumsfeldern" });
     if (w.type === "line" && !isDate) out.push({ code: "widget.line_date", at: "/groupBy/fieldId", message: "Ein Liniendiagramm braucht ein Datumsfeld als Achse" });
@@ -11778,6 +11778,14 @@ const toEntry = (r) => ({
 });
 async function journalOfTx(tx, txId) {
   return (await tx.all(`SELECT ${JOURNAL_COLS} FROM _forge_journal WHERE tx_id = ? ORDER BY seq`, [txId])).map(toEntry);
+}
+async function journalAfterTx(tx, txId) {
+  const rows = await tx.all(
+    `SELECT ${JOURNAL_COLS} FROM (SELECT table_id AS of_table, record_id AS of_record, max(hlc) AS since FROM _forge_journal WHERE tx_id = ? GROUP BY table_id, record_id)
+     JOIN _forge_journal ON table_id = of_table AND record_id = of_record AND hlc > since ORDER BY seq`,
+    [txId]
+  );
+  return rows.map(toEntry);
 }
 async function journalByClientOpId(tx, clientOpId) {
   const [r] = await tx.all(`SELECT ${JOURNAL_COLS} FROM _forge_journal WHERE client_op_id = ?`, [clientOpId]);
@@ -29312,6 +29320,44 @@ function withFocus(p, day, refs, today) {
   for (const d of days2.slice(0, Math.max(0, days2.length - FOCUS_DAYS_MAX))) delete focus[d];
   return { focus };
 }
+const BLOCK_MIN_MINUTES = 5;
+const BLOCK_MAX_MINUTES = 12 * 60;
+const BLOCKS_PER_DAY = 40;
+function clockMinutes(at) {
+  const m = typeof at === "string" ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(at) : null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+function blockProblem(b) {
+  const start = clockMinutes(b.at);
+  if (start === null) return "Ungültige Uhrzeit";
+  const n = b.minutes;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < BLOCK_MIN_MINUTES || n > BLOCK_MAX_MINUTES) return "Die Dauer liegt zwischen 5 Minuten und 12 Stunden";
+  return start + n > 24 * 60 ? "Der Zeitblock muss vor Mitternacht enden" : null;
+}
+function readBlocks(raw) {
+  const out = {};
+  const src = raw?.blocks;
+  if (!src || typeof src !== "object" || Array.isArray(src)) return out;
+  for (const [day, entries] of Object.entries(src)) {
+    if (!isDay(day) || !entries || typeof entries !== "object" || Array.isArray(entries)) continue;
+    const list2 = [];
+    for (const [recordId, x2] of Object.entries(entries)) {
+      const r = x2 ?? {};
+      const appId = str(r.appId), tableId = str(r.tableId), at = str(r.at);
+      if (!appId || !tableId || !at || blockProblem({ at, minutes: r.minutes })) continue;
+      list2.push({ appId, tableId, recordId, at, minutes: r.minutes });
+    }
+    if (list2.length) out[day] = list2.sort((a, b) => a.at !== b.at ? a.at < b.at ? -1 : 1 : a.recordId < b.recordId ? -1 : 1).slice(0, BLOCKS_PER_DAY);
+  }
+  return out;
+}
+function blockPatch(storedDays, day, ref, block2, today) {
+  const keepFrom = shiftDay(today, -14);
+  return {
+    ...Object.fromEntries(storedDays.filter((d) => d < keepFrom && d !== day).map((d) => [d, null])),
+    [day]: { [ref.recordId]: block2 && { appId: ref.appId, tableId: ref.tableId, at: block2.at, minutes: block2.minutes } }
+  };
+}
 function rescheduleValue(current, day, type) {
   if (day === null) return null;
   if (type === "date") return day;
@@ -29379,6 +29425,70 @@ function progressPercent(value, type, scale) {
   return clamp(Number(pct < -1n ? -1n : pct > 101n ? 101n : pct));
 }
 const quarterOf = (day) => Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1;
+const SKYLINE_DAYS = 4;
+const EVENT_MINUTES = 60;
+const TASK_MINUTES = 30;
+const HOUSE_MAX_MINUTES = 12 * 60;
+const WAITING_MAX = 12;
+const MIDNIGHT = 24 * 60;
+const NIGHT_END = 6 * 60;
+const GROUP_LABELS = [/^(kalender|calendar)$/i, /^(lebensbereich|life area)$/i, /^(bereich|area)$/i, /^(liste|list)$/i, /^(kategorie|category)$/i, /^(gruppe|group)$/i, /^(art|typ|type)$/i, /^(projekt|project)$/i];
+function groupField(t) {
+  const usable = t.fields.filter((f) => !f.archived && f.id !== t.primaryFieldId && (f.type === "text" || f.type === "single_select" || f.type === "reference" && f.options?.multiple !== true));
+  for (const re of GROUP_LABELS) {
+    const hit = usable.find((f) => re.test(f.label.trim()));
+    if (hit) return hit;
+  }
+  return null;
+}
+function eventOnDay(e, day) {
+  if (day < e.start || day > e.end) return null;
+  const from = clockMinutes(e.time);
+  const until = clockMinutes(e.endTime);
+  if (from === null || e.end > e.start && until === null) return "all-day";
+  const start = day === e.start ? from : 0;
+  let end = day < e.end ? MIDNIGHT : until ?? start;
+  if (day > e.start && end <= NIGHT_END) return null;
+  const openEnd = end <= start;
+  if (openEnd) end = Math.min(MIDNIGHT, start + EVENT_MINUTES);
+  return end - start > HOUSE_MAX_MINUTES ? "all-day" : { start, end, openEnd };
+}
+function skylineDay(day, x2, groups = /* @__PURE__ */ new Map()) {
+  const focus = x2.focus[day] ?? [];
+  const blocks = x2.blocks[day] ?? [];
+  const rank = (r) => focus.findIndex((f) => sameRef(f, r));
+  const inFocus = (r) => rank(r) >= 0;
+  const houses = [];
+  const allDay = [];
+  const build = (kind, r, at, block2, canComplete) => houses.push({ appId: r.appId, tableId: r.tableId, recordId: r.recordId, kind, label: r.label, group: groups.get(r.recordId) || r.tableName, ...at, block: block2, focus: inFocus(r) ? rank(r) : null, done: r.done, canComplete });
+  for (const e of x2.events) {
+    const at = eventOnDay(e, day);
+    if (at === "all-day") allDay.push({ appId: e.appId, tableId: e.tableId, recordId: e.recordId, label: e.label });
+    else if (at) build("event", e, at, false, false);
+  }
+  for (const b of blocks) {
+    const start = clockMinutes(b.at);
+    if (start !== null && !houses.some((h) => sameRef(h, b))) build("task", b, { start, end: Math.min(MIDNIGHT, start + b.minutes), openEnd: false }, true, b.canComplete);
+  }
+  const planned = new Set(Object.entries(x2.blocks).filter(([d]) => d >= x2.today).flatMap(([, list2]) => list2.map((b) => b.recordId)));
+  const waiting = [];
+  const wait = (r, due) => {
+    if (!planned.has(r.recordId) && ![...houses, ...allDay, ...waiting].some((o) => sameRef(o, r))) waiting.push({ appId: r.appId, tableId: r.tableId, recordId: r.recordId, label: r.label, due, focus: inFocus(r) });
+  };
+  let stars = 0;
+  for (const t of x2.tasks) {
+    if (blocks.some((b) => sameRef(b, t))) continue;
+    const start = t.day === day ? clockMinutes(t.time) : null;
+    if (start !== null) build("task", t, { start, end: Math.min(MIDNIGHT, start + TASK_MINUTES), openEnd: true }, false, t.canComplete);
+    else if (t.done) stars += t.day === day ? 1 : 0;
+    else if (t.day === null || t.day <= day || inFocus(t)) wait(t, t.day);
+  }
+  for (const f of focus) if (!f.done) wait(f, null);
+  const order = (w) => w.focus ? rank(w) : focus.length + (w.due === day ? 0 : w.due ? 1 : 2);
+  waiting.sort((a, b) => order(a) - order(b) || (a.due === b.due ? a.label.localeCompare(b.label, "de") : (a.due ?? "") < (b.due ?? "") ? -1 : 1));
+  houses.sort((a, b) => a.start - b.start || a.end - b.end || a.label.localeCompare(b.label, "de"));
+  return { day, goal: x2.goals[day] || null, houses, allDay, waiting: waiting.slice(0, WAITING_MAX), moreWaiting: waiting.length > WAITING_MAX, stars };
+}
 function linkCandidates(target, from, tables) {
   const out = [];
   const parts = target.split("/");
@@ -30121,7 +30231,7 @@ class SessionService {
       if (!tm || dueSourceProblem(s, tm.table)) continue;
       const dateField = tm.table.fields.find((f) => f.id === s.dateFieldId);
       const type = dateField.type;
-      const timeField = type === "date" ? tm.table.fields.find((f) => f.type === "time" && !f.archived) : void 0;
+      const moment = dueMoment(tm.table, dateField);
       const args2 = range(dateField, type);
       sources.push({ appId: s.appId, appName, table: tm.table, type });
       const doneField = s.doneFieldId ? tm.table.fields.find((f) => f.id === s.doneFieldId) : void 0;
@@ -30136,9 +30246,7 @@ class SessionService {
         const labels = await recordLabels(tx, tm, q2.records.map((r) => r.id));
         for (const r of q2.records) {
           if (isDone(doneField, r.values[doneField?.id ?? ""])) continue;
-          const value = r.values[dateField.id];
-          const time2 = type === "datetime" ? localTime(value) : timeField ? String(r.values[timeField.id] ?? "").slice(0, 5) : null;
-          rows.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", day: dayOf$1(value, type), time: time2 && time2 !== "00:00" ? time2 : null, canComplete: !!doneField });
+          rows.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", ...moment(r.values), canComplete: !!doneField });
         }
       }, "read");
     }
@@ -30204,13 +30312,15 @@ class SessionService {
     const isTaskTable = (appId, tableId) => settings.due.some((d) => d.appId === appId && d.tableId === tableId);
     const events = cal.value.events.filter((e) => !isTaskTable(e.appId, e.tableId));
     const plan = await this.planningSettings();
+    const { blocks } = await this.planBlocks();
     const out = [];
     for (const day of range) {
       out.push({
         day,
         events: events.filter((e) => e.start <= day && e.end >= day),
         tasks: tasks.items.filter((i2) => i2.day === day),
-        focus: await this.resolveFocus(plan.focus[day] ?? [], settings.due)
+        focus: await this.resolveFocus(plan.focus[day] ?? [], settings.due),
+        blocks: blocks[day] ?? []
       });
     }
     const done = await this.countDone(from, to, settings.due);
@@ -30244,9 +30354,9 @@ class SessionService {
     }
     return out;
   }
-  /** Erledigte Einträge der Aufgabenquellen mit Fälligkeit im Zeitraum (nur Quellen mit Erledigt-Feld). */
-  async countDone(from, to, due) {
-    let n = 0;
+  /** Erledigte Einträge der Aufgabenquellen mit Fälligkeit im Zeitraum: Abfrage je Quelle mit Erledigt-Feld. */
+  async doneQueries(from, to, due) {
+    const out = [];
     for (const s of due) {
       const tm = (await this.svc.model(s.appId).catch(() => void 0))?.tables.get(s.tableId);
       if (!tm || dueSourceProblem(s, tm.table) || !s.doneFieldId) continue;
@@ -30256,10 +30366,13 @@ class SessionService {
       const type = dateField.type;
       const values = doneValues(doneField);
       const doneFilter = doneField.type === "boolean" ? { op: "eq", field: doneField.id, value: true } : values.length ? { op: "in", field: doneField.id, value: values } : null;
-      if (!doneFilter) continue;
-      const where = { op: "and", args: [{ op: "gte", field: dateField.id, value: dayBound(from, type) }, { op: "lt", field: dateField.id, value: dayBound(shiftDay(to, 1), type) }, doneFilter] };
-      n += await this.ws.storage.transaction(async (tx) => (await runQuery(tx, tm, { tableId: s.tableId, where, limit: 1 })).total, "read");
+      if (doneFilter) out.push({ source: s, tm, dateField, where: { op: "and", args: [{ op: "gte", field: dateField.id, value: dayBound(from, type) }, { op: "lt", field: dateField.id, value: dayBound(shiftDay(to, 1), type) }, doneFilter] } });
     }
+    return out;
+  }
+  async countDone(from, to, due) {
+    let n = 0;
+    for (const { source, tm, where } of await this.doneQueries(from, to, due)) n += await this.ws.storage.transaction(async (tx) => (await runQuery(tx, tm, { tableId: source.tableId, where, limit: 1 })).total, "read");
     return n;
   }
   /** Fokus eines Tages setzen (höchstens drei Einträge; leere Liste entfernt ihn). Gerätebezogene Einstellung, kein Command. */
@@ -30275,6 +30388,28 @@ class SessionService {
     await updateWorkspaceSettings(this.ws, { planning: { focus: patch } });
     return ok(await this.resolveFocus(next.focus[day] ?? [], (await this.nexusSettings()).due));
   }
+  /** Gespeicherte Zeitblöcke; `stored` nennt alle Tage in der Einstellung, auch leere. */
+  async planBlocks() {
+    const raw = (await getWorkspaceSettings(this.ws)).planning;
+    return { blocks: readBlocks(raw), stored: Object.keys(raw?.blocks ?? {}) };
+  }
+  /**
+   * Zeitblock setzen oder entfernen (`null`, ADR-0116): wann an diesem Tag an dem Eintrag gearbeitet wird. Wie der Fokus eine
+   * Einstellung, kein Command – Fälligkeit und Eintrag bleiben unverändert.
+   */
+  async setPlanBlock(day, ref, block2) {
+    if (!isDay(day)) return err$2(forgeError("planning.range", "Ungültiger Tag"));
+    const to = { appId: String(ref?.appId ?? ""), tableId: String(ref?.tableId ?? ""), recordId: String(ref?.recordId ?? "") };
+    const { blocks, stored } = await this.planBlocks();
+    if (block2) {
+      const others = (blocks[day] ?? []).filter((b) => b.recordId !== to.recordId).length;
+      const bad2 = blockProblem(block2) ?? (others >= BLOCKS_PER_DAY ? `Höchstens ${BLOCKS_PER_DAY} Zeitblöcke an einem Tag` : null);
+      if (bad2) return err$2(forgeError("planning.block", bad2));
+      if (!await this.getRecord(to.appId, to.tableId, to.recordId)) return err$2(forgeError("record.not_found", "Eintrag nicht gefunden"));
+    }
+    await updateWorkspaceSettings(this.ws, { planning: { blocks: blockPatch(stored, day, to, block2, this.today()) } });
+    return ok(block2 && { ...to, at: block2.at, minutes: block2.minutes });
+  }
   /** Aufgabe auf einen Tag verschieben oder das Datum entfernen (`record.update` mit Journal und Rückgängig). */
   async rescheduleTask(appId, tableId, recordId, day) {
     if (day !== null && !isDay(day)) return err$2(forgeError("tasks.date", `Ungültiges Datum: „${String(day)}“`));
@@ -30288,6 +30423,78 @@ class SessionService {
     const r = await this.execute({ type: "record.update", appId, tableId, recordId, patch: { [field2.id]: value }, expectedVersion: cur.version });
     if (!r.ok) return err$2(r.error);
     return ok({ txId: r.txId });
+  }
+  // ================= Skyline: der Tag als Stadt (ADR-0116) =================
+  /**
+   * Heute und die nächsten drei Tage: Termine, Aufgaben mit Uhrzeit und Zeitblöcke als Häuser, dazu Ganztägiges, Ziel des Tages
+   * und die offenen Aufgaben, die noch keinen Platz haben. Nur lesen.
+   */
+  async skyline() {
+    const today = this.today();
+    const days2 = Array.from({ length: SKYLINE_DAYS }, (_, i2) => shiftDay(today, i2));
+    const last = days2[days2.length - 1];
+    const { due } = await this.nexusSettings();
+    const isTaskTable = (x2) => due.some((d) => d.appId === x2.appId && d.tableId === x2.tableId);
+    const calendar = unwrap(await this.calendarEvents(today, last));
+    const events = calendar.events.filter((e) => !isTaskTable(e));
+    const dated = await this.openDue(TASKS_PER_SOURCE, (f, type) => [{ op: "is_not_empty", field: f.id }, { op: "lt", field: f.id, value: dayBound(shiftDay(last, 1), type) }]);
+    const undated = await this.openDue(DUE_PER_SOURCE, (f) => [{ op: "is_empty", field: f.id }]);
+    const tasks = [...dated.rows, ...undated.rows].map((t) => ({ ...t, done: false }));
+    for (const { source, tm, dateField, where } of await this.doneQueries(today, last, due)) {
+      const moment = dueMoment(tm.table, dateField);
+      await this.ws.storage.transaction(async (tx) => {
+        const q2 = await runQuery(tx, tm, { tableId: source.tableId, where, limit: TASKS_PER_SOURCE });
+        const labels = await recordLabels(tx, tm, q2.records.map((r) => r.id));
+        for (const r of q2.records) tasks.push({ appId: source.appId, tableId: source.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", ...moment(r.values), done: true, canComplete: true });
+      }, "read");
+    }
+    const { focus } = await this.planningSettings();
+    const blocks = Object.fromEntries(Object.entries((await this.planBlocks()).blocks).filter(([day]) => day >= today));
+    const items2 = new Map((await this.resolveFocus([...days2.flatMap((d) => focus[d] ?? []), ...Object.values(blocks).flat()], due)).map((x2) => [x2.recordId, x2]));
+    const known = (list2) => list2.flatMap((r) => {
+      const x2 = items2.get(r.recordId);
+      return x2 ? [{ ...r, label: x2.label, tableName: x2.tableName, done: x2.done, canComplete: x2.canComplete }] : [];
+    });
+    const plan = await this.dayPlanApp();
+    const input = {
+      today,
+      events,
+      tasks,
+      focus: Object.fromEntries(days2.map((d) => [d, known(focus[d] ?? [])])),
+      blocks: Object.fromEntries(Object.entries(blocks).map(([d, list2]) => [d, known(list2)])),
+      goals: Object.fromEntries(days2.map((d) => [d, plan && dayEntryOf(plan.days, d)?.goal || ""]))
+    };
+    const groups = await this.groupsOf([...events, ...tasks.filter((t) => t.time), ...Object.values(input.blocks).flat()]);
+    return {
+      today,
+      days: days2.map((d) => skylineDay(d, input, groups)),
+      sources: { calendars: calendar.sources.filter((s) => !isTaskTable(s)).length, tasks: dated.sources.length },
+      cockpit: plan?.appId ?? null,
+      truncated: calendar.truncated || dated.truncated
+    };
+  }
+  /** Gruppe je Eintrag (Kalender, Lebensbereich, Kategorie …); Einträge ohne Angabe fehlen. */
+  async groupsOf(refs) {
+    const out = /* @__PURE__ */ new Map();
+    const tables = /* @__PURE__ */ new Map();
+    for (const r of refs) tables.set(`${r.appId} ${r.tableId}`, [...tables.get(`${r.appId} ${r.tableId}`) ?? [], r]);
+    for (const list2 of tables.values()) {
+      const model = await this.svc.model(list2[0].appId);
+      const tm = model.tables.get(list2[0].tableId);
+      const field2 = tm && groupField(tm.table);
+      if (!tm || !field2) continue;
+      const target = field2.type === "reference" ? model.tables.get(tm.fields.get(field2.id)?.relation?.to.tableId ?? "") : void 0;
+      if (field2.type === "reference" && !target) continue;
+      await this.ws.storage.transaction(async (tx) => {
+        const values = await recordLabels(tx, tm, list2.map((r) => r.recordId), void 0, field2.id);
+        const names = target && await recordLabels(tx, target, Object.values(values).filter(Boolean));
+        for (const [id, v] of Object.entries(values)) {
+          const name = (names ? names[v] : v)?.trim();
+          if (name) out.set(id, name);
+        }
+      }, "read");
+    }
+    return out;
   }
   // ================= Jahresplanung (ADR-0097) =================
   /** Gewählte Zielquellen (pro Gerät, Workspace-Einstellung `planning.goals`). */
@@ -30439,7 +30646,8 @@ class SessionService {
           if (last < from || day > to) continue;
           const wholeDay = st === "datetime" && et2 === "datetime" && localTime(r.values[start.id]) === "00:00" && localTime(r.values[end.id]) === "00:00";
           const time2 = st === "datetime" && !wholeDay ? localTime(r.values[start.id]) : null;
-          events.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", start: day, end: last, time: time2, done: isDone(doneField, r.values[doneField?.id ?? ""]) });
+          const endTime = et2 === "datetime" && !wholeDay ? localTime(r.values[end.id]) : null;
+          events.push({ appId: s.appId, appName, tableId: s.tableId, tableName: tm.table.name, recordId: r.id, label: labels[r.id] || "(ohne Namen)", start: day, end: last, time: time2, endTime, done: isDone(doneField, r.values[doneField?.id ?? ""]) });
         }
       }, "read");
     }
@@ -31997,7 +32205,7 @@ class SessionService {
           continue;
         }
         const r = await this.runAutomationActions(model, a, [after]);
-        await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), ...r });
+        await this.logAutomationRun({ appId: e.appId, a, trigger: a.trigger.kind, records: 1, label: await this.recordLabel(model, t.id, after.id), causeTxId: e.txId, ...r });
       }
     }
   }
@@ -32304,7 +32512,7 @@ class SessionService {
     return (await this.ws.storage.transaction((tx) => recordLabels(tx, tm, [id]), "read"))[id] ?? "";
   }
   async logAutomationRun(r) {
-    const run = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: r.appId, automationId: r.a.id, name: r.a.name, trigger: r.trigger, records: r.records, ...r.label ? { label: r.label } : {}, ok: r.ok, message: r.message, txIds: r.txIds };
+    const run = { id: this.ws.uuid.next(), at: this.ws.nowIso(), appId: r.appId, automationId: r.a.id, name: r.a.name, trigger: r.trigger, records: r.records, ...r.label ? { label: r.label } : {}, ok: r.ok, message: r.message, txIds: r.txIds, ...r.causeTxId ? { causeTxId: r.causeTxId } : {} };
     const prev = await this.automationRuns();
     await updateWorkspaceSettings(this.ws, { automationRuns: [run, ...prev].slice(0, RUN_LOG_SIZE) });
     return run;
@@ -32377,18 +32585,23 @@ class SessionService {
       contacts: [],
       focus: day.focus.filter((f) => !f.done).map((f) => f.label)
     };
-    let cockpit = null;
+    const own = await this.dayPlanApp();
+    if (own) overview.goal = dayEntryOf(own.days, today)?.goal || null;
     for (const app of await this.listApps()) {
       const model = await this.svc.model(app.id);
-      const days2 = !cockpit && model.def["x-cuong-lifeos"] === 1 ? await this.dayEntries(model) : null;
-      if (days2) {
-        cockpit = app.id;
-        overview.goal = dayEntryOf(days2, today)?.goal || null;
-      }
       const contacts = model.def["x-cuong-crm"] === 1 ? model.def.tables.find((t) => t.key === "kontakte" && !t.archived) : void 0;
       if (contacts) overview.contacts.push(...await this.contactsDue(model, contacts, today));
     }
-    return { overview, cockpit };
+    return { overview, cockpit: own?.appId ?? null };
+  }
+  /** Life-OS-App, in der „Mein Tag“ eingerichtet ist, mit den Einträgen ihrer Tage. */
+  async dayPlanApp() {
+    for (const app of await this.listApps()) {
+      const model = await this.svc.model(app.id);
+      const days2 = model.def["x-cuong-lifeos"] === 1 ? await this.dayEntries(model) : null;
+      if (days2) return { appId: app.id, days: days2 };
+    }
+    return null;
   }
   /** Namen der Kontakte mit offenen Erinnerungen bis heute, die neuesten zuerst. */
   async contactsDue(model, table, today) {
@@ -32997,7 +33210,8 @@ class SessionService {
   }
   /**
    * Macht eine Transaktion rückgängig, indem die Umkehrung als NEUE Transaktion geschrieben wird.
-   * Konflikt, wenn ein betroffener Datensatz seitdem erneut geändert wurde (_hlc ≠ HLC des Eintrags).
+   * Konflikt, wenn ein betroffener Datensatz seitdem erneut geändert wurde. Ausnahme (ADR-0116): Hat eine Automation auf genau
+   * diese Transaktion hin denselben Datensatz ergänzt (etwa „Erledigt am“), gehört das dazu und wird mit zurückgenommen.
    */
   async undo(txId) {
     const entries = await this.ws.storage.transaction((tx) => journalOfTx(tx, txId), "read");
@@ -33006,46 +33220,59 @@ class SessionService {
     if (entries.some((e) => e.kind.startsWith("html."))) return err$2(forgeError("undo.not_supported", "Änderungen an HTML-Apps werden über deren Fassungen zurückgenommen"));
     if (entries.some((e) => e.kind === "app.delete")) return err$2(forgeError("undo.not_supported", "Eine gelöschte App kommt über den Schnappschuss „Vor dem Löschen der App …“ unter „Daten & Sicherung“ zurück"));
     if (entries.some((e) => e.kind === "record.purge" || e.kind === "tx.undo" || e.payload.purged)) return err$2(forgeError("undo.not_supported", "Endgültig gelöschte Daten und Rückgängig-Schritte können nicht rückgängig gemacht werden"));
+    const conflict = () => fail(forgeError("undo.conflict", "Der Datensatz wurde seitdem erneut geändert – Rückgängig nicht möglich"));
     const newTx = this.ws.uuid.next();
-    const r = await inWriteTransaction(
-      this.ws,
-      this.session.actor,
-      async (tx, ctx) => {
-        if (await isUndone(tx, txId)) return fail(forgeError("undo.already", "Wurde bereits rückgängig gemacht"));
-        for (const e of [...entries].reverse()) {
-          const tm = requireTable(await this.svc.model(e.appId), e.tableId);
-          const current = await getRecord(tx, tm, e.recordId, { includeDeleted: true });
-          if (!current || current.hlc !== e.hlc) return fail(forgeError("undo.conflict", "Der Datensatz wurde seitdem erneut geändert – Rückgängig nicht möglich"));
-          switch (e.kind) {
-            case "record.insert":
-              await deleteRecord(tx, ctx, tm, current.id);
-              break;
-            case "record.delete":
-              await restoreRecord(tx, ctx, tm, current.id);
-              break;
-            case "record.restore":
-              await deleteRecord(tx, ctx, tm, current.id);
-              break;
-            case "record.update": {
-              const before = e.payload.before ?? {};
-              const patch = {};
-              for (const [fieldId, json2] of Object.entries(before)) {
-                const m = tm.fields.get(fieldId);
-                if (!m) continue;
-                const v = m.module.fromJson(json2, m.spec);
-                if (!v.ok) return fail(forgeError("undo.value", `Alter Wert für „${m.field.label}“ nicht lesbar`));
-                patch[fieldId] = v.value;
+    const attempt = async () => {
+      const reactions = new Set((await this.automationRuns()).filter((r2) => r2.causeTxId === txId).flatMap((r2) => r2.txIds));
+      return inWriteTransaction(
+        this.ws,
+        this.session.actor,
+        async (tx, ctx) => {
+          if (await isUndone(tx, txId)) return fail(forgeError("undo.already", "Wurde bereits rückgängig gemacht"));
+          const later = await journalAfterTx(tx, txId);
+          if (later.some((e) => e.kind !== "record.update" || !reactions.has(e.txId))) return conflict();
+          const touched = /* @__PURE__ */ new Set();
+          for (const e of [...entries, ...later].sort((x2, y) => y.seq - x2.seq)) {
+            const tm = requireTable(await this.svc.model(e.appId), e.tableId);
+            const current = await getRecord(tx, tm, e.recordId, { includeDeleted: true });
+            if (!current || !touched.has(current.id) && current.hlc !== e.hlc) return conflict();
+            touched.add(current.id);
+            switch (e.kind) {
+              case "record.insert":
+                await deleteRecord(tx, ctx, tm, current.id);
+                break;
+              case "record.delete":
+                await restoreRecord(tx, ctx, tm, current.id);
+                break;
+              case "record.restore":
+                await deleteRecord(tx, ctx, tm, current.id);
+                break;
+              case "record.update": {
+                const before = e.payload.before ?? {};
+                const patch = {};
+                for (const [fieldId, json2] of Object.entries(before)) {
+                  const m = tm.fields.get(fieldId);
+                  if (!m) continue;
+                  const v = m.module.fromJson(json2, m.spec);
+                  if (!v.ok) return fail(forgeError("undo.value", `Alter Wert für „${m.field.label}“ nicht lesbar`));
+                  patch[fieldId] = v.value;
+                }
+                await updateRecord(tx, ctx, tm, current.id, patch, current.version);
+                break;
               }
-              await updateRecord(tx, ctx, tm, current.id, patch, current.version);
-              break;
             }
           }
-        }
-        await writeJournal(tx, ctx, { kind: "tx.undo", payload: { undoOf: txId } });
-      },
-      void 0,
-      { txId: newTx }
-    );
+          await writeJournal(tx, ctx, { kind: "tx.undo", payload: { undoOf: txId } });
+        },
+        void 0,
+        { txId: newTx }
+      );
+    };
+    let r = await attempt();
+    if (!r.ok && r.error.code === "undo.conflict") {
+      await this.svc.automationsIdle();
+      r = await attempt();
+    }
     if (!r.ok) return r;
     await this.svc.emitTx(newTx, this.session.origin);
     return ok({ txId: newTx });
@@ -34182,6 +34409,15 @@ const DUE_PER_SOURCE = 100;
 const DUE_LIMIT = 200;
 const WIKI_SCAN_ROWS = 2e3;
 const WIKI_BROKEN_LIMIT = 500;
+function dueMoment(t, dateField) {
+  const type = dateField.type;
+  const timeField = type === "date" ? t.fields.find((f) => f.type === "time" && !f.archived) : void 0;
+  return (values) => {
+    const value = values[dateField.id];
+    const time2 = type === "datetime" ? localTime(value) : timeField ? String(values[timeField.id] ?? "").slice(0, 5) : null;
+    return { day: dayOf$1(value, type), time: time2 && time2 !== "00:00" ? time2 : null };
+  };
+}
 function localTime(v) {
   const ms2 = typeof v === "string" ? Date.parse(v) : NaN;
   if (!Number.isFinite(ms2)) return null;
@@ -34678,6 +34914,8 @@ function createForgeCore(host) {
     planning: (from, days2) => rt().planning(from, days2),
     setPlanFocus: (day, refs) => rt().setPlanFocus(day, refs),
     rescheduleTask: (appId, tableId, recordId, day) => settled(rt().rescheduleTask(appId, tableId, recordId, day)),
+    skyline: () => rt().skyline(),
+    setPlanBlock: (day, ref, block2) => rt().setPlanBlock(day, ref, block2),
     goalSources: () => rt().goalSources(),
     goalCandidates: () => rt().goalCandidates(),
     setGoalSources: (list2) => rt().setGoalSources(list2),
@@ -35085,6 +35323,7 @@ const SETTINGS = /* @__PURE__ */ new Set([
   "updateNexusSettings",
   "toggleFavorite",
   "setPlanFocus",
+  "setPlanBlock",
   "setGoalSources",
   "setOnboardingDismissed",
   "markNoticesRead",

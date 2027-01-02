@@ -66,6 +66,13 @@ const TOPICS: readonly (readonly [string, readonly string[]])[] = [
     __('• Cmd+K (Mac) bzw. Strg+K öffnet das Befehlsmenü, auf dem iPhone die Lupe oben: Orte, Apps, Tabellen, Befehle und Einträge aus allen Apps finden – mit ↑↓ wählen, Enter ausführen, Esc schließen.'),
     __('• „+ Titel“ legt einen Eintrag sofort an, „+ Tabelle: Titel“ wählt die Tabelle (z. B. „+ Aufgaben: Steuer machen“). Braucht die Tabelle mehr Angaben, öffnet sich das Formular mit dem Titel.'),
   ]],
+  [__('Startseite: der Tag als Stadt'), [
+    __('• Oben auf der Startseite steht Ihr Tag als Stadt („Skyline“): Jeder Termin und jede Aufgabe mit Uhrzeit ist ein Haus. Je länger es dauert, desto breiter ist es; was im Fokus steht, ragt heraus. Freie Zeit ist Park und freier Himmel.'),
+    __('• Aufgaben „Noch ohne Uhrzeit“ antippen: CUONG OS baut ein Haus in die nächste Lücke. Ziehen, Beginn oder Dauer verschieben es, „Uhrzeit entfernen“ reißt es ab. Die Fälligkeit ändert sich dadurch nicht; die Planung zeigt die Uhrzeit mit an.'),
+    __('• Über der Stadt wechseln Sie zu den nächsten drei Tagen, etwa um abends schon den nächsten Tag zu planen. Am Handy schieben Sie die Stadt mit dem Finger.'),
+    __('• „Tag abspielen“ oder der Zeitregler zeigt den Tag im Licht jeder Uhrzeit, „Jetzt“ führt zurück. Erledigt heißt Licht aus, und nachts steht jedes dunkle Haus als Stern am Himmel.'),
+    __('• Mit der Tastatur: Pfeiltasten wechseln von Haus zu Haus, Pos1 und Ende springen zum ersten und letzten. Ist im Gerät „Bewegung reduzieren“ eingeschaltet, springt das Bild zwischen Morgen und Abend, statt abzuspielen.'),
+  ]],
   [__('Startseite: Favoriten und Fälliges'), [
     __('• Der Stern neben dem App-Namen merkt die Tabelle oder das Dashboard, der Stern im Formular den Eintrag. Favoriten stehen auf der Startseite und zuerst im Befehlsmenü.'),
     __('• „Startseite anpassen“ wählt die Tabellen für „Fällig“ (Datumsfeld, optional Erledigt-Feld) und welche Karten in welcher Reihenfolge erscheinen. Der Haken erledigt einen Eintrag, „Rückgängig“ im Hinweis nimmt es zurück.'),

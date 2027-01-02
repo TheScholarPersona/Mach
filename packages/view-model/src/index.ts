@@ -1,5 +1,6 @@
 /**
  * Ansichtslogik der Runtime (Stufe C). Rein und DOM-frei: die Oberfläche zeichnet nur, was hier berechnet wird.
+ * Dazu Himmel und Stadt der Startseite (sky.ts, skyline.ts, ADR-0116).
  * Unterstützte Ansichtstypen: Tabelle, Liste/Karten/Galerie, Kanban, Kalender, Zeitleiste (Gantt wird als Zeitleiste gezeigt), Graph.
  */
 import type { CanonicalValue } from '@forge/field-types';
@@ -265,3 +266,5 @@ export * from './markdown.ts';
 export * from './timeline.ts';
 export * from './graph-layout.ts';
 export * from './drag-graph.ts';
+export * from './sky.ts';
+export * from './skyline.ts';

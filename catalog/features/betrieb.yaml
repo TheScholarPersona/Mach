@@ -173,9 +173,9 @@ features:
     summary: 'Seitenleiste, Kopfzeile und Seitenköpfe bilden eine zusammenhängende Bühne in Nachtblau mit angeschnittenem Linienmotiv; die Arbeit liegt darunter ruhig auf Papierweiß oder Tinte. Grundlage ist das Corporate Design mit Monogramm, Georgia und Helvetica und geraden Ecken; Licht auf der Bühne und weiche Schatten geben Tiefe (ADR-0104, 0105, 0107, 0109, 0110).'
     usage:
       - channel: oberflaeche
-        text: Alle Seiten; Hell oder Dunkel folgt dem Betriebssystem. „Bewegung anhalten“ auf der Startseite.
+        text: Alle Seiten; Hell oder Dunkel folgt dem Betriebssystem.
     rules:
-      - Das Linienmotiv kommt von rechts, wird vom Rand angeschnitten und läuft nie durch Text; bewegt ist es nur auf der Startseite.
+      - Das Linienmotiv kommt von rechts, wird vom Rand angeschnitten und läuft nie durch Text; es steht still. Die Startseite beginnt stattdessen mit der Skyline (ADR-0116).
       - Bei „Bewegung reduzieren“ im Betriebssystem steht alles still.
       - In Tabellen stehen Suche und „+ Neu“ zuerst, alle weiteren Aktionen ruhig darunter; auf dem iPhone in einer Zeile zum Schieben.
       - Die Startseite zeigt zuerst den letzten bekannten Systemzustand und prüft die Datenbank danach.

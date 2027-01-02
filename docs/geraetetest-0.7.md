@@ -87,6 +87,18 @@ Nach Teil G und der [Anleitung](../release/anwendungsserver.md), Abschnitt 5. De
 46. ☐ **Apple:** Das Hilfsprogramm läuft auf dem Mac mini, der Abgleich ist eingeschaltet, CUONG OS ist überall geschlossen. Einen Termin auf dem iPhone in Apple Kalender ändern: Nach spätestens zehn Minuten steht er beim nächsten Öffnen in CUONG OS.
 47. ☐ Auf dem iPhone abmelden: Dort kommt nichts mehr an, auf dem Mac schon. Nach dem Anmelden laufen Mitteilungen weiter.
 
+## I. Skyline auf der Startseite (ADR-0116)
+
+Vorher unter „Kalender“ und „Aufgaben“ je eine Quelle wählen.
+
+48. ☐ **iPhone:** Startseite öffnen. Die Stadt zeigt den heutigen Tag und die richtige Uhrzeit; nichts ragt waagerecht aus dem Bild.
+49. ☐ Mit dem Finger am Himmel und auf einem Termin nach links und rechts ziehen: Die Stadt folgt ohne Ruckeln. Nach oben und unten scrollt
+    die Seite wie gewohnt.
+50. ☐ Eine Aufgabe unter „Noch ohne Uhrzeit“ antippen und das neue Haus ziehen. Den Beginn im Feld ändern: Die Auswahl bleibt offen, bis Sie
+    fertig sind. Dann „Erledigt, Licht aus“ und „Rückgängig“.
+51. ☐ **Mac:** Maus und Tastatur: Haus ziehen, mit den Pfeiltasten von Haus zu Haus gehen, „Tag abspielen“. Mit VoiceOver werden Titel und Uhrzeit vorgelesen.
+52. ☐ **Abends:** Nach Sonnenuntergang leuchten nur Häuser, in denen noch etwas aussteht.
+
 ## Rückmeldung
 
 Ergebnisse, auch Teilergebnisse, als Text zurückgeben. Jedes ❌ wird ein Befund für 0.7. Wiederkehrende Ursachen kommen nach

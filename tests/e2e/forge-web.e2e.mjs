@@ -795,18 +795,21 @@ for (const colorScheme of ['light', 'dark'].filter(runs)) {
   // Startseite ist Nexus (Stufe E2)
   await page.waitForSelector('.nexus');
   check(await page.locator('.nexus .app-card').count() === 0, `${tag} Neuer Arbeitsbereich enthält vorinstallierte Apps`);
-  // ADR-0105: Linienmotiv bewegt sich und lässt sich anhalten
-  const motifLine = () => page.getAttribute('.hero-motif path', 'd');
-  const motifMoves = async () => {
-    const before = await motifLine();
+  // ADR-0116: Die Startseite beginnt mit der Skyline. Von selbst bewegt sich nichts, die Uhr läuft nur auf Wunsch
+  const skyClock = () => page.textContent('.sky-clock');
+  const skyRuns = async () => {
+    const before = await skyClock();
     await page.waitForTimeout(400);
-    return before !== await motifLine();
+    return before !== await skyClock();
   };
-  check(await motifMoves(), `${tag} Linienmotiv bewegt sich nicht`);
-  await page.click('[data-role="motif-toggle"]');
-  await page.waitForTimeout(100);
-  check(!(await motifMoves()), `${tag} Linienmotiv lässt sich nicht anhalten`);
-  await page.click('[data-role="motif-toggle"]');
+  check(await page.locator('.nexus [data-role="skyline"] .sky-art').count() === 1 && await appears(page, '[data-role="sky-card"]:has-text("Noch ist hier nur Himmel")'), `${tag} Skyline: fehlt auf der Startseite`);
+  // Zweimal, weil dazwischen eine neue Minute beginnen kann
+  check(!(await skyRuns()) || !(await skyRuns()), `${tag} Skyline: bewegt sich von selbst`);
+  await page.click('[data-role="sky-play"]');
+  check(await skyRuns(), `${tag} Skyline: „Tag abspielen“ lässt die Uhr nicht laufen`);
+  await page.click('[data-role="sky-play"]');
+  check(!(await skyRuns()), `${tag} Skyline: „Anhalten“ hält nicht an`);
+  await page.click('[data-role="sky-now"]');
   await page.click('[data-role="new-app"]');
   check(await page.locator('[data-template="Fahrzeugverwaltung"]').count() === 0, `${tag} Fahrzeugverwaltung in der Vorlagengalerie`);
   const [fixturePicker] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-role="template-file"]')]);
@@ -2899,6 +2902,29 @@ document.getElementById('seed').onclick = async () => { try {
   check(await appears(page, '.toast:has-text("„E2E heute fällig“ auf")') && await page.waitForSelector('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")', { state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Planung: „Morgen“ verschiebt die Aufgabe nicht`);
   await page.click('.toast.show .toast-action');
   check(await appears(page, '[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig")'), `${tag} Planung: Rückgängig nach „Morgen“ wirkt nicht`);
+  await toastGone();
+  // Datum tippen: Es gilt erst mit der Eingabetaste, nicht nach jeder Ziffer (02.02. gilt in jeder Reihenfolge von Tag und Monat)
+  const planDate = page.locator('[data-role="plan-tasks"] [data-role="plan-task"]:has-text("E2E heute fällig") [data-role="plan-move"]');
+  const planYear = new Date().getFullYear() + 1;
+  const due = await planDate.inputValue();
+  await planDate.focus();
+  await page.keyboard.press('Backspace');
+  await page.locator('[data-role="plan-range"]').click();
+  await planDate.evaluate((e) => e.blur());
+  check((await planDate.inputValue()) === due && !(await page.locator('.toast.show').count()), `${tag} Planung: ein halb gelöschtes Datum nimmt der Aufgabe ihre Fälligkeit`);
+  await planDate.focus();
+  await page.keyboard.type(`0202${planYear}`, { delay: 60 });
+  check((await planDate.inputValue()) === `${planYear}-02-02` && (await planDate.evaluate((e) => e === document.activeElement)), `${tag} Planung: Beim Tippen eines Datums verschwindet das Feld`);
+  await page.keyboard.press('Enter');
+  check(await appears(page, '.toast:has-text("02.02. verschoben")') && await planDate.waitFor({ state: 'detached', timeout: 3000 }).then(() => true, () => false), `${tag} Planung: Getipptes Datum verschiebt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  check(await planDate.waitFor({ timeout: 3000 }).then(() => true, () => false), `${tag} Planung: Rückgängig nach dem getippten Datum wirkt nicht`);
+  await toastGone();
+  // Im Kalender ausgewählt (ohne Tastatur) gilt es von selbst
+  await planDate.fill(`${planYear}-02-02`);
+  check(await appears(page, '.toast:has-text("02.02. verschoben")'), `${tag} Planung: Ausgewähltes Datum verschiebt die Aufgabe nicht`);
+  await page.click('.toast.show .toast-action');
+  await planDate.waitFor({ timeout: 3000 }).catch(() => {});
   await toastGone();
   await page.click('[data-role="plan-mode-week"]');
   check(await appears(page, '[data-role="plan-week"] .plan-col.today [data-role="plan-task"]:has-text("E2E heute fällig")') && await appears(page, '[data-role="plan-week"] .plan-col.today .plan-chip.focus:has-text("E2E heute fällig")'), `${tag} Planung: Woche zeigt Aufgabe oder Fokus von heute nicht`);

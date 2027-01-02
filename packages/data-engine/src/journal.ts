@@ -114,6 +114,16 @@ export async function journalOfTx(tx: SqlTx, txId: string): Promise<StoredJourna
   return (await tx.all<Row>(`SELECT ${JOURNAL_COLS} FROM _forge_journal WHERE tx_id = ? ORDER BY seq`, [txId])).map(toEntry);
 }
 
+/** Was an den Einträgen einer Transaktion danach geschah. Ältere Änderungen, die der Abgleich erst später bringt, zählen nicht dazu. */
+export async function journalAfterTx(tx: SqlTx, txId: string): Promise<StoredJournalEntry[]> {
+  const rows = await tx.all<Row>(
+    `SELECT ${JOURNAL_COLS} FROM (SELECT table_id AS of_table, record_id AS of_record, max(hlc) AS since FROM _forge_journal WHERE tx_id = ? GROUP BY table_id, record_id)
+     JOIN _forge_journal ON table_id = of_table AND record_id = of_record AND hlc > since ORDER BY seq`,
+    [txId],
+  );
+  return rows.map(toEntry);
+}
+
 export async function journalByClientOpId(tx: SqlTx, clientOpId: string): Promise<StoredJournalEntry | null> {
   const [r] = await tx.all<Row>(`SELECT ${JOURNAL_COLS} FROM _forge_journal WHERE client_op_id = ?`, [clientOpId]);
   return r ? toEntry(r) : null;
